@@ -1,0 +1,23 @@
+Fix -Werror=range-loop-construct in qcom-caf sm8750 audio core HAL
+
+clang-r596125 (used by LineageOS 24 / Android 17) promotes
+-Wrange-loop-construct to an error. The range-for loop over
+mConnectedDevicePorts bound each element by value, copying a
+std::pair<int, std::set<int>> every iteration. Bind by const reference.
+
+Without this, `bacon` fails to build libaudiocorehal.qti and the whole
+ROM assembly aborts.
+
+Apply from the source root with: patch -p1 < this_file   (or git apply)
+
+--- a/hardware/qcom-caf/sm8750/audio/primary-hal/hal/core/Module.cpp
++++ b/hardware/qcom-caf/sm8750/audio/primary-hal/hal/core/Module.cpp
+@@ -688,7 +688,7 @@
+                 // Check if profiles are non empty because they were populated
+                 // by a previous connection. Otherwise, it means that they are
+                 // not empty because the mix port has static profiles.
+-                for (const auto cp : mConnectedDevicePorts) {
++                for (const auto& cp : mConnectedDevicePorts) {
+                     if (cp.second.count(portsIt->id) > 0) {
+                         connectedPortsIt->second.insert(portsIt->id);
+                         break;

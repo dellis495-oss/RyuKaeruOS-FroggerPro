@@ -47,8 +47,8 @@ BOARD_KERNEL_IMAGE_NAME := Image
 BOARD_USES_GENERIC_KERNEL_IMAGE := true
 TARGET_KERNEL_VERSION := 6.6
 TARGET_KERNEL_CLANG_VERSION := r563880c
-# Default to the boot-verified kernel and its matching modules.
-FROGGER_KERNEL_PROFILE ?= working
+# Build the source kernel with NetHunter configuration.
+FROGGER_KERNEL_PROFILE ?= source
 ifeq ($(FROGGER_KERNEL_PROFILE),working)
 include $(DEVICE_PATH)/working-kernel.mk
 else ifeq ($(FROGGER_KERNEL_PROFILE),source)
@@ -59,6 +59,92 @@ TARGET_KERNEL_EXT_MODULES := qcom/opensource/mmrm-driver qcom/opensource/mm-driv
 
 # Match the OEM project define used by build.config.nothing.FroggerPro.
 TARGET_KERNEL_ADDITIONAL_FLAGS += NT_PROJECT=FroggerPro
+
+# Inject per-module CONFIG_* for Qualcomm ext modules that this generic ext-module
+# flow does not configure (QC's own build sets them via BT_SELECT / bazel config_opt).
+# Passed on the ext-module make command line via KERNEL_MAKE_FLAGS (see kernel.mk).
+# Covers the device modules the boot/vendor load lists require but weren't being built:
+#   btpower (MSM_BT_POWER), btfmcodec (BTFM_CODEC), radio-i2c-rtc6226-qca (I2C_RTC6226_QCA),
+#   focaltech_fts (MSM_TOUCH obj + TOUCH_FOCALTECH sources).
+# IPA (CONFIG_GSI/CONFIG_IPA3 + DATAIPADRVTOP) is intentionally NOT enabled here: with the
+# include path fixed (DATAIPADRVTOP) its source still fails to compile on kernel 6.6
+# (ipa_wdi3.h:1107 syntax error) — a separate port effort. Its 3 aux modules
+# (gsim/ipam/ipanetm) are non-critical and are skipped via BOARD_KERNEL_MODULES_LOAD_ALLOW_MISSING.
+BOARD_KERNEL_EXTRA_MAKE_FLAGS += \
+    CONFIG_IPA3=n \
+    CONFIG_GSI=n \
+    CONFIG_MSM_BT_POWER=m \
+    CONFIG_BTFM_CODEC=m \
+    CONFIG_I2C_RTC6226_QCA=m \
+    CONFIG_MSM_TOUCH=m \
+    CONFIG_TOUCH_FOCALTECH=y \
+    CONFIG_DISPLAY_BUILD=m \
+    CONFIG_DRM_MSM=y \
+    CONFIG_DRM_MSM_SDE=y \
+    CONFIG_DRM_MSM_DSI=y \
+    CONFIG_DRM_MSM_DP=y \
+    CONFIG_DRM_MSM_DP_MST=y \
+    CONFIG_DRM_MSM_REGISTER_LOGGING=y \
+    CONFIG_DRM_SDE_WB=y \
+    CONFIG_DRM_SDE_VM=y \
+    CONFIG_DRM_SDE_CESTA=y \
+    CONFIG_DSI_PARSER=y \
+    CONFIG_QCOM_MDSS_PLL=y \
+    CONFIG_QCOM_SPEC_SYNC=y \
+    CONFIG_QCOM_WCD939X_I2C=y \
+    CONFIG_QTI_HW_FENCE=y \
+    CONFIG_MSM_MMRM=y \
+    CONFIG_SMMU_PROXY=y \
+    CONFIG_SYNC_FILE=y \
+    CONFIG_AUDIO_BTFM_PROXY=m \
+    CONFIG_AUDIO_PKT_ION=m \
+    CONFIG_AUDIO_PKT=m \
+    CONFIG_AUDIO_PRM=m \
+    CONFIG_DIGITAL_CDC_RSC_MGR=m \
+    CONFIG_LPASS_BT_SWR=m \
+    CONFIG_LPASS_CDC_RX_MACRO=m \
+    CONFIG_LPASS_CDC_TX_MACRO=m \
+    CONFIG_LPASS_CDC_VA_MACRO=m \
+    CONFIG_LPASS_CDC_WSA2_MACRO=m \
+    CONFIG_LPASS_CDC_WSA_MACRO=m \
+    CONFIG_MSM_ADSP_LOADER=m \
+    CONFIG_MSM_CDC_PINCTRL=m \
+    CONFIG_MSM_EXT_DISPLAY=y \
+    CONFIG_MSM_QDSP6_GPR_RPMSG=m \
+    CONFIG_MSM_QDSP6_NOTIFIER=m \
+    CONFIG_MSM_QDSP6_PDR=m \
+    CONFIG_MSM_QDSP6_SSR=m \
+    CONFIG_PINCTRL_LPI=m \
+    CONFIG_SND_EVENT=m \
+    CONFIG_SND_SOC_AW882XX=m \
+    CONFIG_SND_SOC_LPASS_CDC=m \
+    CONFIG_SND_SOC_MSM_HDMI_CODEC_RX=m \
+    CONFIG_SND_SOC_MSM_QDSP6V2_INTF=m \
+    CONFIG_SND_SOC_MSM_STUB=m \
+    CONFIG_SND_SOC_QMP=m \
+    CONFIG_SND_SOC_SUN=m \
+    CONFIG_SND_SOC_SWR_DMIC=m \
+    CONFIG_SND_SOC_TFA98XX=m \
+    CONFIG_SND_SOC_WCD9378=m \
+    CONFIG_SND_SOC_WCD9378_SLAVE=m \
+    CONFIG_SND_SOC_WCD938X=m \
+    CONFIG_SND_SOC_WCD938X_SLAVE=m \
+    CONFIG_SND_SOC_WCD939X=m \
+    CONFIG_SND_SOC_WCD939X_SLAVE=m \
+    CONFIG_SND_SOC_WCD9XXX_V2=m \
+    CONFIG_SND_SOC_WCD_IRQ=m \
+    CONFIG_SND_SOC_WCD_MBHC_ADC=m \
+    CONFIG_SND_SOC_WCD_MBHC=m \
+    CONFIG_SND_SOC_WSA883X=m \
+    CONFIG_SND_SOC_WSA884X=m \
+    CONFIG_SND_SWR_HAPTICS=m \
+    CONFIG_SOUNDWIRE=m \
+    CONFIG_SOUNDWIRE_MSTR_CTRL=m \
+    CONFIG_SPF_CORE=m \
+    CONFIG_SWRM_VER_2P0=m \
+    CONFIG_WCD9XXX_CODEC_CORE_V2=m \
+    KCFLAGS=-I$(abspath $(TARGET_KERNEL_SOURCE)/vendor/qcom/opensource/mm-drivers/msm_ext_display/include)
+
 BOARD_USES_VENDOR_DLKMIMAGE := true
 BOARD_USES_SYSTEM_DLKMIMAGE := true
 
@@ -376,3 +462,21 @@ SOONG_CONFIG_froggerpro_stock_audio_core := $(FROGGER_USE_STOCK_AUDIO_CORE)
 
 # Keep display userspace ABI paired with the preserved proprietary extension.
 $(call soong_config_set_bool,froggerpro,preserved_display,true)
+
+# The qcom video-driver techpack creates in-tree symlinks + a generated header
+# during its kernel-module build, which SISO's read-only source sandbox rejects.
+# Allowlist that dir as writable. Lineage hard-sets BUILD_BROKEN_SRC_DIR_RW_ALLOWLIST
+# (:= $(abspath .repo/manifests.git)) in vendor/lineage/config/BoardConfigLineage.mk
+# AFTER this file is read, so setting the var here directly would be clobbered. We
+# instead hand the path to Lineage via this hook var, which BoardConfigLineage.mk
+# appends to its allowlist. Entries MUST be absolute (Lineage uses $(abspath ...)).
+DEVICE_SRC_DIR_RW_ALLOWLIST += $(abspath device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750/vendor/qcom/opensource/video-driver)
+
+# The vendor kernel module load list (kernel-modules.mk) is inherited from the
+# working-6.6.139 prebuilt reference and names a few modules this source config
+# does not build: radio-i2c-rtc6226-qca.ko (FM radio) and the IPA aux modules
+# gsim.ko / ipam.ko / ipanetm.ko. Core rmnet/IPA data-path modules DO build.
+# Allow the missing ones to be dropped from modules.load instead of failing.
+# TODO(revisit): audit whether IPA aux modules are needed; if mobile data is
+# degraded on boot, build them from the dataipa ext module rather than skipping.
+BOARD_KERNEL_MODULES_LOAD_ALLOW_MISSING := true

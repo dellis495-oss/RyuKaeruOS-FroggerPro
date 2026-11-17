@@ -1,0 +1,29 @@
+Fix qcacld FTM NL80211 undefined symbols at modpost
+
+default_defconfig sets the make var QCA_WIFI_FTM_NL80211 from $(CONFIG_NL80211_TESTMODE)
+before the kernel config is loaded into make, so it reads 'n' and wlan_cfg80211_ftm.c
+(which defines wlan_cfg80211_ftm_testmode_cmd / _rx_event) is not compiled, while the
+HDD caller IS compiled (Kbuild defines -DQCA_WIFI_FTM_NL80211 from CONFIG_NL80211_TESTMODE
+later, when it resolves to y). Reference-in/definition-out => undefined at modpost.
+Gate the object on CONFIG_NL80211_TESTMODE so both sides use the same resolved signal.
+
+Apply from the source root with: patch -p1 < this_file   (or git apply)
+
+--- a/device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750/vendor/qcom/opensource/wlan/qcacld-3.0/Kbuild
++++ b/device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750/vendor/qcom/opensource/wlan/qcacld-3.0/Kbuild
+@@ -1284,7 +1284,14 @@
+ 	    $(FTM_CORE_SRC)/wlan_ftm_svc.o \
+ 	    $(TARGET_IF_FTM_SRC)/target_if_ftm.o
+ 
+-ifeq ($(QCA_WIFI_FTM_NL80211), y)
++# Gate on CONFIG_NL80211_TESTMODE (the kernel config) rather than the make var
++# QCA_WIFI_FTM_NL80211: default_defconfig computes that var before the kernel
++# config is loaded into make, so it reads 'n' and this file (which defines
++# wlan_cfg80211_ftm_testmode_cmd / _rx_event) is skipped, while Kbuild line ~4127
++# still defines -DQCA_WIFI_FTM_NL80211 from CONFIG_NL80211_TESTMODE and the HDD
++# caller is compiled in -> undefined symbol at modpost. This ties both to the
++# same (correctly-resolved) signal.
++ifeq ($(CONFIG_NL80211_TESTMODE), y)
+ FTM_OBJS += $(OS_IF_FTM_SRC)/wlan_cfg80211_ftm.o
+ endif
+ 
