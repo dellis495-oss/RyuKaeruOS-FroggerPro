@@ -1,0 +1,41 @@
+Inject device BOARD_KERNEL_EXTRA_MAKE_FLAGS into external-module builds only
+
+Lets a device pass per-module CONFIG_* (and other) overrides on the external-module make
+command line. Qualcomm ext modules (bt-kernel, touch-drivers, audio-kernel, display-drivers,
+dataipa) get their CONFIG_* from QC's own BT_SELECT / bazel config_opt, which this generic
+TARGET_KERNEL_EXT_MODULES flow does not run; several have no kernel Kconfig entry, so a
+defconfig fragment cannot set them. Applied ONLY to the external-module invocations, NOT the
+main kernel build — a flag like CONFIG_MSM_BT_POWER is also a real in-tree Kconfig symbol and
+would build a duplicate btpower.ko if passed to the main kernel.
+
+Apply from the source root with: patch -p1 < this_file   (or git apply)
+
+--- a/vendor/lineage/build/tasks/kernel.mk
++++ b/vendor/lineage/build/tasks/kernel.mk
+@@ -278,6 +278,15 @@
+     KERNEL_MAKE_FLAGS += KCONFIG_EXT_PREFIX=$(shell python3 -c 'import os,sys;print(os.path.relpath(*(sys.argv[1:])))' $(TARGET_KERNEL_KCONFIG_EXT_PREFIX) $(KERNEL_SRC))/
+ endif
+ 
++# BOARD_KERNEL_EXTRA_MAKE_FLAGS injects per-module CONFIG_* overrides for Qualcomm
++# external modules whose flags Qualcomm's own build sets via BT_SELECT / bazel config_opt
++# (which this generic ext-module flow does not run), and which may have no kernel Kconfig
++# entry so a defconfig fragment cannot set them. It is applied ONLY to the external-module
++# make invocations below (not the main kernel build) — a flag like CONFIG_MSM_BT_POWER is
++# also a real in-tree Kconfig symbol, and passing it to the main kernel would build a second,
++# duplicate btpower.ko. Make-line variables override everything and are read by each ext
++# module's Kbuild ifeq ($(CONFIG_x),...).
++
+ # Internal implementation of make-kernel-target
+ # $(1): output path (The value passed to O=)
+ # $(2): target to build (eg. defconfig, modules, dtbo.img)
+@@ -535,8 +544,8 @@
+ 				$(foreach p, $(TARGET_KERNEL_EXT_MODULES),\
+ 					$$pwd; \
+ 					extra_syms=$$(find $(abspath $(KERNEL_OUT))/vendor -name Module.symvers ! -path "*/$(word 1,$(subst :, ,$(p)))/Module.symvers" 2>/dev/null | tr '\n' ' '); \
+-					$(call $(if $(filter $(word 2,$(subst :, ,$(p))),kbuild),make-kbuild-module-target,make-external-module-target),$(word 1,$(subst :, ,$(p))),$$rpath,KBUILD_EXTRA_SYMBOLS="$$extra_syms") || exit "$$?";  \
+-					$(call $(if $(filter $(word 2,$(subst :, ,$(p))),kbuild),make-kbuild-module-target,make-external-module-target),$(word 1,$(subst :, ,$(p))),$$rpath,INSTALL_MOD_PATH=$(MODULES_INTERMEDIATES) INSTALL_MOD_STRIP=1 KERNEL_UAPI_HEADERS_DIR=$(KERNEL_OUT) KBUILD_EXTRA_SYMBOLS="$$extra_syms" modules_install)) || exit "$$?"; \
++					$(call $(if $(filter $(word 2,$(subst :, ,$(p))),kbuild),make-kbuild-module-target,make-external-module-target),$(word 1,$(subst :, ,$(p))),$$rpath,KBUILD_EXTRA_SYMBOLS="$$extra_syms" $(BOARD_KERNEL_EXTRA_MAKE_FLAGS)) || exit "$$?";  \
++					$(call $(if $(filter $(word 2,$(subst :, ,$(p))),kbuild),make-kbuild-module-target,make-external-module-target),$(word 1,$(subst :, ,$(p))),$$rpath,INSTALL_MOD_PATH=$(MODULES_INTERMEDIATES) INSTALL_MOD_STRIP=1 KERNEL_UAPI_HEADERS_DIR=$(KERNEL_OUT) KBUILD_EXTRA_SYMBOLS="$$extra_syms" $(BOARD_KERNEL_EXTRA_MAKE_FLAGS) modules_install)) || exit "$$?"; \
+ 			) \
+ 			kernel_release=$$(cat $(KERNEL_RELEASE)) \
+ 			kernel_modules_dir=$(MODULES_INTERMEDIATES)/lib/modules/$$kernel_release \

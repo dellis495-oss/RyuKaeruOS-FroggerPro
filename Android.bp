@@ -63,16 +63,17 @@ install_symlink {
     symlink_target: "/mnt/vendor/persist/qca6750/wlan_mac.bin",
 }
 
-android_app_import {
-    name: "FroggerEuiccGoogle",
-    apk: "prebuilts/EuiccGoogle.apk",
-    filename: "EuiccGoogle.apk",
-    product_specific: true,
-    privileged: true,
-    presigned: true,
-    preprocessed: true,
-    optional_uses_libs: ["androidx.window.extensions", "androidx.window.sidecar"],
-}
+// Disabled: prebuilts/EuiccGoogle.apk is missing from the tree.
+// android_app_import {
+//     name: "FroggerEuiccGoogle",
+//     apk: "prebuilts/EuiccGoogle.apk",
+//     filename: "EuiccGoogle.apk",
+//     product_specific: true,
+//     privileged: true,
+//     presigned: true,
+//     preprocessed: true,
+//     optional_uses_libs: ["androidx.window.extensions", "androidx.window.sidecar"],
+// }
 
 install_symlink {
     name: "frogger_symlink_firmware_wlanmdsp_otaupdate",

@@ -1,0 +1,24 @@
+Append DEVICE_SRC_DIR_RW_ALLOWLIST to Lineage's RW allowlist
+
+Lets a device add extra writable source dirs to the read-only build sandbox
+via a hook variable set in its BoardConfig (read before this file). Needed for
+legacy qcom techpacks (e.g. video-driver) that create in-tree symlinks and a
+generated header during their kernel-module build, which the RO source sandbox
+otherwise rejects. Entries must be absolute paths.
+
+Apply from the source root with: patch -p1 < this_file   (or git apply)
+
+--- a/vendor/lineage/config/BoardConfigLineage.mk
++++ b/vendor/lineage/config/BoardConfigLineage.mk
+@@ -2,7 +2,10 @@
+ # SPDX-License-Identifier: Apache-2.0
+ 
+ # build-manifest.xml
+-BUILD_BROKEN_SRC_DIR_RW_ALLOWLIST := $(abspath .repo/manifests.git)
++# DEVICE_SRC_DIR_RW_ALLOWLIST lets a device add extra writable source dirs (e.g.
++# legacy qcom techpacks that write in-tree during their kernel-module build). It is
++# set by the device BoardConfig, which is read before this file.
++BUILD_BROKEN_SRC_DIR_RW_ALLOWLIST := $(abspath .repo/manifests.git) $(DEVICE_SRC_DIR_RW_ALLOWLIST)
+ 
+ # Recovery
+ BOARD_USES_FULL_RECOVERY_IMAGE ?= true

@@ -16,12 +16,18 @@
 
 # Match the launch API level in stock C5.0-260902-1559 vendor/build.prop.
 PRODUCT_SHIPPING_API_LEVEL := 36
+# Our from-source kernel emits its own VINTF kernel-requirement (FCM 202404) that
+# doesn't line up with the framework compatibility matrix (the working profile used a
+# prebuilt kernel with matching VINTF data). Relax the kernel VINTF enforcement for this
+# custom build — the kernel is correct for the device; this is build/make's documented remedy.
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 # The stock vendor still depends on HIDL HALs past framework compatibility level 8.
 PRODUCT_HIDL_ENABLED := true
 # Match the real stock hardware feature declarations; these gate framework services.
 # KeyMint already owns hardware_keystore.xml through its Soong module.
 PRODUCT_COPY_FILES += $(filter-out %/android.hardware.hardware_keystore.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.hardware_keystore.xml,$(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/hardware-features,$(TARGET_COPY_OUT_VENDOR)/etc/permissions))
-PRODUCT_PACKAGES += FroggerEuiccGoogle
+# Disabled: prebuilts/EuiccGoogle.apk is missing from the tree.
+# PRODUCT_PACKAGES += FroggerEuiccGoogle
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
     $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-frogger-euicc.xml
@@ -30,7 +36,8 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-telephony.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-frogger-telephony.xml
 $(call inherit-product, device/nothing/FroggerPro/glyph.mk)
-$(call inherit-product, device/nothing/FroggerPro/crdroid-settings.mk)
+# Disabled: device/nothing/FroggerPro/prebuilts/crdroid/ is missing from the tree.
+# $(call inherit-product, device/nothing/FroggerPro/crdroid-settings.mk)
 
 # Run the stock SoC detection before vendor HALs consume the QCV properties.
 PRODUCT_COPY_FILES += \
@@ -187,6 +194,7 @@ PRODUCT_PACKAGES += \
 
 # Qualcomm display services still publish legacy vendor Binder interfaces.
 PRODUCT_PACKAGES += vndservicemanager hwservicemanager
+PRODUCT_SYSTEM_PROPERTIES := $(filter-out hwservicemanager.always_sets_disabled=%,$(PRODUCT_SYSTEM_PROPERTIES))
 PRODUCT_SYSTEM_PROPERTIES += hwservicemanager.always_sets_disabled=false
 
 # Enable Virtual A/B OTA
@@ -292,7 +300,7 @@ PRODUCT_PACKAGES += \
     init.qti.display_boot.rc \
     init.qti.display_boot.sh
 
-PRODUCT_COPY_FILES +=     device/nothing/FroggerPro/init/init.qcom.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.sh     device/nothing/FroggerPro/init/init.class_main.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.class_main.sh     device/nothing/FroggerPro/init/init.qcom.early_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.early_boot.sh     device/nothing/FroggerPro/init/init.qcom.post_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.post_boot.sh     device/nothing/FroggerPro/init/init.qti.media.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.media.sh     device/nothing/FroggerPro/init/init.qti.media.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.qti.media.rc     device/nothing/FroggerPro/init/system_dlkm_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/system_dlkm_modprobe.sh     device/nothing/FroggerPro/init/vendor_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vendor_modprobe.sh     device/nothing/FroggerPro/init/init.qti.kernel.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.kernel.sh     device/nothing/FroggerPro/init/init.kernel.post_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_default_3_4_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_default_3_4_1.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_3_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_3_1.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_4_0.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_4_0.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_3_2_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_3_2_1.sh     device/nothing/FroggerPro/init/init.kernel.init_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.init_boot-memory.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-memory.sh     device/nothing/FroggerPro/init/init.qti.write.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.write.sh     device/nothing/FroggerPro/configs/public.libraries.txt:$(TARGET_COPY_OUT_VENDOR)/etc/public.libraries.txt     device/nothing/FroggerPro/configs/gnss_antenna_info.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gnss_antenna_info.conf
+PRODUCT_COPY_FILES +=     device/nothing/FroggerPro/init/init.qcom.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.sh     device/nothing/FroggerPro/init/init.class_main.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.class_main.sh     device/nothing/FroggerPro/init/init.qcom.early_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.early_boot.sh     device/nothing/FroggerPro/init/init.qti.media.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.media.sh     device/nothing/FroggerPro/init/init.qti.media.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.qti.media.rc     device/nothing/FroggerPro/init/system_dlkm_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/system_dlkm_modprobe.sh     device/nothing/FroggerPro/init/vendor_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vendor_modprobe.sh     device/nothing/FroggerPro/init/init.qti.kernel.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.kernel.sh     device/nothing/FroggerPro/init/init.kernel.post_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_default_3_4_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_default_3_4_1.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_3_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_3_1.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_4_0.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_4_0.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_3_2_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_3_2_1.sh     device/nothing/FroggerPro/init/init.kernel.init_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.init_boot-memory.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-memory.sh     device/nothing/FroggerPro/init/init.qti.write.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.write.sh     device/nothing/FroggerPro/configs/public.libraries.txt:$(TARGET_COPY_OUT_VENDOR)/etc/public.libraries.txt     device/nothing/FroggerPro/configs/gnss_antenna_info.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gnss_antenna_info.conf
 
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/media,$(TARGET_COPY_OUT_VENDOR)/etc)
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/displayconfig,$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig)

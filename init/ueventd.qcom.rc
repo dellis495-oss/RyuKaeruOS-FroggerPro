@@ -632,3 +632,6 @@ subsystem mem_buf_vm
 
 # IPA Events
 /dev/ipa_events         0660   radio      radio
+
+# NetHunter USB HID Gadget
+/dev/hidg*              0666   root       root
