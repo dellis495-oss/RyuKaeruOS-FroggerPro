@@ -25,6 +25,8 @@ mount_one() {
         log "$mnt already mounted"; return 0
     fi
     mkdir -p "$mnt"
+    # Parent dir root-only: the X11 file socket lives in the chroot's /tmp/.X11-unix.
+    chmod 0700 "$(dirname "$mnt")" 2>/dev/null || true
     label "$img" || { log "cannot label $img"; return 1; }
     if mount -t ext4 -o loop,noatime "$img" "$mnt"; then
         log "mounted $img at $mnt"

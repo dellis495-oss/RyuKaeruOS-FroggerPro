@@ -11,6 +11,8 @@ ba_global_ns "$SELF" "$@"
 
 [ -f "$BA_IMG" ] || ba_die "no image at $BA_IMG (run ba-create.sh first)"
 mkdir -p "$BA_MNT"
+# Parent dir root-only: the X11 file socket lives in the chroot's /tmp/.X11-unix.
+chmod 0700 "$(dirname "$BA_MNT")" 2>/dev/null || true
 
 if ! ba_is_mounted "$BA_MNT"; then
     ba_label_image
