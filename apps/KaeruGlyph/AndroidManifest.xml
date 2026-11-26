@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.froggerpro.glyph"
-    android:sharedUserId="android.uid.system">
+    package="org.froggerpro.glyph">
+    <!-- No sharedUserId: the app needs only the permissions it declares below (none is
+         signature-level), and sharing the system UID granted it ~23 more (SMS, call log,
+         location, phone numbers) it never uses. It stays a platform-signed priv-app in the
+         hieroglyph_app SELinux domain, which is what reaches the Glyph HAL. -->
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
