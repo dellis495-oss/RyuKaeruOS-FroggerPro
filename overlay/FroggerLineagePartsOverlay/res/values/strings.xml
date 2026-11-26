@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ryū KaeruOS branding. The statistics strings are left alone on purpose: that feature
+         reports to LineageOS's servers, so it must keep saying LineageOS. -->
+    <string name="lineageparts_title">Ryū KaeruOS settings</string>
+    <!-- Statistics are opt-in and off by default, but the upload code treats a missing setting
+         as on. Belt and braces: even if enabled, uploads go to 127.0.0.1 and nothing leaves. -->
+    <string name="stats_lineage_url" translatable="false">https://127.0.0.1/ryukaeruos/stats-disabled</string>
+</resources>

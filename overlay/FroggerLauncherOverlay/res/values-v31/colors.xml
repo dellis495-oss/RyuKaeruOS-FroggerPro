@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 31+ overrides so Monet dynamic colors don't wash out Ryū KaeruOS Obsidian dark surfaces -->
+    <color name="folder_text_color_dark">#EAEFF4</color>
+    <color name="folder_hint_text_color_dark">#8C9BAE</color>
+
+    <color name="popup_color_primary_dark">#F0111822</color>
+    <color name="popup_color_secondary_dark">#E60A0F15</color>
+    <color name="popup_color_tertiary_dark">#FF1C2634</color>
+    <color name="popup_text_color_dark">#EAEFF4</color>
+
+    <color name="notification_dot_color_dark">#3DDC84</color>
+</resources>
