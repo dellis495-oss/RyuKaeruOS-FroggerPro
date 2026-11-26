@@ -941,7 +941,7 @@ selinux_guard() {
 USB_AUTOLOAD_FILE="$STATE_DIR/usb_autoload"
 USB_AUTOLOAD_LOG="$STATE_DIR/usb-autoload.log"
 USB_MOD_DIRS="/vendor_dlkm/lib/modules /system_dlkm/lib/modules"
-USB_ADAPTER_MODULES="88XXau rtl8xxxu rtw88_8822bu rtw88_8821cu rtw88_8723du mt7921u mt76x0u mt76x2u mt7601u ath9k_htc carl9170 rt2800usb rtl8187 btusb cp210x ch341 ftdi_sio pl2303 cdc_acm r8152 ax88179_178a cdc_ether cdc_ncm"
+USB_ADAPTER_MODULES="88XXau rtl8xxxu rtw88_8822bu rtw88_8821cu rtw88_8723du mt7921u mt76x0u mt76x2u mt7601u ath9k_htc carl9170 rt2800usb rtl8187 btusb cp210x ch341 ftdi_sio pl2303 cdc_acm r8152 ax88179_178a cdc_ether cdc_ncm gs_usb"
 
 usb_autoload_enabled() {
     want=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null)
