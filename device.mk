@@ -32,7 +32,8 @@ ifeq ($(KAERU_INCLUDE_EUICC),true)
 PRODUCT_PACKAGES += FroggerEuiccGoogle
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
-    $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-frogger-euicc.xml
+    $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-frogger-euicc.xml\
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.chroots.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.chroots.xml
 endif
 
 # Privileged permission allowlists must share the APKs' system_ext partition.

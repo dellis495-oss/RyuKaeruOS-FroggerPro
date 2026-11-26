@@ -1,0 +1,15 @@
+RyuHeart bundles these native libraries (see prebuilt-proot/SOURCE.md for hashes and origin):
+
+  libkaeru_proot.so, libkaeru_loader.so   proot (Termux package), GNU GPL v2 or later
+  libktalloc.so                            Samba talloc, GNU LGPL v3 or later
+  libkshmem.so                             libandroid-shmem, BSD 3-Clause
+  libklzma.so, libkaeru_xz.so              XZ Utils 5.8.4 (0BSD / public domain, with GPL parts in xz)
+  libtermux.so                             Termux terminal-emulator JNI, GPL v3 with Apache-2.0 parts
+
+Source: the upstream projects above, and the termux-packages build recipes
+(https://github.com/termux/termux-packages). The exact build recipes for these
+binaries are recorded in SOURCE.md; to request the corresponding source for any
+library, contact the distributor of this APK.
+
+Licence texts: GPL-2.0, LGPL-3.0, BSD-3-Clause, 0BSD and GPL-3.0 are available at
+https://spdx.org/licenses/ and in the upstream repositories.

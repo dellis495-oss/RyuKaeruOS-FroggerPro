@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!--
+     Ryu KaeruOS: RyuHeart's terminal service must show its foreground notification
+     (otherwise root sessions run without a visible notification). Granted by default,
+     user-revocable (fixed="false").
+-->
+<exceptions>
+    <exception package="org.froggerpro.chroots">
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
+    </exception>
+</exceptions>
