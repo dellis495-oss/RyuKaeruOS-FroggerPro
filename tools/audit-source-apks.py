@@ -8,7 +8,8 @@ root = Path(__file__).resolve().parents[4]
 errors = []
 apks = sorted([
     *(root / "external/prebuiltapks").rglob("*.apk"),
-    *(root / "external/chromium-webview/prebuilt").rglob("*.apk"),
+    # FroggerPro is arm64-only (core_64_bit_only.mk); skip unused arm/x86/x86_64 WebView LFS pointers.
+    *(root / "external/chromium-webview/prebuilt/arm64").rglob("*.apk"),
 ])
 if not apks:
     errors.append("No external/prebuiltapks APK inputs found")

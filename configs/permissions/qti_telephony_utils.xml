@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FroggerPro override of vendor/codeaurora/telephony/qti-utils/qti_telephony_utils.xml.
+     Adds nt-telephony-interface as a dependency: the stock qcrilmsgtunnel references
+     com.nothing.telephony.INothingTelephony and crashes (NoClassDefFoundError) without it. -->
+<permissions>
+    <library name="qti-telephony-utils"
+             file="/system_ext/framework/qti-telephony-utils.jar"
+             dependency="nt-telephony-interface"/>
+</permissions>
