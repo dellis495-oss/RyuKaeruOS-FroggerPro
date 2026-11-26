@@ -376,6 +376,12 @@ PRODUCT_PACKAGES += FroggerTelephonyOverlay
 
 # Captive-portal / connectivity checks off Google (NetworkStack overlay).
 PRODUCT_PACKAGES += FroggerNetworkStackOverlay
+
+# Updater: off until the OTA feed is hosted (FroggerUpdaterOverlay still holds a placeholder URL).
+KAERU_ENABLE_UPDATER ?= false
+ifneq ($(KAERU_ENABLE_UPDATER),true)
+PRODUCT_PACKAGES += kaeru_updater_disabled
+endif
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.dbg.volte_avail_ovr=1 \
     persist.dbg.vt_avail_ovr=1 \
