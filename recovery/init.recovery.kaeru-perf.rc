@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Ryū KaeruOS AERA recovery responsiveness tuning.
+# AERA renders 1260x2800 LVGL UI in software (patches/aera/0002), and recovery has no
+# Android Power HAL or init.kernel.post_boot-kera.sh, leaving CPU clusters on unboosted
+# low frequencies. Boost CPU policies to performance and raise recovery UI priority.
+
+service kaeru_recovery_perf /system/bin/sh /system/bin/kaeru-recovery-perf.sh
+    user root
+    group root
+    seclabel u:r:recovery:s0
+    disabled
+    oneshot
+
+on boot
+    start kaeru_recovery_perf
+
+on property:twrp.modules.loaded=true
+    start kaeru_recovery_perf

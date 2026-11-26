@@ -5,7 +5,7 @@ on early-init
     write /proc/sys/kernel/firmware_config/force_sysfs_fallback 1
     setprop ro.hardware.egl adreno
     setprop ro.hardware.vulkan adreno
-    setprop sys.usb.configfs 1
+    setprop sys.usb.configfs 2
     setprop sys.usb.controller ${ro.boot.usbcontroller}
     setprop vendor.usb.controller ${ro.boot.usbcontroller}
     symlink /vendor/firmware_mnt /firmware
@@ -47,7 +47,6 @@ on post-fs
     exec_start vendor.froggerpro-modprobe
     # Keep the secure services alive across module loading. Restarting here
     # leaves KeyMint without QSEE during late-fs wrapped-key generation.
-    setprop sys.usb.config adb
 
 on late-fs
     mount_all /vendor/etc/fstab.qcom --late
