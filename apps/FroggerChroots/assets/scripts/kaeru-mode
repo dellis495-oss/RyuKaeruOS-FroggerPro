@@ -64,11 +64,23 @@ valid_iface() {
 }
 
 # Apply baseline kernel security sysctls (safe for Android + Qualcomm HALs).
+# Any key that is missing or cannot be set is recorded in $STATE_DIR/sysctl-failed and shown by
+# `kaeru-mode status`, so a hardening knob never silently does nothing.
+# Not here: kernel.yama.ptrace_scope (YAMA is not built: it reorders CONFIG_LSM ahead of SELinux on
+# GKI 6.6, see FroggerPro.config notes).
+#   dev.tty.legacy_tiocsti=0       no TIOCSTI keystroke injection from a chroot shell into the parent tty
+#   vm.unprivileged_userfaultfd=0  ART's userfaultfd GC uses UFFD_USER_MODE_ONLY, which stays allowed
+#   kernel.kexec_load_disabled=1   one-way; Android never kexecs
+#   kernel.unprivileged_bpf_disabled=1  one-way (stronger than 2)
 apply_baseline_sysctls() {
+    failed=""
     for kv in \
         "kernel.kptr_restrict=2" \
         "kernel.dmesg_restrict=1" \
         "kernel.unprivileged_bpf_disabled=1" \
+        "kernel.kexec_load_disabled=1" \
+        "dev.tty.legacy_tiocsti=0" \
+        "vm.unprivileged_userfaultfd=0" \
         "net.ipv4.conf.all.rp_filter=1" \
         "net.ipv4.conf.default.rp_filter=1" \
         "net.ipv4.conf.all.accept_redirects=0" \
@@ -76,14 +88,22 @@ apply_baseline_sysctls() {
         "net.ipv4.conf.all.send_redirects=0" \
         "net.ipv4.icmp_echo_ignore_broadcasts=1" \
         "net.ipv6.conf.all.accept_redirects=0" \
-        "net.ipv6.conf.default.accept_redirects=0" \
-        "kernel.yama.ptrace_scope=1"
+        "net.ipv6.conf.default.accept_redirects=0"
     do
         k=${kv%%=*}
         v=${kv#*=}
         p="/proc/sys/$(echo "$k" | tr '.' '/')"
-        [ -w "$p" ] && echo "$v" > "$p" 2>/dev/null || true
+        if [ ! -e "$p" ]; then
+            failed="$failed $k(absent)"
+            continue
+        fi
+        # One-way knobs refuse a rewrite once set; already at the wanted value is success.
+        [ "$(cat "$p" 2>/dev/null)" = "$v" ] && continue
+        echo "$v" > "$p" 2>/dev/null
+        [ "$(cat "$p" 2>/dev/null)" = "$v" ] || failed="$failed $k"
     done
+    mkdir -p "$STATE_DIR" 2>/dev/null
+    echo "${failed# }" > "$STATE_DIR/sysctl-failed" 2>/dev/null || true
 }
 
 # Remove all kaeru-mode managed iptables/ip6tables jump rules and chains.
@@ -906,6 +926,8 @@ print_status() {
     echo "vpn=$(settings get secure always_on_vpn_app 2>/dev/null)"
     echo "kptr=$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null)"
     echo "dmesg_restrict=$(cat /proc/sys/kernel/dmesg_restrict 2>/dev/null)"
+    echo "tiocsti=$(cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null)"
+    echo "sysctl_failed=$(cat "$STATE_DIR/sysctl-failed" 2>/dev/null)"
     echo "ifaces=$(echo "$ifaces" | sed 's/^ //')"
     usb_status
 }
