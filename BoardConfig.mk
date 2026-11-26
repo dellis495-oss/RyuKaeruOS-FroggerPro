@@ -32,11 +32,8 @@ BOARD_BOOT_HEADER_VERSION := 4
 BOARD_INIT_BOOT_HEADER_VERSION := 4
 BOARD_KERNEL_PAGESIZE := 4096
 
-# Keep the matched stock DTB/DTBO pair during source-kernel bring-up.
+# Kernel built from source (Linux 6.6.143 + techpack modules + merged kera DTB/DTBO).
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
-BOARD_PREBUILT_DTBIMAGE_DIR := $(DEVICE_PATH)/prebuilts/dtb
-
-# Kernel built from source
 BOARD_KERNEL_CMDLINE := androidboot.hardware=qcom androidboot.load_modules_parallel=true androidboot.usbcontroller=a600000.dwc3 androidboot.serialconsole=0 firmware_class.path=/vendor/firmware,/vendor/firmware_mnt/image,/firmware/image log_buf_len=1M nosoftlockup sysctl.kernel.firmware_config.force_sysfs_fallback=1
 FROGGER_INIT_DIAGNOSTICS ?= false
 ifeq ($(FROGGER_INIT_DIAGNOSTICS),true)
@@ -47,15 +44,16 @@ BOARD_KERNEL_IMAGE_NAME := Image
 BOARD_USES_GENERIC_KERNEL_IMAGE := true
 TARGET_KERNEL_VERSION := 6.6
 TARGET_KERNEL_CLANG_VERSION := r563880c
-# Build the source kernel with NetHunter configuration.
-FROGGER_KERNEL_PROFILE ?= source
-ifeq ($(FROGGER_KERNEL_PROFILE),working)
-include $(DEVICE_PATH)/working-kernel.mk
-else ifeq ($(FROGGER_KERNEL_PROFILE),source)
 TARGET_KERNEL_SOURCE := device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750
 TARGET_KERNEL_CONFIG := gki_defconfig vendor/sun_perf.config vendor/FroggerPro.config
+# Private Nura kernel (DEVTMPFS, FHANDLE, release suffix -nura). Opt-in only:
+# NURA_KERNEL=true is set by nura/build-nura-kernel.sh, which also uses a
+# separate OUT_DIR. Unset (every LineageOS build) = no change.
+ifeq ($(NURA_KERNEL),true)
+TARGET_KERNEL_CONFIG += vendor/nura.config
+endif
 TARGET_KERNEL_EXT_MODULE_ROOT := device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750/vendor
-TARGET_KERNEL_EXT_MODULES := qcom/opensource/mmrm-driver qcom/opensource/mm-drivers/hw_fence qcom/opensource/mm-drivers/msm_ext_display qcom/opensource/mm-drivers/sync_fence qcom/opensource/securemsm-kernel qcom/opensource/audio-kernel qcom/opensource/synx-kernel qcom/opensource/display-drivers qcom/opensource/graphics-kernel qcom/opensource/touch-drivers qcom/opensource/dsp-kernel qcom/opensource/video-driver qcom/opensource/camera-kernel qcom/opensource/data-kernel/drivers/smem-mailbox qcom/opensource/wlan/platform qcom/opensource/bt-kernel qcom/opensource/datarmnet-ext/mem qcom/opensource/dataipa/drivers/platform/msm qcom/opensource/datarmnet/core qcom/opensource/datarmnet-ext/sch qcom/opensource/datarmnet-ext/aps qcom/opensource/datarmnet-ext/offload qcom/opensource/datarmnet-ext/perf_tether qcom/opensource/datarmnet-ext/shs qcom/opensource/datarmnet-ext/perf qcom/opensource/datarmnet-ext/wlan qcom/opensource/wlan/qcacld-3.0
+TARGET_KERNEL_EXT_MODULES := qcom/opensource/mmrm-driver qcom/opensource/mm-drivers/hw_fence qcom/opensource/mm-drivers/msm_ext_display qcom/opensource/mm-drivers/sync_fence qcom/opensource/securemsm-kernel qcom/opensource/audio-kernel qcom/opensource/synx-kernel qcom/opensource/display-drivers qcom/opensource/graphics-kernel qcom/opensource/touch-drivers qcom/opensource/dsp-kernel qcom/opensource/video-driver qcom/opensource/camera-kernel qcom/opensource/data-kernel/drivers/smem-mailbox qcom/opensource/wlan/platform qcom/opensource/bt-kernel qcom/opensource/datarmnet-ext/mem qcom/opensource/dataipa/drivers/platform/msm qcom/opensource/datarmnet/core qcom/opensource/datarmnet-ext/sch qcom/opensource/datarmnet-ext/aps qcom/opensource/datarmnet-ext/offload qcom/opensource/datarmnet-ext/perf_tether qcom/opensource/datarmnet-ext/shs qcom/opensource/datarmnet-ext/perf qcom/opensource/datarmnet-ext/wlan qcom/opensource/wlan/qcacld-3.0 qcom/opensource/stm-nfc-ese qcom/opensource/spu-kernel qcom/opensource/eva-kernel
 
 # Match the OEM project define used by build.config.nothing.FroggerPro.
 TARGET_KERNEL_ADDITIONAL_FLAGS += NT_PROJECT=FroggerPro
@@ -64,17 +62,17 @@ TARGET_KERNEL_ADDITIONAL_FLAGS += NT_PROJECT=FroggerPro
 # flow does not configure (QC's own build sets them via BT_SELECT / bazel config_opt).
 # Passed on the ext-module make command line via KERNEL_MAKE_FLAGS (see kernel.mk).
 # Covers the device modules the boot/vendor load lists require but weren't being built:
-#   btpower (MSM_BT_POWER), btfmcodec (BTFM_CODEC), radio-i2c-rtc6226-qca (I2C_RTC6226_QCA),
+#   btpower (MSM_BT_POWER), btfmcodec (BTFM_CODEC), btfm_slim_codec (SLIM_BTFM_CODEC;
+#   the sun-asoc-snd machine defers forever without it -> no sound card -> audio HAL
+#   never registers -> system_server watchdog at boot), radio-i2c-rtc6226-qca (I2C_RTC6226_QCA),
 #   focaltech_fts (MSM_TOUCH obj + TOUCH_FOCALTECH sources).
-# IPA (CONFIG_GSI/CONFIG_IPA3 + DATAIPADRVTOP) is intentionally NOT enabled here: with the
-# include path fixed (DATAIPADRVTOP) its source still fails to compile on kernel 6.6
-# (ipa_wdi3.h:1107 syntax error) — a separate port effort. Its 3 aux modules
-# (gsim/ipam/ipanetm) are non-critical and are skipped via BOARD_KERNEL_MODULES_LOAD_ALLOW_MISSING.
+# IPA (CONFIG_GSI/CONFIG_IPA3) is configured directly by dataipa/drivers/platform/msm/Kbuild
+# via dataipa_GKI.conf; do not override CONFIG_IPA3/CONFIG_GSI on the make line.
 BOARD_KERNEL_EXTRA_MAKE_FLAGS += \
-    CONFIG_IPA3=n \
-    CONFIG_GSI=n \
     CONFIG_MSM_BT_POWER=m \
     CONFIG_BTFM_CODEC=m \
+    CONFIG_BTFM_SWR=m \
+    CONFIG_SLIM_BTFM_CODEC=m \
     CONFIG_I2C_RTC6226_QCA=m \
     CONFIG_MSM_TOUCH=m \
     CONFIG_TOUCH_FOCALTECH=y \
@@ -143,6 +141,11 @@ BOARD_KERNEL_EXTRA_MAKE_FLAGS += \
     CONFIG_SPF_CORE=m \
     CONFIG_SWRM_VER_2P0=m \
     CONFIG_WCD9XXX_CODEC_CORE_V2=m \
+    CONFIG_MSM_SPCOM=m \
+    CONFIG_MSM_SPSS_UTILS=m \
+    CONFIG_MSM_EVA=m \
+    SPU_ROOT=$(abspath $(TARGET_KERNEL_SOURCE)/vendor/qcom/opensource/spu-kernel) \
+    EVA_ROOT=$(abspath $(TARGET_KERNEL_SOURCE)/vendor/qcom/opensource/eva-kernel) \
     KCFLAGS=-I$(abspath $(TARGET_KERNEL_SOURCE)/vendor/qcom/opensource/mm-drivers/msm_ext_display/include)
 
 BOARD_USES_VENDOR_DLKMIMAGE := true
@@ -150,18 +153,22 @@ BOARD_USES_SYSTEM_DLKMIMAGE := true
 
 include $(DEVICE_PATH)/kernel-modules.mk
 
-else
-$(error Unknown FROGGER_KERNEL_PROFILE $(FROGGER_KERNEL_PROFILE))
-endif
-
 # Physical partition sizes
 BOARD_BOOTIMAGE_PARTITION_SIZE := 100663296
 BOARD_INIT_BOOT_IMAGE_PARTITION_SIZE := 8388608
 BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE := 100663296
 BOARD_PVMFWIMAGE_PARTITION_SIZE := 1048576
-AB_OTA_PARTITIONS += pvmfw
 BOARD_DTBOIMG_PARTITION_SIZE := 52428800
-BOARD_PREBUILT_DTBOIMAGE ?= $(DEVICE_PATH)/prebuilts/dtbo.img
+
+# Build and merge the kera DTB/DTBO with techpack devicetrees from source
+# so the display/audio/camera/wireless bindings match the source kernel.
+BOARD_USES_QCOM_MERGE_DTBS_SCRIPT := true
+BOARD_KERNEL_SEPARATED_DTBO := true
+BOARD_PREBUILT_DTBOIMAGE := $(PRODUCT_OUT)/dtbo-pre.img
+BOARD_CUSTOM_DTBIMG_MK := $(DEVICE_PATH)/dt_image.mk
+TARGET_KERNEL_DTB := dtbs
+TARGET_MERGE_DTBS_WILDCARD := *
+TARGET_MERGE_DTBOS_WILDCARD := *
 BOARD_RECOVERYIMAGE_PARTITION_SIZE := 104857600
 
 # Stock recovery is a separate ramdisk-only image
@@ -174,15 +181,19 @@ AB_OTA_PARTITIONS += \
     boot \
     dtbo \
     init_boot \
+    odm \
+    product \
     recovery \
     system \
+    system_dlkm \
     system_ext \
-    product \
+    vbmeta \
+    vbmeta_system \
+    vbmeta_vendor \
     vendor \
     vendor_boot \
-    odm \
-    system_dlkm \
     vendor_dlkm
+
 
 # Metadata is mounted before the system root switch.
 BOARD_USES_METADATA_PARTITION := true
@@ -211,6 +222,23 @@ TARGET_USERIMAGES_USE_F2FS := true
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery/recovery.fstab
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 TARGET_RECOVERY_DENSITY := xxhdpi
+FROGGER_USE_AERA_RECOVERY ?= true
+ifeq ($(FROGGER_USE_AERA_RECOVERY),true)
+BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/bootimg.mk
+# Ship that AERA recovery.img in target files too, so A/B OTA payloads (sideload/updater)
+# keep AERA instead of the Lineage recovery add_img_to_target_files would rebuild
+# (patches/0013-build-copy-recovery-image-to-target-files.patch).
+BOARD_COPY_RECOVERY_IMAGE_TO_TARGET_FILES := true
+
+# Ryū KaeruOS boot animation (branding/, generated by branding/make-branding.py). Lineage only
+# uses a prebuilt TARGET_BOOTANIMATION when the screen size is set as well. Lineage's rule copies
+# it by path without tracking the file, so make-branding.py publishes a content-named copy
+# (bootanimation-<hash>.zip): a new animation is a new path and always gets rebuilt.
+TARGET_SCREEN_WIDTH := 1260
+TARGET_SCREEN_HEIGHT := 2800
+TARGET_BOOTANIMATION := $(firstword $(wildcard $(DEVICE_PATH)/branding/bootanimation-*.zip) \
+                                    $(DEVICE_PATH)/branding/bootanimation.zip)
+endif
 
 # Stock recovery uses boot image header v4.
 # Use the same header version for the generated boot images.
@@ -405,17 +433,27 @@ SOONG_CONFIG_froggerpro_stock_copy_destinations = $(sort $(foreach stock_copy,\
 # Do not load modules from the stock 6.6.127 kernel into the rebuilt kernel.
 
 # AVB partition split/rollback locations verified from the matched stock dump.
-# Development signing for the generated images.
+# Prefer the private RSA-4096 AVB key when present; fall back to AOSP testkey.
 BOARD_AVB_ENABLE := true
-BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 0
-BOARD_AVB_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
+# Release-hardened builds (KAERU_RELEASE_HARDEN=true, default on user builds) enable
+# full AVB verification (--flags 0) alongside disabling baked host ADB keys.
+ifeq ($(TARGET_BUILD_VARIANT),user)
+KAERU_RELEASE_HARDEN ?= true
+else
+KAERU_RELEASE_HARDEN ?= false
+endif
+ifneq ($(KAERU_RELEASE_HARDEN),true)
+BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 3
+endif
+BOARD_AVB_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
+BOARD_AVB_KEY_PATH := $(if $(wildcard vendor/lineage-priv/keys/avb_rsa4096.pem),vendor/lineage-priv/keys/avb_rsa4096.pem,external/avb/test/data/testkey_rsa4096.pem)
 BOARD_AVB_ALGORITHM := SHA256_RSA4096
 BOARD_AVB_BOOT_KEY_PATH := $(BOARD_AVB_KEY_PATH)
 BOARD_AVB_BOOT_ALGORITHM := $(BOARD_AVB_ALGORITHM)
 BOARD_AVB_BOOT_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_BOOT_ROLLBACK_INDEX_LOCATION := 3
-BOOT_OS_VERSION := 16
-INIT_BOOT_OS_VERSION := 16
+BOOT_OS_VERSION := 17
+INIT_BOOT_OS_VERSION := 17
 BOOT_SECURITY_PATCH := $(PLATFORM_SECURITY_PATCH)
 BOARD_AVB_RECOVERY_KEY_PATH := $(BOARD_AVB_KEY_PATH)
 BOARD_AVB_RECOVERY_ALGORITHM := $(BOARD_AVB_ALGORITHM)
@@ -431,7 +469,6 @@ BOARD_AVB_VBMETA_VENDOR_KEY_PATH := $(BOARD_AVB_KEY_PATH)
 BOARD_AVB_VBMETA_VENDOR_ALGORITHM := $(BOARD_AVB_ALGORITHM)
 BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX_LOCATION := 4
-AB_OTA_PARTITIONS += vbmeta vbmeta_system vbmeta_vendor
 
 # Enable shared Qualcomm display include paths and kernel UAPI dependencies.
 $(call soong_config_set,qtidisplay,default,true)

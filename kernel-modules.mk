@@ -271,7 +271,8 @@ BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := \
     phy-msm-m31-eusb2.ko \
     phy-msm-ssusb-qmp.ko \
     dwc3-msm.ko \
-    qti_battery_charger.ko
+    qti_battery_charger.ko \
+    ipclite.ko
 
 BOARD_RECOVERY_KERNEL_MODULES_LOAD := $(BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD)
 
@@ -392,8 +393,6 @@ BOARD_VENDOR_KERNEL_MODULES_LOAD := \
     nothing_writeback_kmsg.ko \
     nothing_virtual_ntc.ko \
     nothing_error_report.ko \
-    zsmalloc.ko \
-    zram.ko \
     nvmem_qfprom.ko \
     qfprom-sys.ko \
     nothing_restart_handler.ko
@@ -403,10 +402,17 @@ BOARD_VENDOR_KERNEL_MODULES_LOAD += msm-mmrm.ko msm_hw_fence.ko msm_ext_display.
 include $(DEVICE_PATH)/configs/kernel/source-audio-modules.mk
 
 # Source-built display, camera, DSP, touch and synchronization drivers.
-BOARD_VENDOR_KERNEL_MODULES_LOAD += focaltech_fts.ko msm_drm.ko frpc-adsprpc.ko msm_kgsl.ko synx-driver.ko ipclite.ko ipclite_test.ko msm_video.ko camera.ko
+# qti-fixed-regulator must precede msm_drm: the panel finds dvdd_en by name (no
+# dvdd_en-supply phandle, same as stock), so if dvdd_en isn't registered yet the
+# panel gets a dummy supply and regulator_late_cleanup cuts panel power.
+BOARD_VENDOR_KERNEL_MODULES_LOAD += qti-fixed-regulator.ko focaltech_fts.ko msm_drm.ko frpc-adsprpc.ko msm_kgsl.ko synx-driver.ko ipclite.ko ipclite_test.ko msm_video.ko camera.ko aw37004-regulator.ko sgm38120-regulator.ko wl28681-regulator.ko goodix_fp.ko haptic.ko stm_nfc_i2c.ko stm_st54se_gpio.ko spcom.ko spss_utils.ko msm-eva.ko
+
+# Populate system_dlkm with the GKI modules matching the reference image layout.
+SYSTEM_KERNEL_MODULES := $(shell cat $(DEVICE_PATH)/configs/kernel/system-modules.load)
+BOARD_SYSTEM_KERNEL_MODULES_LOAD := $(SYSTEM_KERNEL_MODULES)
 
 # Source-built wireless platform, mailbox and Bluetooth dependencies.
-BOARD_VENDOR_KERNEL_MODULES_LOAD += smem-mailbox.ko cnss_nl.ko cnss_prealloc.ko cnss_utils.ko icnss2.ko wlan_firmware_service.ko btfm_slim_codec.ko btfmcodec.ko btpower.ko radio-i2c-rtc6226-qca.ko
+BOARD_VENDOR_KERNEL_MODULES_LOAD += smem-mailbox.ko cnss_nl.ko cnss_prealloc.ko cnss_utils.ko icnss2.ko wlan_firmware_service.ko btfm_slim_codec.ko btfmcodec.ko bt_fm_swr.ko btpower.ko radio-i2c-rtc6226-qca.ko
 
 # Source-built IPA and RMNET, ordered after the memory provider.
 BOARD_VENDOR_KERNEL_MODULES_LOAD += rmnet_mem.ko gsim.ko ipam.ko ipanetm.ko rmnet_core.ko rmnet_ctl.ko rmnet_sch.ko rmnet_aps.ko rmnet_offload.ko rmnet_perf_tether.ko rmnet_shs.ko rmnet_perf.ko rmnet_wlan.ko
@@ -417,3 +423,10 @@ include $(DEVICE_PATH)/configs/kernel/source-early-modules.mk
 
 # Load the source-built Glyph Matrix controller for the vendor lights service.
 BOARD_VENDOR_KERNEL_MODULES_LOAD += leds-aw20144.ko
+
+# Include the remaining stock vendor_dlkm platform modules (I2C/SPI/UART/PMIC/
+# remoteproc/QRTR/PCIe/AMOLED/cfg80211/mac80211/etc.) so vendor_modprobe.sh loads
+# them after /vendor and /vendor/firmware_mnt are mounted, rather than in
+# first-stage vendor_boot ramdisk.
+WORKING_VENDOR_MODULES_LOAD := $(filter-out awinic_haptic.ko,$(shell cat $(DEVICE_PATH)/configs/kernel/vendor-modules.load))
+BOARD_VENDOR_KERNEL_MODULES_LOAD += $(filter-out $(BOARD_VENDOR_KERNEL_MODULES_LOAD),$(WORKING_VENDOR_MODULES_LOAD))
