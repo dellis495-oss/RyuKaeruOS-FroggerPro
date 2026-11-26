@@ -376,6 +376,11 @@ PRODUCT_PACKAGES += FroggerTelephonyOverlay
 
 # Captive-portal / connectivity checks off Google (NetworkStack overlay).
 PRODUCT_PACKAGES += FroggerNetworkStackOverlay
+
+# KeyMint 3.0 feature (android.hardware.hardware_keystore version 300), as stock declares it.
+# AOSP's module, not a copied blob: a PRODUCT_COPY_FILES copy collides with the
+# android.hardware.hardware_keystore.xml module's install path (that one says 500).
+PRODUCT_PACKAGES += android.hardware.hardware_keystore_V3.xml
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.dbg.volte_avail_ovr=1 \
     persist.dbg.vt_avail_ovr=1 \
