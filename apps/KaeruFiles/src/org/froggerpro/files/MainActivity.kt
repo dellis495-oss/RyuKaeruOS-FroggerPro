@@ -484,7 +484,7 @@ private fun KaeruFilesApp(
                         onClick = { selected = null; shredTarget = file },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) { Text("Cryptographic Shred") }
+                    ) { Text("Secure Delete") }
                 }
             },
             confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } },
@@ -504,12 +504,12 @@ private fun KaeruFilesApp(
                         onValueChange = { pass = it },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        label = { Text("Passphrase (min 6 chars)") },
+                        label = { Text("Passphrase (min 8 chars)") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(shredOrig, { shredOrig = it })
-                        Text("Shred plaintext original after encrypting", style = MaterialTheme.typography.bodySmall)
+                        Text("Securely delete the plaintext original after encrypting (best effort)", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -563,8 +563,8 @@ private fun KaeruFilesApp(
     shredTarget?.let { file ->
         AlertDialog(
             onDismissRequest = { shredTarget = null },
-            title = { Text("Cryptographically shred ${file.name}?") },
-            text = { Text("Overwrites file contents with random data + zeros, syncs, and permanently deletes it. (For strongest flash anti-forensics, store sensitive files inside a LUKS2 vault.)") },
+            title = { Text("Securely delete ${file.name}?") },
+            text = { Text("Overwrites the file with random data and zeros, syncs, and deletes it. Best effort: on flash storage the old blocks can survive until the file system reuses them; Android's file-based encryption is what protects them. For files that must never be recoverable, keep them only inside a LUKS2 vault (or encrypt them here before they are ever written in plaintext).") },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

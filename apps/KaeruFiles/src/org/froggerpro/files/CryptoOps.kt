@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.DataInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -25,14 +26,21 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 object CryptoOps {
-    private val MAGIC = "KAERUENC1".toByteArray(Charsets.US_ASCII) // 9 bytes
+    // v1: MAGIC1 | salt | iv | ciphertext+tag, PBKDF2 120k (decrypt only).
+    // v2: MAGIC2 | iterations (u32 BE) | salt | iv | ciphertext+tag; the whole header is GCM AAD.
+    private val MAGIC1 = "KAERUENC1".toByteArray(Charsets.US_ASCII) // 9 bytes
+    private val MAGIC2 = "KAERUENC2".toByteArray(Charsets.US_ASCII) // 9 bytes
     private const val SALT_LEN = 16
     private const val IV_LEN = 12
     private const val TAG_BITS = 128
-    private const val PBKDF2_ITERS = 120_000
+    private const val V1_ITERS = 120_000
+    /** OWASP 2023 guidance for PBKDF2-HMAC-SHA256 (same as selinux-switch). */
+    private const val PBKDF2_ITERS = 600_000
+    private const val MAX_ITERS = 10_000_000
+    private const val MIN_PASSPHRASE = 8
 
-    private fun deriveKey(password: CharArray, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(password, salt, PBKDF2_ITERS, 256)
+    private fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val spec = PBEKeySpec(password, salt, iterations, 256)
         return try {
             val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
             SecretKeySpec(bytes, "AES")
@@ -41,26 +49,30 @@ object CryptoOps {
         }
     }
 
-    /** Encrypt [src] into [src].kaeru using AES-256-GCM + PBKDF2-HMAC-SHA256. */
+    /** Encrypt [src] into [src].kaeru (KAERUENC2: AES-256-GCM, PBKDF2-HMAC-SHA256 600k, header as AAD). */
     suspend fun encryptFile(src: File, passphrase: String, shredOriginal: Boolean): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
                 require(src.isFile) { "Not a regular file: ${src.name}" }
-                require(passphrase.length >= 6) { "Use a passphrase of at least 6 characters" }
+                require(passphrase.length >= MIN_PASSPHRASE) { "Use a passphrase of at least $MIN_PASSPHRASE characters" }
+                val dst = File(src.parentFile, src.name + ".kaeru")
+                require(!dst.exists()) { "${dst.name} already exists; rename or remove it first" }
                 val rng = SecureRandom()
                 val salt = ByteArray(SALT_LEN).also { rng.nextBytes(it) }
                 val iv = ByteArray(IV_LEN).also { rng.nextBytes(it) }
-                val key = deriveKey(passphrase.toCharArray(), salt)
+                val key = deriveKey(passphrase.toCharArray(), salt, PBKDF2_ITERS)
+                val header = MAGIC2 + byteArrayOf(
+                    (PBKDF2_ITERS ushr 24).toByte(), (PBKDF2_ITERS ushr 16).toByte(),
+                    (PBKDF2_ITERS ushr 8).toByte(), PBKDF2_ITERS.toByte(),
+                ) + salt + iv
 
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+                cipher.updateAAD(header)
 
-                val dst = File(src.parentFile, src.name + ".kaeru")
                 FileInputStream(src).use { input ->
                     FileOutputStream(dst).use { out ->
-                        out.write(MAGIC)
-                        out.write(salt)
-                        out.write(iv)
+                        out.write(header)
                         val buf = ByteArray(64 * 1024)
                         while (true) {
                             val n = input.read(buf)
@@ -83,17 +95,39 @@ object CryptoOps {
                 require(src.isFile) { "Not a regular file: ${src.name}" }
                 val baseName = if (src.name.endsWith(".kaeru")) src.name.removeSuffix(".kaeru") else "${src.name}.dec"
                 val dst = File(src.parentFile, baseName)
-                FileInputStream(src).use { input ->
-                    val magic = ByteArray(MAGIC.size)
-                    require(input.read(magic) == MAGIC.size && magic.contentEquals(MAGIC)) {
-                        "Not a valid KAERUENC1 encrypted file"
-                    }
+                FileInputStream(src).use { raw ->
+                    val input = DataInputStream(raw)
+                    val magic = ByteArray(MAGIC1.size)
                     val salt = ByteArray(SALT_LEN)
                     val iv = ByteArray(IV_LEN)
-                    require(input.read(salt) == SALT_LEN && input.read(iv) == IV_LEN) { "Truncated header" }
-                    val key = deriveKey(passphrase.toCharArray(), salt)
+                    val iterations: Int
+                    val aad: ByteArray?
+                    try {
+                        input.readFully(magic)
+                        when {
+                            magic.contentEquals(MAGIC2) -> {
+                                iterations = input.readInt()
+                                require(iterations in 1..MAX_ITERS) { "Invalid KAERUENC2 header" }
+                                input.readFully(salt); input.readFully(iv)
+                                aad = MAGIC2 + byteArrayOf(
+                                    (iterations ushr 24).toByte(), (iterations ushr 16).toByte(),
+                                    (iterations ushr 8).toByte(), iterations.toByte(),
+                                ) + salt + iv
+                            }
+                            magic.contentEquals(MAGIC1) -> {
+                                iterations = V1_ITERS
+                                input.readFully(salt); input.readFully(iv)
+                                aad = null
+                            }
+                            else -> throw IllegalArgumentException("Not a KaeruFiles encrypted file")
+                        }
+                    } catch (e: java.io.EOFException) {
+                        throw IllegalArgumentException("Truncated header")
+                    }
+                    val key = deriveKey(passphrase.toCharArray(), salt, iterations)
                     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                     cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+                    aad?.let { cipher.updateAAD(it) }
 
                     val tmp = File(src.parentFile, ".${dst.name}.tmp")
                     try {
