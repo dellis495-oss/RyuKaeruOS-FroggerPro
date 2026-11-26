@@ -1,4 +1,4 @@
-# Unpinned blobs from qssi_64-user 17 CQ2A.260522.002-CP2A.260605.016 2609021559 release-keys
+# Unpinned blobs from qssi_64-user 17 CQ2A.260522.002-CP2A.260605.016 2610211625 release-keys (FroggerPro_C5.0-261021-1625)
 # ACDB
 vendor/etc/acdbdata/ffv_models/ffv__5.0.2_0.1__eai_4.8_enpu_v5.pmd
 vendor/etc/acdbdata/ffv_models/ffv__7.1.1_0.1__eai_4.8_enpu_v5.pmd
@@ -1279,6 +1279,7 @@ vendor/lib64/nfc_nci.st21nfc.st.so
 #system/etc/libnfc-nci.conf
 vendor/etc/libnfc-hal-st-felica.conf
 vendor/etc/libnfc-hal-st.conf
+vendor/etc/libnfc-nci.conf
 vendor/etc/libnfc-hal-st21.conf
 vendor/etc/libnfc-nci-felica.conf
 # PASR
@@ -1561,6 +1562,8 @@ system_ext/lib64/com.qualcomm.qti.uceservice@2.2.so
 system_ext/lib64/com.qualcomm.qti.uceservice@2.3.so
 system_ext/lib64/lib-imsvideocodec.so
 system_ext/lib64/lib-imsvt.so
+system_ext/lib64/libSurfaceUtil_jni.so
+system_ext/lib64/libimsmedia_jni.so
 system_ext/lib64/lib-imsvtextutils.so
 system_ext/lib64/lib-imsvtutils.so
 system_ext/lib64/vendor.qti.ImsRtpService-V2-ndk.so
@@ -2031,7 +2034,6 @@ vendor/bin/C2PAInternetService
 vendor/bin/C2PANativeTestClient
 vendor/bin/C2PATestClientAIDL
 vendor/bin/GPTEE_Sample_client
-vendor/bin/KmInstallKeybox
 #vendor/bin/PalTest
 vendor/bin/PktRspTest
 vendor/bin/StoreKeybox
@@ -2474,8 +2476,6 @@ vendor/etc/richtapresources/common_notification1.he
 vendor/etc/richtapresources/common_notification2.he
 vendor/etc/richtapresources/common_ringtone1.he
 vendor/etc/richtapresources/common_ringtone2.he
-vendor/etc/sar/sarconfig.json
-vendor/etc/sar/sarconfig_v2.json
 #vendor/etc/seccomp_policy/c2audio.vendor.base-arm.policy
 #vendor/etc/seccomp_policy/c2audio.vendor.base-arm64.policy
 #vendor/etc/seccomp_policy/c2audio.vendor.ext-arm.policy
@@ -2974,8 +2974,8 @@ vendor/lib64/libeai_fixed.so
 vendor/lib64/libeai_float.so
 vendor/lib64/libembmsservice.so
 vendor/lib64/libengineplugin.so
-vendor/lib64/libesesbprovision.so
 vendor/lib64/libeva_util.so
+vendor/lib64/libextensionpluginmodule.so
 vendor/lib64/libeye_tracking_dsp_sample_stub.so
 vendor/lib64/libfastcrc.so
 vendor/lib64/libfeutils.so
@@ -3192,7 +3192,6 @@ vendor/lib64/libreffeature.so
 vendor/lib64/libril-qc-ltedirectdisc.so
 vendor/lib64/libril-qc-radioconfig.so
 vendor/lib64/librpmb.so
-vendor/lib64/libsbprovision.so
 vendor/lib64/libscenesegmentation.arcsoft.so
 vendor/lib64/libsdm-brightnessaware-parser.so
 vendor/lib64/libsdm-colormgr-algo.so
@@ -3299,7 +3298,7 @@ vendor/lib64/vendor.libdpmfdmgr.so
 vendor/lib64/vendor.libdpmframework.so
 vendor/lib64/vendor.libdpmtcm.so
 vendor/lib64/vendor.libmwqemiptablemgr.so
-vendor/lib64/vendor.noth.hardware.camera-V1-ndk.so
+vendor/lib64/vendor.noth.hardware.camera-V2-ndk.so
 vendor/lib64/vendor.noth.hardware.camera-service-impl.so
 vendor/lib64/vendor.noth.hardware.charge-V1-ndk.so
 vendor/lib64/vendor.noth.hardware.sensor.sensor_extension-V1-ndk_platform.so
@@ -3417,6 +3416,7 @@ vendor/etc/init/vendor.qti.audio-adsprpc-service.rc:vendor/etc/init/vendor.qti.a
 
 # Qualcomm OEM hook shared Java library and its transitive utility bindings
 system_ext/framework/qcrilhook.jar
+system/framework/nt-telephony-interface.jar:system_ext/framework/nt-telephony-interface.jar
 system_ext/etc/permissions/qcrilhook.xml
 
 # Matched OEM audio core, consumed by source-namespace preferred prebuilts.

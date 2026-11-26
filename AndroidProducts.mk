@@ -15,9 +15,8 @@
 #
 
 PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/full_FroggerPro.mk \
     $(LOCAL_DIR)/lineage_FroggerPro.mk
 
 COMMON_LUNCH_CHOICES := \
-    full_FroggerPro-trunk_staging-userdebug \
-    lineage_FroggerPro-trunk_staging-userdebug
+    lineage_FroggerPro-cp2a-user \
+    lineage_FroggerPro-cp2a-userdebug

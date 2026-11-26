@@ -26,18 +26,20 @@ PRODUCT_HIDL_ENABLED := true
 # Match the real stock hardware feature declarations; these gate framework services.
 # KeyMint already owns hardware_keystore.xml through its Soong module.
 PRODUCT_COPY_FILES += $(filter-out %/android.hardware.hardware_keystore.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.hardware_keystore.xml,$(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/hardware-features,$(TARGET_COPY_OUT_VENDOR)/etc/permissions))
-# Disabled: prebuilts/EuiccGoogle.apk is missing from the tree.
-# PRODUCT_PACKAGES += FroggerEuiccGoogle
+# Google eSIM LPA (default on for eSIM support; set KAERU_INCLUDE_EUICC=false for zero-Google builds).
+KAERU_INCLUDE_EUICC ?= true
+ifeq ($(KAERU_INCLUDE_EUICC),true)
+PRODUCT_PACKAGES += FroggerEuiccGoogle
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
     $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-frogger-euicc.xml
+endif
 
 # Privileged permission allowlists must share the APKs' system_ext partition.
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-telephony.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-frogger-telephony.xml
 $(call inherit-product, device/nothing/FroggerPro/glyph.mk)
-# Disabled: device/nothing/FroggerPro/prebuilts/crdroid/ is missing from the tree.
-# $(call inherit-product, device/nothing/FroggerPro/crdroid-settings.mk)
+$(call inherit-product, device/nothing/FroggerPro/crdroid-settings.mk)
 
 # Run the stock SoC detection before vendor HALs consume the QCV properties.
 PRODUCT_COPY_FILES += \
@@ -51,21 +53,94 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.frogger-diagnostics.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.frogger-diagnostics.rc
 endif
 
-# Temporary diagnostic authentication uses the branch-provided adb_keys module.
-ifeq ($(FROGGER_INIT_DIAGNOSTICS),true)
-PRODUCT_ADB_KEYS := $(LOCAL_PATH)/prebuilts/adb_keys.pub
+# Set KAERU_RELEASE_HARDEN=true for shareable/production Security OS builds
+# (automatically defaults to true on `user` builds): enables full AVB (--flags 0),
+# disables baked host ADB keys, omits adb-shell-readable pstore dump, and marks
+# the build as release-hardened.
+ifeq ($(TARGET_BUILD_VARIANT),user)
+KAERU_RELEASE_HARDEN ?= true
+else
+KAERU_RELEASE_HARDEN ?= false
+endif
+ifeq ($(KAERU_RELEASE_HARDEN),true)
+FROGGER_BAKE_ADB_KEYS := false
+PRODUCT_SYSTEM_PROPERTIES += ro.kaeru.release_hardened=1
 endif
 
-# Preserve the verified on-device navigation and SystemUI padding overlays.
+# Non-hardened builds keep the last 3 boots' pstore logs in /data/misc/frogger_lastkmsg
+# (readable from adb shell without root). Must be system_ext, not vendor: see the rc.
+ifneq ($(KAERU_RELEASE_HARDEN),true)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/init/init.frogger-lastkmsg.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.frogger-lastkmsg.rc
+endif
+
+# Diagnostic adb authentication: covered by the unconditional PRODUCT_COPY_FILES
+# of adb_keys below. Don't also set PRODUCT_ADB_KEYS: the adb_keys Soong module
+# installs the same path and kati fails with "overriding commands".
+
+# Source bring-up: bake the host adb public key straight into the product
+# partition (the /adb_keys symlink points here). PRODUCT_ADB_KEYS is both gated
+# on FROGGER_INIT_DIAGNOSTICS and purged by the cp2a release config, which leaves
+# the device unauthorized with no way to tap "Allow" while touch/display are down.
+# Set FROGGER_BAKE_ADB_KEYS=false when building images intended to be shared.
+FROGGER_BAKE_ADB_KEYS ?= true
+ifeq ($(FROGGER_BAKE_ADB_KEYS),true)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilts/adb_keys.pub:$(TARGET_COPY_OUT_PRODUCT)/etc/security/adb_keys
+endif
+
+# Preserve the verified on-device navigation, SystemUI, Launcher, branding, and telephony overlays.
 PRODUCT_PACKAGES += \
     FroggerFrameworkOverlay \
+    FroggerLauncherOverlay \
     FroggerLineageOverlay \
     FroggerSystemUIOverlay \
-    FroggerSettingsOverlay
+    FroggerSettingsOverlay \
+    FroggerLineagePartsOverlay \
+    FroggerUpdaterOverlay
 
-# Do not install libcamera_metadata to vendor; it is an LLNDK library provided by system
-# and duplicating it in vendor causes linkerconfig to crash at boot with duplicate provider error.
-# PRODUCT_PACKAGES += frogger_camera_metadata_vendor
+# Ryū KaeruOS high-res SetupWizard animated hero & still artwork.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/branding/welcome-hero.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
+    $(LOCAL_PATH)/branding/welcome-hero.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
+    $(LOCAL_PATH)/branding/contributors-sri.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/contributors-sri.jpg
+
+# Password-gated SELinux enforcing/permissive switch (selinux-switch/).
+PRODUCT_PACKAGES += selinux-switch
+
+# System-wide Ryū KaeruOS security posture & isolation controller (security-modes/).
+PRODUCT_PACKAGES += kaeru_mode
+
+# Image-based BlackArch chroot tooling + first-boot setup (chroots/). Pulls in the
+# ba-*.sh tools via `required`; SELinux type in sepolicy/system_ext/private/frogger_chroot.te.
+PRODUCT_PACKAGES += frogger_chroot_firstboot
+
+# Chroots app (apps/FroggerChroots/, GPLv3): tool browser with tldr examples, chroot control,
+# package management and an embedded Termux terminal for the BlackArch and Kali chroots.
+PRODUCT_PACKAGES += FroggerChroots
+
+# Hardened File & Vault Manager (apps/KaeruFiles/, GPLv3): zero INTERNET permission,
+# AES-256-GCM file encryption, cryptographic file shredder, EXIF/GPS stripper, LUKS2 vault browser.
+PRODUCT_PACKAGES += KaeruFiles
+
+# Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, and Offline Privacy Audit suite
+# (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruPrivacyAudit/, GPLv3).
+PRODUCT_PACKAGES += \
+    KaeruOSINT \
+    KaeruRecon \
+    KaeruPrivacyAudit
+
+# F-Droid client + Privileged Extension (prebuilts/fdroid/, official F-Droid-signed APKs):
+# app installs and updates from F-Droid without a prompt for each one.
+PRODUCT_PACKAGES += FDroid FDroidPrivilegedExtension
+# Kali NetHunter Store + its privileged extension (prebuilts/nethunter-store/, OffSec-signed).
+PRODUCT_PACKAGES += NetHunterStore NetHunterStorePrivilegedExtension
+# Termux:X11 fork (prebuilts/termux-x11): display for Chroots' graphical tools.
+PRODUCT_PACKAGES += FroggerTermuxX11
+
+# Optional prebuilt privacy, comms, media & recon apps staged by
+# frogger-build/fetch-privacy-apps.sh into prebuilts/privacy/. No-op until fetched.
+-include device/nothing/FroggerPro/prebuilts/privacy/privacy.mk
 
 # Dynamic partition images are sized from their contents.
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
@@ -76,6 +151,15 @@ $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=480 \
     debug.renderengine.backend=skiavkthreaded
+
+# Codec2: both stores (vendor-qti-media-c2-hal "default", swcodec "software") are AIDL-only.
+# Android 17's IsCodec2AidlHalSelected() reads media.c2.hal.selection and defaults to "hidl",
+# which left MediaCodecList with no encoders at all (scrcpy, screen/camera recording).
+PRODUCT_VENDOR_PROPERTIES += media.c2.hal.selection=aidl
+# Screen recording / scrcpy / casting: there is no OMX service, so CCodec must build the encoder's
+# input surface in-process (AIDL GraphicBufferSource). Unset, createInputSurface() gets null and
+# crashes (null deref in libsfplugin_ccodec, seen with scrcpy 2026-11-22).
+PRODUCT_VENDOR_PROPERTIES += debug.stagefright.c2inputsurface=-1
 
 # Inherit the platform's authenticated ADB and USB defaults. Production user
 # builds already emit ro.adb.secure=1; a device override conflicts with it.
@@ -97,6 +181,7 @@ PRODUCT_COPY_FILES += \
     device/nothing/FroggerPro/init/init.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.qcom.rc \
     device/nothing/FroggerPro/init/init.froggerpro.glyph.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.froggerpro.glyph.rc \
     device/nothing/FroggerPro/init/init.vendor.wlan.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.vendor.wlan.rc \
+    device/nothing/FroggerPro/configs/wifi/qca6750/WCNSS_qcom_cfg.ini:$(TARGET_COPY_OUT_VENDOR)/firmware/wlan/qca_cld/qca_cld3_qca6750/WCNSS_qcom_cfg.ini \
     device/nothing/FroggerPro/init/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
     device/nothing/FroggerPro/init/init.qti.keymaster.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.keymaster.sh \
     device/nothing/FroggerPro/init/firmware-mountpoint:$(TARGET_COPY_OUT_VENDOR)/firmware_mnt/.placeholder \
@@ -209,6 +294,7 @@ PRODUCT_PACKAGES += manifest_audiocorehal_default.xml
 # Stock display format, alignment, and panel calibration tables.
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/display,$(TARGET_COPY_OUT_VENDOR)/etc/display)
 PRODUCT_VENDOR_PROPERTIES += vendor.gralloc.enable_snapalloc=1
+include device/nothing/FroggerPro/configs/props/display-stock.mk
 PRODUCT_VENDOR_PROPERTIES += vendor.usb.use_ffs_mtp=1
 
 # Required default audio HAL loaded by audiohalservice.qti.
@@ -218,7 +304,9 @@ PRODUCT_PACKAGES += libaudiocorehal.default
 PRODUCT_PACKAGES += \
     qti-telephony-utils \
     qti-telephony-utils-prd \
-    qti_telephony_utils.xml \
+    qti_telephony_utils_froggerpro.xml \
+    nt-telephony-interface \
+    nt_telephony_interface.xml \
     qti_telephony_utils_prd.xml \
     qti-telephony-hidl-wrapper \
     qti-telephony-hidl-wrapper-prd \
@@ -258,10 +346,37 @@ PRODUCT_PACKAGES += android.hardware.bluetooth.audio_sw
 PRODUCT_COPY_FILES += $(filter-out %/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf,$(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/wifi,$(TARGET_COPY_OUT_VENDOR)/etc/wifi))
 PRODUCT_PACKAGES += frogger_qca6750_config_link frogger_qca6750_mac_link
 
+# External USB Wi-Fi & Bluetooth adapter firmware for ath9k_htc, carl9170,
+# rt2800usb, mt76*, mt7921u, rtw88, rtl8xxxu, btusb, and r8152 USB-Ethernet.
+# Official external/linux-firmware Soong modules cover MT7921, RT2870, RTW8822C,
+# RTL8761BU/8822CU BT, and RTL8152; configs/wifi-firmware/ supplies the rest.
+PRODUCT_PACKAGES += \
+    linux_firmware_mt7921 \
+    linux_firmware_mt7921-bt \
+    linux_firmware_rt2800usb \
+    linux_firmware_rtw88-rtw8822c \
+    linux_firmware_btusb-r8822cu \
+    linux_firmware_btusb-rtl8761bu_config \
+    linux_firmware_r8152
+PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/wifi-firmware,$(TARGET_COPY_OUT_VENDOR)/firmware)
+
+# Match init.froggerpro.usb.rc's rndis.rndis configfs function for UsbGadget HAL.
+PRODUCT_VENDOR_PROPERTIES += vendor.usb.rndis.func.name=rndis
+
 # Match the stock dual-SIM default before the radio init triggers run.
 PRODUCT_VENDOR_PROPERTIES += persist.radio.multisim.config=dsds
 # Keep LTE and NR enabled on both slots after a clean install.
 PRODUCT_SYSTEM_PROPERTIES += ro.telephony.default_network=26,26
+
+# IMS / VoLTE. Telephony binds Qualcomm's ImsService (FroggerTelephonyOverlay). AOSP's carrier
+# config for Spectrum Mobile (carrierid 2126, a Verizon MVNO with no CS voice) does not enable
+# VoLTE, while stock Nothing OS gets it from Google's carrier database, so force availability;
+# the network and IMS registration still decide whether calls work.
+PRODUCT_PACKAGES += FroggerTelephonyOverlay
+PRODUCT_SYSTEM_PROPERTIES += \
+    persist.dbg.volte_avail_ovr=1 \
+    persist.dbg.vt_avail_ovr=1 \
+    persist.dbg.wfc_avail_ovr=1
 
 # Active stock AIDL radio declarations; nested qspa fragments are not a substitute.
 # Stock standard AIDL radio VINTF fragments
@@ -291,16 +406,31 @@ PRODUCT_VENDOR_PROPERTIES += \
 # Keep the stock vibrator service paired with its OEM implementation libraries.
 $(call soong_config_set_bool,qti_vibrator,use_prebuilt_service,true)
 
-# BlissLauncher requests the platform privileged wallpaper read permission.
-PRODUCT_COPY_FILES += \
-    device/nothing/FroggerPro/configs/permissions/privapp-permissions-frogger-launcher.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-frogger-launcher.xml
-
 # Stock vendor init scripts, display/media boot configuration, and public libraries.
 PRODUCT_PACKAGES += \
     init.qti.display_boot.rc \
     init.qti.display_boot.sh
 
-PRODUCT_COPY_FILES +=     device/nothing/FroggerPro/init/init.qcom.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.sh     device/nothing/FroggerPro/init/init.class_main.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.class_main.sh     device/nothing/FroggerPro/init/init.qcom.early_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.early_boot.sh     device/nothing/FroggerPro/init/init.qti.media.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.media.sh     device/nothing/FroggerPro/init/init.qti.media.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.qti.media.rc     device/nothing/FroggerPro/init/system_dlkm_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/system_dlkm_modprobe.sh     device/nothing/FroggerPro/init/vendor_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vendor_modprobe.sh     device/nothing/FroggerPro/init/init.qti.kernel.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.kernel.sh     device/nothing/FroggerPro/init/init.kernel.post_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_default_3_4_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_default_3_4_1.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_3_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_3_1.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_4_0.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_4_0.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-kera_3_2_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_3_2_1.sh     device/nothing/FroggerPro/init/init.kernel.init_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.init_boot-memory.sh     device/nothing/FroggerPro/init/init.kernel.post_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-memory.sh     device/nothing/FroggerPro/init/init.qti.write.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.write.sh     device/nothing/FroggerPro/configs/public.libraries.txt:$(TARGET_COPY_OUT_VENDOR)/etc/public.libraries.txt     device/nothing/FroggerPro/configs/gnss_antenna_info.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gnss_antenna_info.conf
+PRODUCT_COPY_FILES += \
+    device/nothing/FroggerPro/init/init.qcom.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.sh \
+    device/nothing/FroggerPro/init/init.class_main.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.class_main.sh \
+    device/nothing/FroggerPro/init/init.qcom.early_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qcom.early_boot.sh \
+    device/nothing/FroggerPro/init/init.qti.media.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.media.sh \
+    device/nothing/FroggerPro/init/init.qti.media.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.qti.media.rc \
+    device/nothing/FroggerPro/init/system_dlkm_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/system_dlkm_modprobe.sh \
+    device/nothing/FroggerPro/init/vendor_modprobe.sh:$(TARGET_COPY_OUT_VENDOR)/bin/vendor_modprobe.sh \
+    device/nothing/FroggerPro/init/init.qti.kernel.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.kernel.sh \
+    device/nothing/FroggerPro/init/init.kernel.post_boot.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot.sh \
+    device/nothing/FroggerPro/init/init.kernel.post_boot-kera.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera.sh \
+    device/nothing/FroggerPro/init/init.kernel.post_boot-kera_default_3_4_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_default_3_4_1.sh \
+    device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_3_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_3_1.sh \
+    device/nothing/FroggerPro/init/init.kernel.post_boot-kera_2_4_0.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_2_4_0.sh \
+    device/nothing/FroggerPro/init/init.kernel.post_boot-kera_3_2_1.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-kera_3_2_1.sh \
+    device/nothing/FroggerPro/init/init.kernel.init_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.init_boot-memory.sh \
+    device/nothing/FroggerPro/init/init.kernel.post_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-memory.sh \
+    device/nothing/FroggerPro/init/init.qti.write.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.write.sh \
+    device/nothing/FroggerPro/configs/public.libraries.txt:$(TARGET_COPY_OUT_VENDOR)/etc/public.libraries.txt \
+    device/nothing/FroggerPro/configs/gnss_antenna_info.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gnss_antenna_info.conf
 
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/media,$(TARGET_COPY_OUT_VENDOR)/etc)
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/displayconfig,$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig)
@@ -314,3 +444,7 @@ PRODUCT_PACKAGES += \
     frogger_symlink_lib64_libEGL_adreno_so \
     frogger_symlink_lib64_libGLESv2_adreno_so \
     frogger_symlink_lib64_libq3dtools_adreno_so
+
+# KernelSU-Next manager (ksunext/): shipped in /system_ext/etc/froggerpro and installed into
+# /data/app after boot, the only place KernelSU-Next accepts a manager from.
+PRODUCT_PACKAGES += frogger_ksunext_manager

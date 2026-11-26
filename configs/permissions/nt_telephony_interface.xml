@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing telephony AIDL interface (com.nothing.telephony.INothingTelephony).
+     Stock puts it on BOOTCLASSPATH; here it is a shared library pulled in via
+     qti-telephony-utils' dependency so qcrilmsgtunnel (com.qti.phone) can load it. -->
+<permissions>
+    <library name="nt-telephony-interface"
+             file="/system_ext/framework/nt-telephony-interface.jar"/>
+</permissions>

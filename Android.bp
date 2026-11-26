@@ -63,17 +63,16 @@ install_symlink {
     symlink_target: "/mnt/vendor/persist/qca6750/wlan_mac.bin",
 }
 
-// Disabled: prebuilts/EuiccGoogle.apk is missing from the tree.
-// android_app_import {
-//     name: "FroggerEuiccGoogle",
-//     apk: "prebuilts/EuiccGoogle.apk",
-//     filename: "EuiccGoogle.apk",
-//     product_specific: true,
-//     privileged: true,
-//     presigned: true,
-//     preprocessed: true,
-//     optional_uses_libs: ["androidx.window.extensions", "androidx.window.sidecar"],
-// }
+android_app_import {
+    name: "FroggerEuiccGoogle",
+    apk: "prebuilts/EuiccGoogle.apk",
+    filename: "EuiccGoogle.apk",
+    product_specific: true,
+    privileged: true,
+    presigned: true,
+    preprocessed: true,
+    optional_uses_libs: ["androidx.window.extensions", "androidx.window.sidecar"],
+}
 
 install_symlink {
     name: "frogger_symlink_firmware_wlanmdsp_otaupdate",
@@ -101,4 +100,23 @@ install_symlink {
     vendor: true,
     installed_location: "lib64/libq3dtools_adreno.so",
     symlink_target: "egl/libq3dtools_adreno.so",
+}
+
+// Make com.nothing.telephony.INothingTelephony loadable for the stock qcrilmsgtunnel.
+prebuilt_etc {
+    name: "nt_telephony_interface.xml",
+    src: "configs/permissions/nt_telephony_interface.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "qti_telephony_utils_froggerpro.xml",
+    src: "configs/permissions/qti_telephony_utils.xml",
+    // Own filename (Soong forbids two modules with one install path). The stock
+    // qti_telephony_utils.xml is dropped from PRODUCT_PACKAGES so this is the only
+    // definition of the qti-telephony-utils library.
+    filename: "qti_telephony_utils_froggerpro.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
 }
