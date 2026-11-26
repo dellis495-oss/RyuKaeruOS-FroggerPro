@@ -470,6 +470,10 @@ BOARD_AVB_VBMETA_VENDOR_ALGORITHM := $(BOARD_AVB_ALGORITHM)
 BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX_LOCATION := 4
 
+# dm-verity hashtrees: SHA-256 like stock Nothing OS (the AVB default is SHA-1).
+$(foreach p,SYSTEM SYSTEM_EXT PRODUCT VENDOR ODM SYSTEM_DLKM VENDOR_DLKM, \
+    $(eval BOARD_AVB_$(p)_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256))
+
 # Enable shared Qualcomm display include paths and kernel UAPI dependencies.
 $(call soong_config_set,qtidisplay,default,true)
 
