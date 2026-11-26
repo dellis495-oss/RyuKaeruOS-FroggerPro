@@ -35,6 +35,10 @@ data class GuiApp(
  *   own context with TMPDIR = the chroot's /tmp, so the socket is /tmp/.X11-unix/X<n> inside
  *   the chroot, under /data/local where other apps cannot reach it. Native rendering and touch.
  *   SELinux stays enforcing (Termux's guide says setenforce 0; this ROM does not).
+ * - Both X servers run with -nolisten local: an X server otherwise also listens on an abstract
+ *   unix socket (@/tmp/.X11-unix/X<n>), which ignores file permissions and is reachable by every
+ *   app in the phone's network namespace (no X auth) - screen/keyboard capture and input into a
+ *   root xterm. Only the file socket inside the root-only chroot remains.
  * - [VNC]: TigerVNC Xvnc inside the chroot on 127.0.0.1, VNC password required, shown by any
  *   vnc:// viewer (AVNC). Fallback when Termux:X11 is not installed.
  */
@@ -179,7 +183,7 @@ object Gui {
             rm -f "${'$'}sock" "${'$'}BA_MNT/tmp/.X$n-lock"
             TMPDIR="${'$'}BA_MNT/tmp" XKB_CONFIG_ROOT="${'$'}xkb" CLASSPATH="${'$'}cp_apk" \
                 setsid /system/bin/app_process / --nice-name=$name com.termux.x11.CmdEntryPoint :$n \
-                </dev/null >"${'$'}log" 2>&1 &
+                -nolisten local -nolisten tcp </dev/null >"${'$'}log" 2>&1 &
             i=0; while [ ${'$'}i -lt 30 ] && [ ! -S "${'$'}sock" ]; do sleep 0.5; i=${'$'}((i + 1)); done
             if [ ! -S "${'$'}sock" ] || [ -z "${'$'}(tx11_pids $name)" ]; then
                 echo X11_FAILED; tail -n 6 "${'$'}log"; exit 5
@@ -240,7 +244,7 @@ object Gui {
             pid=${'$'}(cat /tmp/xvnc$n.pid 2>/dev/null)
             if [ ! -S /tmp/.X11-unix/X$n ] || ! kill -0 "${'$'}pid" 2>/dev/null; then
                 rm -f /tmp/.X11-unix/X$n /tmp/.X$n-lock
-                setsid Xvnc :$n -localhost -rfbport ${port(c)} -rfbauth /root/.vnc/passwd -SecurityTypes VncAuth \
+                setsid Xvnc :$n -nolisten local -nolisten tcp -localhost -rfbport ${port(c)} -rfbauth /root/.vnc/passwd -SecurityTypes VncAuth \
                     -geometry ${width}x$height -depth 24 -AlwaysShared </dev/null >/tmp/xvnc$n.log 2>&1 &
                 echo ${'$'}! > /tmp/xvnc$n.pid
                 i=0; while [ ${'$'}i -lt 20 ] && [ ! -S /tmp/.X11-unix/X$n ]; do sleep 0.5; i=${'$'}((i + 1)); done
