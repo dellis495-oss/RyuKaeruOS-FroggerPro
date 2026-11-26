@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Blue team side of the Quick tab: live device hardening quick settings (SELinux, ADB USB/Wi-Fi/
+// TCP, Private DNS, HTTP proxy, ARP flush), a one-tap check of the phone itself, live monitors on
+// Android, inline variables, and defensive chroot tools that offer to install themselves.
+package org.froggerpro.chroots
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+object Blue {
+    /** A defensive or role tool run inside a chroot terminal. [exe] is checked first; [pkg] per chroot. */
+    data class Tool(val title: String, val desc: String, val exe: String, val kaliPkg: String,
+                    val archPkg: String, val cmd: String, val gui: Boolean = false)
+
+    private const val DL = "d=/mnt/sdcard/Download; [ -d \"\$d\" ] || d=/root; "
+
+    val ROLE_VARS = listOf("IFACE", "YARA_RULES", "DOMAIN", "TARGET")
+
+    val TOOLS = listOf(
+        Tool("Capture traffic", "tcpdump on all interfaces to a pcap in Download (Ctrl-C stops)",
+            "tcpdump", "tcpdump", "tcpdump",
+            DL + "f=\"\$d/capture-\$(date +%Y%m%d-%H%M%S).pcap\"; echo \"Writing \$f (Ctrl-C to stop)\"; tcpdump -i any -n -w \"\$f\""),
+        Tool("Live conversations", "60 s of who talks to whom (tshark IP conversations on \$IFACE)",
+            "tshark", "tshark", "wireshark-cli",
+            "tshark -i \"\${IFACE:-wlan0}\" -n -q -z conv,ip -a duration:60"),
+        Tool("DNS traffic watch", "Live DNS queries on \$IFACE (tshark, Ctrl-C stops)",
+            "tshark", "tshark", "wireshark-cli",
+            "tshark -i \"\${IFACE:-wlan0}\" -l -f 'port 53' -Y dns -T fields -e ip.src -e dns.qry.name"),
+        Tool("Wireshark", "Open Wireshark on the display (captures in Download)",
+            "wireshark", "wireshark", "wireshark-qt", "wireshark", gui = true),
+        Tool("Malware scan Downloads", "ClamAV: update signatures, then scan Download, list infected files",
+            "clamscan", "clamav", "clamav",
+            DL + "freshclam --stdout || echo '(signature update failed; scanning with what is there)'; clamscan -r -i \"\$d\""),
+        Tool("YARA scan Downloads", "Run the rules in \$YARA_RULES over Download",
+            "yara", "yara", "yara",
+            DL + "yara -r -w \"\${YARA_RULES:?set YARA_RULES to a .yar rules file}\" \"\$d\""),
+        Tool("LAN inventory", "Every device on this Wi-Fi network (arp-scan on \$IFACE)",
+            "arp-scan", "arp-scan", "arp-scan",
+            "arp-scan -I \"\${IFACE:-wlan0}\" --localnet"),
+        Tool("My exposure", "What this phone exposes on the LAN: nmap of its own Wi-Fi address",
+            "nmap", "nmap", "nmap",
+            "ip=\$(ip -4 -o addr show \"\${IFACE:-wlan0}\" | awk '{print \$4}' | cut -d/ -f1); " +
+                "[ -n \"\$ip\" ] || { echo \"No IPv4 address on \${IFACE:-wlan0}\"; exit 1; }; nmap -sV -T4 --top-ports 1000 \"\$ip\""),
+        Tool("Open network files", "lsof: processes with open TCP/UDP sockets",
+            "lsof", "lsof", "lsof", "lsof -i -P -n"),
+        Tool("Firewall rules", "Inspect active iptables and nftables rules on this device",
+            "iptables", "iptables", "iptables",
+            "echo '=== iptables ==='; iptables -L -n -v; echo; echo '=== ip6tables ==='; ip6tables -L -n -v 2>/dev/null; " +
+                "command -v nft >/dev/null && { echo; echo '=== nftables ==='; nft list ruleset 2>/dev/null; }"),
+        Tool("SSL/TLS audit", "Check ciphers, protocols and cert for \$DOMAIN / \$TARGET",
+            "sslscan", "sslscan", "sslscan",
+            "sslscan \"\${DOMAIN:-\${TARGET:?set DOMAIN or TARGET}}\""),
+        Tool("Rootkit check", "rkhunter scan of the chroot filesystem (warnings only)",
+            "rkhunter", "rkhunter", "rkhunter", "rkhunter --check --sk --rwo"),
+        Tool("Harden this chroot", "Lynis security audit of the chroot's own Linux",
+            "lynis", "lynis", "lynis", "lynis audit system --quick"),
+    )
+
+    /** Shell that offers to install the tool when it is missing, then runs [Tool.cmd]. */
+    fun wrapped(c: Chroot, t: Tool): String {
+        val pkg = if (c.usesPacman) t.archPkg else t.kaliPkg
+        return "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(pkg)}; " +
+            "read a; case \"\$a\" in y|Y) ${Pkg.install(c, pkg)} || exit 1 ;; *) exit 127 ;; esac; }; ${t.cmd}"
+    }
+
+    /** Live monitors that run on Android itself (root, init namespace), in a terminal tab. */
+    val MONITORS = listOf(
+        "Security log" to ("echo 'SELinux denials, root use, installs, admin/accessibility changes (Ctrl-C stops)'; " +
+            "logcat -v time -T 1 -b main,system,events,crash | grep -iE 'avc: *denied|sucompat|ksud|PackageInstaller|" +
+            "install_package|pm_package|DevicePolicyManager|AccessibilityManager|enabled_accessibility'"),
+        "Live connections" to "watch -n 2 'netstat -tunap 2>/dev/null | grep -v -e LISTEN -e \"^udp.*0.0.0.0:\\*\"'",
+        "Listening sockets" to "watch -n 3 'netstat -tunlp 2>/dev/null'",
+        "AVC denials (dmesg)" to "echo 'Live SELinux kernel denials (Ctrl-C stops)'; dmesg -w 2>/dev/null | grep --line-buffered -i 'avc: *denied'",
+        "Root (KSU) log" to ("f=\$(ls -t /data/adb/ksu/log/sulog-*.log 2>/dev/null | head -n 1); " +
+            "[ -n \"\$f\" ] && { echo \"Tailing \$f (Ctrl-C stops)\"; tail -n 40 -f \"\$f\"; } || echo 'No KernelSU sulog found'"),
+        "Top processes" to "top -d 2",
+    )
+
+    // ---------------------------------------------------------------- live device quick settings
+
+    data class DeviceState(
+        val selinux: String = "?",
+        val adbUsb: Boolean = false,
+        val adbWifi: Boolean = false,
+        val adbTcpPort: String = "",
+        val privateDnsMode: String = "",
+        val privateDnsHost: String = "",
+        val httpProxy: String = "",
+        val stayAwake: Boolean = false,
+        val verifyAdb: Boolean = true,
+        val vpnApp: String = "",
+    ) {
+        val selinuxEnforcing get() = selinux.equals("Enforcing", true)
+        val adbTcpActive get() = adbTcpPort.isNotBlank() && adbTcpPort != "-1" && adbTcpPort != "0"
+        val proxyActive get() = httpProxy.isNotBlank() && httpProxy != ":0" && httpProxy != "null"
+    }
+
+    private val STATE_SCRIPT = """
+        echo "selinux=${'$'}(getenforce 2>/dev/null)"
+        echo "adb_usb=${'$'}(settings get global adb_enabled 2>/dev/null)"
+        echo "adb_wifi=${'$'}(settings get global adb_wifi_enabled 2>/dev/null)"
+        echo "adb_tcp=${'$'}(getprop service.adb.tcp.port 2>/dev/null)"
+        echo "dns_mode=${'$'}(settings get global private_dns_mode 2>/dev/null)"
+        echo "dns_host=${'$'}(settings get global private_dns_specifier 2>/dev/null)"
+        echo "proxy=${'$'}(settings get global http_proxy 2>/dev/null)"
+        echo "awake=${'$'}(settings get global stay_on_while_plugged_in 2>/dev/null)"
+        echo "verify_adb=${'$'}(settings get global verifier_verify_adb_installs 2>/dev/null)"
+        echo "vpn=${'$'}(settings get secure always_on_vpn_app 2>/dev/null)"
+    """.trimIndent()
+
+    suspend fun readDeviceState(): DeviceState {
+        val r = Root.run(STATE_SCRIPT, 20)
+        val kv = r.out.lines().mapNotNull { l ->
+            l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it) to l.substring(it + 1).trim() }
+        }.toMap()
+        fun clean(k: String) = kv[k].orEmpty().let { if (it == "null") "" else it }
+        val awake = clean("awake").toIntOrNull() ?: 0
+        return DeviceState(
+            selinux = clean("selinux").ifBlank { "?" },
+            adbUsb = clean("adb_usb") == "1",
+            adbWifi = clean("adb_wifi") == "1",
+            adbTcpPort = clean("adb_tcp"),
+            privateDnsMode = clean("dns_mode"),
+            privateDnsHost = clean("dns_host"),
+            httpProxy = clean("proxy").let { if (it == ":0") "" else it },
+            stayAwake = awake != 0,
+            verifyAdb = clean("verify_adb") != "0",
+            vpnApp = clean("vpn"),
+        )
+    }
+
+    suspend fun setSelinuxEnforcing() = Root.run("setenforce 1", 15)
+    suspend fun setAdbUsb(on: Boolean) = Root.run("settings put global adb_enabled ${if (on) 1 else 0}", 15)
+    suspend fun setAdbWifi(on: Boolean) = Root.run("settings put global adb_wifi_enabled ${if (on) 1 else 0}", 15)
+    suspend fun setAdbTcp(port: Int): Root.Result =
+        Root.run("setprop service.adb.tcp.port $port && stop adbd && start adbd", 20)
+
+    suspend fun setPrivateDns(mode: String, host: String? = null): Root.Result {
+        val cmd = buildString {
+            append("settings put global private_dns_mode ").append(Root.q(mode))
+            if (host != null) append(" && settings put global private_dns_specifier ").append(Root.q(host))
+        }
+        return Root.run(cmd, 15)
+    }
+
+    private val PROXY_RE = Regex("^[A-Za-z0-9._:\\[\\]-]+:[0-9]{1,5}$")
+
+    suspend fun setHttpProxy(proxy: String?): Root.Result {
+        if (proxy.isNullOrBlank()) {
+            return Root.run("settings put global http_proxy :0 && settings delete global http_proxy", 15)
+        }
+        val p = proxy.trim()
+        if (!PROXY_RE.matches(p)) return Root.Result(2, "", "Invalid proxy '$p' (expected host:port, e.g. 127.0.0.1:8080)")
+        return Root.run("settings put global http_proxy ${Root.q(p)}", 15)
+    }
+
+    suspend fun setStayAwake(on: Boolean) =
+        Root.run("settings put global stay_on_while_plugged_in ${if (on) 3 else 0}", 15)
+
+    suspend fun setVerifyAdb(on: Boolean) =
+        Root.run("settings put global verifier_verify_adb_installs ${if (on) 1 else 0}", 15)
+
+    suspend fun flushArp() = Root.run("ip neigh flush all", 15)
+
+    // ---------------------------------------------------------------- phone check
+
+    data class Finding(val title: String, val lines: List<String>, val warn: Boolean = false, val note: String = "")
+
+    /** One root script; each section starts with "##<key>". */
+    private val CHECK = """
+        pk=${'$'}(pm list packages -U 2>/dev/null | sed 's/^package://; s/ uid:/ /')
+        echo '##root'
+        f=${'$'}(ls -t /data/adb/ksu/log/sulog-*.log 2>/dev/null | head -n 1)
+        [ -n "${'$'}f" ] && grep -h 'type=sucompat' "${'$'}f" | sed -n 's/.* uid=\([0-9]*\) .*/\1/p' | sort | uniq -c | sort -rn |
+          while read n u; do p=${'$'}(echo "${'$'}pk" | awk -v u="${'$'}u" '${'$'}2==u{print ${'$'}1; exit}'); echo "${'$'}{p:-uid ${'$'}u}  (${'$'}n×)"; done
+        echo '##a11y'; settings get secure enabled_accessibility_services | tr ':' '\n'
+        echo '##notif'; settings get secure enabled_notification_listeners | tr ':' '\n'
+        echo '##admin'; dumpsys device_policy 2>/dev/null | sed -n '/Enabled Device Admins/,/^ *$/p' | grep -E '^ +[a-zA-Z0-9_.]+/[^ ]*:$' | sed 's/^ *//; s/:$//'
+        echo '##sideload'; pm list packages -3 -i 2>/dev/null | sed 's/^package://' |
+          grep -E 'installer=(null|com\.android\.shell|com\.android\.packageinstaller|com\.google\.android\.packageinstaller)$'
+        echo '##selinux'; getenforce; echo "AVC denials in kernel log: ${'$'}(dmesg 2>/dev/null | grep -c 'avc: *denied')"
+        echo '##listen'; netstat -tunlp 2>/dev/null | grep -E '^(tcp|udp)' | awk '{print ${'$'}1, ${'$'}4, ${'$'}NF}'
+        echo '##adb'; echo "USB debugging: ${'$'}(settings get global adb_enabled)"; echo "Wireless debugging: ${'$'}(settings get global adb_wifi_enabled)"
+          echo "adb TCP port: ${'$'}(getprop service.adb.tcp.port)"
+        echo '##net'; echo "Always-on VPN: ${'$'}(settings get secure always_on_vpn_app)"
+          echo "Private DNS: ${'$'}(settings get global private_dns_mode) ${'$'}(settings get global private_dns_specifier)"
+          echo "HTTP proxy: ${'$'}(settings get global http_proxy)"
+    """.trimIndent()
+
+    suspend fun phoneCheck(): List<Finding> {
+        val r = Root.run(CHECK, 60)
+        if (r.out.isBlank()) return listOf(Finding("Phone check failed", listOf((r.err).trim().ifEmpty { "no output (root?)" }), true))
+        val sec = linkedMapOf<String, MutableList<String>>()
+        var cur = ""
+        for (l in r.out.lines()) {
+            if (l.startsWith("##")) { cur = l.drop(2); sec[cur] = mutableListOf() }
+            else if (l.isNotBlank() && l.trim() != "null") sec.getOrPut(cur) { mutableListOf() } += l.trim()
+        }
+        fun s(k: String) = sec[k].orEmpty()
+        val selinux = s("selinux")
+        val adb = s("adb")
+        return listOf(
+            Finding("Apps that used root today", s("root"), note = "From KernelSU's su log. Revoke in KernelSU-Next → Superuser."),
+            Finding("Accessibility services", s("a11y"), warn = s("a11y").isNotEmpty(),
+                note = "Can read the screen and act for you. Keep only ones you trust."),
+            Finding("Device admins", s("admin"), warn = s("admin").isNotEmpty(), note = "Can lock or wipe the phone."),
+            Finding("Notification listeners", s("notif"), note = "Read every notification (2FA codes, messages)."),
+            Finding("Sideloaded apps (not from a store)", s("sideload"),
+                note = "Installed by adb or an APK file; installer=null also covers ROM-preinstalled updates."),
+            Finding("SELinux", selinux, warn = selinux.firstOrNull()?.equals("Enforcing", true) != true,
+                note = "Permissive usually means an app ran setenforce 0 (NetHunter does)."),
+            Finding("Listening sockets", s("listen"), note = "Protocol, address:port, PID/program. Details: Recon → Sockets."),
+            Finding("ADB", adb, warn = adb.any { it.endsWith(": 1") || (it.startsWith("adb TCP port") && it.substringAfter(": ").isNotBlank() && it.substringAfter(": ") != "-1") }),
+            Finding("VPN, DNS and proxy", s("net")),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BlueQuick(model: AppModel) {
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<Blue.DeviceState?>(null) }
+    var busySetting by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<List<Blue.Finding>?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
+
+    fun refreshState() {
+        scope.launch {
+            busySetting = true
+            state = Blue.readDeviceState()
+            busySetting = false
+        }
+    }
+
+    fun applySetting(action: suspend () -> Root.Result, okMsg: String? = null) {
+        scope.launch {
+            busySetting = true
+            val r = action()
+            state = Blue.readDeviceState()
+            busySetting = false
+            if (!r.ok) model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Setting change failed (${r.code})" }
+            else if (okMsg != null) model.message.value = okMsg
+        }
+    }
+
+    LaunchedEffect(model.rootOk.value) {
+        if (model.rootOk.value == true) refreshState()
+    }
+
+    // ---------------------------------------------------------------- quick settings
+    Card(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Quick settings", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text("Refresh") }
+            }
+            if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val st = state
+            if (st != null) {
+                // SELinux status + one-tap Enforce
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("SELinux", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            st.selinux + if (!st.selinuxEnforcing) " (weakened — tap Enforce)" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (st.selinuxEnforcing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (!st.selinuxEnforcing) {
+                        Button(enabled = !busySetting, onClick = { applySetting({ Blue.setSelinuxEnforcing() }) }) {
+                            Text("Enforce")
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingSwitchRow(
+                    title = "USB debugging (ADB)",
+                    subtitle = if (st.adbUsb) "On — turn off when untrusted USB hosts are nearby" else "Off",
+                    checked = st.adbUsb,
+                    enabled = !busySetting,
+                    onCheckedChange = { on -> applySetting({ Blue.setAdbUsb(on) }) },
+                )
+                SettingSwitchRow(
+                    title = "Wireless debugging",
+                    subtitle = if (st.adbWifi) "On — listening on Wi-Fi" else "Off",
+                    checked = st.adbWifi,
+                    enabled = !busySetting,
+                    onCheckedChange = { on -> applySetting({ Blue.setAdbWifi(on) }) },
+                )
+                if (st.adbTcpActive) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("ADB over TCP", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Listening on port ${st.adbTcpPort}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        OutlinedButton(enabled = !busySetting, onClick = { applySetting({ Blue.setAdbTcp(-1) }) }) {
+                            Text("Close port")
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                val dnsSummary = when (st.privateDnsMode) {
+                    "off" -> "Off"
+                    "hostname" -> st.privateDnsHost.ifBlank { "Custom hostname" }
+                    "opportunistic", "" -> "Auto (opportunistic)"
+                    else -> st.privateDnsMode
+                }
+                Text("Private DNS: $dnsSummary", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = st.privateDnsMode == "off",
+                        onClick = { applySetting({ Blue.setPrivateDns("off") }) },
+                        label = { Text("Off") },
+                    )
+                    FilterChip(
+                        selected = st.privateDnsMode == "opportunistic" || st.privateDnsMode.isBlank(),
+                        onClick = { applySetting({ Blue.setPrivateDns("opportunistic") }) },
+                        label = { Text("Auto") },
+                    )
+                    FilterChip(
+                        selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "dns.quad9.net",
+                        onClick = { applySetting({ Blue.setPrivateDns("hostname", "dns.quad9.net") }) },
+                        label = { Text("Quad9") },
+                    )
+                    FilterChip(
+                        selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "1dot1dot1dot1.cloudflare-dns.com",
+                        onClick = { applySetting({ Blue.setPrivateDns("hostname", "1dot1dot1dot1.cloudflare-dns.com") }) },
+                        label = { Text("Cloudflare") },
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(
+                        onClick = { applySetting({ Blue.setHttpProxy(null) }, "HTTP proxy cleared.") },
+                        label = { Text(if (st.proxyActive) "Clear proxy (${st.httpProxy})" else "Clear HTTP proxy") },
+                    )
+                    AssistChip(
+                        onClick = { applySetting({ Blue.flushArp() }, "ARP / neighbor cache flushed.") },
+                        label = { Text("Flush ARP") },
+                    )
+                    AssistChip(
+                        onClick = { model.reconTab.value = 5; model.tab.value = Tab.RECON },
+                        label = { Text("Device audit") },
+                    )
+                    AssistChip(
+                        onClick = { model.reconTab.value = 3; model.tab.value = Tab.RECON },
+                        label = { Text("Sockets") },
+                    )
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- phone check
+    Text("Phone check", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text("Who has root, accessibility or admin access, sideloaded apps, SELinux, open ports, ADB, VPN/DNS/proxy.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Button(enabled = !checking, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = {
+        checking = true
+        scope.launch { report = Blue.phoneCheck(); checking = false }
+    }) { Text(if (checking) "Checking…" else if (report == null) "Run phone check" else "Run again") }
+    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+    report?.let { list ->
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+                for (f in list) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        colors = if (f.warn) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                                 else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        border = BorderStroke(1.dp, if (f.warn) MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(f.title + if (f.lines.isEmpty()) ": none" else " (${f.lines.size})", fontWeight = FontWeight.SemiBold)
+                            for (l in f.lines.take(40)) Text(l, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                            if (f.lines.size > 40) Text("… ${f.lines.size - 40} more", fontSize = 12.sp)
+                            if (f.note.isNotEmpty()) Text(f.note, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- live monitors
+    Text("Live monitors", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((title, cmd) in Blue.MONITORS) OutlinedButton(onClick = {
+            Sessions.open(title, cmd); model.tab.value = Tab.TERMINAL
+        }) { Text(title) }
+    }
+
+    // ---------------------------------------------------------------- inline variables + defensive tools
+    RoleVarsCard(model, Blue.ROLE_VARS)
+
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Defensive tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        for (c in Chroot.values()) FilterChip(selected = c == chroot, onClick = { chroot = c }, label = { Text(c.label) },
+            modifier = Modifier.padding(start = 6.dp))
+    }
+    for (t in Blue.TOOLS) {
+        val run = { if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t)) }
+        Card(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clickable { run() }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (t.gui) Icon(Icons.Default.DesktopWindows, "GUI", Modifier.padding(end = 6.dp), tint = MaterialTheme.colorScheme.secondary)
+                        Text(t.title, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(t.desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { run() }) {
+                    Icon(Icons.Default.PlayArrow, "Run ${t.title}", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+}

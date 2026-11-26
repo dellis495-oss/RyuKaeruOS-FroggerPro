@@ -1,0 +1,666 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS OSINT Workbench UI: Domain/IP (DoH, RDAP, crt.sh, HTTP/TLS), Identity (Email,
+// Username, IOC/JWT), URL Unshortener & Codec, and Dorks/Casebook. Optional Tor SOCKS5 routing.
+package org.froggerpro.osint
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import java.io.File
+
+private val KaeruColors = darkColorScheme(
+    primary = Color(0xFF3DDC84),
+    onPrimary = Color(0xFF041D10),
+    primaryContainer = Color(0xFF143524),
+    onPrimaryContainer = Color(0xFFA7F7C8),
+    secondary = Color(0xFF8AB4F8),
+    tertiary = Color(0xFFE83B30),
+    background = Color(0xFF070B0F),
+    onBackground = Color(0xFFEAEFF4),
+    surface = Color(0xFF070B0F),
+    onSurface = Color(0xFFEAEFF4),
+    surfaceContainerLow = Color(0xFF0C1219),
+    surfaceContainer = Color(0xFF0F151D),
+    surfaceContainerHigh = Color(0xFF161F2A),
+    onSurfaceVariant = Color(0xFF8C9BAE),
+    outlineVariant = Color(0xFF243242),
+    error = Color(0xFFE83B30),
+    errorContainer = Color(0xFF3A1416),
+    onErrorContainer = Color(0xFFFFDAD6),
+)
+
+private enum class OsintTab { DOMAIN, IDENTITY, URL_CODEC, DORKS }
+
+class MainActivity : ComponentActivity() {
+    private val sharedInput: MutableState<String?> = mutableStateOf(null)
+    private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        applyFlagSecure(true)
+        handleIntent(intent)
+        setContent {
+            MaterialTheme(colorScheme = KaeruColors) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    OsintApp(
+                        sharedText = sharedInput.value,
+                        onConsumeShared = { sharedInput.value = null },
+                        flagSecure = secureFlag.value,
+                        onToggleFlagSecure = { next ->
+                            secureFlag.value = next
+                            applyFlagSecure(next)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND) {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
+                sharedInput.value = it.trim()
+            }
+        }
+    }
+
+    private fun applyFlagSecure(enabled: Boolean) {
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+}
+
+private fun copyText(ctx: Context, label: String, text: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(ctx, "Copied $label", Toast.LENGTH_SHORT).show()
+}
+
+private fun shareTarget(ctx: Context, text: String) {
+    val i = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    ctx.startActivity(Intent.createChooser(i, "Send target to..."))
+}
+
+@Composable
+private fun OsintApp(
+    sharedText: String?,
+    onConsumeShared: () -> Unit,
+    flagSecure: Boolean,
+    onToggleFlagSecure: (Boolean) -> Unit,
+) {
+    var tab by remember { mutableStateOf(OsintTab.DOMAIN) }
+    var useTor by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf("") }
+
+    LaunchedEffect(sharedText) {
+        if (sharedText != null) {
+            target = sharedText
+            tab = if (sharedText.startsWith("http://") || sharedText.startsWith("https://")) {
+                OsintTab.URL_CODEC
+            } else if (sharedText.contains('@')) {
+                OsintTab.IDENTITY
+            } else {
+                OsintTab.DOMAIN
+            }
+            onConsumeShared()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Kaeru OSINT", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(
+                            if (useTor) "Tor SOCKS5 (127.0.0.1:9050)" else "Direct HTTPS / DoH (Quad9)",
+                            fontSize = 11.sp,
+                            color = if (useTor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FilterChip(
+                        selected = useTor,
+                        onClick = { useTor = !useTor },
+                        label = { Text("Tor", fontSize = 11.sp) },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
+                        Icon(
+                            Icons.Filled.VisibilityOff,
+                            contentDescription = "FLAG_SECURE",
+                            tint = if (flagSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                NavigationBarItem(
+                    selected = tab == OsintTab.DOMAIN,
+                    onClick = { tab = OsintTab.DOMAIN },
+                    icon = { Icon(Icons.Filled.Language, null) },
+                    label = { Text("Infra") },
+                )
+                NavigationBarItem(
+                    selected = tab == OsintTab.IDENTITY,
+                    onClick = { tab = OsintTab.IDENTITY },
+                    icon = { Icon(Icons.Filled.PersonSearch, null) },
+                    label = { Text("Identity") },
+                )
+                NavigationBarItem(
+                    selected = tab == OsintTab.URL_CODEC,
+                    onClick = { tab = OsintTab.URL_CODEC },
+                    icon = { Icon(Icons.Filled.Link, null) },
+                    label = { Text("URL/Codec") },
+                )
+                NavigationBarItem(
+                    selected = tab == OsintTab.DORKS,
+                    onClick = { tab = OsintTab.DORKS },
+                    icon = { Icon(Icons.Filled.Bookmark, null) },
+                    label = { Text("Dorks") },
+                )
+            }
+        },
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            when (tab) {
+                OsintTab.DOMAIN -> DomainTab(target, { target = it }, useTor)
+                OsintTab.IDENTITY -> IdentityTab(target, { target = it }, useTor)
+                OsintTab.URL_CODEC -> UrlCodecTab(target, { target = it }, useTor)
+                OsintTab.DORKS -> DorksCasebookTab(target, { target = it })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var dns by remember { mutableStateOf<OsintEngine.DnsReport?>(null) }
+    var rdap by remember { mutableStateOf<OsintEngine.RdapReport?>(null) }
+    var crt by remember { mutableStateOf<OsintEngine.CrtReport?>(null) }
+    var http by remember { mutableStateOf<OsintEngine.HttpAudit?>(null) }
+
+    OutlinedTextField(
+        value = target,
+        onValueChange = onTargetChange,
+        label = { Text("Domain, host, or IP") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(
+            enabled = !busy && target.isNotBlank(),
+            onClick = {
+                scope.launch {
+                    busy = true
+                    dns = OsintEngine.lookupDns(target, useTor)
+                    rdap = OsintEngine.lookupRdap(target, useTor)
+                    http = OsintEngine.auditHttpTls(target, useTor)
+                    busy = false
+                }
+            },
+        ) { Text("Full Passive") }
+        OutlinedButton(
+            enabled = !busy && target.isNotBlank(),
+            onClick = { scope.launch { busy = true; dns = OsintEngine.lookupDns(target, useTor); busy = false } },
+        ) { Text("DoH DNS") }
+        OutlinedButton(
+            enabled = !busy && target.isNotBlank(),
+            onClick = { scope.launch { busy = true; rdap = OsintEngine.lookupRdap(target, useTor); busy = false } },
+        ) { Text("RDAP") }
+        OutlinedButton(
+            enabled = !busy && target.isNotBlank(),
+            onClick = { scope.launch { busy = true; crt = OsintEngine.lookupCrtSh(target, useTor); busy = false } },
+        ) { Text("crt.sh") }
+        OutlinedButton(
+            enabled = !busy && target.isNotBlank(),
+            onClick = { scope.launch { busy = true; http = OsintEngine.auditHttpTls(target, useTor); busy = false } },
+        ) { Text("HTTP/TLS") }
+        if (target.isNotBlank()) {
+            AssistChip(
+                onClick = { shareTarget(ctx, target) },
+                label = { Text("Share") },
+                leadingIcon = { Icon(Icons.Filled.Share, null) },
+            )
+        }
+    }
+    if (busy) {
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    Spacer(Modifier.height(8.dp))
+    SelectionContainer {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            dns?.let { d ->
+                item {
+                    SectionCard("DNS over HTTPS (${d.domain})") {
+                        if (d.error != null) Text(d.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (d.localIps.isNotEmpty()) KvLine("System Resolver", d.localIps.joinToString(", "))
+                        if (d.records.isEmpty() && d.error == null) Text("No records returned", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        d.records.forEach { (type, recs) ->
+                            KvLine(type, recs.joinToString("\n") { "${it.data} (TTL ${it.ttl})" })
+                        }
+                    }
+                }
+            }
+            rdap?.let { r ->
+                item {
+                    SectionCard("RDAP / WHOIS (${r.target})") {
+                        if (r.error != null) Text(r.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        r.fields.forEach { (k, v) -> KvLine(k, v) }
+                    }
+                }
+            }
+            http?.let { h ->
+                item {
+                    SectionCard("HTTP & TLS Audit (${h.statusCode} ${h.statusMsg})") {
+                        if (h.error != null) Text(h.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        KvLine("Final URL", h.finalUrl)
+                        if (h.securityAudit.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("Security Headers", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            h.securityAudit.forEach { (name, present) ->
+                                Text(
+                                    "${if (present) "[OK]" else "[MISS]"} $name",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = if (present) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+                        }
+                        if (h.tls.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("TLS Certificate Chain", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            h.tls.forEach { (k, v) -> KvLine(k, v) }
+                        }
+                    }
+                }
+            }
+            crt?.let { c ->
+                item {
+                    SectionCard("Certificate Transparency (${c.subdomains.size} hosts)") {
+                        if (c.error != null) Text(c.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (c.subdomains.isNotEmpty()) {
+                            AssistChip(
+                                onClick = { copyText(ctx, "subdomains", c.subdomains.joinToString("\n")) },
+                                label = { Text("Copy ${c.subdomains.size} subdomains") },
+                                leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                c.subdomains.take(200).joinToString("\n"),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor: Boolean) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var profiles by remember { mutableStateOf<List<OsintEngine.ProfileHit>>(emptyList()) }
+    var emailIntel by remember { mutableStateOf<OsintEngine.EmailIntel?>(null) }
+    var iocInfo by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    OutlinedTextField(
+        value = target,
+        onValueChange = onTargetChange,
+        label = { Text("Username, email, phone (+1...), MAC, hash, or JWT") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(
+            enabled = !busy && target.isNotBlank(),
+            onClick = { scope.launch { busy = true; profiles = OsintEngine.checkUsername(target, useTor); busy = false } },
+        ) { Text("Username Check") }
+        OutlinedButton(
+            enabled = !busy && target.contains('@'),
+            onClick = { scope.launch { busy = true; emailIntel = OsintEngine.inspectEmail(target, useTor); busy = false } },
+        ) { Text("Email Intel") }
+        OutlinedButton(
+            enabled = target.isNotBlank(),
+            onClick = { iocInfo = OsintEngine.classifyIoc(target) },
+        ) { Text("Offline IOC / JWT") }
+    }
+    if (busy) {
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    Spacer(Modifier.height(8.dp))
+    SelectionContainer {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            if (iocInfo.isNotEmpty()) {
+                item {
+                    SectionCard("Offline IOC / Artifact Analysis") {
+                        iocInfo.forEach { (k, v) -> KvLine(k, v) }
+                    }
+                }
+            }
+            emailIntel?.let { e ->
+                item {
+                    SectionCard("Email Intelligence (${e.email})") {
+                        KvLine("Syntax", if (e.validSyntax) "Valid" else "Invalid")
+                        KvLine("Disposable domain", if (e.disposableHint) "YES (known disposable)" else "Not in disposable list")
+                        KvLine("Gravatar profile", if (e.gravatarFound) "FOUND" else "None")
+                        KvLine("SHA-256 (Gravatar)", e.gravatarHash)
+                        KvLine("MX records", e.mxRecords.ifEmpty { listOf("None") }.joinToString("\n"))
+                        KvLine("SPF", e.spfRecords.ifEmpty { listOf("None") }.joinToString("\n"))
+                        KvLine("DMARC", e.dmarcRecords.ifEmpty { listOf("None") }.joinToString("\n"))
+                    }
+                }
+            }
+            if (profiles.isNotEmpty()) {
+                val hits = profiles.count { it.found }
+                item {
+                    SectionCard("Username Footprint ($hits / ${profiles.size} hits)") {
+                        profiles.forEach { p ->
+                            Text(
+                                "${if (p.found) "[FOUND]" else "[  -  ]"} ${p.platform.padEnd(16)} ${p.status}  ${if (p.found) p.url else ""}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = if (p.found) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var trace by remember { mutableStateOf<OsintEngine.UrlTrace?>(null) }
+    var codecOut by remember { mutableStateOf("") }
+
+    OutlinedTextField(
+        value = target,
+        onValueChange = onTargetChange,
+        label = { Text("URL to unshorten/clean, or text to encode/decode") },
+        maxLines = 4,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(
+            enabled = !busy && target.isNotBlank(),
+            onClick = { scope.launch { busy = true; trace = OsintEngine.traceUrl(target, useTor); busy = false } },
+        ) { Text("Trace Redirects") }
+        OutlinedButton(
+            enabled = target.isNotBlank(),
+            onClick = {
+                val (clean, removed) = OsintEngine.stripTrackingParams(target)
+                codecOut = "Cleaned URL:\n$clean\n\nRemoved params: ${if (removed.isEmpty()) "none" else removed.joinToString(", ")}"
+            },
+        ) { Text("Strip Trackers") }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.b64Encode(target) }) { Text("B64 Enc") }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.b64Decode(target) }) { Text("B64 Dec") }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.urlEncode(target) }) { Text("URL Enc") }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.urlDecode(target) }) { Text("URL Dec") }
+    }
+    if (busy) {
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    Spacer(Modifier.height(8.dp))
+    SelectionContainer {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            trace?.let { t ->
+                item {
+                    SectionCard("Redirect Chain (${t.hops.size} hop(s))") {
+                        if (t.error != null) Text(t.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        t.hops.forEachIndexed { i, h ->
+                            KvLine("Hop ${i + 1} (HTTP ${h.code})", h.url + (h.location?.let { "\n-> $it" } ?: ""))
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        KvLine("Cleaned Destination", t.cleanedUrl)
+                        if (t.removedParams.isNotEmpty()) {
+                            KvLine("Stripped Trackers", t.removedParams.joinToString(", "))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip(
+                                onClick = { copyText(ctx, "cleaned URL", t.cleanedUrl) },
+                                label = { Text("Copy Clean") },
+                                leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                            )
+                            AssistChip(
+                                onClick = {
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.cleanedUrl))) }
+                                },
+                                label = { Text("Open") },
+                                leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) },
+                            )
+                        }
+                    }
+                }
+            }
+            if (codecOut.isNotEmpty()) {
+                item {
+                    SectionCard("Codec / Cleaner Output") {
+                        Text(codecOut, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        Spacer(Modifier.height(4.dp))
+                        AssistChip(
+                            onClick = { copyText(ctx, "output", codecOut) },
+                            label = { Text("Copy") },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val noteFile = remember { File(ctx.filesDir, "casebook.txt") }
+    var notes by remember { mutableStateOf(if (noteFile.exists()) noteFile.readText() else "") }
+    val dorks = remember(target) { OsintEngine.buildDorks(target) }
+
+    OutlinedTextField(
+        value = target,
+        onValueChange = onTargetChange,
+        label = { Text("Target domain or keyword for OSINT dorks") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+        item {
+            SectionCard("Private Local Casebook (app-private storage, zero cloud)") {
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = {
+                        notes = it
+                        runCatching { noteFile.writeText(it) }
+                    },
+                    label = { Text("Investigation notes (auto-saved locally)") },
+                    minLines = 3,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(
+                        onClick = { copyText(ctx, "casebook notes", notes) },
+                        label = { Text("Copy Notes") },
+                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                    )
+                    AssistChip(
+                        onClick = {
+                            notes = ""
+                            runCatching { if (noteFile.exists()) noteFile.delete() }
+                            Toast.makeText(ctx, "Casebook wiped", Toast.LENGTH_SHORT).show()
+                        },
+                        label = { Text("Wipe") },
+                        leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                    )
+                }
+            }
+        }
+        items(dorks) { d ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(d.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { copyText(ctx, d.label, d.url) }) {
+                        Icon(Icons.Filled.ContentCopy, "Copy URL")
+                    }
+                    IconButton(onClick = {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(d.url))) }
+                    }) {
+                        Icon(Icons.Filled.OpenInBrowser, "Open in browser", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(6.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun KvLine(k: String, v: String) {
+    Column(Modifier.padding(vertical = 2.dp)) {
+        Text(k, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary)
+        Text(v, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+    }
+}

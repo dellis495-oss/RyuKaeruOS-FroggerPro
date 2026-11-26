@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+// FroggerPro chroot tooling: image-based BlackArch chroot under /data/local/chroots.
+// Installed to /system_ext/bin; run as root (su -c sh /system_ext/bin/ba-enter.sh).
+// The scripts find ba-common.sh next to themselves, so they must stay in one directory.
+
+sh_binary {
+    name: "frogger_ba_common",
+    src: "ba-common.sh",
+    filename: "ba-common.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_ba_create",
+    src: "ba-create.sh",
+    filename: "ba-create.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_alpine_create",
+    src: "alpine-create.sh",
+    filename: "alpine-create.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_kali_create",
+    src: "kali-create.sh",
+    filename: "kali-create.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_ba_expand",
+    src: "ba-expand.sh",
+    filename: "ba-expand.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_ba_mount",
+    src: "ba-mount.sh",
+    filename: "ba-mount.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_ba_enter",
+    src: "ba-enter.sh",
+    filename: "ba-enter.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_ba_umount",
+    src: "ba-umount.sh",
+    filename: "ba-umount.sh",
+    system_ext_specific: true,
+}
+
+// Boot-time loop mount of chroot images (Kali at the path the NetHunter app expects).
+sh_binary {
+    name: "frogger_chroot_image_mount",
+    src: "chroot-image-mount.sh",
+    filename: "chroot-image-mount.sh",
+    system_ext_specific: true,
+}
+
+// Run inside the chroot; ba-mount.sh copies them to /usr/local/bin/ba-{resolve,install}.
+sh_binary {
+    name: "frogger_ba_resolve",
+    src: "ba-resolve.sh",
+    filename: "ba-resolve.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_ba_install",
+    src: "ba-install.sh",
+    filename: "ba-install.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "frogger_chroot_firstboot",
+    src: "frogger-chroot-firstboot.sh",
+    filename: "frogger-chroot-firstboot.sh",
+    system_ext_specific: true,
+    init_rc: ["init.frogger-chroot.rc"],
+    required: [
+        "frogger_ba_common",
+        "frogger_ba_create",
+        "frogger_alpine_create",
+        "frogger_kali_create",
+        "frogger_ba_expand",
+        "frogger_ba_mount",
+        "frogger_ba_enter",
+        "frogger_ba_umount",
+        "frogger_ba_resolve",
+        "frogger_ba_install",
+        "frogger_chroot_image_mount",
+    ],
+}

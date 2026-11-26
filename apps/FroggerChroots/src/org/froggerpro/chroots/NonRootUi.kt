@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Non-Root Mode UI (Shizuku ADB-level bridge + USB OTG Host hardware inspector & Serial Console)
+// for standalone KaeruChroots users on unrooted Android devices (and USB OTG on rooted devices).
+package org.froggerpro.chroots
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NonRootShizukuCard(model: AppModel) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val rev = ShizukuBridge.revision.value
+    val st = remember(rev) { ShizukuBridge.status(ctx) }
+    var prootMap by remember { mutableStateOf<Map<Chroot, String>>(emptyMap()) }
+    var busyMsg by remember { mutableStateOf<String?>(null) }
+    var showShellDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(st.state) {
+        if (st.state == ShizukuState.READY) {
+            prootMap = ShizukuBridge.listProotChroots()
+        }
+    }
+
+    Card(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(
+            1.dp,
+            if (st.state == ShizukuState.READY) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "NON-ROOT MODE · SHIZUKU + USB",
+                        fontSize = 11.sp,
+                        letterSpacing = 1.1.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                    Text("Shizuku Bridge", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                val (badgeText, badgeFg, badgeBg) = when (st.state) {
+                    ShizukuState.READY -> Triple("UID ${st.uid}", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+                    ShizukuState.NEED_PERMISSION -> Triple("GRANT", MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiaryContainer)
+                    ShizukuState.STOPPED -> Triple("STOPPED", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ShizukuState.NOT_INSTALLED -> Triple("NOT INSTALLED", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
+                }
+                Text(
+                    badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeFg,
+                    modifier = Modifier.background(badgeBg, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+
+            Text(
+                when (st.state) {
+                    ShizukuState.READY -> "Connected to Shizuku v${st.version} (uid=${st.uid}). Use Shizuku Shell for ADB-level host commands (pm, dumpsys, logcat, ip, settings). Your Alpine, Kali, and BlackArch PRoot shells run directly on the chroot cards below!"
+                    ShizukuState.NEED_PERMISSION -> "Shizuku is running! Tap Authorize Shizuku to unlock ADB-level host shell commands. PRoot Linux chroots below work even without Shizuku."
+                    ShizukuState.STOPPED -> "PRoot Linux chroots below work without Shizuku! Start Shizuku via Wireless Debugging or USB ADB if you also want ADB-level host shell access."
+                    ShizukuState.NOT_INSTALLED -> "Rootless PRoot chroots (Alpine, Kali Minimal, BlackArch), Recon, and USB OTG work right now without root. Optionally install Shizuku for ADB-level host shell access."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            busyMsg?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (st.state) {
+                    ShizukuState.READY -> {
+                        Button(enabled = busyMsg == null, onClick = { showShellDialog = true }) {
+                            Text("Shizuku Shell")
+                        }
+                    }
+                    ShizukuState.NEED_PERMISSION -> {
+                        Button(onClick = { ShizukuBridge.requestPermission() }) {
+                            Text("Authorize Shizuku")
+                        }
+                    }
+                    else -> {
+                        Button(onClick = { ShizukuBridge.openManager(ctx) }) {
+                            Text(if (st.state == ShizukuState.STOPPED) "Open Shizuku" else "Get Shizuku")
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                            ClipData.newPlainText("Shizuku USB ADB", ShizukuBridge.USB_ADB_START_CMD)
+                        )
+                        model.message.value = "Copied USB ADB start command:\n${ShizukuBridge.USB_ADB_START_CMD}"
+                    },
+                ) { Text("Copy USB ADB Cmd") }
+                TextButton(onClick = { ShizukuBridge.revision.value++ }) { Text("Check") }
+            }
+        }
+    }
+
+    if (showShellDialog) {
+        ShizukuShellDialog(onDismiss = { showShellDialog = false })
+    }
+}
+
+@Composable
+private fun ShizukuShellDialog(onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var cmd by remember { mutableStateOf("id && uname -a && ls -la ${ShizukuBridge.PROOT_ROOT}") }
+    var output by remember { mutableStateOf("Ready. Commands execute via Shizuku (uid=2000 shell).") }
+    var running by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Shizuku Shell (Non-Root)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = cmd,
+                    onValueChange = { cmd = it },
+                    label = { Text("Shell command") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(
+                    output,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 320.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(8.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !running && cmd.isNotBlank(),
+                onClick = {
+                    scope.launch {
+                        running = true
+                        val r = ShizukuBridge.run(cmd, 60)
+                        output = buildString {
+                            if (r.out.isNotBlank()) append(r.out)
+                            if (r.err.isNotBlank()) append("\n[stderr]\n").append(r.err)
+                            append("\n[exit ${r.code}]")
+                        }.trim()
+                        running = false
+                    }
+                },
+            ) { Text("Run") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UsbOtgHostCard(model: AppModel) {
+    val ctx = LocalContext.current
+    var devices by remember { mutableStateOf<List<UsbOtgInfo>>(emptyList()) }
+    var tick by remember { mutableStateOf(0) }
+    var serialDevice by remember { mutableStateOf<UsbOtgInfo?>(null) }
+
+    LaunchedEffect(tick) {
+        devices = UsbOtgBridge.scan(ctx)
+    }
+
+    Card(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("USB OTG Host (No Root Required)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Detects Wi-Fi adapters, SDR dongles, Flipper/Proxmark/UART serial, and USB-ADB devices.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { tick++ }) { Text("Scan USB") }
+            }
+
+            if (devices.isEmpty()) {
+                Text(
+                    "No USB OTG devices attached. Connect an adapter or cable via USB-C OTG and tap Scan USB.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                for (d in devices) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(d.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(
+                                d.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Text(
+                            "VID:PID ${d.vidPid} · ${d.path} · ${if (d.hasPermission) "Permitted" else "Permission needed"}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!d.hasPermission) {
+                                OutlinedButton(
+                                    onClick = {
+                                        UsbOtgBridge.requestPermission(ctx, d.device) { granted ->
+                                            tick++
+                                            model.message.value =
+                                                if (granted) "USB permission granted for ${d.title}"
+                                                else "USB permission denied for ${d.title}"
+                                        }
+                                    },
+                                ) { Text("Grant USB") }
+                            } else if (d.serialCapable) {
+                                Button(onClick = { serialDevice = d }) { Text("Serial Console (115200)") }
+                            }
+                            if (d.isAdbTarget) {
+                                AssistChip(
+                                    onClick = {
+                                        model.message.value = "ADB target detected on ${d.path}. Use Shizuku or a rooted/Termux adb host to connect."
+                                    },
+                                    label = { Text("ADB Target") },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    serialDevice?.let { info ->
+        UsbSerialDialog(info = info, onDismiss = { serialDevice = null })
+    }
+}
+
+@Composable
+private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var session by remember { mutableStateOf<UsbOtgBridge.SerialSession?>(null) }
+    var log by remember { mutableStateOf("Opening ${info.title} (${info.vidPid}) @ 115200 8N1…\n") }
+    var input by remember { mutableStateOf("") }
+
+    DisposableEffect(info.device.deviceId) {
+        val opened = UsbOtgBridge.openSerial(ctx, info.device, 115200)
+        opened.onSuccess { s ->
+            session = s
+            log += "Connected. Send commands below.\n"
+            scope.launch(Dispatchers.IO) {
+                s.readLoop { chunk ->
+                    log = (log + chunk).takeLast(12000)
+                }
+            }
+        }.onFailure { err ->
+            log += "ERROR: ${err.message}\n"
+        }
+        onDispose {
+            session?.close()
+            session = null
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("USB Serial · ${info.title}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    log,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 140.dp, max = 300.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(8.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(8.dp),
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("TX line (CRLF)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = session != null && input.isNotBlank(),
+                onClick = {
+                    val line = input
+                    input = ""
+                    scope.launch(Dispatchers.IO) {
+                        val sent = session?.writeLine(line) ?: -1
+                        log += "> $line" + if (sent < 0) " [TX err $sent]\n" else "\n"
+                    }
+                },
+            ) { Text("Send") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}

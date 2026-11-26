@@ -1,0 +1,193 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Ryū KaeruOS BFU Auto-Reboot & Lock-Screen USB Data Lockdown watchdog (/system_ext/bin/kaeru-bfu).
+#
+# - BFU Auto-Reboot: if the device stays continuously locked for BFU_HOURS (>0), triggers a
+#   clean reboot to Before-First-Unlock (BFU) so File-Based Encryption (FBE) keys are evicted
+#   from RAM (GrapheneOS-style idle auto-reboot).
+# - USB Data Lockdown: if USB_LOCKDOWN=1, disables USB data (charging-only) whenever the
+#   keyguard is locked and restores the prior sys.usb.config on unlock.
+#
+# Config: /data/local/kaeru/bfu.conf
+# Usage (as root):
+#   kaeru-bfu status
+#   kaeru-bfu set-hours <0|1..168>
+#   kaeru-bfu usb-lockdown <on|off>
+#   kaeru-bfu daemon
+
+STATE_DIR="/data/local/kaeru"
+CONF="$STATE_DIR/bfu.conf"
+PIDFILE="$STATE_DIR/bfu.pid"
+SAVED_USB="$STATE_DIR/usb.saved"
+
+BFU_HOURS=0
+USB_LOCKDOWN=0
+
+log() { echo "[kaeru-bfu] $*"; }
+die() { echo "[kaeru-bfu] ERROR: $*" >&2; exit 1; }
+
+load_conf() {
+    [ -f "$CONF" ] && . "$CONF"
+}
+
+save_conf() {
+    mkdir -p "$STATE_DIR"
+    chmod 700 "$STATE_DIR"
+    cat > "$CONF" <<EOF
+BFU_HOURS=$BFU_HOURS
+USB_LOCKDOWN=$USB_LOCKDOWN
+EOF
+    chmod 600 "$CONF"
+}
+
+is_locked() {
+    # Check lightweight trust service first; fall back to window policy only if needed.
+    trust_out=$(dumpsys trust 2>/dev/null)
+    case "$trust_out" in
+        *deviceLocked=1*) return 0 ;;
+        *deviceLocked=0*) return 1 ;;
+    esac
+    dumpsys window policy 2>/dev/null | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true' && return 0
+    return 1
+}
+
+enforce_selinux_guard() {
+    cur_mode=$(cat "$STATE_DIR/mode" 2>/dev/null)
+    case "$cur_mode" in
+        hardened|dark)
+            if [ "$(getenforce 2>/dev/null)" = "Permissive" ]; then
+                setenforce 1 2>/dev/null || true
+                [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1 || true
+            fi
+            ;;
+    esac
+}
+
+usb_enforce_locked() {
+    cur=$(getprop sys.usb.config 2>/dev/null)
+    if [ -n "$cur" ] && [ "$cur" != "none" ]; then
+        echo "$cur" > "$SAVED_USB"
+        setprop sys.usb.config none 2>/dev/null || true
+    fi
+}
+
+usb_restore_unlocked() {
+    if [ -f "$SAVED_USB" ]; then
+        prev=$(cat "$SAVED_USB" 2>/dev/null)
+        rm -f "$SAVED_USB"
+        if [ -n "$prev" ] && [ "$prev" != "none" ]; then
+            setprop sys.usb.config "$prev" 2>/dev/null || true
+        fi
+    fi
+}
+
+start_daemon_bg() {
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+        return 0
+    fi
+    setsid /system/bin/sh "$0" daemon </dev/null >/dev/null 2>&1 &
+}
+
+stop_daemon() {
+    if [ -f "$PIDFILE" ]; then
+        kill "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null || true
+        rm -f "$PIDFILE"
+    fi
+    usb_restore_unlocked
+}
+
+run_daemon() {
+    mkdir -p "$STATE_DIR"
+    echo "$$" > "$PIDFILE"
+    locked_since=0
+    was_locked=0
+
+    while true; do
+        load_conf
+        enforce_selinux_guard
+        if [ "$BFU_HOURS" -le 0 ] 2>/dev/null && [ "$USB_LOCKDOWN" != "1" ]; then
+            usb_restore_unlocked
+            rm -f "$PIDFILE"
+            exit 0
+        fi
+
+        if is_locked; then
+            now=$(date +%s)
+            if [ "$was_locked" = 0 ]; then
+                locked_since="$now"
+                was_locked=1
+            fi
+            if [ "$USB_LOCKDOWN" = "1" ]; then
+                usb_enforce_locked
+            fi
+            if [ "$BFU_HOURS" -gt 0 ] 2>/dev/null; then
+                limit=$((BFU_HOURS * 3600))
+                elapsed=$((now - locked_since))
+                if [ "$elapsed" -ge "$limit" ]; then
+                    # Lock any open vaults before rebooting to BFU.
+                    [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault close-all >/dev/null 2>&1 || true
+                    sync
+                    svc power reboot kaeru-bfu-timeout 2>/dev/null || reboot
+                    exit 0
+                fi
+            fi
+        else
+            if [ "$was_locked" = 1 ]; then
+                was_locked=0
+                locked_since=0
+                if [ "$USB_LOCKDOWN" = "1" ]; then
+                    usb_restore_unlocked
+                fi
+            fi
+        fi
+        # Poll every 15s when USB lockdown is enabled, otherwise 60s for minimal wakeups.
+        if [ "$USB_LOCKDOWN" = "1" ]; then
+            sleep 15
+        else
+            sleep 60
+        fi
+    done
+}
+
+[ "$(id -u)" = 0 ] || die "run as root"
+load_conf
+
+cmd="${1:-status}"
+shift || true
+case "$cmd" in
+    status)
+        running=0
+        [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null && running=1
+        echo "bfu_hours=$BFU_HOURS"
+        echo "usb_lockdown=$USB_LOCKDOWN"
+        echo "daemon_running=$running"
+        ;;
+    set-hours)
+        h="${1:-}"
+        case "$h" in
+            ""|*[!0-9]*) die "usage: kaeru-bfu set-hours <0|1..168>" ;;
+        esac
+        [ "$h" -le 168 ] || die "max BFU timeout is 168 hours (7 days)"
+        BFU_HOURS="$h"
+        save_conf
+        if [ "$BFU_HOURS" -gt 0 ] || [ "$USB_LOCKDOWN" = "1" ]; then
+            start_daemon_bg
+        else
+            stop_daemon
+        fi
+        log "BFU auto-reboot set to ${BFU_HOURS}h (0 = disabled)."
+        ;;
+    usb-lockdown)
+        case "$1" in
+            on|1)  USB_LOCKDOWN=1; save_conf; start_daemon_bg; log "Lock-screen USB data lockdown ON." ;;
+            off|0) USB_LOCKDOWN=0; save_conf; usb_restore_unlocked; [ "$BFU_HOURS" -le 0 ] && stop_daemon; log "Lock-screen USB data lockdown OFF." ;;
+            *)     die "usage: kaeru-bfu usb-lockdown <on|off>" ;;
+        esac
+        ;;
+    daemon)
+        run_daemon
+        ;;
+    *)
+        die "usage: kaeru-bfu <status|set-hours <0..168>|usb-lockdown <on|off>|daemon>"
+        ;;
+esac
