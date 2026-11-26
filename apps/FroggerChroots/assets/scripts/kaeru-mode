@@ -1,0 +1,937 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Ryū KaeruOS system-wide security posture & isolation controller (/system_ext/bin/kaeru-mode).
+#
+# Coordinates OS-level modes across Android settings, SELinux, kernel sysctls, iptables
+# firewall guards, radios, RAM-backed ephemeral workspaces, amnesic overlayfs chroots,
+# external RF adapters, and USB ConfigFS gadgets.
+#
+# Usage (as root):
+#   kaeru-mode status
+#   kaeru-mode set <ops|dark|hardened|lab|rf> [--unmount-chroots]
+#   kaeru-mode tor-start <kali|blackarch|alpine>
+#   kaeru-mode tor-stop
+#   kaeru-mode tor-newnym
+#   kaeru-mode tor-guard <on|off>
+#   kaeru-mode airgap <on|off>
+#   kaeru-mode dark-overlay-mount <kali|blackarch|alpine>
+#   kaeru-mode dark-overlay-enter <kali|blackarch|alpine> [cmd...]
+#   kaeru-mode dark-overlay-umount [kali|blackarch|alpine|all]
+#   kaeru-mode rf-monitor <iface> <on|off>
+#   kaeru-mode rf-mac <iface>
+#   kaeru-mode usb-status
+#   kaeru-mode usb-gadget <default|rndis|ecm|hid|mass_storage> [iso_path]
+#   kaeru-mode burn
+#   kaeru-mode boot-init
+
+STATE_DIR="/data/local/kaeru"
+MODE_FILE="$STATE_DIR/mode"
+GUARD_FILE="$STATE_DIR/guard"
+DARK_TMP="$STATE_DIR/dark-tmp"
+DARK_OVL="$STATE_DIR/dark-overlay"
+LAB_DIR="/storage/emulated/0/Download/kaeru-lab"
+CHROOT_SCRIPTS="/system_ext/bin"
+[ -f "$CHROOT_SCRIPTS/ba-common.sh" ] || CHROOT_SCRIPTS="/data/local/chroots"
+
+log() { echo "[kaeru-mode] $*"; }
+die() { echo "[kaeru-mode] ERROR: $*" >&2; exit 1; }
+
+require_root() {
+    [ "$(id -u)" = 0 ] || die "run as root (su -c kaeru-mode ...)"
+}
+
+ensure_global_ns() {
+    [ -n "$KAERU_GLOBAL_NS" ] && return 0
+    if [ "$(readlink /proc/self/ns/mnt 2>/dev/null)" != "$(readlink /proc/1/ns/mnt 2>/dev/null)" ]; then
+        if command -v nsenter >/dev/null 2>&1; then
+            KAERU_GLOBAL_NS=1 exec nsenter -t 1 -m -- /system/bin/sh "$0" "$@"
+        fi
+    fi
+    KAERU_GLOBAL_NS=1
+    export KAERU_GLOBAL_NS
+}
+
+is_mounted() {
+    awk -v m="$1" '$2 == m { found = 1 } END { exit !found }' /proc/mounts
+}
+
+# Validate simple interface names (e.g. wlan1, wlan1mon, rndis0).
+valid_iface() {
+    case "$1" in
+        ""|*[!A-Za-z0-9._-]*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+# Apply baseline kernel security sysctls (safe for Android + Qualcomm HALs).
+apply_baseline_sysctls() {
+    for kv in \
+        "kernel.kptr_restrict=2" \
+        "kernel.dmesg_restrict=1" \
+        "kernel.unprivileged_bpf_disabled=1" \
+        "net.ipv4.conf.all.rp_filter=1" \
+        "net.ipv4.conf.default.rp_filter=1" \
+        "net.ipv4.conf.all.accept_redirects=0" \
+        "net.ipv4.conf.default.accept_redirects=0" \
+        "net.ipv4.conf.all.send_redirects=0" \
+        "net.ipv4.icmp_echo_ignore_broadcasts=1" \
+        "net.ipv6.conf.all.accept_redirects=0" \
+        "net.ipv6.conf.default.accept_redirects=0" \
+        "kernel.yama.ptrace_scope=1"
+    do
+        k=${kv%%=*}
+        v=${kv#*=}
+        p="/proc/sys/$(echo "$k" | tr '.' '/')"
+        [ -w "$p" ] && echo "$v" > "$p" 2>/dev/null || true
+    done
+}
+
+# Remove all kaeru-mode managed iptables/ip6tables jump rules and chains.
+fw_clear_all() {
+    for bin in iptables ip6tables; do
+        command -v "$bin" >/dev/null 2>&1 || continue
+        for chain in KAERU_HARDENED_IN KAERU_DARK_OUT KAERU_AIRGAP_OUT KAERU_AIRGAP_IN; do
+            while "$bin" -w -D INPUT -j "$chain" 2>/dev/null; do :; done
+            while "$bin" -w -D OUTPUT -j "$chain" 2>/dev/null; do :; done
+            "$bin" -w -F "$chain" 2>/dev/null || true
+            "$bin" -w -X "$chain" 2>/dev/null || true
+        done
+    done
+    mkdir -p "$STATE_DIR"
+    echo "off" > "$GUARD_FILE"
+}
+
+# Inbound unsolicited-connection drop for Hardened mode (keeps loopback + established).
+fw_hardened_on() {
+    fw_clear_all
+    for bin in iptables ip6tables; do
+        command -v "$bin" >/dev/null 2>&1 || continue
+        "$bin" -w -N KAERU_HARDENED_IN 2>/dev/null || true
+        "$bin" -w -F KAERU_HARDENED_IN
+        "$bin" -w -A KAERU_HARDENED_IN -i lo -j RETURN
+        "$bin" -w -A KAERU_HARDENED_IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN 2>/dev/null || \
+            "$bin" -w -A KAERU_HARDENED_IN -m state --state ESTABLISHED,RELATED -j RETURN 2>/dev/null || true
+        if [ "$bin" = ip6tables ]; then
+            "$bin" -w -A KAERU_HARDENED_IN -p ipv6-icmp -j RETURN
+        else
+            "$bin" -w -A KAERU_HARDENED_IN -p udp --sport 67 --dport 68 -j RETURN
+        fi
+        "$bin" -w -A KAERU_HARDENED_IN -j DROP
+        "$bin" -w -I INPUT 1 -j KAERU_HARDENED_IN
+    done
+    echo "hardened" > "$GUARD_FILE"
+}
+
+# Detect the UIDs running tor (inside chroot, Orbot, or Tor Browser across all users).
+detect_tor_uids() {
+    uids=""
+    for pid in $(pgrep -x tor 2>/dev/null) $(pgrep -f libtor\.so 2>/dev/null); do
+        u=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null)
+        [ -n "$u" ] && uids="$uids $u"
+    done
+    # Allow Orbot and Tor Browser UIDs across user 0 and any active Dark compartment users.
+    user_ids=$(pm list users 2>/dev/null | sed -n 's/^[[:space:]]*UserInfo{\([0-9]*\):.*/\1/p')
+    [ -n "$user_ids" ] || user_ids="0"
+    for u in $user_ids; do
+        for pkg in org.torproject.android org.torproject.torbrowser; do
+            puid=$(pm list packages -U --user "$u" "$pkg" 2>/dev/null | awk -v p="package:$pkg" '$1 == p { sub(/^uid:/, "", $2); print $2; exit }')
+            if [ -n "$puid" ]; then
+                [ "$u" -gt 0 ] && [ "$puid" -lt 100000 ] && puid=$(( u * 100000 + puid ))
+                uids="$uids $puid"
+            fi
+        done
+    done
+    echo "$uids" | tr ' ' '\n' | sort -u | grep -E '^[1-9][0-9]*$'
+}
+
+# Fail-closed Tor/VPN kill-switch for Dark mode:
+# - Drops all non-loopback IPv6 (prevents IPv6 clearnet leaks)
+# - On IPv4 allows loopback, VPN tunnels (tun+/wg+), DHCP, and Tor process UIDs
+# - Drops all other clearnet egress
+fw_tor_guard() {
+    case "$1" in
+        on)
+            fw_clear_all
+            tor_uids=$(detect_tor_uids)
+            if command -v ip6tables >/dev/null 2>&1; then
+                ip6tables -w -N KAERU_DARK_OUT 2>/dev/null || true
+                ip6tables -w -F KAERU_DARK_OUT
+                ip6tables -w -A KAERU_DARK_OUT -o lo -j RETURN
+                ip6tables -w -A KAERU_DARK_OUT -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || \
+                    ip6tables -w -A KAERU_DARK_OUT -j DROP
+                ip6tables -w -I OUTPUT 1 -j KAERU_DARK_OUT
+            fi
+            if command -v iptables >/dev/null 2>&1; then
+                iptables -w -N KAERU_DARK_OUT 2>/dev/null || true
+                iptables -w -F KAERU_DARK_OUT
+                iptables -w -A KAERU_DARK_OUT -o lo -j RETURN
+                iptables -w -A KAERU_DARK_OUT -o tun+ -j RETURN
+                iptables -w -A KAERU_DARK_OUT -o wg+ -j RETURN
+                iptables -w -A KAERU_DARK_OUT -p udp --sport 68 --dport 67 -j RETURN
+                for u in $tor_uids; do
+                    iptables -w -A KAERU_DARK_OUT -m owner --uid-owner "$u" -j RETURN 2>/dev/null || true
+                done
+                # Also allow established loopback/existing Tor handshakes.
+                iptables -w -A KAERU_DARK_OUT -m conntrack --ctstate ESTABLISHED,RELATED -o tun+ -j RETURN 2>/dev/null || true
+                iptables -w -A KAERU_DARK_OUT -j REJECT --reject-with icmp-port-unreachable 2>/dev/null || \
+                    iptables -w -A KAERU_DARK_OUT -j DROP
+                iptables -w -I OUTPUT 1 -j KAERU_DARK_OUT
+            fi
+            echo "dark_tor" > "$GUARD_FILE"
+            if [ -z "$tor_uids" ]; then
+                log "Tor kill-switch ON (no running Tor UID detected yet: only loopback + tun/wg allowed; start Tor before enabling or re-run tor-guard on)."
+            else
+                log "Tor kill-switch ON (allowed UIDs: $(echo "$tor_uids" | tr '\n' ' '); IPv6 blocked)."
+            fi
+            ;;
+        off)
+            fw_clear_all
+            log "Tor kill-switch OFF."
+            ;;
+        *)
+            die "usage: kaeru-mode tor-guard <on|off>"
+            ;;
+    esac
+}
+
+# Total network airgap for Lab / Malware / Forensic analysis (loopback only).
+fw_airgap() {
+    case "$1" in
+        on)
+            fw_clear_all
+            for bin in iptables ip6tables; do
+                command -v "$bin" >/dev/null 2>&1 || continue
+                "$bin" -w -N KAERU_AIRGAP_OUT 2>/dev/null || true
+                "$bin" -w -F KAERU_AIRGAP_OUT
+                "$bin" -w -A KAERU_AIRGAP_OUT -o lo -j RETURN
+                "$bin" -w -A KAERU_AIRGAP_OUT -j DROP
+                "$bin" -w -I OUTPUT 1 -j KAERU_AIRGAP_OUT
+
+                "$bin" -w -N KAERU_AIRGAP_IN 2>/dev/null || true
+                "$bin" -w -F KAERU_AIRGAP_IN
+                "$bin" -w -A KAERU_AIRGAP_IN -i lo -j RETURN
+                "$bin" -w -A KAERU_AIRGAP_IN -j DROP
+                "$bin" -w -I INPUT 1 -j KAERU_AIRGAP_IN
+            done
+            echo "lab_airgap" > "$GUARD_FILE"
+            log "Lab Airgap ON (all non-loopback IPv4/IPv6 blocked)."
+            ;;
+        off)
+            fw_clear_all
+            log "Lab Airgap OFF."
+            ;;
+        *)
+            die "usage: kaeru-mode airgap <on|off>"
+            ;;
+    esac
+}
+
+# Mount/unmount RAM-only tmpfs workspace for Dark mode.
+dark_tmp_mount() {
+    mkdir -p "$DARK_TMP"
+    chmod 700 "$DARK_TMP"
+    if ! is_mounted "$DARK_TMP"; then
+        mount -t tmpfs -o size=512M,mode=0700,nosuid,nodev tmpfs "$DARK_TMP" || die "cannot mount RAM workspace $DARK_TMP"
+    fi
+}
+
+dark_tmp_wipe() {
+    if is_mounted "$DARK_TMP"; then
+        rm -rf "${DARK_TMP:?}"/* "${DARK_TMP:?}"/.[!.]* 2>/dev/null || true
+        umount "$DARK_TMP" 2>/dev/null || umount -l "$DARK_TMP" 2>/dev/null || true
+    fi
+    rm -rf "$DARK_TMP" 2>/dev/null || true
+}
+
+# Amnesic RAM-backed overlayfs chroot on top of Kali or BlackArch (zero writes to ext4 image,
+# no /mnt/sdcard bind so Dark sessions cannot touch personal storage).
+chroot_base_mnt() {
+    case "$1" in
+        blackarch) echo "/data/local/chroots/blackarch" ;;
+        kali)      echo "/data/local/nhsystem/kali-arm64" ;;
+        alpine)    echo "/data/local/chroots/alpine" ;;
+        *)         die "unknown chroot '$1' (expected kali, blackarch, or alpine)" ;;
+    esac
+}
+
+dark_overlay_mount() {
+    c="${1:-kali}"
+    base=$(chroot_base_mnt "$c")
+    # Ensure base chroot image is loop-mounted first.
+    if ! is_mounted "$base"; then
+        [ -f "$CHROOT_SCRIPTS/ba-mount.sh" ] || die "ba-mount.sh not found"
+        CHROOT="$c" sh "$CHROOT_SCRIPTS/ba-mount.sh" >/dev/null || die "cannot mount base $c chroot"
+    fi
+
+    root_dir="$DARK_OVL/$c"
+    ram_dir="$root_dir/ram"
+    merged="$root_dir/merged"
+    mkdir -p "$ram_dir" "$merged"
+
+    if ! is_mounted "$ram_dir"; then
+        mount -t tmpfs -o size=1024M,mode=0755,nosuid,nodev tmpfs "$ram_dir" || die "cannot mount overlay tmpfs"
+    fi
+    mkdir -p "$ram_dir/upper" "$ram_dir/work"
+
+    if ! is_mounted "$merged"; then
+        mount -t overlay overlay \
+            -o "lowerdir=$base,upperdir=$ram_dir/upper,workdir=$ram_dir/work" \
+            "$merged" || die "overlayfs mount failed for $c"
+    fi
+
+    # Minimal pseudo-filesystems; intentionally NO /mnt/sdcard bind.
+    for pair in \
+        "/proc|-t proc proc" \
+        "/sys|-o bind /sys" \
+        "/dev|-o bind /dev" \
+        "/dev/pts|-o bind /dev/pts" \
+        "/dev/shm|-t tmpfs -o mode=1777,nosuid,nodev tmpfs" \
+        "/tmp|-t tmpfs -o mode=1777,nosuid,nodev tmpfs" \
+        "/run|-t tmpfs -o mode=0755,nosuid,nodev tmpfs"
+    do
+        sub=${pair%%|*}
+        args=${pair#*|}
+        tgt="$merged$sub"
+        mkdir -p "$tgt"
+        if ! is_mounted "$tgt"; then
+            # shellcheck disable=SC2086
+            mount $args "$tgt" || die "overlay bind failed: $tgt"
+        fi
+    done
+
+    # Bind the Dark RAM workspace inside /mnt/dark-tmp so files stay strictly in RAM.
+    dark_tmp_mount
+    mkdir -p "$merged/mnt/dark-tmp"
+    if ! is_mounted "$merged/mnt/dark-tmp"; then
+        mount -o bind "$DARK_TMP" "$merged/mnt/dark-tmp" || true
+    fi
+
+    # Neutralize clearnet DNS inside the amnesic overlay (forces socks5h / Tor DNS).
+    rm -f "$merged/etc/resolv.conf" 2>/dev/null || true
+    printf '# Amnesic Dark overlay: use SOCKS5h (127.0.0.1:9050) for DNS\nnameserver 127.0.0.1\n' > "$merged/etc/resolv.conf"
+
+    log "amnesic overlay ready: $merged (RAM-only, no sdcard)"
+}
+
+dark_overlay_umount_one() {
+    c="$1"
+    root_dir="$DARK_OVL/$c"
+    ram_dir="$root_dir/ram"
+    merged="$root_dir/merged"
+    [ -d "$root_dir" ] || return 0
+
+    # Terminate any processes rooted inside this overlay.
+    for p in /proc/[0-9]*; do
+        r=$(readlink "$p/root" 2>/dev/null) || continue
+        case "$r" in
+            "$merged"|"$merged"/*) kill -TERM "${p#/proc/}" 2>/dev/null || true ;;
+        esac
+    done
+    sleep 0.3
+    for p in /proc/[0-9]*; do
+        r=$(readlink "$p/root" 2>/dev/null) || continue
+        case "$r" in
+            "$merged"|"$merged"/*) kill -KILL "${p#/proc/}" 2>/dev/null || true ;;
+        esac
+    done
+
+    for sub in /mnt/dark-tmp /run /tmp /dev/shm /dev/pts /dev /sys /proc; do
+        tgt="$merged$sub"
+        if is_mounted "$tgt"; then
+            umount "$tgt" 2>/dev/null || umount -l "$tgt" 2>/dev/null || true
+        fi
+    done
+    if is_mounted "$merged"; then
+        umount "$merged" 2>/dev/null || umount -l "$merged" 2>/dev/null || true
+    fi
+    if is_mounted "$ram_dir"; then
+        rm -rf "${ram_dir:?}"/* 2>/dev/null || true
+        umount "$ram_dir" 2>/dev/null || umount -l "$ram_dir" 2>/dev/null || true
+    fi
+    rm -rf "$root_dir" 2>/dev/null || true
+    log "amnesic overlay wiped: $c"
+}
+
+dark_overlay_umount() {
+    target="${1:-all}"
+    case "$target" in
+        all)
+            dark_overlay_umount_one kali
+            dark_overlay_umount_one blackarch
+            dark_overlay_umount_one alpine
+            rmdir "$DARK_OVL" 2>/dev/null || true
+            ;;
+        kali|blackarch|alpine)
+            dark_overlay_umount_one "$target"
+            ;;
+        *)
+            die "usage: kaeru-mode dark-overlay-umount [kali|blackarch|alpine|all]"
+            ;;
+    esac
+}
+
+dark_overlay_enter() {
+    c="${1:-kali}"; shift || true
+    dark_overlay_mount "$c" >/dev/null
+    merged="$DARK_OVL/$c/merged"
+    if [ "$#" -gt 0 ]; then
+        exec chroot "$merged" /usr/bin/env -i \
+            HOME=/root USER=root TERM="${TERM:-xterm-256color}" \
+            HISTFILE=/dev/null HISTSIZE=0 \
+            KAERU_DARK_OVERLAY=1 \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            "$@"
+    elif [ -x "$merged/bin/bash" ]; then
+        exec chroot "$merged" /usr/bin/env -i \
+            HOME=/root USER=root TERM="${TERM:-xterm-256color}" \
+            HISTFILE=/dev/null HISTSIZE=0 \
+            KAERU_DARK_OVERLAY=1 \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            /bin/bash --norc -c 'export PS1="\[\e[1;35m\][DARK-RAM:'"$c"']\[\e[0m\] \w# "; echo "Amnesic RAM overlay active (no disk persistence, no /mnt/sdcard, HISTFILE=/dev/null)."; exec /bin/bash --norc'
+    else
+        exec chroot "$merged" /usr/bin/env -i \
+            HOME=/root USER=root TERM="${TERM:-xterm-256color}" \
+            HISTFILE=/dev/null HISTSIZE=0 \
+            KAERU_DARK_OVERLAY=1 \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            /bin/sh -c 'export PS1="[DARK-RAM:'"$c"'] \w# "; echo "Amnesic RAM overlay active (no disk persistence, no /mnt/sdcard, HISTFILE=/dev/null)."; exec /bin/sh'
+    fi
+}
+
+# Tor management inside a chroot with RAM-only DataDirectory + ControlPort for NEWNYM.
+tor_start() {
+    c="${1:-kali}"
+    [ -f "$CHROOT_SCRIPTS/ba-enter.sh" ] || die "ba-enter.sh not found"
+    CHROOT="$c" sh "$CHROOT_SCRIPTS/ba-mount.sh" >/dev/null || die "cannot mount $c"
+    CHROOT="$c" sh "$CHROOT_SCRIPTS/ba-enter.sh" /bin/sh -c '
+        command -v tor >/dev/null || { echo "NO_TOR"; exit 127; }
+        if pgrep -x tor >/dev/null; then
+            echo "Tor is already running (pid $(pgrep -x tor | tr "\n" " "))."
+            exit 0
+        fi
+        mkdir -p /tmp/tor-data && chmod 700 /tmp/tor-data
+        tor_user=""
+        for u in debian-tor _tor tor; do
+            id "$u" >/dev/null 2>&1 && { tor_user="$u"; break; }
+        done
+        if [ -z "$tor_user" ]; then
+            useradd -r -s /usr/sbin/nologin _tor 2>/dev/null || adduser -S -H -s /sbin/nologin _tor 2>/dev/null || true
+            id _tor >/dev/null 2>&1 && tor_user="_tor"
+        fi
+        if [ -n "$tor_user" ]; then
+            chown -R "$tor_user" /tmp/tor-data
+            # Ensure chroot tor user has Android inet group (3003) for outbound sockets.
+            getent group 3003 >/dev/null 2>&1 || groupadd -g 3003 aid_inet 2>/dev/null || addgroup -g 3003 aid_inet 2>/dev/null || true
+            usermod -aG 3003 "$tor_user" 2>/dev/null || addgroup "$tor_user" aid_inet 2>/dev/null || true
+        fi
+        cat > /tmp/torrc.kaeru <<EOF
+SocksPort 127.0.0.1:9050
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+CookieAuthFile /tmp/tor-data/control_auth_cookie
+CookieAuthFileGroupReadable 1
+DataDirectory /tmp/tor-data
+Log notice file /tmp/tor.log
+EOF
+        [ -n "$tor_user" ] && echo "User $tor_user" >> /tmp/torrc.kaeru
+        setsid tor -f /tmp/torrc.kaeru --RunAsDaemon 1 </dev/null >/tmp/tor-start.log 2>&1 || \
+            setsid tor -f /tmp/torrc.kaeru </dev/null >/tmp/tor-start.log 2>&1 &
+        i=0
+        while [ "$i" -lt 20 ]; do
+            pgrep -x tor >/dev/null && grep -q "Bootstrapped 100%" /tmp/tor.log 2>/dev/null && break
+            sleep 0.5
+            i=$((i + 1))
+        done
+        if pgrep -x tor >/dev/null; then
+            echo "Tor started (pid $(pgrep -x tor | head -n 1))."
+            tail -n 3 /tmp/tor.log 2>/dev/null || true
+        else
+            echo "Tor failed to start:"
+            tail -n 10 /tmp/tor-start.log /tmp/tor.log 2>/dev/null || true
+            exit 1
+        fi
+    '
+}
+
+tor_stop() {
+    pkill -x tor 2>/dev/null && log "Tor stopped." || log "Tor was not running."
+    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch /data/local/chroots/alpine; do
+        rm -rf "$base/tmp/tor-data" "$base/tmp/torrc.kaeru" "$base/tmp/tor.log" "$base/tmp/tor-start.log" 2>/dev/null || true
+    done
+}
+
+tor_newnym() {
+    cookie=""
+    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch /data/local/chroots/alpine; do
+        if [ -r "$base/tmp/tor-data/control_auth_cookie" ]; then
+            cookie="$base/tmp/tor-data/control_auth_cookie"
+            break
+        fi
+    done
+    [ -n "$cookie" ] || die "Tor control cookie not found (start Tor with kaeru-mode tor-start first)"
+    hex=$(od -An -tx1 "$cookie" 2>/dev/null | tr -d ' \n')
+    [ -n "$hex" ] || die "could not read Tor control cookie"
+    # Use chroot python3 or nc to send SIGNAL NEWNYM to 127.0.0.1:9051.
+    for c in kali blackarch alpine; do
+        base=$(chroot_base_mnt "$c")
+        if [ -x "$base/usr/bin/python3" ]; then
+            chroot "$base" /usr/bin/python3 -c "
+import socket
+s = socket.create_connection(('127.0.0.1', 9051), timeout=5)
+s.sendall(b'AUTHENTICATE $hex\r\nSIGNAL NEWNYM\r\nQUIT\r\n')
+resp = s.recv(512).decode('utf-8', 'replace')
+s.close()
+print(resp.strip())
+raise SystemExit(0 if resp.count('250 OK') >= 2 else 1)
+" && { log "Tor circuit rotated (NEWNYM)."; return 0; }
+        fi
+    done
+    die "could not send SIGNAL NEWNYM (python3 not found in mounted chroot)"
+}
+
+# Mode transitions.
+disable_adb_all() {
+    settings put global adb_enabled 0 2>/dev/null || true
+    settings put global adb_wifi_enabled 0 2>/dev/null || true
+    tcp=$(getprop service.adb.tcp.port 2>/dev/null)
+    if [ -n "$tcp" ] && [ "$tcp" != "-1" ] && [ "$tcp" != "0" ]; then
+        setprop service.adb.tcp.port -1 2>/dev/null || true
+        stop adbd 2>/dev/null || true
+        start adbd 2>/dev/null || true
+    fi
+}
+
+clear_http_proxy() {
+    settings put global http_proxy :0 2>/dev/null || true
+    settings delete global http_proxy 2>/dev/null || true
+}
+
+set_mode() {
+    mode="$1"; shift || true
+    unmount_chroots=0
+    [ "$1" = "--unmount-chroots" ] && unmount_chroots=1
+    mkdir -p "$STATE_DIR"
+    chmod 700 "$STATE_DIR"
+
+    case "$mode" in
+        ops)
+            fw_clear_all
+            dark_overlay_umount all >/dev/null 2>&1 || true
+            dark_tmp_wipe
+            settings put global airplane_mode_on 0 2>/dev/null || true
+            cmd connectivity airplane-mode disable 2>/dev/null || true
+            settings put global captive_portal_mode 1 2>/dev/null || true
+            apply_baseline_sysctls
+            echo "ops" > "$MODE_FILE"
+            [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue ops || true
+            log "OS mode -> OPS (standard pentest posture; firewall guards cleared)."
+            ;;
+        hardened)
+            dark_overlay_umount all >/dev/null 2>&1 || true
+            dark_tmp_wipe
+            tor_stop >/dev/null 2>&1 || true
+            setenforce 1 2>/dev/null || true
+            disable_adb_all
+            clear_http_proxy
+            # Set strict Quad9 Private DNS if currently off or opportunistic.
+            cur_dns=$(settings get global private_dns_mode 2>/dev/null)
+            if [ "$cur_dns" != "hostname" ]; then
+                settings put global private_dns_mode hostname 2>/dev/null || true
+                settings put global private_dns_specifier dns.quad9.net 2>/dev/null || true
+            fi
+            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
+            settings put global ble_scan_always_enabled 0 2>/dev/null || true
+            ip neigh flush all 2>/dev/null || true
+            settings put global captive_portal_mode 1 2>/dev/null || true
+            apply_baseline_sysctls
+            fw_hardened_on
+            if [ "$unmount_chroots" = 1 ] && [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
+                CHROOT=blackarch sh "$CHROOT_SCRIPTS/ba-umount.sh" >/dev/null 2>&1 || true
+                CHROOT=kali sh "$CHROOT_SCRIPTS/ba-umount.sh" >/dev/null 2>&1 || true
+                CHROOT=alpine sh "$CHROOT_SCRIPTS/ba-umount.sh" >/dev/null 2>&1 || true
+            fi
+            echo "hardened" > "$MODE_FILE"
+            [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue hardened || true
+            log "OS mode -> HARDENED (SELinux Enforcing, ADB off, strict DNS, inbound firewall active)."
+            ;;
+        dark)
+            fw_clear_all
+            setenforce 1 2>/dev/null || true
+            disable_adb_all
+            clear_http_proxy
+            cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
+            svc nfc disable 2>/dev/null || true
+            settings put secure location_mode 0 2>/dev/null || true
+            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
+            settings put global ble_scan_always_enabled 0 2>/dev/null || true
+            settings put global captive_portal_mode 0 2>/dev/null || true
+            ip neigh flush all 2>/dev/null || true
+            apply_baseline_sysctls
+            dark_tmp_mount
+            echo "dark" > "$MODE_FILE"
+            [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue dark || true
+            log "OS mode -> DARK (radios/ADB locked down, SELinux Enforcing, 512M RAM workspace mounted)."
+            ;;
+        lab)
+            fw_clear_all
+            dark_overlay_umount all >/dev/null 2>&1 || true
+            dark_tmp_wipe
+            mkdir -p "$LAB_DIR" 2>/dev/null || true
+            settings put global captive_portal_mode 1 2>/dev/null || true
+            apply_baseline_sysctls
+            echo "lab" > "$MODE_FILE"
+            [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue lab || true
+            log "OS mode -> LAB (sandbox/analysis posture; workspace $LAB_DIR ready)."
+            ;;
+        rf)
+            fw_clear_all
+            dark_overlay_umount all >/dev/null 2>&1 || true
+            dark_tmp_wipe
+            cmd connectivity airplane-mode enable 2>/dev/null || settings put global airplane_mode_on 1 2>/dev/null || true
+            cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
+            svc nfc disable 2>/dev/null || true
+            settings put secure location_mode 0 2>/dev/null || true
+            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
+            settings put global ble_scan_always_enabled 0 2>/dev/null || true
+            apply_baseline_sysctls
+            echo "rf" > "$MODE_FILE"
+            [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue rf || true
+            log "OS mode -> RF SILENT (phone radios off; USB OTG ready for external Wi-Fi/SDR)."
+            ;;
+        *)
+            die "unknown mode '$mode' (expected: ops|dark|hardened|lab|rf)"
+            ;;
+    esac
+}
+
+# Panic / Burn: destroy all ephemeral dark artifacts, stop Tor/X11, clear clipboard, lock down.
+burn_session() {
+    log "BURN initiated..."
+    tor_stop >/dev/null 2>&1 || true
+    # Stop Termux:X11 servers.
+    for f in /proc/[0-9]*/cmdline; do
+        [ -r "$f" ] || continue
+        line=""
+        read -r line < "$f" 2>/dev/null || [ -n "$line" ] || continue
+        case "$line" in
+            tx11-*) p=${f#/proc/}; kill -9 "${p%/cmdline}" 2>/dev/null || true ;;
+        esac
+    done
+    am broadcast -a com.termux.x11.ACTION_STOP -p com.termux.x11 >/dev/null 2>&1 || true
+    dark_overlay_umount all >/dev/null 2>&1 || true
+    dark_tmp_wipe
+    [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault close-all >/dev/null 2>&1 || true
+    [ -x /system_ext/bin/kaeru-compartment ] && /system_ext/bin/kaeru-compartment wipe-ephemeral >/dev/null 2>&1 || true
+    [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn || true
+    # Clear Android clipboard.
+    cmd clipboard set "" 2>/dev/null || service call clipboard 2 i32 0 >/dev/null 2>&1 || true
+    cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
+    svc nfc disable 2>/dev/null || true
+    settings put secure location_mode 0 2>/dev/null || true
+    set_mode hardened --unmount-chroots
+    # Lock the screen.
+    input keyevent 223 2>/dev/null || input keyevent 26 2>/dev/null || true
+    log "BURN complete: RAM workspaces wiped, Tor/X11 stopped, Hardened mode active, device locked."
+}
+
+# External RF adapter helpers (never touch internal wlan0 unless explicitly intended by user).
+rf_monitor() {
+    iface="$1"; state="$2"
+    valid_iface "$iface" || die "invalid interface name '$iface'"
+    [ -d "/sys/class/net/$iface" ] || die "interface $iface not found"
+    case "$state" in
+        on)
+            ip link set "$iface" down || die "cannot bring $iface down"
+            if command -v iw >/dev/null 2>&1; then
+                iw dev "$iface" set type monitor || { ip link set "$iface" up; die "iw set monitor failed on $iface"; }
+            else
+                die "iw not found on host; run monitor mode inside chroot"
+            fi
+            ip link set "$iface" up || die "cannot bring $iface up"
+            log "$iface set to monitor mode."
+            ;;
+        off)
+            ip link set "$iface" down || die "cannot bring $iface down"
+            if command -v iw >/dev/null 2>&1; then
+                iw dev "$iface" set type managed || { ip link set "$iface" up; die "iw set managed failed on $iface"; }
+            fi
+            ip link set "$iface" up || die "cannot bring $iface up"
+            log "$iface set to managed mode."
+            ;;
+        *)
+            die "usage: kaeru-mode rf-monitor <iface> <on|off>"
+            ;;
+    esac
+}
+
+rf_mac() {
+    iface="$1"
+    valid_iface "$iface" || die "invalid interface name '$iface'"
+    [ -d "/sys/class/net/$iface" ] || die "interface $iface not found"
+    # Generate a locally-administered unicast MAC (bit 1 set, bit 0 cleared in first octet).
+    b=$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n')
+    # Format 10 hex chars into 5 octets cleanly.
+    o1=$(echo "$b" | cut -c1-2)
+    o2=$(echo "$b" | cut -c3-4)
+    o3=$(echo "$b" | cut -c5-6)
+    o4=$(echo "$b" | cut -c7-8)
+    o5=$(echo "$b" | cut -c9-10)
+    mac="02:$o1:$o2:$o3:$o4:$o5"
+    ip link set "$iface" down || die "cannot bring $iface down"
+    ip link set dev "$iface" address "$mac" || { ip link set "$iface" up; die "MAC change failed on $iface"; }
+    ip link set "$iface" up || true
+    log "$iface MAC randomized -> $mac"
+}
+
+# USB ConfigFS gadget inspection & safe switching (matches init.froggerpro.usb.rc).
+usb_status() {
+    g="/config/usb_gadget/g1"
+    if [ ! -d "$g" ]; then
+        echo "usb_gadget=unavailable"
+        return 0
+    fi
+    udc=$(cat "$g/UDC" 2>/dev/null)
+    funcs=""
+    for f in "$g/configs/b.1/"*; do
+        [ -L "$f" ] || continue
+        funcs="$funcs $(basename "$f")"
+    done
+    echo "usb_udc=${udc:-none}"
+    echo "usb_funcs=$(echo "$funcs" | sed 's/^ //')"
+    echo "usb_sys_config=$(getprop sys.usb.config 2>/dev/null)"
+    serials=""
+    for d in /dev/ttyUSB* /dev/ttyACM*; do
+        [ -e "$d" ] && serials="$serials $d"
+    done
+    echo "usb_serial=$(echo "$serials" | sed 's/^ //')"
+}
+
+usb_gadget_set() {
+    profile="$1"; iso="${2:-}"
+    g="/config/usb_gadget/g1"
+    [ -d "$g" ] || die "ConfigFS gadget $g not present"
+    udc=$(getprop sys.usb.controller 2>/dev/null)
+    [ -n "$udc" ] || udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+    [ -n "$udc" ] || die "no UDC controller found"
+
+    case "$profile" in
+        default)
+            # Hand control back to Android's USB HAL.
+            echo "" > "$g/UDC" 2>/dev/null || true
+            for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
+            setprop sys.usb.config "mtp,adb" 2>/dev/null || setprop sys.usb.config "adb" 2>/dev/null || true
+            log "USB gadget restored to Android default."
+            ;;
+        rndis)
+            setprop sys.usb.config "rndis,adb" 2>/dev/null || {
+                echo "" > "$g/UDC" 2>/dev/null || true
+                for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
+                ln -sf "$g/functions/rndis.rndis" "$g/configs/b.1/f1"
+                echo "$udc" > "$g/UDC"
+            }
+            log "USB gadget -> RNDIS Ethernet."
+            ;;
+        ecm)
+            echo "" > "$g/UDC" 2>/dev/null || true
+            for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
+            ln -sf "$g/functions/ecm.usb0" "$g/configs/b.1/f1"
+            echo "$udc" > "$g/UDC"
+            log "USB gadget -> CDC ECM Ethernet (usb0)."
+            ;;
+        hid)
+            echo "" > "$g/UDC" 2>/dev/null || true
+            for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
+            # Configure standard boot keyboard descriptor on hid.0.
+            echo 1 > "$g/functions/hid.0/protocol" 2>/dev/null || true
+            echo 1 > "$g/functions/hid.0/subclass" 2>/dev/null || true
+            echo 8 > "$g/functions/hid.0/report_length" 2>/dev/null || true
+            printf '\x05\x01\x09\x06\xa1\x01\x05\x07\x19\xe0\x29\xe7\x15\x00\x25\x01\x75\x01\x95\x08\x81\x02\x95\x01\x75\x08\x81\x03\x95\x05\x75\x01\x05\x08\x19\x01\x29\x05\x91\x02\x95\x01\x75\x03\x91\x03\x95\x06\x75\x08\x15\x00\x25\x65\x05\x07\x19\x00\x29\x65\x81\x00\xc0' \
+                > "$g/functions/hid.0/report_desc" 2>/dev/null || true
+            ln -sf "$g/functions/hid.0" "$g/configs/b.1/f1"
+            echo "$udc" > "$g/UDC"
+            log "USB gadget -> HID Keyboard (/dev/hidg0)."
+            ;;
+        mass_storage)
+            [ -n "$iso" ] && [ -f "$iso" ] || die "specify an existing .iso/.img file path"
+            echo "" > "$g/UDC" 2>/dev/null || true
+            for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
+            echo 1 > "$g/functions/mass_storage.0/lun.0/ro" 2>/dev/null || true
+            echo 1 > "$g/functions/mass_storage.0/lun.0/removable" 2>/dev/null || true
+            echo "$iso" > "$g/functions/mass_storage.0/lun.0/file" || die "cannot attach $iso to mass_storage.0"
+            ln -sf "$g/functions/mass_storage.0" "$g/configs/b.1/f1"
+            echo "$udc" > "$g/UDC"
+            log "USB gadget -> Mass Storage (RO: $iso)."
+            ;;
+        *)
+            die "usage: kaeru-mode usb-gadget <default|rndis|ecm|hid|mass_storage> [iso_path]"
+            ;;
+    esac
+}
+
+# Boot-time cleanup & baseline kernel hardening.
+boot_init() {
+    mkdir -p "$STATE_DIR"
+    chmod 700 "$STATE_DIR"
+    # Amnesic guarantee: always drop any leftover Dark state on boot.
+    dark_overlay_umount all >/dev/null 2>&1 || true
+    dark_tmp_wipe
+    apply_baseline_sysctls
+    # Privacy defaults: expose Lockdown in Power Menu; stop silent Wi-Fi/BLE background scans.
+    settings put secure lockdown_in_power_menu 1 2>/dev/null || true
+    settings put global wifi_scan_always_enabled 0 2>/dev/null || true
+    settings put global ble_scan_always_enabled 0 2>/dev/null || true
+    settings put global captive_portal_http_url "http://connectivitycheck.grapheneos.network/generate_204" 2>/dev/null || true
+    settings put global captive_portal_https_url "https://connectivitycheck.grapheneos.network/generate_204" 2>/dev/null || true
+    settings put global captive_portal_fallback_url "http://grapheneos.online/gen_204" 2>/dev/null || true
+    settings put global captive_portal_other_fallback_urls "http://grapheneos.online/generate_204" 2>/dev/null || true
+    # Resume BFU / USB-lockdown watchdog if user enabled it in /data/local/kaeru/bfu.conf.
+    if [ -x /system_ext/bin/kaeru-bfu ] && [ -f "$STATE_DIR/bfu.conf" ]; then
+        setsid /system/bin/sh /system_ext/bin/kaeru-bfu daemon </dev/null >/dev/null 2>&1 &
+    fi
+    # If SetupWizard recorded first-boot security selections that haven't been applied yet, apply them now.
+    if [ "$(settings get secure kaeru_setup_applied 2>/dev/null)" = "0" ]; then
+        setup_apply >/dev/null 2>&1 || true
+    fi
+    # If previous mode was dark, boot back cleanly into hardened posture.
+    # If previous mode was hardened, re-arm the inbound firewall on boot.
+    prev=$(cat "$MODE_FILE" 2>/dev/null)
+    if [ "$prev" = "dark" ]; then
+        set_mode hardened >/dev/null 2>&1 || { echo "hardened" > "$MODE_FILE"; fw_hardened_on; }
+    elif [ "$prev" = "hardened" ]; then
+        fw_hardened_on
+    elif [ -z "$prev" ]; then
+        echo "ops" > "$MODE_FILE"
+        echo "off" > "$GUARD_FILE"
+    else
+        echo "off" > "$GUARD_FILE"
+    fi
+}
+
+# Apply initial security posture, BFU timeout, USB lockdown, and Glyph cues chosen in SetupWizard.
+setup_apply() {
+    mkdir -p "$STATE_DIR"
+    chmod 700 "$STATE_DIR"
+
+    posture=$(settings get secure kaeru_setup_posture 2>/dev/null)
+    case "$posture" in
+        ops|hardened|dark|lab|rf) ;;
+        *) posture="ops" ;;
+    esac
+
+    bfu_hours=$(settings get secure kaeru_setup_bfu_hours 2>/dev/null)
+    case "$bfu_hours" in
+        ""|*[!0-9]*) bfu_hours=18 ;;
+    esac
+    [ "$bfu_hours" -le 168 ] 2>/dev/null || bfu_hours=18
+
+    usb_lock=$(settings get secure kaeru_setup_usb_lockdown 2>/dev/null)
+    glyph_on=$(settings get secure kaeru_setup_glyph_cues 2>/dev/null)
+
+    if [ -x /system_ext/bin/kaeru-bfu ]; then
+        /system_ext/bin/kaeru-bfu set-hours "$bfu_hours" >/dev/null 2>&1 || true
+        if [ "$usb_lock" = "0" ]; then
+            /system_ext/bin/kaeru-bfu usb-lockdown off >/dev/null 2>&1 || true
+        else
+            /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1 || true
+        fi
+    fi
+
+    if [ -x /system_ext/bin/kaeru-glyph ]; then
+        if [ "$glyph_on" = "0" ]; then
+            /system_ext/bin/kaeru-glyph disable >/dev/null 2>&1 || true
+        else
+            /system_ext/bin/kaeru-glyph enable >/dev/null 2>&1 || true
+        fi
+    fi
+
+    if [ "$posture" = "ops" ]; then
+        echo "ops" > "$MODE_FILE"
+        [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue frog >/dev/null 2>&1 || true
+    else
+        set_mode "$posture" >/dev/null 2>&1 || echo "$posture" > "$MODE_FILE"
+    fi
+
+    settings put secure kaeru_setup_applied 1 2>/dev/null || true
+    setprop sys.kaeru.setup_apply 0 2>/dev/null || true
+    log "Applied SetupWizard selections: posture=$posture bfu=${bfu_hours}h usb_lockdown=${usb_lock:-1} glyph=${glyph_on:-1}"
+}
+
+print_status() {
+    mode=$(cat "$MODE_FILE" 2>/dev/null)
+    [ -n "$mode" ] || mode="ops"
+    guard=$(cat "$GUARD_FILE" 2>/dev/null)
+    [ -n "$guard" ] || guard="off"
+
+    # Cross-check live firewall chains in case of reboot.
+    if [ "$guard" != "off" ] && command -v iptables >/dev/null 2>&1; then
+        case "$guard" in
+            hardened)   iptables -w -L KAERU_HARDENED_IN >/dev/null 2>&1 || guard="off" ;;
+            dark_tor)   iptables -w -L KAERU_DARK_OUT >/dev/null 2>&1 || guard="off" ;;
+            lab_airgap) iptables -w -L KAERU_AIRGAP_OUT >/dev/null 2>&1 || guard="off" ;;
+        esac
+    fi
+
+    tor_running=0
+    pgrep -x tor >/dev/null 2>&1 && tor_running=1
+    dark_tmp=0
+    is_mounted "$DARK_TMP" && dark_tmp=1
+    ovl=""
+    is_mounted "$DARK_OVL/kali/merged" && ovl="$ovl kali"
+    is_mounted "$DARK_OVL/blackarch/merged" && ovl="$ovl blackarch"
+    is_mounted "$DARK_OVL/alpine/merged" && ovl="$ovl alpine"
+
+    ifaces=""
+    for p in /sys/class/net/*; do
+        n=$(basename "$p")
+        case "$n" in
+            wlan*|rndis*|usb*|eth*|tun*|wg*) ifaces="$ifaces $n" ;;
+        esac
+    done
+
+    echo "mode=$mode"
+    echo "guard=$guard"
+    echo "selinux=$(getenforce 2>/dev/null)"
+    echo "tor_running=$tor_running"
+    echo "dark_tmp=$dark_tmp"
+    echo "dark_overlays=$(echo "$ovl" | sed 's/^ //')"
+    echo "adb_usb=$(settings get global adb_enabled 2>/dev/null)"
+    echo "adb_wifi=$(settings get global adb_wifi_enabled 2>/dev/null)"
+    echo "adb_tcp=$(getprop service.adb.tcp.port 2>/dev/null)"
+    echo "bluetooth=$(settings get global bluetooth_on 2>/dev/null)"
+    echo "location=$(settings get secure location_mode 2>/dev/null)"
+    echo "airplane=$(settings get global airplane_mode_on 2>/dev/null)"
+    echo "dns_mode=$(settings get global private_dns_mode 2>/dev/null)"
+    echo "dns_host=$(settings get global private_dns_specifier 2>/dev/null)"
+    echo "proxy=$(settings get global http_proxy 2>/dev/null)"
+    echo "vpn=$(settings get secure always_on_vpn_app 2>/dev/null)"
+    echo "kptr=$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null)"
+    echo "dmesg_restrict=$(cat /proc/sys/kernel/dmesg_restrict 2>/dev/null)"
+    echo "ifaces=$(echo "$ifaces" | sed 's/^ //')"
+    usb_status
+}
+
+require_root
+ensure_global_ns "$@"
+
+cmd="${1:-status}"
+shift || true
+case "$cmd" in
+    status)              print_status ;;
+    set)                 set_mode "$@" ;;
+    tor-start)           tor_start "$@" ;;
+    tor-stop)            tor_stop ;;
+    tor-newnym)          tor_newnym ;;
+    tor-guard)           fw_tor_guard "$@" ;;
+    airgap)              fw_airgap "$@" ;;
+    dark-overlay-mount)  dark_overlay_mount "$@" ;;
+    dark-overlay-enter)  dark_overlay_enter "$@" ;;
+    dark-overlay-umount) dark_overlay_umount "$@" ;;
+    rf-monitor)          rf_monitor "$@" ;;
+    rf-mac)              rf_mac "$@" ;;
+    usb-status)          usb_status ;;
+    usb-gadget)          usb_gadget_set "$@" ;;
+    burn)                burn_session ;;
+    boot-init)           boot_init ;;
+    setup-apply)         setup_apply ;;
+    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply)" ;;
+esac

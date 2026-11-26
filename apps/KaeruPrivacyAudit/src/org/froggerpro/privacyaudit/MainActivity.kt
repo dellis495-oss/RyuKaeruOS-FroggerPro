@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS Offline Privacy Auditor UI (zero INTERNET permission, FLAG_SECURE default).
+package org.froggerpro.privacyaudit
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+private val KaeruColors = darkColorScheme(
+    primary = Color(0xFF3DDC84),
+    onPrimary = Color(0xFF041D10),
+    primaryContainer = Color(0xFF143524),
+    onPrimaryContainer = Color(0xFFA7F7C8),
+    secondary = Color(0xFF8AB4F8),
+    tertiary = Color(0xFFE83B30),
+    background = Color(0xFF070B0F),
+    onBackground = Color(0xFFEAEFF4),
+    surface = Color(0xFF070B0F),
+    onSurface = Color(0xFFEAEFF4),
+    surfaceContainerLow = Color(0xFF0C1219),
+    surfaceContainer = Color(0xFF0F151D),
+    surfaceContainerHigh = Color(0xFF161F2A),
+    onSurfaceVariant = Color(0xFF8C9BAE),
+    outlineVariant = Color(0xFF243242),
+    error = Color(0xFFE83B30),
+    errorContainer = Color(0xFF3A1416),
+    onErrorContainer = Color(0xFFFFDAD6),
+)
+
+private enum class PrivacyTab { APPS, POSTURE, HYGIENE }
+
+class MainActivity : ComponentActivity() {
+    private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        applyFlagSecure(true)
+        setContent {
+            MaterialTheme(colorScheme = KaeruColors) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    PrivacyApp(
+                        flagSecure = secureFlag.value,
+                        onToggleFlagSecure = { next ->
+                            secureFlag.value = next
+                            applyFlagSecure(next)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyFlagSecure(enabled: Boolean) {
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+}
+
+private fun wipeClipboard(ctx: Context) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    if (Build.VERSION.SDK_INT >= 28) {
+        cm.clearPrimaryClip()
+    } else {
+        cm.setPrimaryClip(ClipData.newPlainText("", ""))
+    }
+    Toast.makeText(ctx, "Clipboard wiped", Toast.LENGTH_SHORT).show()
+}
+
+private fun copySecret(ctx: Context, label: String, value: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, value))
+    Toast.makeText(ctx, "Copied $label", Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun PrivacyApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit) {
+    var tab by remember { mutableStateOf(PrivacyTab.APPS) }
+
+    Scaffold(
+        topBar = {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Kaeru Privacy", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(
+                            "Offline Auditor · Zero INTERNET Permission",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
+                        Icon(
+                            Icons.Filled.VisibilityOff,
+                            contentDescription = "FLAG_SECURE",
+                            tint = if (flagSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                NavigationBarItem(
+                    selected = tab == PrivacyTab.APPS,
+                    onClick = { tab = PrivacyTab.APPS },
+                    icon = { Icon(Icons.Filled.Apps, null) },
+                    label = { Text("App Audit") },
+                )
+                NavigationBarItem(
+                    selected = tab == PrivacyTab.POSTURE,
+                    onClick = { tab = PrivacyTab.POSTURE },
+                    icon = { Icon(Icons.Filled.PrivacyTip, null) },
+                    label = { Text("Posture") },
+                )
+                NavigationBarItem(
+                    selected = tab == PrivacyTab.HYGIENE,
+                    onClick = { tab = PrivacyTab.HYGIENE },
+                    icon = { Icon(Icons.Filled.Password, null) },
+                    label = { Text("Hygiene") },
+                )
+            }
+        },
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            when (tab) {
+                PrivacyTab.APPS -> AppsAuditTab()
+                PrivacyTab.POSTURE -> PostureTab()
+                PrivacyTab.HYGIENE -> HygieneTab()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsAuditTab() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var includeSystem by remember { mutableStateOf(false) }
+    var onlyTrackers by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var apps by remember { mutableStateOf<List<PrivacyAuditEngine.AppAudit>>(emptyList()) }
+    var busy by remember { mutableStateOf(true) }
+
+    LaunchedEffect(includeSystem) {
+        busy = true
+        apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem)
+        busy = false
+    }
+
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        label = { Text("Filter apps, packages, or trackers") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(
+            selected = includeSystem,
+            onClick = { includeSystem = !includeSystem },
+            label = { Text("System Apps", fontSize = 11.sp) },
+        )
+        FilterChip(
+            selected = onlyTrackers,
+            onClick = { onlyTrackers = !onlyTrackers },
+            label = { Text("With Trackers", fontSize = 11.sp) },
+        )
+        Spacer(Modifier.weight(1f))
+        OutlinedButton(onClick = {
+            scope.launch {
+                busy = true
+                apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem)
+                busy = false
+            }
+        }) { Text("Rescan", fontSize = 11.sp) }
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+
+    val filtered = remember(apps, query, onlyTrackers) {
+        apps.filter { a ->
+            if (onlyTrackers && a.trackers.isEmpty()) return@filter false
+            if (query.isBlank()) return@filter true
+            a.label.contains(query, true) ||
+                a.pkg.contains(query, true) ||
+                a.trackers.any { it.contains(query, true) }
+        }
+    }
+    val trackerAppCount = apps.count { it.trackers.isNotEmpty() }
+    Text(
+        "Showing ${filtered.size} / ${apps.size} apps · $trackerAppCount with embedded tracker SDKs",
+        fontSize = 11.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+        items(filtered, key = { it.pkg }) { a ->
+            val riskColor = when {
+                a.riskScore >= 40 -> MaterialTheme.colorScheme.tertiary
+                a.riskScore >= 18 -> MaterialTheme.colorScheme.secondary
+                else -> MaterialTheme.colorScheme.primary
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, if (a.trackers.isNotEmpty()) riskColor else MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        runCatching {
+                            ctx.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}"))
+                            )
+                        }
+                    },
+            ) {
+                Column(Modifier.padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(a.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(a.pkg, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            "Risk ${a.riskScore}",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = riskColor,
+                        )
+                    }
+                    Text(
+                        "Net: ${if (a.hasInternet) "INTERNET" else "OFFLINE"} · SDK ${a.targetSdk} · Exported: ${a.unprotectedExported} · Cert: ${a.certSha256}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (a.trackers.isNotEmpty()) {
+                        Text(
+                            "Trackers (${a.trackers.size}): ${a.trackers.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    if (a.grantedSensitivePerms.isNotEmpty()) {
+                        Text(
+                            "Granted: ${a.grantedSensitivePerms.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    if (a.flags.isNotEmpty()) {
+                        Text(
+                            "Flags: ${a.flags.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PostureTab() {
+    val ctx = LocalContext.current
+    var items by remember { mutableStateOf(PrivacyAuditEngine.readPosture(ctx)) }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { items = PrivacyAuditEngine.readPosture(ctx) }) { Text("Refresh Posture") }
+        OutlinedButton(onClick = { wipeClipboard(ctx) }) {
+            Icon(Icons.Filled.CleaningServices, null)
+            Spacer(Modifier.width(4.dp))
+            Text("Wipe Clipboard")
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+        items(items) { it ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, if (it.warn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(10.dp)) {
+                    Text(it.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                    Text(
+                        it.value,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = if (it.warn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AssistChip(
+                        onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } },
+                        label = { Text("Privacy Settings") },
+                        leadingIcon = { Icon(Icons.Filled.Settings, null) },
+                    )
+                    AssistChip(
+                        onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } },
+                        label = { Text("VPN Settings") },
+                        leadingIcon = { Icon(Icons.Filled.Shield, null) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HygieneTab() {
+    val ctx = LocalContext.current
+    var secret by remember { mutableStateOf("") }
+    var entropy by remember { mutableStateOf(0.0) }
+    var rawText by remember { mutableStateOf("") }
+    var sanitizeRes by remember { mutableStateOf<PrivacyAuditEngine.SanitizeResult?>(null) }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Offline CSPRNG Password / Passphrase", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = {
+                            val (p, e) = PrivacyAuditEngine.generatePassword(24, true)
+                            secret = p; entropy = e
+                        }) { Text("24-char Strong") }
+                        OutlinedButton(onClick = {
+                            val (p, e) = PrivacyAuditEngine.generatePassword(32, false)
+                            secret = p; entropy = e
+                        }) { Text("32-char Alnum") }
+                        OutlinedButton(onClick = {
+                            val (p, e) = PrivacyAuditEngine.generatePassphrase(6)
+                            secret = p; entropy = e
+                        }) { Text("6-word Phrase") }
+                    }
+                    if (secret.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        SelectionContainer {
+                            Text(secret, fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text("Estimated entropy: %.1f bits (SecureRandom)".format(entropy), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip(
+                                onClick = { copySecret(ctx, "secret", secret) },
+                                label = { Text("Copy") },
+                                leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                            )
+                            AssistChip(
+                                onClick = { secret = ""; wipeClipboard(ctx) },
+                                label = { Text("Clear + Wipe Clipboard") },
+                                leadingIcon = { Icon(Icons.Filled.CleaningServices, null) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Invisible-Unicode & Homoglyph Sanitizer", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = rawText,
+                        onValueChange = { rawText = it },
+                        label = { Text("Paste text or domain to inspect/sanitize") },
+                        minLines = 2,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        enabled = rawText.isNotEmpty(),
+                        onClick = { sanitizeRes = PrivacyAuditEngine.sanitizeText(rawText) },
+                    ) { Text("Sanitize & Inspect") }
+                    sanitizeRes?.let { r ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Removed ${r.removedInvisible} invisible/zero-width char(s)",
+                            fontSize = 12.sp,
+                            color = if (r.removedInvisible > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        )
+                        if (r.mixedScriptWarning) {
+                            Text(
+                                "WARNING: Mixed Latin + Cyrillic/Greek characters detected (possible IDN/homoglyph spoof)!",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                        SelectionContainer {
+                            Text(r.cleaned, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        AssistChip(
+                            onClick = { copySecret(ctx, "sanitized text", r.cleaned) },
+                            label = { Text("Copy Clean") },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

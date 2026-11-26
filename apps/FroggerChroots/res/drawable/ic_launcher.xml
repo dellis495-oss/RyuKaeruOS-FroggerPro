@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple terminal-prompt mark on a dark tile. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF101418"
+        android:pathData="M18,10h72a8,8 0,0 1,8 8v72a8,8 0,0 1,-8 8h-72a8,8 0,0 1,-8 -8v-72a8,8 0,0 1,8 -8z" />
+    <path
+        android:fillColor="#FF4FD1A5"
+        android:pathData="M30,38l18,16l-18,16l-5,-5l12.5,-11l-12.5,-11z" />
+    <path
+        android:fillColor="#FF4FD1A5"
+        android:pathData="M52,66h28v7h-28z" />
+</vector>

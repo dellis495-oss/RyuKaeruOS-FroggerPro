@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS Offline Privacy Auditor & Hygiene Suite (KaeruPrivacyAudit):
+// Zero INTERNET permission, FLAG_SECURE default. Scans installed apps for 50+ tracker/ad SDKs,
+// risky permissions, exported components, cleartext/debug/backup flags, and signing certs;
+// audits device privacy posture (Private DNS, VPN/Tor, ADB, clipboard wipe); includes an
+// offline CSPRNG password/passphrase generator and invisible-Unicode/URL tracker sanitizer.
+
+android_app {
+    name: "KaeruPrivacyAudit",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    static_libs: [
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+    },
+}

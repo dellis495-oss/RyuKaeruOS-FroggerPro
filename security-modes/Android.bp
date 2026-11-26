@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS system-wide security suite (/system_ext/bin):
+//   - kaeru-mode  : OS security postures (Ops, Dark, Hardened, Lab, RF), firewall guards, RAM overlays, Burn
+//   - kaeru-vault : LUKS2 / dm-crypt encrypted containers independent of Android FBE
+//   - kaeru-bfu   : Auto-reboot to BFU timer & lock-screen USB data lockdown watchdog
+//   - kaeru-glyph : Nothing Phone (4a) Pro 13x13 Glyph Matrix hardware security cues
+
+sh_binary {
+    name: "kaeru_vault",
+    src: "kaeru-vault.sh",
+    filename: "kaeru-vault",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_bfu",
+    src: "kaeru-bfu.sh",
+    filename: "kaeru-bfu",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_glyph",
+    src: "kaeru-glyph.sh",
+    filename: "kaeru-glyph",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_compartment",
+    src: "kaeru-compartment.sh",
+    filename: "kaeru-compartment",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_exif_scrub",
+    src: "kaeru-exif-scrub.sh",
+    filename: "kaeru-exif-scrub",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_mode",
+    src: "kaeru-mode.sh",
+    filename: "kaeru-mode",
+    system_ext_specific: true,
+    init_rc: ["init.kaeru-security.rc"],
+    required: [
+        "kaeru_vault",
+        "kaeru_bfu",
+        "kaeru_glyph",
+        "kaeru_compartment",
+        "kaeru_exif_scrub",
+    ],
+}

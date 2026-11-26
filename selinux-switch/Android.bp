@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// Password-gated SELinux enforcing/permissive switch. Run as root:
+// `su -c selinux-switch status|set-password|permissive|enforcing`.
+cc_binary {
+    name: "selinux-switch",
+    system_ext_specific: true,
+    srcs: ["selinux_switch.cpp"],
+    shared_libs: [
+        "libbase",
+        "libcrypto",
+        "liblog",
+        "libselinux",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

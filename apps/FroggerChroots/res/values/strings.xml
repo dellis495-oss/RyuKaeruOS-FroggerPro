@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RyuHeart</string>
+    <string name="notif_channel">Terminal sessions</string>
+    <string name="tile_label">Chroot shell</string>
+    <string name="tile_blue">Blue Team</string>
+    <string name="tile_osint">OSINT</string>
+    <string name="tile_mobile">Mobile Analyst</string>
+    <string name="tile_dark">Dark / Ghost</string>
+    <string name="tile_wireless">Wireless / RF</string>
+    <string name="tile_hardened">Hardened</string>
+    <string name="kaeru_security_title">Ryū KaeruOS Security</string>
+    <string name="kaeru_security_summary">OS posture, Dark/Tor guard, BFU reboot, USB lockdown, vaults &amp; compartments</string>
+    <string name="sc_kali">Kali shell</string>
+    <string name="sc_kali_long">Root shell in Kali</string>
+    <string name="sc_blackarch">BlackArch shell</string>
+    <string name="sc_blackarch_long">Root shell in BlackArch</string>
+</resources>

@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS Native Glyph Matrix Suite (KaeruGlyph):
+// Replaces HieroGlyph with a custom Obsidian+Emerald Jetpack Compose controller,
+// 13x13 Pixel Frog mascot, interactive 137-LED pixel studio, Flip-to-Glyph,
+// charging ring, call/notification animations, Red Alert LED, security posture cues,
+// and Quick Settings tiles. Zero INTERNET permission.
+
+android_app {
+    name: "KaeruGlyph",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    static_libs: [
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    privileged: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    required: [
+        "privapp_permissions_kaeru_glyph",
+        "sysconfig_whitelist_kaeru_glyph",
+    ],
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+    },
+}
+
+prebuilt_etc {
+    name: "privapp_permissions_kaeru_glyph",
+    src: "privapp-permissions-org.froggerpro.glyph.xml",
+    filename_from_src: true,
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "sysconfig_whitelist_kaeru_glyph",
+    src: "whitelist-org.froggerpro.glyph.xml",
+    filename_from_src: true,
+    sub_dir: "sysconfig",
+    system_ext_specific: true,
+}

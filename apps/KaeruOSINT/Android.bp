@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS OSINT & Intelligence Workbench (KaeruOSINT):
+// Native Android passive reconnaissance: DoH DNS records, RDAP/WHOIS, crt.sh Certificate Transparency,
+// HTTP/TLS security & cert-chain audit, email/username/phone/JWT/IOC intelligence,
+// hop-by-hop URL unshortener & tracker stripper, dork builder, and private local casebook.
+// Supports optional Tor SOCKS5 proxy routing (127.0.0.1:9050) for Orbot / Kaeru Dark mode.
+
+android_app {
+    name: "KaeruOSINT",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    static_libs: [
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+    },
+}

@@ -1,0 +1,35 @@
+# FroggerPro chroots: first-boot BlackArch image setup (frogger-chroot-firstboot.sh).
+#
+# Runs in KernelSU's root domain: KernelSU-Next's built-in policy allows init -> ksu
+# ("our ksud triggered by init", KernelSU-Next/kernel/selinux/rules.c), and only that domain
+# can loop-mount, chroot and unpack a full rootfs. On a kernel without KernelSU the ksu
+# type doesn't exist and init only logs that it can't start this service.
+#
+# The script does nothing unless there is no image yet and the Arch Linux ARM tarball and
+# its .md5 are in /data/local/chroots/ or Download/. Log: /data/local/chroots/firstboot.log
+
+on post-fs-data
+    mkdir /data/local/chroots 0700 root root
+
+# Loop-mount chroot images as soon as /data is unlocked, before any app (e.g. NetHunter's
+# boot-time chroot start) can look at them: Kali lives in /data/local/chroots/kali.img,
+# mounted at /data/local/nhsystem/kali-arm64.
+service frogger_chroot_images /system/bin/sh /system_ext/bin/chroot-image-mount.sh --boot
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
+on property:vold.post_fs_data_done=1
+    start frogger_chroot_images
+
+service frogger_chroot_firstboot /system/bin/sh /system_ext/bin/frogger-chroot-firstboot.sh
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start frogger_chroot_firstboot

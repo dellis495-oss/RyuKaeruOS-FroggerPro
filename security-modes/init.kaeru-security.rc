@@ -1,0 +1,27 @@
+# Ryū KaeruOS security mode boot initializer.
+# Runs in KernelSU's ksu domain (same pattern as init.frogger-chroot.rc):
+# applies baseline kernel hardening sysctls and guarantees any leftover Dark-mode
+# ephemeral state is wiped on boot.
+
+on post-fs-data
+    mkdir /data/local/kaeru 0700 root root
+
+service kaeru_mode_boot /system/bin/sh /system_ext/bin/kaeru-mode boot-init
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
+service kaeru_setup_apply /system/bin/sh /system_ext/bin/kaeru-mode setup-apply
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start kaeru_mode_boot
+
+on property:sys.kaeru.setup_apply=1
+    start kaeru_setup_apply
