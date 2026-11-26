@@ -373,6 +373,9 @@ PRODUCT_SYSTEM_PROPERTIES += ro.telephony.default_network=26,26
 # VoLTE, while stock Nothing OS gets it from Google's carrier database, so force availability;
 # the network and IMS registration still decide whether calls work.
 PRODUCT_PACKAGES += FroggerTelephonyOverlay
+
+# Captive-portal / connectivity checks off Google (NetworkStack overlay).
+PRODUCT_PACKAGES += FroggerNetworkStackOverlay
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.dbg.volte_avail_ovr=1 \
     persist.dbg.vt_avail_ovr=1 \

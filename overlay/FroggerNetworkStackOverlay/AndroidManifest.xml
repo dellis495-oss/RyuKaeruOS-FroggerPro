@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.lineageos.overlay.frogger.networkstack">
+    <application android:hasCode="false"/>
+    <overlay android:targetPackage="com.android.networkstack" android:targetName="NetworkStackConfig" android:isStatic="true" android:priority="9000"/>
+</manifest>
