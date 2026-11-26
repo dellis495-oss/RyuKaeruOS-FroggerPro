@@ -121,7 +121,7 @@ private object OsSecurityCtl {
         val compRes = runTool("kaeru-compartment", "list", 15)
         val comps = compRes.out.lines().mapNotNull { line ->
             val p = line.split('|')
-            if (p.size >= 3) CompartmentInfo(p[0].trim(), p[1].trim(), p[2].trim(), p.getOrElse(3) { "" }.trim())
+            if (p.size >= 3 && p[0].trim().toIntOrNull() != null) CompartmentInfo(p[0].trim(), p[1].trim(), p[2].trim(), p.getOrElse(3) { "" }.trim())
             else null
         }
 
