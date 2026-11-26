@@ -39,3 +39,13 @@ service kaeru_selinux_guard /system/bin/sh /system_ext/bin/kaeru-mode selinux-gu
 
 on property:sys.boot_completed=1
     start kaeru_selinux_guard
+
+# Loads the driver for a plugged-in USB adapter (Wi-Fi, Bluetooth, serial, Ethernet); see kaeru-mode.
+service kaeru_usb_autoload /system/bin/sh /system_ext/bin/kaeru-mode usb-autoload 3
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+
+on property:sys.boot_completed=1
+    start kaeru_usb_autoload

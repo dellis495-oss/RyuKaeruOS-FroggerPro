@@ -98,6 +98,10 @@ data class OsModeStatus(
     val usbUdc: String = "",
     val usbFuncs: String = "",
     val usbSysConfig: String = "",
+    /** USB adapter auto-load setting (auto|on|off), whether it is active now, and the last load. */
+    val usbAutoload: String = "auto",
+    val usbAutoloadActive: Boolean = false,
+    val usbAutoloadLast: String = "",
     val usbSerials: List<String> = emptyList(),
 ) {
     val torGuardActive get() = guard == "dark_tor"
@@ -151,6 +155,9 @@ object KaeruMode {
             usbUdc = clean("usb_udc"),
             usbFuncs = clean("usb_funcs"),
             usbSysConfig = clean("usb_sys_config"),
+            usbAutoload = clean("usb_autoload").substringBefore(':').ifBlank { "auto" },
+            usbAutoloadActive = clean("usb_autoload").substringAfter(':', "") == "active",
+            usbAutoloadLast = clean("usb_autoload_last"),
             usbSerials = clean("usb_serial").split(' ').filter { it.isNotBlank() },
         )
     }
@@ -166,6 +173,9 @@ object KaeruMode {
     suspend fun darkOverlayUmount(target: String = "all") = exec("dark-overlay-umount $target", 30)
     suspend fun rfMonitor(iface: String, on: Boolean) = exec("rf-monitor ${Root.q(iface)} ${if (on) "on" else "off"}", 25)
     suspend fun rfMac(iface: String) = exec("rf-mac ${Root.q(iface)}", 25)
+    /** USB adapter driver auto-load: "auto" (by posture), "on" or "off". */
+    suspend fun usbAutoloadSet(value: String) =
+        exec("usb-autoload-set ${if (value in listOf("on", "off")) value else "auto"}", 15)
     suspend fun usbGadget(profile: String, iso: String = "") =
         exec("usb-gadget ${Root.q(profile)}" + if (iso.isNotBlank()) " ${Root.q(iso)}" else "", 25)
     suspend fun burn() = exec("burn", 45)
@@ -572,6 +582,22 @@ fun WirelessQuick(model: AppModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                "USB adapter auto-load: ${st.usbAutoload} (${if (st.usbAutoloadActive) "active" else "inactive in ${st.mode.label}"})" +
+                    if (st.usbAutoloadLast.isNotBlank()) "\nLast: ${st.usbAutoloadLast}" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (v in listOf("auto", "on", "off")) {
+                    FilterChip(
+                        enabled = !busy,
+                        selected = st.usbAutoload == v,
+                        onClick = { model.runKaeruAction("USB auto-load: $v") { KaeruMode.usbAutoloadSet(v) } },
+                        label = { Text(v) },
+                    )
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (i in st.ifaces.filter { it.startsWith("wlan") }) {
                     FilterChip(

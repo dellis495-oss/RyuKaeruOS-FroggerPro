@@ -9,6 +9,9 @@
 # Usage (as root):
 #   kaeru-mode status
 #   kaeru-mode selinux-guard [seconds]   (service: re-enforce unauthorized Permissive)
+#   kaeru-mode usb-autoload [seconds]    (service: load drivers for plugged-in USB adapters)
+#   kaeru-mode usb-autoload-set on|off|auto
+#   kaeru-mode usb-autoload-check [modalias...]   (read-only: which driver each device would get)
 #   kaeru-mode set <ops|dark|hardened|lab|rf> [--unmount-chroots]
 #   kaeru-mode tor-start <kali|blackarch|alpine>
 #   kaeru-mode tor-stop
@@ -925,6 +928,143 @@ selinux_guard() {
     done
 }
 
+# USB adapter auto-load (runs as the kaeru_usb_autoload service from boot_completed).
+# Android's ueventd does not modprobe on hotplug, so an external Wi-Fi card, Bluetooth dongle,
+# USB-serial bridge (Flipper, Proxmark, UART) or USB Ethernet adapter did nothing until insmod.
+# Each newly attached, driverless USB interface is matched against modules.alias (glob, the
+# same matching modprobe uses), restricted to the adapter drivers below, and only that module is
+# loaded (modprobe by name, so dependencies come along). Policy:
+#   - never while the phone is locked (a device plugged into a locked phone waits for unlock)
+#   - posture default: on in ops/lab/rf, off in hardened/dark; override with
+#     kaeru-mode usb-autoload-set on|off|auto ($STATE_DIR/usb_autoload)
+# Device-supplied strings (modalias, product) are only glob-matched or sanitized, never run.
+USB_AUTOLOAD_FILE="$STATE_DIR/usb_autoload"
+USB_AUTOLOAD_LOG="$STATE_DIR/usb-autoload.log"
+USB_MOD_DIRS="/vendor_dlkm/lib/modules /system_dlkm/lib/modules"
+USB_ADAPTER_MODULES="88XXau rtl8xxxu rtw88_8822bu rtw88_8821cu rtw88_8723du mt7921u mt76x0u mt76x2u mt7601u ath9k_htc carl9170 rt2800usb rtl8187 btusb cp210x ch341 ftdi_sio pl2303 cdc_acm r8152 ax88179_178a cdc_ether cdc_ncm"
+
+usb_autoload_enabled() {
+    want=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null)
+    case "$want" in
+        on) return 0 ;;
+        off) return 1 ;;
+    esac
+    case "$(cat "$MODE_FILE" 2>/dev/null)" in
+        hardened|dark) return 1 ;;
+    esac
+    return 0
+}
+
+usb_phone_locked() {
+    trust_out=$(dumpsys trust 2>/dev/null)
+    case "$trust_out" in
+        *deviceLocked=1*) return 0 ;;
+        *deviceLocked=0*) return 1 ;;
+    esac
+    dumpsys window policy 2>/dev/null | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true'
+}
+
+usb_clean() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._+()-' | cut -c1-48; }
+
+# Build $USB_ALIAS_TABLE (alias lines of the allowed adapter drivers only) and $USB_DIRARGS.
+USB_ALIAS_TABLE="$STATE_DIR/usb-alias.table"
+usb_alias_table() {
+    mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
+    rx=$(echo "$USB_ADAPTER_MODULES" | tr ' ' '|')
+    : > "$USB_ALIAS_TABLE"
+    USB_DIRARGS=""
+    for d in $USB_MOD_DIRS; do
+        [ -f "$d/modules.alias" ] || continue
+        USB_DIRARGS="$USB_DIRARGS -d $d"
+        grep -E "^alias usb:[^ ]+ ($rx)\$" "$d/modules.alias" >> "$USB_ALIAS_TABLE" 2>/dev/null
+    done
+    chmod 600 "$USB_ALIAS_TABLE"
+}
+
+# Print the allowed module for one modalias (empty if none).
+usb_resolve() {
+    while read -r _ pat m; do
+        # shellcheck disable=SC2254  # pat is a modules.alias glob, matched on purpose
+        case "$1" in $pat) echo "$m"; return 0 ;; esac
+    done < "$USB_ALIAS_TABLE"
+    return 1
+}
+
+# Read-only: show what usb-autoload would do, for attached devices or a given modalias.
+usb_autoload_check() {
+    usb_alias_table
+    echo "allowed alias patterns: $(wc -l < "$USB_ALIAS_TABLE")"
+    echo "auto-load: $(cat "$USB_AUTOLOAD_FILE" 2>/dev/null || echo auto), $(usb_autoload_enabled && echo active || echo inactive) in posture $(cat "$MODE_FILE" 2>/dev/null)"
+    if [ $# -gt 0 ]; then
+        for ma in "$@"; do echo "$ma -> $(usb_resolve "$ma" || echo '(no allowed driver)')"; done
+        return 0
+    fi
+    for i in /sys/bus/usb/devices/*:*; do
+        [ -r "$i/modalias" ] || continue
+        ma=$(cat "$i/modalias" 2>/dev/null); dev="${i%:*}"
+        drv=$( [ -e "$i/driver" ] && basename "$(readlink "$i/driver")" )
+        echo "${i##*/} $(cat "$dev/idVendor" 2>/dev/null):$(cat "$dev/idProduct" 2>/dev/null) $(usb_clean "$(cat "$dev/product" 2>/dev/null)") bound=${drv:-none} would_load=$(usb_resolve "$ma" || echo -)"
+    done
+}
+
+usb_autoload() {
+    interval="${1:-3}"
+    case "$interval" in ""|*[!0-9]*) interval=3 ;; esac
+    [ "$interval" -ge 1 ] || interval=1
+    usb_alias_table
+    seen=""
+    while :; do
+        present=""
+        for i in /sys/bus/usb/devices/*:*; do
+            [ -r "$i/modalias" ] || continue
+            ma=$(cat "$i/modalias" 2>/dev/null)
+            key="$i|$ma"
+            present="$present $key"
+            [ -e "$i/driver" ] && continue
+            case " $seen " in *" $key "*) continue ;; esac
+            usb_autoload_enabled || continue
+            usb_phone_locked && continue          # retried after unlock
+            seen="$seen $key"
+            mod=$(usb_resolve "$ma") || continue
+            lsmod 2>/dev/null | grep -q "^$mod " && continue
+            dev="${i%:*}"
+            id="$(cat "$dev/idVendor" 2>/dev/null):$(cat "$dev/idProduct" 2>/dev/null)"
+            name=$(usb_clean "$(cat "$dev/manufacturer" 2>/dev/null) $(cat "$dev/product" 2>/dev/null)")
+            before=""
+            for n in /sys/class/net/*; do before="$before ${n##*/}"; done
+            # shellcheck disable=SC2086  # USB_DIRARGS is a list of -d options
+            if modprobe $USB_DIRARGS "$mod" >/dev/null 2>&1; then
+                sleep 1
+                new=""
+                for n in /sys/class/net/*; do
+                    n=${n##*/}
+                    case " $before " in *" $n "*) ;; *) new="$new $n" ;; esac
+                done
+                msg="$id ${name:-USB device} -> $mod${new:+ (${new# })}"
+                echo "$(date '+%F %T') loaded $msg" >> "$USB_AUTOLOAD_LOG"
+                log -t kaeru-usb-autoload "loaded $msg" 2>/dev/null || true
+                cmd notification post -S bigtext -t "USB adapter ready" "kaeru_usb_$mod" "$msg" >/dev/null 2>&1 || true
+            else
+                echo "$(date '+%F %T') FAILED $id ${name:-USB device} -> $mod" >> "$USB_AUTOLOAD_LOG"
+            fi
+        done
+        # Forget devices that were unplugged, so re-plugging loads again after an rmmod.
+        keep=""
+        for k in $seen; do case " $present " in *" $k "*) keep="$keep $k" ;; esac; done
+        seen="$keep"
+        sleep "$interval"
+    done
+}
+
+usb_autoload_set() {
+    case "$1" in
+        on|off) echo "$1" > "$USB_AUTOLOAD_FILE"; chmod 600 "$USB_AUTOLOAD_FILE" ;;
+        auto) rm -f "$USB_AUTOLOAD_FILE" ;;
+        *) die "usage: kaeru-mode usb-autoload-set on|off|auto" ;;
+    esac
+    log "USB adapter auto-load: $1 (now $(usb_autoload_enabled && echo active || echo inactive) in posture $(cat "$MODE_FILE" 2>/dev/null))"
+}
+
 print_status() {
     mode=$(cat "$MODE_FILE" 2>/dev/null)
     [ -n "$mode" ] || mode="ops"
@@ -978,7 +1118,9 @@ print_status() {
     echo "tiocsti=$(cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null)"
     echo "sysctl_failed=$(cat "$STATE_DIR/sysctl-failed" 2>/dev/null)"
     echo "selinux=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
-    echo "selinux_reenforced=$(wc -l < "$SELINUX_GUARD_LOG" 2>/dev/null || echo 0)"
+    echo "selinux_reenforced=$( [ -f "$SELINUX_GUARD_LOG" ] && wc -l < "$SELINUX_GUARD_LOG" || echo 0)"
+    echo "usb_autoload=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null || echo auto):$(usb_autoload_enabled && echo active || echo inactive)"
+    echo "usb_autoload_last=$(tail -n 1 "$USB_AUTOLOAD_LOG" 2>/dev/null | cut -c21-)"
     echo "ifaces=$(echo "$ifaces" | sed 's/^ //')"
     usb_status
 }
@@ -1007,5 +1149,8 @@ case "$cmd" in
     boot-init)           boot_init ;;
     setup-apply)         setup_apply ;;
     selinux-guard)       selinux_guard "$@" ;;
-    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply|selinux-guard)" ;;
+    usb-autoload)        usb_autoload "$@" ;;
+    usb-autoload-set)    usb_autoload_set "$@" ;;
+    usb-autoload-check)  usb_autoload_check "$@" ;;
+    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply|selinux-guard|usb-autoload|usb-autoload-set|usb-autoload-check)" ;;
 esac
