@@ -14,8 +14,10 @@ PRODUCT_BRAND := Nothing
 PRODUCT_MODEL := A069P
 PRODUCT_MANUFACTURER := Nothing
 
-# Build the protected VM firmware image included in the A/B OTA partition list.
-PRODUCT_BUILD_PVMFW_IMAGE := true
+# pvmfw comes from stock firmware (proprietary-firmware.txt), like stock Nothing OS. Building
+# AOSP's pvmfw only put a hash descriptor into vbmeta for an image that was never flashed
+# (it was dropped from AB_OTA_PARTITIONS), which would fail verification on a relocked bootloader.
+PRODUCT_BUILD_PVMFW_IMAGE := false
 
 # Enable Lineage BoardConfig exports even when invoked without breakfast.
 LINEAGE_BUILD := FroggerPro
