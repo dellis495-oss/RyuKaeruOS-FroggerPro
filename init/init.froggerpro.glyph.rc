@@ -31,3 +31,5 @@ on early-boot
     chown system system /dev/led_strips
     chmod 660 /dev/led_strips
     chmod 0660 /sys/class/leds/matrix-leds/dev_color
+    chown system system /sys/class/leds/red/brightness
+    chmod 0660 /sys/class/leds/red/brightness

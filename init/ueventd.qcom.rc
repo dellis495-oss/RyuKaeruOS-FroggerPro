@@ -404,6 +404,9 @@ subsystem mem_buf_vm
 # eSE permissions
 /dev/st54spi_gpio         0660   system     system
 
+# Goodix Fingerprint
+/dev/goodix_fp            0660   system     system
+
 # UIO devices
 /dev/uio0                 0660   system     system
 /dev/uio1                 0660   system     system
@@ -462,6 +465,7 @@ subsystem mem_buf_vm
 /dev/kmsg                                               0620   root       system
 
 # LED class devices
+/sys/class/leds/red      brightness   0660    system    system
 /sys/class/leds/red      delay_on     0640    system    system
 /sys/class/leds/red      delay_off    0640    system    system
 /sys/class/leds/red      breath       0640    system    system

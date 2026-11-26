@@ -1,0 +1,74 @@
+# Always on: save the previous boot's logs from pstore on every boot, so a boot
+# that panicked or crashed can be inspected later from `adb shell` without root,
+# adb root, or a KernelSU grant (e.g. during a panic loop).
+#
+#   adb shell ls -l /data/misc/frogger_lastkmsg
+#   adb pull /data/misc/frogger_lastkmsg
+#
+# boot-1-* is the previous boot, boot-3-* the oldest kept:
+#   boot-N-console.txt  kernel console (dmesg) up to the crash or reboot
+#   boot-N-oops.txt     kernel panic/oops dump, when the kernel wrote one
+#   boot-N-pmsg.bin     userspace log of that boot (logcat binary format)
+#   boot-N-reason.txt   ro.boot.bootreason of the boot that came after it,
+#                       i.e. why boot N ended (e.g. kernel_panic,null)
+#
+# pstore only survives a warm reset, so after a power-off boot-1 is just missing.
+# Lives in system_ext so init runs it in its own domain (vendor rc commands run as
+# vendor_init, which may not write /data/misc). SELinux type: frogger_lastkmsg_file.
+
+on post-fs-data
+    mkdir /data/misc/frogger_lastkmsg 0750 root shell
+
+    # Shift boot-2 -> boot-3 and boot-1 -> boot-2. Remove each target first so a
+    # missing source never leaves an older boot's file under a newer name.
+    rm /data/misc/frogger_lastkmsg/boot-3-console.txt
+    rm /data/misc/frogger_lastkmsg/boot-3-oops.txt
+    rm /data/misc/frogger_lastkmsg/boot-3-pmsg.bin
+    rm /data/misc/frogger_lastkmsg/boot-3-reason.txt
+    copy /data/misc/frogger_lastkmsg/boot-2-console.txt /data/misc/frogger_lastkmsg/boot-3-console.txt
+    copy /data/misc/frogger_lastkmsg/boot-2-oops.txt /data/misc/frogger_lastkmsg/boot-3-oops.txt
+    copy /data/misc/frogger_lastkmsg/boot-2-pmsg.bin /data/misc/frogger_lastkmsg/boot-3-pmsg.bin
+    copy /data/misc/frogger_lastkmsg/boot-2-reason.txt /data/misc/frogger_lastkmsg/boot-3-reason.txt
+
+    rm /data/misc/frogger_lastkmsg/boot-2-console.txt
+    rm /data/misc/frogger_lastkmsg/boot-2-oops.txt
+    rm /data/misc/frogger_lastkmsg/boot-2-pmsg.bin
+    rm /data/misc/frogger_lastkmsg/boot-2-reason.txt
+    copy /data/misc/frogger_lastkmsg/boot-1-console.txt /data/misc/frogger_lastkmsg/boot-2-console.txt
+    copy /data/misc/frogger_lastkmsg/boot-1-oops.txt /data/misc/frogger_lastkmsg/boot-2-oops.txt
+    copy /data/misc/frogger_lastkmsg/boot-1-pmsg.bin /data/misc/frogger_lastkmsg/boot-2-pmsg.bin
+    copy /data/misc/frogger_lastkmsg/boot-1-reason.txt /data/misc/frogger_lastkmsg/boot-2-reason.txt
+
+    # Save the previous boot as boot-1.
+    rm /data/misc/frogger_lastkmsg/boot-1-console.txt
+    rm /data/misc/frogger_lastkmsg/boot-1-oops.txt
+    rm /data/misc/frogger_lastkmsg/boot-1-pmsg.bin
+    copy /sys/fs/pstore/console-ramoops-0 /data/misc/frogger_lastkmsg/boot-1-console.txt
+    copy /sys/fs/pstore/dmesg-ramoops-0 /data/misc/frogger_lastkmsg/boot-1-oops.txt
+    copy /sys/fs/pstore/pmsg-ramoops-0 /data/misc/frogger_lastkmsg/boot-1-pmsg.bin
+    write /data/misc/frogger_lastkmsg/boot-1-reason.txt ${ro.boot.bootreason:-unknown}
+
+    chown root shell /data/misc/frogger_lastkmsg/boot-1-console.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-1-oops.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-1-pmsg.bin
+    chown root shell /data/misc/frogger_lastkmsg/boot-1-reason.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-2-console.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-2-oops.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-2-pmsg.bin
+    chown root shell /data/misc/frogger_lastkmsg/boot-2-reason.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-3-console.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-3-oops.txt
+    chown root shell /data/misc/frogger_lastkmsg/boot-3-pmsg.bin
+    chown root shell /data/misc/frogger_lastkmsg/boot-3-reason.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-1-console.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-1-oops.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-1-pmsg.bin
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-1-reason.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-2-console.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-2-oops.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-2-pmsg.bin
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-2-reason.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-3-console.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-3-oops.txt
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-3-pmsg.bin
+    chmod 0640 /data/misc/frogger_lastkmsg/boot-3-reason.txt
