@@ -33,9 +33,15 @@ android_library {
 
 cc_prebuilt_library_shared {
     name: "libkaeru_proot",
-    arch: { arm64: { srcs: ["prebuilt-proot/arm64-v8a/libkaeru_proot.so"] } },
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-proot/arm64-v8a/libkaeru_proot.so"],
+        },
+    },
     compile_multilib: "64",
-    strip: { none: true },
+    strip: {
+        none: true,
+    },
     check_elf_files: false,
     sdk_version: "current",
     system_ext_specific: true,
@@ -43,9 +49,15 @@ cc_prebuilt_library_shared {
 
 cc_prebuilt_library_shared {
     name: "libkaeru_loader",
-    arch: { arm64: { srcs: ["prebuilt-proot/arm64-v8a/libkaeru_loader.so"] } },
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-proot/arm64-v8a/libkaeru_loader.so"],
+        },
+    },
     compile_multilib: "64",
-    strip: { none: true },
+    strip: {
+        none: true,
+    },
     check_elf_files: false,
     sdk_version: "current",
     system_ext_specific: true,
@@ -53,9 +65,15 @@ cc_prebuilt_library_shared {
 
 cc_prebuilt_library_shared {
     name: "libktalloc",
-    arch: { arm64: { srcs: ["prebuilt-proot/arm64-v8a/libktalloc.so"] } },
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-proot/arm64-v8a/libktalloc.so"],
+        },
+    },
     compile_multilib: "64",
-    strip: { none: true },
+    strip: {
+        none: true,
+    },
     check_elf_files: false,
     sdk_version: "current",
     system_ext_specific: true,
@@ -63,9 +81,15 @@ cc_prebuilt_library_shared {
 
 cc_prebuilt_library_shared {
     name: "libkshmem",
-    arch: { arm64: { srcs: ["prebuilt-proot/arm64-v8a/libkshmem.so"] } },
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-proot/arm64-v8a/libkshmem.so"],
+        },
+    },
     compile_multilib: "64",
-    strip: { none: true },
+    strip: {
+        none: true,
+    },
     check_elf_files: false,
     sdk_version: "current",
     system_ext_specific: true,
@@ -73,9 +97,15 @@ cc_prebuilt_library_shared {
 
 cc_prebuilt_library_shared {
     name: "libkaeru_xz",
-    arch: { arm64: { srcs: ["prebuilt-proot/arm64-v8a/libkaeru_xz.so"] } },
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-proot/arm64-v8a/libkaeru_xz.so"],
+        },
+    },
     compile_multilib: "64",
-    strip: { none: true },
+    strip: {
+        none: true,
+    },
     check_elf_files: false,
     sdk_version: "current",
     system_ext_specific: true,
@@ -83,15 +113,21 @@ cc_prebuilt_library_shared {
 
 cc_prebuilt_library_shared {
     name: "libklzma",
-    arch: { arm64: { srcs: ["prebuilt-proot/arm64-v8a/libklzma.so"] } },
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-proot/arm64-v8a/libklzma.so"],
+        },
+    },
     compile_multilib: "64",
-    strip: { none: true },
+    strip: {
+        none: true,
+    },
     check_elf_files: false,
     sdk_version: "current",
     system_ext_specific: true,
 }
 
-android_defaults {
+java_defaults {
     name: "froggerchroots_defaults",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
@@ -155,7 +191,7 @@ android_app {
 genrule {
     name: "ryuheart_standalone_manifest",
     srcs: ["AndroidManifest.xml"],
-    out: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-ryuheart.xml"],
     cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
         "-e 's|org\\.froggerpro\\.chroots\\.shizuku|org.froggerpro.ryuheart.shizuku|' " +
         "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.chroots.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.chroots.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
