@@ -1,0 +1,11 @@
+// Keeps LineageOS's Updater (added unconditionally by vendor/lineage/config/common.mk) out of
+// the image until an update feed is hosted: its feed URL is still a 127.0.0.1 placeholder, so
+// it could only ever report errors. Build with KAERU_ENABLE_UPDATER=true to ship it.
+prebuilt_etc {
+    name: "kaeru_updater_disabled",
+    src: "updater-disabled.txt",
+    filename_from_src: true,
+    sub_dir: "kaeru",
+    system_ext_specific: true,
+    overrides: ["Updater"],
+}
