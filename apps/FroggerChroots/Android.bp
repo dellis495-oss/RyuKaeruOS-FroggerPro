@@ -91,13 +91,12 @@ cc_prebuilt_library_shared {
     system_ext_specific: true,
 }
 
-android_app {
-    name: "FroggerChroots",
+android_defaults {
+    name: "froggerchroots_defaults",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     // tldr-pages examples (CC BY 4.0), packed by tools/pack-tldr.py.
     asset_dirs: ["assets"],
-    manifest: "AndroidManifest.xml",
     static_libs: [
         "froggerchroots-termux",
         "androidx.activity_activity-compose",
@@ -130,4 +129,35 @@ android_app {
         shrink_resources: true,
         proguard_flags_files: ["proguard.flags"],
     },
+}
+
+// Ryū KaeruOS system app (/system_ext/app/FroggerChroots).
+android_app {
+    name: "FroggerChroots",
+    defaults: ["froggerchroots_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+// Standalone RyuHeart for other rooted / unrooted phones (frogger-build/build-standalone-chroots.sh).
+// Its own package, so it never shadows the ROM's system app, and the build script signs it
+// with its own key (not the ROM releasekey). Not in PRODUCT_PACKAGES.
+android_app {
+    name: "RyuHeartStandalone",
+    defaults: ["froggerchroots_defaults"],
+    manifest: ":ryuheart_standalone_manifest",
+    package_name: "org.froggerpro.ryuheart",
+}
+
+// The same manifest with names that must follow the package: the Shizuku binder provider
+// (Shizuku delivers to <package>.shizuku) and AndroidX's DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+// (built from getPackageName() at run time; the merged org.froggerpro.chroots one would collide
+// with the system app's, differently signed, and block installing both).
+genrule {
+    name: "ryuheart_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e 's|org\\.froggerpro\\.chroots\\.shizuku|org.froggerpro.ryuheart.shizuku|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.chroots.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.chroots.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "$(in) > $(out)",
 }
