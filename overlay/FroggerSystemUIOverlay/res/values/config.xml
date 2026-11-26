@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Ryū KaeruOS SystemUI Quick Settings defaults: expose privacy hardware kill-switches
+     (mic/camera toggles, VPN) and Ryū KaeruOS security posture tiles out of the box. -->
+<resources>
+    <string name="quick_settings_tiles_default" translatable="false">internet,bt,vpn,mictoggle,cameratoggle,custom(org.froggerpro.chroots/.HardenedTileService),custom(org.froggerpro.chroots/.DarkTileService),custom(org.froggerpro.chroots/.BlueTileService),custom(org.froggerpro.glyph/.GlyphQsTile),flashlight,airplane,dnd,rotation,screenrecord,battery</string>
+
+    <string name="quick_settings_tiles_default_split" translatable="false">wifi,bt,cell,vpn,mictoggle,cameratoggle,custom(org.froggerpro.chroots/.HardenedTileService),custom(org.froggerpro.chroots/.DarkTileService),custom(org.froggerpro.chroots/.BlueTileService),custom(org.froggerpro.glyph/.GlyphQsTile),flashlight,airplane,dnd,rotation,screenrecord,battery</string>
+</resources>

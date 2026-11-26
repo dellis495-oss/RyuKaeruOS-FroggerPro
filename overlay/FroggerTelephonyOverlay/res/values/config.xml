@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Qualcomm IMS (/system_ext/priv-app/ims) provides MMTEL (VoLTE, VT, Wi-Fi calling).
+         Empty by default, so Telephony never bound an ImsService on this device. -->
+    <string name="config_ims_mmtel_package" translatable="false">org.codeaurora.ims</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Ryū KaeruOS has no update server yet. LineageOS's server has no builds for this device,
+         so never ask it: 127.0.0.1 fails at once and nothing leaves the phone. Local installs
+         (pick a RyuKaeruOS-*.zip from storage) still work; the OTA signature check (this ROM's
+         releasekey) applies either way. A resource overlay rather than the lineage.updater.uri
+         property, because updater_app may not read unlabeled properties and would silently
+         fall back to download.lineageos.org. Replace with the Ryū KaeruOS feed when one exists:
+         a JSON list of {datetime, filename, id, romtype, size, url, version}, HTTPS only. -->
+    <string name="updater_server_url" translatable="false">https://127.0.0.1/ryukaeruos/updates-not-configured/{device}</string>
+    <string name="header_build_version" translatable="false">Ryū KaeruOS (based on LineageOS <xliff:g id="version" example="24.0">%1$s</xliff:g>)</string>
+</resources>

@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <bool name="config_showNavigationBar">true</bool>
+
+    <!-- IMS: the device supports VoLTE, video calling and Wi-Fi calling (Qualcomm IMS,
+         org.codeaurora.ims). Carriers still decide per SIM through carrier config. -->
+    <bool name="config_device_volte_available">true</bool>
+    <bool name="config_device_vt_available">true</bool>
+    <bool name="config_device_wfc_ims_available">true</bool>
+
+    <!-- UDFPS: don't let the fingerprint boost switch the panel to its highest mode.
+         DisplayModeDirector's UDFPS vote always picks the max mode (144 Hz), but Nothing's
+         display driver only enters the fingerprint high-brightness mode at exactly 120 fps
+         ("fps not equal 120, wait!"), so each touch waited for 144 -> 120 and quick taps
+         failed with "Up too fast" (frogger-build/fp-diag-20261122-152557). With the vote
+         ignored the panel stays at the 120 Hz default/peak (device_config.xml); SurfaceFlinger's
+         idle timer and content detection are off, so nothing else lowers it. -->
+    <bool name="config_ignoreUdfpsVote">true</bool>
 </resources>

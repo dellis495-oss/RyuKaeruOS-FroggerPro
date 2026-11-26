@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Ryū KaeruOS framework privacy & security defaults. -->
+<resources>
+    <!-- Replace Google time.android.com with privacy-respecting NTP pools. -->
+    <string-array translatable="false" name="config_ntpServers">
+        <item>ntp://time.cloudflare.com</item>
+        <item>ntp://pool.ntp.org</item>
+    </string-array>
+</resources>
