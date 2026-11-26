@@ -810,6 +810,10 @@ boot_init() {
         setsid /system/bin/sh /system_ext/bin/kaeru-bfu daemon </dev/null >/dev/null 2>&1 &
     fi
     # If SetupWizard recorded first-boot security selections that haven't been applied yet, apply them now.
+    # Devices set up before the one-time marker existed: record that setup already happened.
+    if [ "$(settings get secure kaeru_setup_applied 2>/dev/null)" = "1" ] && [ ! -e "$STATE_DIR/setup-applied" ]; then
+        echo "before $(date '+%F %T') (migrated)" > "$STATE_DIR/setup-applied" 2>/dev/null && chmod 600 "$STATE_DIR/setup-applied"
+    fi
     if [ "$(settings get secure kaeru_setup_applied 2>/dev/null)" = "0" ]; then
         setup_apply >/dev/null 2>&1 || true
     fi
@@ -832,6 +836,15 @@ boot_init() {
 setup_apply() {
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
+
+    # One-time: SetupWizard's choices are applied once per /data. Later triggers (sys.* is
+    # settable by every system-UID app) must not be able to re-apply a weaker posture.
+    if [ -e "$STATE_DIR/setup-applied" ]; then
+        settings put secure kaeru_setup_applied 1 2>/dev/null || true
+        setprop sys.kaeru.setup_apply 0 2>/dev/null || true
+        log "setup-apply ignored: SetupWizard selections were already applied on $(cat "$STATE_DIR/setup-applied" 2>/dev/null)"
+        return 0
+    fi
 
     posture=$(settings get secure kaeru_setup_posture 2>/dev/null)
     case "$posture" in
@@ -872,6 +885,8 @@ setup_apply() {
         set_mode "$posture" >/dev/null 2>&1 || echo "$posture" > "$MODE_FILE"
     fi
 
+    date '+%F %T' > "$STATE_DIR/setup-applied"
+    chmod 600 "$STATE_DIR/setup-applied"
     settings put secure kaeru_setup_applied 1 2>/dev/null || true
     setprop sys.kaeru.setup_apply 0 2>/dev/null || true
     log "Applied SetupWizard selections: posture=$posture bfu=${bfu_hours}h usb_lockdown=${usb_lock:-1} glyph=${glyph_on:-1}"

@@ -1,1 +1,0 @@
-Updater disabled until the Ryu KaeruOS update feed is hosted (KAERU_ENABLE_UPDATER=true).

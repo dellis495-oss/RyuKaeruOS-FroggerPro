@@ -1,8 +1,6 @@
-# GlyphBridge (com.nothing.thirdparty, the Glyph SDK bridge for third-party apps) is not
-# installed: it runs as the system UID and exports GlyphService to every app without a
-# permission. KaeruGlyph drives the Glyph LEDs itself.
 PRODUCT_PACKAGES += \
     FroggerProPrivacy \
+    GlyphBridge \
     KaeruGlyph \
     vendor.nukisystems.nanoglyph-V1-ndk \
     vendor.nukisystems.nanoglyph.matrix-service

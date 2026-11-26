@@ -3,8 +3,9 @@
 # applies baseline kernel hardening sysctls and guarantees any leftover Dark-mode
 # ephemeral state is wiped on boot.
 #
-# No property-triggered root services here: sys.* properties are system_prop, settable by
-# every system-UID app, so a trigger would let any of them run kaeru-mode as unconfined root.
+# kaeru_setup_apply is triggered by Ryu KaeruOS SetupWizard (patches/0019) through
+# sys.kaeru.setup_apply. sys.* is system_prop (any system-UID app can set it), so
+# setup-apply itself only acts once: afterwards a root-only marker makes it a no-op.
 
 on post-fs-data
     mkdir /data/local/kaeru 0700 root root
@@ -16,8 +17,18 @@ service kaeru_mode_boot /system/bin/sh /system_ext/bin/kaeru-mode boot-init
     disabled
     oneshot
 
+service kaeru_setup_apply /system/bin/sh /system_ext/bin/kaeru-mode setup-apply
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
 on property:sys.boot_completed=1
     start kaeru_mode_boot
+
+on property:sys.kaeru.setup_apply=1
+    start kaeru_setup_apply
 
 # Re-enforces SELinux whenever something switches it to Permissive without selinux-switch.
 service kaeru_selinux_guard /system/bin/sh /system_ext/bin/kaeru-mode selinux-guard 5
