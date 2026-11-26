@@ -1,2 +1,8 @@
 # The system-built recovery HAL is a platform executable, not vendor content.
 /system/bin/hw/android\.hardware\.boot-service\.qti\.recovery u:object_r:frogger_recovery_bootctl_exec:s0
+
+# Previous boots' pstore logs (init.frogger-lastkmsg.rc), readable by adb shell.
+/data/misc/frogger_lastkmsg(/.*)?                        u:object_r:frogger_lastkmsg_file:s0
+
+# Loop-mounted chroot images (frogger_chroot.te, chroots/ba-*.sh).
+/data/local/chroots/[^/]+\.img                           u:object_r:frogger_chroot_image_file:s0

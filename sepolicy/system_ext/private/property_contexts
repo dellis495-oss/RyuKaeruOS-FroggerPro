@@ -1,0 +1,3 @@
+# Ryū KaeruOS version properties (readable by Settings and platform apps,
+# matching ro.lineage.* in device/lineage/sepolicy/common/private/property_contexts).
+ro.kaeru.                              u:object_r:custom_version_prop:s0

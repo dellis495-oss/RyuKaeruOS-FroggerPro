@@ -1,1 +1,1 @@
-user=system seinfo=platform isPrivApp=true name=org.nukisystems.hieroglyph domain=hieroglyph_app type=system_app_data_file levelFrom=all
+user=system seinfo=platform isPrivApp=true name=org.froggerpro.glyph domain=hieroglyph_app type=system_app_data_file levelFrom=all

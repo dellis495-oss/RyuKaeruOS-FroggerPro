@@ -2,3 +2,17 @@
 genfscon sysfs /devices/platform/soc/ac0000.qcom,qupv3_1_geni_se/a80000.i2c/i2c-0/0-0021/leds/matrix-leds u:object_r:sysfs_leds:s0
 genfscon proc /touchpanel/fod_mode u:object_r:vendor_frogger_fod_proc:s0
 genfscon sysfs /panel_feature/fp_status u:object_r:vendor_frogger_fod_sysfs:s0
+# Awinic haptics (vibrator_nt). Qualcomm's hal_vibrator_default already has sysfs_leds access;
+# the node was plain "sysfs", so the HAL could not write activate (2026-11-22 boot).
+genfscon sysfs /devices/platform/soc/ac0000.qcom,qupv3_1_geni_se/a88000.i2c/i2c-2/2-005f/leds/vibrator_nt u:object_r:sysfs_leds:s0
+# Nothing charger HAL inputs (/proc/charger/usb_real_type, chg_data_id).
+genfscon proc /charger u:object_r:vendor_frogger_charger_proc:s0
+# Wakeup sources that fell back to "sysfs": system_suspend reads them for suspend stats.
+genfscon sysfs /devices/platform/soc/8c0000.qcom,qupv3_2_geni_se/880000.spi/spi_master/spi8/spi8.0/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/ac0000.qcom,qupv3_1_geni_se/a80000.i2c/i2c-0/0-0021/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/soc:goodix_fp/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/soc:qcom,dsi-display-primary/wakeup u:object_r:sysfs_wakeup:s0
+# Nothing/Qualcomm RPMH & SoC sleep stats (/sys/module/qcom_stats/{rpmh_stats/nt_master_stats,soc_sleep/nt_rpmh_stats}).
+# Without this label, hal_power_stats_default gets EACCES under Enforcing SELinux and returns
+# EX_ILLEGAL_STATE to PowerStatsLogger, crashing system_server on every battery drop.
+genfscon sysfs /module/qcom_stats u:object_r:vendor_frogger_power_stats_sysfs:s0
