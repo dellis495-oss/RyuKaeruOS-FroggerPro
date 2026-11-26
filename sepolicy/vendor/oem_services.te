@@ -82,3 +82,18 @@ add_service(facsvc, vendor_frogger_factory_service)
 type vendor_frogger_camera_postproc_service, service_manager_type, hal_service_type, protected_service;
 add_service(hal_camera_default, vendor_frogger_camera_postproc_service)
 allow vendor_hal_camera_default vendor_frogger_camera_postproc_service:service_manager find;
+
+# ST54L NFC/eSE/eUICC CPLC initializer (sets persist.vendor.nfc_getcplc_completed for nfc_hal_service).
+type vendor_st_getcplc, domain;
+type vendor_st_getcplc_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(vendor_st_getcplc)
+vendor_internal_prop(vendor_frogger_nfc_prop)
+allow vendor_st_getcplc nfc_device:chr_file rw_file_perms;
+allow vendor_st_getcplc vendor_ese_gpio_device:chr_file rw_file_perms;
+set_prop(vendor_st_getcplc, vendor_frogger_nfc_prop)
+get_prop(hal_nfc_default, vendor_frogger_nfc_prop)
+get_prop(vendor_init, vendor_frogger_nfc_prop)
+# Note: vendor domains may not read default_prop/nfc_prop (Treble neverallow);
+# the resulting st_getcplc property-read denials are harmless and left as-is.
+# QCV script runs as init_dev_config via the shared Qualcomm shell label.
+allow init_dev_config vendor_qti_init_shell_exec:file entrypoint;

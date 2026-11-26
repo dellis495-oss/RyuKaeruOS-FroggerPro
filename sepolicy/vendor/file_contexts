@@ -10,7 +10,11 @@
 /vendor/bin/hw/vendor\.noth\.hardware\.stability-service u:object_r:vendor_stability_default_exec:s0
 /vendor/bin/hw/vendor\.cnce\.hardware\.facsvc@2\.0-service u:object_r:facsvc_exec:s0
 /vendor/bin/ntf-service u:object_r:ntf_exec:s0
+/vendor/bin/st_getcplc u:object_r:vendor_st_getcplc_exec:s0
 /dev/ntfeature u:object_r:vendor_frogger_ntfeature:s0
+/dev/nt_cam_dev u:object_r:vendor_frogger_nt_cam_device:s0
+# Nothing stores haptic calibration in persist/haptic; Qualcomm policy expects vendor_persist_haptics_file.
+/mnt/vendor/persist/haptic(/.*)? u:object_r:vendor_persist_haptics_file:s0
 
 /data/vendor/fpdump(/.*)? u:object_r:vendor_frogger_fingerprint_data:s0
 # These are immutable root routing symlinks, not the mounted firmware contents.

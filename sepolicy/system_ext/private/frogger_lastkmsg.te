@@ -1,0 +1,7 @@
+# /data/misc/frogger_lastkmsg: previous boots' pstore logs, saved by
+# /system_ext/etc/init/init.frogger-lastkmsg.rc. init creates and writes it (its
+# generic data-file rules cover this type); adb shell may read it without root.
+type frogger_lastkmsg_file, file_type, data_file_type, core_data_file_type;
+
+allow shell frogger_lastkmsg_file:dir r_dir_perms;
+allow shell frogger_lastkmsg_file:file r_file_perms;

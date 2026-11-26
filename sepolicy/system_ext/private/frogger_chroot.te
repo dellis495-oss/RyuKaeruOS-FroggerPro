@@ -1,0 +1,8 @@
+# Loop-mounted chroot images (/data/local/chroots/*.img, FroggerPro chroot tooling in
+# /system_ext/bin/ba-*.sh). The loop driver reads and writes the backing file as the kernel
+# (u:r:kernel:s0); AOSP only allows that for a few types (vold, APEX images), so a
+# system_data_file image fails every read with I/O errors. The tools themselves run in
+# KernelSU's ksu domain, which needs no rules here.
+type frogger_chroot_image_file, file_type, data_file_type, core_data_file_type;
+
+allow kernel frogger_chroot_image_file:file { read write getattr };

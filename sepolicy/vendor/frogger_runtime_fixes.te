@@ -1,0 +1,44 @@
+# Runtime denials from the first release-key boot (2026-11-22, enforcing;
+# frogger-build/boot-diag-20261122-130813/logcat.txt). Each rule answers one observed
+# denial with the narrowest type available; no generic device/proc/sysfs grants.
+
+# Camera: Nothing's private camera node (init.qcom.rc: chown system camera, 0660).
+# It was falling back to the generic "device" label.
+type vendor_frogger_nt_cam_device, dev_type;
+allow hal_camera_default vendor_frogger_nt_cam_device:chr_file rw_file_perms;
+
+# Nothing camera HAL: Qualcomm camera properties and the ntfeature table.
+get_prop(vendor_hal_camera_default, vendor_camera_prop)
+get_prop(vendor_hal_camera_default, camera_config_prop)
+allow { vendor_hal_camera_default vendor_stability_default } vendor_frogger_ntfeature:file r_file_perms;
+
+# Face (facsvc) and the Lights HAL walk /mnt/vendor (persist calibration); facsvc also
+# walks /dev/block. Directory search only: nothing inside is readable from this.
+allow facsvc mnt_vendor_file:dir search;
+allow facsvc block_device:dir search;
+allow hal_light_default mnt_vendor_file:dir search;
+
+# Glyph matrix service reads/writes /sys/class/leds/red/brightness (labeled vendor_sysfs_graphics).
+allow hal_matrix_leds_default vendor_sysfs_graphics:dir search;
+allow hal_matrix_leds_default vendor_sysfs_graphics:file rw_file_perms;
+
+# Nothing charger HAL reads /proc/charger/{usb_real_type,chg_data_id} and writes scenario_fcc.
+type vendor_frogger_charger_proc, fs_type, proc_type;
+r_dir_file(vendor_hal_charge_default, vendor_frogger_charger_proc)
+allow vendor_hal_charge_default vendor_frogger_charger_proc:file write;
+
+# PowerStats HAL reads /sys/module/qcom_stats/{rpmh_stats/nt_master_stats,soc_sleep/nt_rpmh_stats}.
+type vendor_frogger_power_stats_sysfs, fs_type, sysfs_type;
+r_dir_file(hal_power_stats_default, vendor_frogger_power_stats_sysfs)
+
+# Noise only, no functional effect:
+# - the Glyph service and charger HAL printk() to /dev/kmsg;
+# - the audio HAL probes debugfs, which user builds do not mount;
+# - the kernel firmware loader opens files on the uid-1000/1002, mode-0440 vfat mounts
+#   (/vendor/firmware_mnt, /vendor/bt_firmware). Qualcomm's sm8650 policy does the same.
+dontaudit hal_matrix_leds_default kmsg_device:chr_file write;
+dontaudit vendor_hal_charge_default kmsg_device:chr_file { getattr write };
+dontaudit hal_audio_default debugfs:dir read;
+dontaudit kernel self:capability { dac_read_search dac_override };
+# - the face HAL tries to set log.tag.NT_FaceUnlock (a platform log property).
+dontaudit hal_face_default log_tag_prop:property_service set;
