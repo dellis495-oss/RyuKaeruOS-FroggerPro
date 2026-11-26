@@ -15,6 +15,10 @@
 // The mode is the kernel's runtime enforce flag, so the phone always boots enforcing.
 // This gates the switch, not root: any process that already has root can write
 // /sys/fs/selinux/enforce itself. Which apps get root is the real gate.
+//
+// `permissive` also writes /data/adb/selinux-switch/permissive-boot (the current boot_id), and
+// `enforcing` removes it. `kaeru-mode selinux-guard` re-enforces any Permissive switch that has
+// no marker for this boot (for example NetHunter's CompatCheckService running setenforce 0).
 
 #define LOG_TAG "selinux-switch"
 
@@ -47,6 +51,8 @@ constexpr char kParentDir[] = "/data/adb";
 constexpr char kDir[] = "/data/adb/selinux-switch";
 constexpr char kPasswordFile[] = "/data/adb/selinux-switch/password";
 constexpr char kTempFile[] = "/data/adb/selinux-switch/password.tmp";
+constexpr char kPermissiveMarker[] = "/data/adb/selinux-switch/permissive-boot";
+constexpr char kBootIdFile[] = "/proc/sys/kernel/random/boot_id";
 constexpr char kScheme[] = "pbkdf2-sha256";
 constexpr uint32_t kIterations = 600000;
 constexpr uint32_t kMinIterations = 100000;
@@ -276,12 +282,39 @@ int CmdStatus() {
     return 0;
 }
 
+// Record (or clear) that this boot's Permissive mode was authorized with the password.
+void UpdatePermissiveMarker(int enforce) {
+    if (enforce != 0) {
+        if (unlink(kPermissiveMarker) != 0 && errno != ENOENT) {
+            ALOGE("cannot remove %s: %s", kPermissiveMarker, strerror(errno));
+        }
+        return;
+    }
+    std::string boot_id;
+    if (!android::base::ReadFileToString(kBootIdFile, &boot_id) || !EnsureDir(kDir)) {
+        ALOGE("cannot record authorized permissive mode");
+        return;
+    }
+    unlink(kPermissiveMarker);
+    android::base::unique_fd fd(open(kPermissiveMarker,
+                                     O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+    if (fd == -1 || !android::base::WriteStringToFd(android::base::Trim(boot_id) + "\n", fd)) {
+        ALOGE("cannot write %s: %s", kPermissiveMarker, strerror(errno));
+    }
+}
+
 int SetMode(int enforce) {
+    // Mark before switching so the guard never sees an authorized Permissive without a marker.
+    if (enforce == 0) UpdatePermissiveMarker(0);
     if (security_setenforce(enforce) != 0) {
+        int saved = errno;
+        if (enforce == 0) UpdatePermissiveMarker(1);
+        errno = saved;
         fprintf(stderr, "Cannot set SELinux to %s: %s\n", ModeName(enforce), strerror(errno));
         ALOGE("setenforce %d failed: %s", enforce, strerror(errno));
         return 1;
     }
+    if (enforce != 0) UpdatePermissiveMarker(enforce);
     ALOGI("SELinux set to %s", ModeName(enforce));
     printf("SELinux: %s\n", ModeName(security_getenforce()));
     return 0;

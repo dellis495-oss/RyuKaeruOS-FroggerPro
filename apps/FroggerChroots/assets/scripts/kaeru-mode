@@ -8,6 +8,7 @@
 #
 # Usage (as root):
 #   kaeru-mode status
+#   kaeru-mode selinux-guard [seconds]   (service: re-enforce unauthorized Permissive)
 #   kaeru-mode set <ops|dark|hardened|lab|rf> [--unmount-chroots]
 #   kaeru-mode tor-start <kali|blackarch|alpine>
 #   kaeru-mode tor-stop
@@ -876,6 +877,39 @@ setup_apply() {
     log "Applied SetupWizard selections: posture=$posture bfu=${bfu_hours}h usb_lockdown=${usb_lock:-1} glyph=${glyph_on:-1}"
 }
 
+# SELinux guard (runs as the kaeru_selinux_guard service from boot_completed).
+# Any switch to Permissive that selinux-switch did not authorize for this boot (its marker
+# /data/adb/selinux-switch/permissive-boot holds the current boot_id) is reverted at once, logged
+# and reported once per boot. Typical source: NetHunter's CompatCheckService (setenforce 0).
+SELINUX_MARKER="/data/adb/selinux-switch/permissive-boot"
+SELINUX_GUARD_LOG="$STATE_DIR/selinux-guard.log"
+selinux_guard() {
+    interval="${1:-5}"
+    case "$interval" in ""|*[!0-9]*) interval=5 ;; esac
+    [ "$interval" -ge 1 ] || interval=1
+    mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
+    boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+    count=0
+    while :; do
+        if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = "0" ]; then
+            if [ -n "$boot_id" ] && [ "$(cat "$SELINUX_MARKER" 2>/dev/null)" = "$boot_id" ]; then
+                :   # authorized with the selinux-switch password for this boot
+            elif echo 1 > /sys/fs/selinux/enforce 2>/dev/null; then
+                count=$((count + 1))
+                echo "$(date '+%F %T') re-enforced unauthorized Permissive (#$count this boot)" >> "$SELINUX_GUARD_LOG"
+                log -t kaeru-selinux-guard "re-enforced unauthorized Permissive (#$count)" 2>/dev/null || true
+                if [ "$count" -eq 1 ]; then
+                    [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1
+                    cmd notification post -S bigtext -t "SELinux kept Enforcing" kaeru_selinux_guard \
+                        "Something switched SELinux to Permissive without selinux-switch. It was switched back. Log: $SELINUX_GUARD_LOG" \
+                        >/dev/null 2>&1 || true
+                fi
+            fi
+        fi
+        sleep "$interval"
+    done
+}
+
 print_status() {
     mode=$(cat "$MODE_FILE" 2>/dev/null)
     [ -n "$mode" ] || mode="ops"
@@ -928,6 +962,8 @@ print_status() {
     echo "dmesg_restrict=$(cat /proc/sys/kernel/dmesg_restrict 2>/dev/null)"
     echo "tiocsti=$(cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null)"
     echo "sysctl_failed=$(cat "$STATE_DIR/sysctl-failed" 2>/dev/null)"
+    echo "selinux=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
+    echo "selinux_reenforced=$(wc -l < "$SELINUX_GUARD_LOG" 2>/dev/null || echo 0)"
     echo "ifaces=$(echo "$ifaces" | sed 's/^ //')"
     usb_status
 }
@@ -955,5 +991,6 @@ case "$cmd" in
     burn)                burn_session ;;
     boot-init)           boot_init ;;
     setup-apply)         setup_apply ;;
-    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply)" ;;
+    selinux-guard)       selinux_guard "$@" ;;
+    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply|selinux-guard)" ;;
 esac
