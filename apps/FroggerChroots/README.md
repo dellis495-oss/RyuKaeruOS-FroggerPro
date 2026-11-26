@@ -53,6 +53,15 @@ scripts. It drives the scripts in `device/nothing/FroggerPro/chroots/` (`ba-*.sh
 `CHROOT=blackarch|kali`), preferring `/system_ext/bin` and falling back to
 `/data/local/chroots`.
 
+## Standalone build (other phones)
+
+`frogger-build/build-standalone-chroots.sh` builds **RyuHeartStandalone**: the same sources with
+package `org.froggerpro.ryuheart` (so it never shadows this system app) and its own signing key
+(`.android-certs/ryuheart-standalone`, not the ROM releasekey that also signs OTAs). Its manifest
+is generated from this one (`ryuheart_standalone_manifest`), renaming the Shizuku provider authority
+and AndroidX's `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. Root-only ROM helpers such as
+`kaeru-compartment` still name `org.froggerpro.chroots`.
+
 ## License
 
 GPL-3.0-only. The embedded terminal is Termux's `terminal-emulator` and `terminal-view`
