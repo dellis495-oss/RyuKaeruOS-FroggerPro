@@ -42,3 +42,25 @@ dontaudit hal_audio_default debugfs:dir read;
 dontaudit kernel self:capability { dac_read_search dac_override };
 # - the face HAL tries to set log.tag.NT_FaceUnlock (a platform log property).
 dontaudit hal_face_default log_tag_prop:property_service set;
+
+# --- 2026-11-26 boot (RyuKaeruOS user build, enforcing), denials read live over adb ---
+
+# Awinic AW86927 haptics (RichTap path: RICHTAP_DEVICE_PATH=/dev/aw86927_haptic in
+# vendor.qti.hardware.vibrator.service.rc). Stock labels these aac_haptic_device; this ROM's
+# vendor policy had no type, so the char device fell back to "device", /proc/haptic to "proc",
+# and the HAL fell back to basic on/off (capabilities ON_CALLBACK|PERFORM_CALLBACK only).
+type vendor_frogger_haptic_device, dev_type;
+allow hal_vibrator_default vendor_frogger_haptic_device:chr_file rw_file_perms;
+type vendor_frogger_haptic_proc, fs_type, proc_type;
+allow hal_vibrator_default vendor_frogger_haptic_proc:dir search;
+allow hal_vibrator_default vendor_frogger_haptic_proc:file rw_file_perms;
+# Calibration result (persist/haptic/cali_data): Qualcomm's policy grants read only.
+allow hal_vibrator_default vendor_persist_haptics_file:file rw_file_perms;
+
+# Qualcomm camera HAL walks /mnt/vendor (persist calibration). Directory search only.
+allow hal_camera_default mnt_vendor_file:dir search;
+
+# Non-vendor property names probed by vendor HALs (fingerprint.disable.study,
+# ro.camera.{req,res}.fmq.size). Treble forbids labeling them from vendor policy and the
+# HALs fall back to defaults, so silence the probe instead of granting default_prop.
+dontaudit { hal_fingerprint_default hal_face_default vendor_hal_camera_default } default_prop:file read;

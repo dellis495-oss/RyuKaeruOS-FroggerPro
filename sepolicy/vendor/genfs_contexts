@@ -16,3 +16,5 @@ genfscon sysfs /devices/platform/soc/soc:qcom,dsi-display-primary/wakeup u:objec
 # Without this label, hal_power_stats_default gets EACCES under Enforcing SELinux and returns
 # EX_ILLEGAL_STATE to PowerStatsLogger, crashing system_server on every battery drop.
 genfscon sysfs /module/qcom_stats u:object_r:vendor_frogger_power_stats_sysfs:s0
+# Awinic AW86927 haptics: /proc/haptic/{f0,lra_resistance,gpp} (vibrator HAL, see frogger_runtime_fixes.te).
+genfscon proc /haptic u:object_r:vendor_frogger_haptic_proc:s0

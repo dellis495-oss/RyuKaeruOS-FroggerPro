@@ -13,6 +13,7 @@
 /vendor/bin/st_getcplc u:object_r:vendor_st_getcplc_exec:s0
 /dev/ntfeature u:object_r:vendor_frogger_ntfeature:s0
 /dev/nt_cam_dev u:object_r:vendor_frogger_nt_cam_device:s0
+/dev/aw86927_haptic u:object_r:vendor_frogger_haptic_device:s0
 # Nothing stores haptic calibration in persist/haptic; Qualcomm policy expects vendor_persist_haptics_file.
 /mnt/vendor/persist/haptic(/.*)? u:object_r:vendor_persist_haptics_file:s0
 
