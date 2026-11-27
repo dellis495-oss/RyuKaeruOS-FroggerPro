@@ -98,6 +98,43 @@ object ReconEngine {
         else -> 320
     }
 
+    /**
+     * Security label and risk note from a ScanResult capabilities string such as
+     * "[WPA2-PSK-CCMP][RSN-PSK+SAE-CCMP][ESS][WPS]". Order matters: OWE and SAE are both
+     * advertised inside an RSN element, so they must be checked before plain RSN/WPA2.
+     */
+    fun classifySecurity(caps: String): Pair<String, String?> {
+        val c = caps.uppercase(Locale.US)
+        val rsn = c.contains("RSN") || c.contains("WPA2")
+        val sae = c.contains("SAE")
+        val psk = c.contains("PSK")
+        val eap = c.contains("EAP") || c.contains("SUITE_B") || c.contains("SUITE-B")
+        val sec = when {
+            c.contains("WEP") -> "WEP"
+            eap && (c.contains("SUITE_B") || c.contains("SUITE-B")) -> "WPA3-Enterprise 192-bit"
+            eap && rsn -> "WPA2/3-Enterprise"
+            eap -> "WPA-Enterprise"
+            c.contains("OWE_TRANSITION") -> "OPEN"
+            c.contains("OWE") -> "OWE (Enhanced Open)"
+            sae && psk -> "WPA2/WPA3 transition"
+            sae -> "WPA3"
+            rsn -> "WPA2"
+            c.contains("WPA") -> "WPA"
+            else -> "OPEN"
+        }
+        val risk = when {
+            sec == "OPEN" && c.contains("OWE_TRANSITION") -> "OPEN (OWE-capable clients use the encrypted twin BSS)"
+            sec == "OPEN" -> "OPEN (unencrypted)"
+            sec == "WEP" -> "WEP (broken crypto)"
+            sec == "WPA" -> "WPA1 (legacy, TKIP)"
+            sec == "WPA2/WPA3 transition" -> "Transition mode: clients can be downgraded to WPA2-PSK"
+            c.contains("WPS") -> "WPS enabled"
+            c.contains("TKIP") -> "TKIP legacy cipher"
+            else -> null
+        }
+        return sec to risk
+    }
+
     @SuppressLint("MissingPermission")
     fun scanWifi(ctx: Context, triggerScan: Boolean): Result<List<WifiAp>> {
         return try {
@@ -115,21 +152,7 @@ object ReconEngine {
                 }
                 val hidden = rawSsid.isBlank()
                 val caps = sr.capabilities.orEmpty()
-                val sec = when {
-                    caps.contains("SAE") || caps.contains("WPA3") -> "WPA3"
-                    caps.contains("WPA2") || caps.contains("RSN") -> "WPA2"
-                    caps.contains("WPA-") || caps.contains("[WPA]") -> "WPA"
-                    caps.contains("WEP") -> "WEP"
-                    caps.contains("OWE") -> "OWE (Enhanced Open)"
-                    else -> "OPEN"
-                }
-                val risk = when {
-                    sec == "OPEN" -> "OPEN (unencrypted)"
-                    sec == "WEP" -> "WEP (broken crypto)"
-                    caps.contains("WPS") -> "WPS enabled"
-                    caps.contains("TKIP") -> "TKIP legacy cipher"
-                    else -> null
-                }
+                val (sec, risk) = classifySecurity(caps)
                 val (ch, band) = freqToChannel(sr.frequency)
                 WifiAp(
                     ssid = if (hidden) "<Hidden SSID>" else rawSsid,
@@ -364,23 +387,61 @@ object ReconEngine {
         return list.sortedBy { it.name } to localV4Prefix
     }
 
-    fun readArpTable(): List<ArpEntry> {
+    /** Parses /proc/net/arp. Pure, for tests. */
+    fun parseProcArp(text: String): List<ArpEntry> = text.lines().drop(1).mapNotNull { line ->
+        val p = line.trim().split(Regex("\\s+"))
+        if (p.size < 6) return@mapNotNull null
+        val mac = p[3].uppercase(Locale.US)
+        if (mac == "00:00:00:00:00:00") return@mapNotNull null
+        ArpEntry(p[0], mac, p[5], lookupOui(mac))
+    }
+
+    /** Parses `ip neigh show` ("192.168.1.1 dev wlan0 lladdr aa:bb:cc:dd:ee:ff REACHABLE"). Pure, for tests. */
+    fun parseIpNeigh(text: String): List<ArpEntry> = text.lines().mapNotNull { line ->
+        val p = line.trim().split(Regex("\\s+"))
+        val ll = p.indexOf("lladdr")
+        val dev = p.indexOf("dev")
+        if (ll < 0 || ll + 1 >= p.size || p.isEmpty()) return@mapNotNull null
+        val state = p.last()
+        if (state == "FAILED" || state == "INCOMPLETE") return@mapNotNull null
+        val mac = p[ll + 1].uppercase(Locale.US)
+        ArpEntry(p[0], mac, if (dev >= 0 && dev + 1 < p.size) p[dev + 1] else "?", lookupOui(mac))
+    }
+
+    private fun runCmd(vararg cmd: String): String? = runCatching {
+        val proc = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+        proc.outputStream.close()
+        val out = proc.inputStream.bufferedReader().readText()
+        if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { proc.destroyForcibly(); null }
+        else if (proc.exitValue() == 0) out else null
+    }.getOrNull()
+
+    /**
+     * Neighbour table. Apps cannot read /proc/net/arp on Android 10+, so this falls back to
+     * `ip neigh`, and with [useRoot] to `su -c ip neigh` (KernelSU asks the first time).
+     */
+    suspend fun readArpTable(useRoot: Boolean = false): List<ArpEntry> = withContext(Dispatchers.IO) {
         val f = File("/proc/net/arp")
-        if (!f.canRead()) return emptyList()
-        return runCatching {
-            f.readLines().drop(1).mapNotNull { line ->
-                val p = line.trim().split(Regex("\\s+"))
-                if (p.size < 6) return@mapNotNull null
-                val mac = p[3].uppercase(Locale.US)
-                if (mac == "00:00:00:00:00:00") return@mapNotNull null
-                ArpEntry(p[0], mac, p[5], lookupOui(mac))
-            }
-        }.getOrDefault(emptyList())
+        if (f.canRead()) {
+            runCatching { parseProcArp(f.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+        }
+        runCmd("/system/bin/ip", "neigh", "show")?.let { parseIpNeigh(it) }?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+        if (useRoot) {
+            runCmd("su", "-c", "ip neigh show")?.let { parseIpNeigh(it) }?.let { return@withContext it }
+        }
+        emptyList()
+    }
+
+    /** A refused connection still proves the host is up; only timeouts / unreachable mean "no answer". */
+    fun isAliveError(e: Exception): Boolean {
+        if (e !is java.net.ConnectException) return false
+        val m = (e.message ?: "") + " " + (e.cause?.message ?: "")
+        return m.contains("ECONNREFUSED") || m.contains("refused", ignoreCase = true)
     }
 
     suspend fun discoverLanHosts(prefix24: String): List<String> = withContext(Dispatchers.IO) {
         val gate = Semaphore(48)
-        val probePorts = listOf(80, 443, 22, 445, 53, 8080, 5555)
+        val probePorts = listOf(80, 443, 22, 445, 53, 8080, 5555, 62078)
         coroutineScope {
             (1..254).map { host ->
                 async {
@@ -388,9 +449,9 @@ object ReconEngine {
                         val ip = "$prefix24.$host"
                         val alive = probePorts.any { port ->
                             try {
-                                Socket().use { s -> s.connect(InetSocketAddress(ip, port), 180); true }
-                            } catch (_: Exception) {
-                                false
+                                Socket().use { s -> s.connect(InetSocketAddress(ip, port), 200); true }
+                            } catch (e: Exception) {
+                                isAliveError(e)
                             }
                         }
                         if (alive) ip else null

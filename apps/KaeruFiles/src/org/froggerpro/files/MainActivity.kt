@@ -2,6 +2,8 @@
 // Ryū KaeruOS Hardened File & Vault Manager UI (zero INTERNET permission, FLAG_SECURE default).
 package org.froggerpro.files
 
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruWindow
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -85,29 +87,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
-private val KaeruColors = darkColorScheme(
-    primary = Color(0xFF3DDC84),
-    onPrimary = Color(0xFF041D10),
-    primaryContainer = Color(0xFF143524),
-    onPrimaryContainer = Color(0xFFA7F7C8),
-    secondary = Color(0xFF8AB4F8),
-    tertiary = Color(0xFFE83B30),
-    background = Color(0xFF070B0F),
-    onBackground = Color(0xFFEAEFF4),
-    surface = Color(0xFF070B0F),
-    onSurface = Color(0xFFEAEFF4),
-    surfaceContainerLow = Color(0xFF0C1219),
-    surfaceContainer = Color(0xFF0F151D),
-    surfaceContainerHigh = Color(0xFF161F2A),
-    onSurfaceVariant = Color(0xFF8C9BAE),
-    outlineVariant = Color(0xFF243242),
-    error = Color(0xFFE83B30),
-    errorContainer = Color(0xFF3A1416),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
 
 private enum class FilesTab { FILES, VAULTS, METADATA }
 
@@ -121,6 +105,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         // Hardened default: block screenshots and recents preview thumbnails.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         handleShare(intent)
@@ -183,8 +168,12 @@ private fun KaeruFilesApp(
     var vaults by remember { mutableStateOf<List<String>>(emptyList()) }
 
     fun reloadDir() {
-        val list = curDir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
-        entries = list
+        val dir = curDir
+        scope.launch {
+            entries = withContext(Dispatchers.IO) {
+                dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
+            }
+        }
     }
 
     fun reloadVaults() {
@@ -424,8 +413,10 @@ private fun KaeruFilesApp(
                                                     val res = CryptoOps.stripImageMetadata(file, overwrite = true)
                                                     busy = false
                                                     res.onSuccess {
+                                                        exifFile = it
                                                         exifReport = CryptoOps.readExif(it).getOrNull()
-                                                        msg = "Stripped metadata in-place and shredded original."
+                                                        msg = if (it == file) "Stripped metadata in place (original blocks overwritten)."
+                                                        else "Stripped metadata; saved as ${it.name} (original blocks overwritten)."
                                                         reloadDir()
                                                     }.onFailure { msg = "Strip failed: ${it.message}" }
                                                 }
@@ -493,7 +484,10 @@ private fun KaeruFilesApp(
 
     encryptTarget?.let { file ->
         var pass by remember { mutableStateOf("") }
+        var pass2 by remember { mutableStateOf("") }
         var shredOrig by remember { mutableStateOf(true) }
+        val longEnough = pass.length >= CryptoOps.MIN_PASSPHRASE
+        val matches = pass == pass2
         AlertDialog(
             onDismissRequest = { encryptTarget = null },
             title = { Text("Encrypt ${file.name}") },
@@ -504,23 +498,35 @@ private fun KaeruFilesApp(
                         onValueChange = { pass = it },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        label = { Text("Passphrase (min 8 chars)") },
+                        label = { Text("Passphrase (min ${CryptoOps.MIN_PASSPHRASE} chars)") },
+                        isError = pass.isNotEmpty() && !longEnough,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pass2,
+                        onValueChange = { pass2 = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Confirm passphrase") },
+                        isError = pass2.isNotEmpty() && !matches,
+                        supportingText = { if (pass2.isNotEmpty() && !matches) Text("Passphrases do not match") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(shredOrig, { shredOrig = it })
-                        Text("Securely delete the plaintext original after encrypting (best effort)", style = MaterialTheme.typography.bodySmall)
+                        Text("Securely delete the plaintext original after the encrypted copy is verified (best effort)", style = MaterialTheme.typography.bodySmall)
                     }
+                    Text("There is no recovery: without this passphrase the file cannot be opened.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
-                Button(enabled = pass.length >= 6 && !busy, onClick = {
+                Button(enabled = longEnough && matches && !busy, onClick = {
                     val p = pass; encryptTarget = null
                     scope.launch {
                         busy = true
                         val res = CryptoOps.encryptFile(file, p, shredOrig)
                         busy = false
-                        msg = res.fold({ "Encrypted -> ${it.name}" }, { "Encrypt failed: ${it.message}" })
+                        msg = res.fold({ "Encrypted and verified -> ${it.name}" }, { "Encrypt failed: ${it.message}" })
                         reloadDir()
                     }
                 }) { Text("Encrypt") }

@@ -108,7 +108,12 @@ object PrivacyAuditEngine {
         val riskScore: Int,
     )
 
-    suspend fun scanInstalledApps(ctx: Context, includeSystem: Boolean): List<AppAudit> = withContext(Dispatchers.IO) {
+    /**
+     * Audits installed apps. With [deepScan], tracker SDKs are also matched against the class
+     * names inside each APK's dex code (slower: reads every APK), which finds SDKs that declare
+     * no manifest component.
+     */
+    suspend fun scanInstalledApps(ctx: Context, includeSystem: Boolean, deepScan: Boolean = false): List<AppAudit> = withContext(Dispatchers.IO) {
         val pm = ctx.packageManager
         val flags = PackageManager.GET_PERMISSIONS or
             PackageManager.GET_ACTIVITIES or
@@ -128,11 +133,15 @@ object PrivacyAuditEngine {
             val ai = pi.applicationInfo ?: return@mapNotNull null
             val isSys = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
             if (isSys && !includeSystem) return@mapNotNull null
-            auditPackage(pm, pi, ai, isSys)
+            val dexTrackers = if (deepScan) {
+                val apks = listOfNotNull(ai.sourceDir) + ai.splitSourceDirs.orEmpty()
+                DexScanner.findTrackers(apks, TRACKER_SIGNATURES)
+            } else emptySet()
+            auditPackage(pm, pi, ai, isSys, dexTrackers)
         }.sortedWith(compareByDescending<AppAudit> { it.riskScore }.thenBy { it.label.lowercase(Locale.US) })
     }
 
-    private fun auditPackage(pm: PackageManager, pi: PackageInfo, ai: ApplicationInfo, isSys: Boolean): AppAudit {
+    private fun auditPackage(pm: PackageManager, pi: PackageInfo, ai: ApplicationInfo, isSys: Boolean, dexTrackers: Set<String> = emptySet()): AppAudit {
         val label = runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(pi.packageName)
         val reqPerms = pi.requestedPermissions.orEmpty()
         val reqFlags = pi.requestedPermissionsFlags
@@ -168,13 +177,8 @@ object PrivacyAuditEngine {
         }
 
         val trackers = linkedSetOf<String>()
-        for (cname in componentNames) {
-            for ((sig, name) in TRACKER_SIGNATURES) {
-                if (cname.startsWith(sig) || cname.contains(".$sig")) {
-                    trackers += name
-                }
-            }
-        }
+        trackers += matchTrackers(componentNames)
+        trackers += dexTrackers
 
         val appFlags = mutableListOf<String>()
         if ((ai.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) appFlags += "debuggable"
@@ -212,6 +216,20 @@ object PrivacyAuditEngine {
             certSha256 = certSha,
             riskScore = minOf(score, 100),
         )
+    }
+
+    /** Tracker names whose package prefix matches one of [classNames] (dotted). Pure, for tests. */
+    fun matchTrackers(classNames: List<String>): Set<String> {
+        val out = linkedSetOf<String>()
+        for (cname in classNames) {
+            for ((sig, name) in TRACKER_SIGNATURES) {
+                val s = sig.trimEnd('.')
+                // Match on package boundaries so "com.amplitude" does not hit "com.amplitudes";
+                // the contains() form also catches SDKs shaded under another package.
+                if (cname == s || cname.startsWith("$s.") || cname.contains(".$s.")) out += name
+            }
+        }
+        return out
     }
 
     // ----------------------------- Device Privacy Posture -----------------------------
@@ -287,10 +305,45 @@ object PrivacyAuditEngine {
         return String(chars) to entropy
     }
 
-    fun generatePassphrase(words: Int): Pair<String, Double> {
-        val picked = List(words) { WORDS[RNG.nextInt(WORDS.size)] }
-        val entropy = words * log2(WORDS.size.toDouble())
+    /** Built-in fallback list (96 words, ~6.6 bits/word). */
+    val FALLBACK_WORDS get() = WORDS
+
+    @Volatile private var cachedWordlist: List<String>? = null
+
+    /**
+     * Diceware wordlist: assets/wordlist.txt if present (EFF large list, "11111<TAB>word" or one
+     * word per line, at least 1024 unique words), else the built-in fallback.
+     */
+    fun wordlist(ctx: Context): List<String> {
+        cachedWordlist?.let { return it }
+        val loaded = runCatching {
+            ctx.assets.open("wordlist.txt").bufferedReader().useLines { parseWordlist(it.toList()) }
+        }.getOrNull()
+        val list = if (loaded != null && loaded.size >= 1024) loaded else WORDS
+        cachedWordlist = list
+        return list
+    }
+
+    /** Parses "11111\tword" or "word" lines; keeps unique lowercase a-z words. Pure, for tests. */
+    fun parseWordlist(lines: List<String>): List<String> =
+        lines.mapNotNull { line ->
+            val w = line.trim().substringAfterLast('\t').substringAfterLast(' ').lowercase(Locale.US)
+            w.takeIf { it.isNotEmpty() && it.all { c -> c in 'a'..'z' || c == '-' } }
+        }.distinct()
+
+    /** Number of words from a list of [size] needed for at least [bits] of entropy. */
+    fun wordsFor(bits: Double, size: Int): Int = kotlin.math.ceil(bits / log2(size.toDouble())).toInt().coerceAtLeast(1)
+
+    fun generatePassphrase(words: Int, list: List<String> = WORDS): Pair<String, Double> {
+        val picked = List(words) { list[RNG.nextInt(list.size)] }
+        val entropy = words * log2(list.size.toDouble())
         return picked.joinToString("-") to entropy
+    }
+
+    /** A passphrase of at least ~77 bits (6 EFF words), using more words if only the fallback list exists. */
+    fun generateStrongPassphrase(ctx: Context): Pair<String, Double> {
+        val list = wordlist(ctx)
+        return generatePassphrase(wordsFor(77.0, list.size), list)
     }
 
     // ----------------------------- Invisible Unicode & Tracking Cleaner -----------------------------

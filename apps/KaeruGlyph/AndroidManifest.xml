@@ -87,7 +87,6 @@
             android:permission="org.froggerpro.glyph.permission.SEND_CUE">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="org.froggerpro.glyph.ACTION_CUE" />
                 <action android:name="org.froggerpro.glyph.ACTION_SHOW_PRESET" />
                 <action android:name="org.froggerpro.glyph.ACTION_CLEAR" />

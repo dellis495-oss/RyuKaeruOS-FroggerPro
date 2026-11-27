@@ -6,6 +6,7 @@
 // compartments (kaeru-compartment), and kernel hardening audit.
 package org.froggerpro.chroots
 
+import org.froggerpro.common.KaeruWindow
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -71,6 +72,7 @@ class SecuritySettingsActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         setContent {
             ChrootsTheme {
                 SecuritySettingsScreen(onBack = { finish() })
@@ -95,10 +97,7 @@ private data class OsSecuritySnapshot(
 private data class CompartmentInfo(val id: String, val name: String, val flags: String, val extra: String)
 
 private object OsSecurityCtl {
-    private fun findBin(name: String): String =
-        "B=''; for p in /system_ext/bin/$name /data/local/kaeru/$name; do " +
-            "[ -f \"\$p\" ] && { B=\"\$p\"; break; }; done; " +
-            "[ -n \"\$B\" ] || { echo '$name not installed in /system_ext/bin'; exit 127; }; "
+    private fun findBin(name: String): String = Root.findTool("B", name)
 
     suspend fun runTool(name: String, args: String, timeoutSec: Long = 35): Root.Result =
         Root.run("${findBin(name)}sh \"\$B\" $args", timeoutSec)

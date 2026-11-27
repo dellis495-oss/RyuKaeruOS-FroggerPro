@@ -112,12 +112,9 @@ data class OsModeStatus(
     val externalWifiIfaces get() = ifaces.filter { it.startsWith("wlan") && it != "wlan0" }
 }
 
-/** Bridge to /system_ext/bin/kaeru-mode (with fallback to /data/local/kaeru/kaeru-mode). */
+/** Bridge to /system_ext/bin/kaeru-mode (see [Root.findTool] for the /data/local/kaeru fallback). */
 object KaeruMode {
-    private const val FIND_BIN =
-        "KM=''; for p in /system_ext/bin/kaeru-mode /data/local/kaeru/kaeru-mode; do " +
-            "[ -f \"\$p\" ] && { KM=\"\$p\"; break; }; done; " +
-            "[ -n \"\$KM\" ] || { echo 'kaeru-mode not installed in /system_ext/bin'; exit 127; }; "
+    private val FIND_BIN = Root.findTool("KM", "kaeru-mode")
 
     suspend fun exec(args: String, timeoutSec: Long = 45): Root.Result =
         Root.run("${FIND_BIN}sh \"\$KM\" $args", timeoutSec)
@@ -180,10 +177,7 @@ object KaeruMode {
         exec("usb-gadget ${Root.q(profile)}" + if (iso.isNotBlank()) " ${Root.q(iso)}" else "", 25)
     suspend fun burn() = exec("burn", 45)
 
-    private const val FIND_COMP =
-        "KC=''; for p in /system_ext/bin/kaeru-compartment /data/local/kaeru/kaeru-compartment; do " +
-            "[ -f \"\$p\" ] && { KC=\"\$p\"; break; }; done; " +
-            "[ -n \"\$KC\" ] || { echo 'kaeru-compartment not installed'; exit 127; }; "
+    private val FIND_COMP = Root.findTool("KC", "kaeru-compartment")
 
     suspend fun ejectContainer() = Root.run("${FIND_COMP}sh \"\$KC\" eject", 15)
     suspend fun ejectAndWipeContainer(userId: Int) =

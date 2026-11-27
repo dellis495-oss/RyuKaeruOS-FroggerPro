@@ -9,8 +9,11 @@ android_app {
     name: "KaeruPrivacyAudit",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
+    // Optional assets/wordlist.txt (EFF large diceware list): frogger-build/fetch-eff-wordlist.sh.
+    asset_dirs: ["assets"],
     manifest: "AndroidManifest.xml",
     static_libs: [
+        "kaeru-common",
         "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",

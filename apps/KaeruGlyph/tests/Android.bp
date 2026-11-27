@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Instrumentation tests for KaeruGlyph's pure logic. Run: atest KaeruGlyphTests
+android_test {
+    name: "KaeruGlyphTests",
+    srcs: ["src/**/*.kt"],
+    manifest: "AndroidManifest.xml",
+    instrumentation_for: "KaeruGlyph",
+    static_libs: [
+        "androidx.test.runner",
+        "androidx.test.ext.junit",
+    ],
+    certificate: "platform",
+    sdk_version: "current",
+    min_sdk_version: "26",
+    test_suites: ["device-tests"],
+}

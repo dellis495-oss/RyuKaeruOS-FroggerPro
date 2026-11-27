@@ -3,6 +3,9 @@
 // Username, IOC/JWT), URL Unshortener & Codec, and Dorks/Casebook. Optional Tor SOCKS5 routing.
 package org.froggerpro.osint
 
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.SectionCard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -77,28 +80,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 
-private val KaeruColors = darkColorScheme(
-    primary = Color(0xFF3DDC84),
-    onPrimary = Color(0xFF041D10),
-    primaryContainer = Color(0xFF143524),
-    onPrimaryContainer = Color(0xFFA7F7C8),
-    secondary = Color(0xFF8AB4F8),
-    tertiary = Color(0xFFE83B30),
-    background = Color(0xFF070B0F),
-    onBackground = Color(0xFFEAEFF4),
-    surface = Color(0xFF070B0F),
-    onSurface = Color(0xFFEAEFF4),
-    surfaceContainerLow = Color(0xFF0C1219),
-    surfaceContainer = Color(0xFF0F151D),
-    surfaceContainerHigh = Color(0xFF161F2A),
-    onSurfaceVariant = Color(0xFF8C9BAE),
-    outlineVariant = Color(0xFF243242),
-    error = Color(0xFFE83B30),
-    errorContainer = Color(0xFF3A1416),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
 
 private enum class OsintTab { DOMAIN, IDENTITY, URL_CODEC, DORKS }
 
@@ -112,6 +97,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         applyFlagSecure(true)
         handleIntent(intent)
         setContent {
@@ -172,7 +158,20 @@ private fun OsintApp(
     onToggleFlagSecure: (Boolean) -> Unit,
 ) {
     var tab by remember { mutableStateOf(OsintTab.DOMAIN) }
-    var useTor by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("osint", Context.MODE_PRIVATE) }
+    // Remembered across launches. On first run it follows Tor: if a Tor SOCKS listener is up
+    // (Orbot, or Kaeru Dark mode, whose kill switch would block direct traffic anyway), Tor is on.
+    var useTor by remember { mutableStateOf(prefs.getBoolean("use_tor", false)) }
+    var torUp by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        val up = OsintEngine.torReachable()
+        torUp = up
+        if (!prefs.contains("use_tor") && up) useTor = true
+    }
+    LaunchedEffect(useTor) {
+        if (useTor) torUp = OsintEngine.torReachable()
+    }
     var target by remember { mutableStateOf("") }
 
     LaunchedEffect(sharedText) {
@@ -204,14 +203,25 @@ private fun OsintApp(
                     Column(Modifier.weight(1f)) {
                         Text("Kaeru OSINT", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text(
-                            if (useTor) "Tor SOCKS5 (127.0.0.1:9050)" else "Direct HTTPS / DoH (Quad9)",
+                            when {
+                                useTor && torUp == false -> "Tor ON but 127.0.0.1:9050 is not answering: requests will fail (start Orbot)"
+                                useTor -> "Tor SOCKS5 (127.0.0.1:9050)"
+                                else -> "Direct HTTPS / DoH (Quad9): your IP is visible to targets"
+                            },
                             fontSize = 11.sp,
-                            color = if (useTor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                useTor && torUp == false -> MaterialTheme.colorScheme.error
+                                useTor -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                     FilterChip(
                         selected = useTor,
-                        onClick = { useTor = !useTor },
+                        onClick = {
+                            useTor = !useTor
+                            prefs.edit().putBoolean("use_tor", useTor).apply()
+                        },
                         label = { Text("Tor", fontSize = 11.sp) },
                     )
                     Spacer(Modifier.width(6.dp))
@@ -466,7 +476,7 @@ private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor
                     SectionCard("Username Footprint ($hits / ${profiles.size} hits)") {
                         profiles.forEach { p ->
                             Text(
-                                "${if (p.found) "[FOUND]" else "[  -  ]"} ${p.platform.padEnd(16)} ${p.status}  ${if (p.found) p.url else ""}",
+                                "${when { p.found -> "[FOUND]"; p.unknown -> "[  ?  ]"; else -> "[  -  ]" }} ${p.platform.padEnd(16)} ${p.status}  ${if (p.found) p.url else ""}",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 color = if (p.found) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -569,8 +579,19 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
 @Composable
 private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
     val ctx = LocalContext.current
-    val noteFile = remember { File(ctx.filesDir, "casebook.txt") }
-    var notes by remember { mutableStateOf(if (noteFile.exists()) noteFile.readText() else "") }
+    var notes by remember { mutableStateOf("") }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        notes = withContext(Dispatchers.IO) { Casebook.load(ctx) }
+        loaded = true
+    }
+    // Debounced, off the UI thread: save 600 ms after the last keystroke.
+    LaunchedEffect(notes, loaded) {
+        if (!loaded) return@LaunchedEffect
+        delay(600)
+        val text = notes
+        withContext(Dispatchers.IO) { runCatching { Casebook.save(ctx, text) } }
+    }
     val dorks = remember(target) { OsintEngine.buildDorks(target) }
 
     OutlinedTextField(
@@ -586,11 +607,9 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
             SectionCard("Private Local Casebook (app-private storage, zero cloud)") {
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = {
-                        notes = it
-                        runCatching { noteFile.writeText(it) }
-                    },
-                    label = { Text("Investigation notes (auto-saved locally)") },
+                    onValueChange = { notes = it },
+                    enabled = loaded,
+                    label = { Text("Investigation notes (auto-saved, Keystore-encrypted)") },
                     minLines = 3,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -605,7 +624,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                     AssistChip(
                         onClick = {
                             notes = ""
-                            runCatching { if (noteFile.exists()) noteFile.delete() }
+                            Casebook.wipe(ctx)
                             Toast.makeText(ctx, "Casebook wiped", Toast.LENGTH_SHORT).show()
                         },
                         label = { Text("Wipe") },
@@ -642,20 +661,6 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
     }
 }
 
-@Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(6.dp))
-            content()
-        }
-    }
-}
 
 @Composable
 private fun KvLine(k: String, v: String) {
