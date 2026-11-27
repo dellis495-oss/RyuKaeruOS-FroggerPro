@@ -4,6 +4,7 @@
  */
 package org.froggerpro.glyph
 
+import org.froggerpro.common.KaeruWindow
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -82,6 +83,7 @@ private val TextMuted = Color(0xFF8C9BAE)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         GlyphBackgroundService.ensureRunning(this)
         GlyphEngine.refreshHalStatus(this)
 
@@ -323,6 +325,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                     onValueChange = {
                         brightness = it
                         GlyphPrefs.setBrightness(ctx, it)
+                        GlyphEngine.refresh()
                     },
                     valueRange = 0.1f..1.0f,
                     colors = SliderDefaults.colors(thumbColor = Emerald, activeTrackColor = Emerald),

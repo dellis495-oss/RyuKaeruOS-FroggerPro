@@ -135,6 +135,7 @@ java_defaults {
     asset_dirs: ["assets"],
     static_libs: [
         "froggerchroots-termux",
+        "kaeru-common",
         "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",

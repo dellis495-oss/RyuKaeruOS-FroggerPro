@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- KaeruGlyph requests no privileged permissions (see AndroidManifest.xml); the earlier entries
+     (ACCESS_NOTIFICATIONS, MEDIA_CONTENT_CONTROL, BIND_INCALL_SERVICE, ...) were never requested.
+     The file stays so a privileged permission added later has an obvious home. -->
 <permissions>
-    <privapp-permissions package="org.froggerpro.glyph">
-        <permission name="android.permission.ACCESS_NOTIFICATIONS" />
-        <permission name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" />
-        <permission name="android.permission.READ_PHONE_STATE" />
-        <permission name="android.permission.MEDIA_CONTENT_CONTROL" />
-        <permission name="android.permission.BIND_INCALL_SERVICE" />
-    </privapp-permissions>
+    <privapp-permissions package="org.froggerpro.glyph" />
 </permissions>

@@ -41,6 +41,18 @@ object Root {
         }
     }
 
+    /**
+     * Shell snippet that sets $[varName] to the path of the Kaeru tool [name], or exits 127.
+     * The ROM ships tools in /system_ext/bin. /data/local/kaeru (root-only, 0700) is a fallback
+     * for the standalone RyuHeart APK and dev pushes; release-hardened ROM builds
+     * (ro.kaeru.release_hardened=1) never run anything from /data.
+     */
+    fun findTool(varName: String, name: String): String =
+        "$varName=''; _d='/system_ext/bin'; " +
+            "[ \"$(getprop ro.kaeru.release_hardened)\" = 1 ] || _d=\"\$_d /data/local/kaeru\"; " +
+            "for _p in \$_d; do [ -f \"\$_p/$name\" ] && { $varName=\"\$_p/$name\"; break; }; done; " +
+            "[ -n \"\$$varName\" ] || { echo '$name not installed in /system_ext/bin'; exit 127; }; "
+
     /** True if su works and gives uid 0. */
     suspend fun available(): Boolean = run("id -u", 20).let { it.ok && it.out.trim() == "0" }
 }

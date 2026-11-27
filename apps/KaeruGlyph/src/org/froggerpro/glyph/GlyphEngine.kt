@@ -12,12 +12,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class GlyphUiState(
     val liveGrid: IntArray = GlyphArtLibrary.EMPTY,
@@ -35,6 +37,18 @@ data class GlyphUiState(
 object GlyphEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var activeJob: Job? = null
+
+    private const val FRAME_MS = 90L
+    private const val BATTERY_POLL_MS = 5_000L
+    private const val STATIC_HEARTBEAT_MS = 30_000L
+
+    /** Wakes a static preset loop so it re-renders now (e.g. brightness changed). */
+    private val refreshSignal = Channel<Unit>(Channel.CONFLATED)
+
+    /** Call after a setting that changes the rendered frame (brightness, custom slot). */
+    fun refresh() {
+        refreshSignal.trySend(Unit)
+    }
 
     private val _state = MutableStateFlow(GlyphUiState())
     val state: StateFlow<GlyphUiState> = _state.asStateFlow()
@@ -135,20 +149,39 @@ object GlyphEngine {
             GlyphHalClient.setAlwaysOn(durationMs == 0L)
             val startTime = System.currentTimeMillis()
             var tick = 0
+            var battery = readBattery(appCtx)
+            var batteryReadAt = System.currentTimeMillis()
+            var lastFrame: IntArray? = null
+            var lastBrightness = -1f
+            var lastRed = -1
+            var lastSentAt = 0L
+            val staticHold = !preset.animated && durationMs == 0L
             while (isActive) {
-                val (battPct, isCharging) = readBattery(appCtx)
+                val now = System.currentTimeMillis()
+                // Battery is a sticky-broadcast lookup; poll it every 5 s, not every frame.
+                if (now - batteryReadAt >= BATTERY_POLL_MS) {
+                    battery = readBattery(appCtx)
+                    batteryReadAt = now
+                }
+                val (battPct, isCharging) = battery
                 val (frame, redLed) = GlyphArtLibrary.renderFrame(
                     preset, tick, battPct, isCharging, customSlots
                 )
                 val brightness = if (preset == GlyphPreset.TORCH) 1.0f else GlyphPrefs.getBrightness(appCtx)
-                _state.value = _state.value.copy(liveGrid = frame, redLedLevel = redLed)
-                GlyphHalClient.sendGridFrame(frame, brightness)
-                GlyphHalClient.setRedLed(redLed)
-                if (!preset.animated && durationMs == 0L) {
-                    // Static frame stays lit; refresh slowly if brightness changes
-                    delay(400L)
+                val changed = lastFrame == null || !frame.contentEquals(lastFrame) ||
+                    brightness != lastBrightness || redLed != lastRed
+                // Send only what changed; static frames get a slow heartbeat in case the HAL drops them.
+                if (changed || now - lastSentAt >= STATIC_HEARTBEAT_MS) {
+                    _state.value = _state.value.copy(liveGrid = frame, redLedLevel = redLed)
+                    GlyphHalClient.sendGridFrame(frame, brightness)
+                    if (redLed != lastRed) GlyphHalClient.setRedLed(redLed)
+                    lastFrame = frame; lastBrightness = brightness; lastRed = redLed; lastSentAt = now
+                }
+                if (staticHold) {
+                    // Sleep until brightness changes (refresh()) or the heartbeat / battery poll is due.
+                    withTimeoutOrNull(BATTERY_POLL_MS) { refreshSignal.receive() }
                 } else {
-                    delay(90L)
+                    delay(FRAME_MS)
                 }
                 tick++
                 if (durationMs > 0L && System.currentTimeMillis() - startTime >= durationMs) {

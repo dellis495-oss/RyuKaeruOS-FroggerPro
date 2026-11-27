@@ -2,6 +2,8 @@
 // Ryū KaeruOS Wireless, RF, BLE Tracker Radar, Cellular/GNSS & LAN Recon UI.
 package org.froggerpro.recon
 
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruWindow
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
@@ -80,26 +82,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 
-private val KaeruColors = darkColorScheme(
-    primary = Color(0xFF3DDC84),
-    onPrimary = Color(0xFF041D10),
-    primaryContainer = Color(0xFF143524),
-    onPrimaryContainer = Color(0xFFA7F7C8),
-    secondary = Color(0xFF8AB4F8),
-    tertiary = Color(0xFFE83B30),
-    background = Color(0xFF070B0F),
-    onBackground = Color(0xFFEAEFF4),
-    surface = Color(0xFF070B0F),
-    onSurface = Color(0xFFEAEFF4),
-    surfaceContainerLow = Color(0xFF0C1219),
-    surfaceContainer = Color(0xFF0F151D),
-    surfaceContainerHigh = Color(0xFF161F2A),
-    onSurfaceVariant = Color(0xFF8C9BAE),
-    outlineVariant = Color(0xFF243242),
-    error = Color(0xFFE83B30),
-    errorContainer = Color(0xFF3A1416),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
 
 private enum class ReconTab { WIFI, BLE, CELL_GNSS, LAN }
 
@@ -112,6 +94,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         applyFlagSecure(true)
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
@@ -591,14 +574,15 @@ private fun LanTab() {
                 scope.launch {
                     busy = true
                     hosts = ReconEngine.discoverLanHosts(prefix!!)
-                    arp = ReconEngine.readArpTable()
+                    arp = ReconEngine.readArpTable(useRoot = true)
                     busy = false
                 }
             },
         ) { Text("Discover ${prefix ?: "LAN"}.0/24") }
         OutlinedButton(onClick = {
             val (ifs, pfx) = ReconEngine.listInterfaces()
-            ifaces = ifs; prefix = pfx; arp = ReconEngine.readArpTable()
+            ifaces = ifs; prefix = pfx
+            scope.launch { arp = ReconEngine.readArpTable() }
         }) { Text("Refresh") }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))

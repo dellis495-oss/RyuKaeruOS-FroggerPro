@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.chroots
 
+import org.froggerpro.common.KaeruWindow
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         Sessions.init(this)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         // Not on recreation: the intent was already handled.

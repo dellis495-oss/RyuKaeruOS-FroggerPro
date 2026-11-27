@@ -65,17 +65,27 @@ class GlyphBackgroundService : Service(), SensorEventListener {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
         }
-        registerReceiver(systemReceiver, filter, Context.RECEIVER_EXPORTED)
+        // System broadcasts are delivered to non-exported receivers too.
+        registerReceiver(systemReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
 
         sensorManager = getSystemService(SensorManager::class.java)
-        sensorManager?.let { sm ->
-            sm.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
-                sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-            }
-            sm.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let {
-                sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-            }
+        // Proximity is an on-change sensor and costs almost nothing. The gravity sensor streams
+        // continuously, so it only runs while something is near the screen (a face-down phone
+        // always is) and only if Flip-to-Glyph is on.
+        sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
+    }
+
+    private var gravityOn = false
+
+    private fun setGravityListening(on: Boolean) {
+        if (on == gravityOn) return
+        val sm = sensorManager ?: return
+        val g = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: return
+        if (on) sm.registerListener(this, g, SensorManager.SENSOR_DELAY_UI)
+        else sm.unregisterListener(this, g)
+        gravityOn = on
     }
 
     private fun startQuietForeground() {
@@ -112,6 +122,11 @@ class GlyphBackgroundService : Service(), SensorEventListener {
         when (event.sensor.type) {
             Sensor.TYPE_PROXIMITY -> {
                 proxNear = event.values[0] < (event.sensor.maximumRange.coerceAtMost(3f))
+                setGravityListening(proxNear && GlyphPrefs.isFlipToGlyph(this))
+                if (!proxNear && faceDown) {
+                    faceDown = false
+                    GlyphEngine.setFaceDown(this, false)
+                }
             }
             Sensor.TYPE_GRAVITY -> {
                 val z = event.values[2]
@@ -138,19 +153,56 @@ class GlyphBackgroundService : Service(), SensorEventListener {
 }
 
 class GlyphNotificationListener : NotificationListenerService() {
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+    /** Keys already cued, so FLAG_ONLY_ALERT_ONCE updates (progress, edits) do not cue again. */
+    private val seen = LinkedHashSet<String>()
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?, rankingMap: NotificationListenerService.RankingMap?) {
         if (sbn == null) return
-        if (sbn.packageName == packageName || sbn.isOngoing) return
         if (!GlyphPrefs.isMasterEnabled(this)) return
-        GlyphEngine.playOneShotCue(this, "notif")
+        val ranking = NotificationListenerService.Ranking()
+        val ranked = rankingMap?.getRanking(sbn.key, ranking) == true
+        val flags = sbn.notification.flags
+        val alertOnceRepeat = (flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 && sbn.key in seen
+        val cue = shouldCue(
+            own = sbn.packageName == packageName,
+            ongoing = sbn.isOngoing,
+            groupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0,
+            alertOnceRepeat = alertOnceRepeat,
+            importance = if (ranked) ranking.importance else NotificationManager.IMPORTANCE_DEFAULT,
+            matchesInterruptionFilter = !ranked || ranking.matchesInterruptionFilter(),
+        )
+        seen += sbn.key
+        if (seen.size > 256) seen.iterator().let { it.next(); it.remove() }
+        if (cue) GlyphEngine.playOneShotCue(this, "notif")
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.key?.let { seen.remove(it) }
+    }
+
+    companion object {
+        /**
+         * Light up only for notifications that would themselves alert the user: not our own,
+         * not ongoing, not group summaries (the child already cued), not a silent re-post of an
+         * alert-once notification, at least default importance, and allowed through the current
+         * Do Not Disturb filter.
+         */
+        fun shouldCue(
+            own: Boolean,
+            ongoing: Boolean,
+            groupSummary: Boolean,
+            alertOnceRepeat: Boolean,
+            importance: Int,
+            matchesInterruptionFilter: Boolean,
+        ): Boolean = !own && !ongoing && !groupSummary && !alertOnceRepeat &&
+            importance >= NotificationManager.IMPORTANCE_DEFAULT && matchesInterruptionFilter
     }
 }
 
 class GlyphCueReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
+            Intent.ACTION_BOOT_COMPLETED -> {
                 GlyphBackgroundService.ensureRunning(context)
                 if (GlyphPrefs.isMasterEnabled(context)) {
                     GlyphEngine.playOneShotCue(context, "frog")

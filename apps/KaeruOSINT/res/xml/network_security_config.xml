@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Cleartext is allowed only because the HTTP audit and URL tracer must be able to follow a
+     user-supplied http:// link. Every service the app itself talks to is pinned to HTTPS here,
+     so none of those requests can ever be downgraded to plain HTTP. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">archive.org</domain>
+        <domain includeSubdomains="true">censys.io</domain>
+        <domain includeSubdomains="true">codeberg.org</domain>
+        <domain includeSubdomains="true">crt.sh</domain>
+        <domain includeSubdomains="true">dns.quad9.net</domain>
+        <domain includeSubdomains="true">docker.com</domain>
+        <domain includeSubdomains="true">duckduckgo.com</domain>
+        <domain includeSubdomains="true">fosstodon.org</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">gitlab.com</domain>
+        <domain includeSubdomains="true">gravatar.com</domain>
+        <domain includeSubdomains="true">hacker-news.firebaseio.com</domain>
+        <domain includeSubdomains="true">keybase.io</domain>
+        <domain includeSubdomains="true">mastodon.social</domain>
+        <domain includeSubdomains="true">npmjs.com</domain>
+        <domain includeSubdomains="true">npmjs.org</domain>
+        <domain includeSubdomains="true">pypi.org</domain>
+        <domain includeSubdomains="true">rdap.org</domain>
+        <domain includeSubdomains="true">reddit.com</domain>
+        <domain includeSubdomains="true">shodan.io</domain>
+        <domain includeSubdomains="true">urlscan.io</domain>
+        <domain includeSubdomains="true">virustotal.com</domain>
+        <domain includeSubdomains="true">ycombinator.com</domain>
+        <domain includeSubdomains="true">rdap.arin.net</domain>
+        <domain includeSubdomains="true">rdap.db.ripe.net</domain>
+        <domain includeSubdomains="true">rdap.apnic.net</domain>
+        <domain includeSubdomains="true">rdap.lacnic.net</domain>
+        <domain includeSubdomains="true">rdap.afrinic.net</domain>
+        <domain includeSubdomains="true">rdap.verisign.com</domain>
+    </domain-config>
+</network-security-config>

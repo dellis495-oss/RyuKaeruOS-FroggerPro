@@ -30,12 +30,29 @@ import java.util.TimeZone
 import javax.net.ssl.HttpsURLConnection
 
 object OsintEngine {
-    private const val UA = "Mozilla/5.0 (Android; RyuKaeruOS-OSINT)"
+    /**
+     * Generic Firefox ESR / Tor Browser User-Agent. Never send a product-specific UA: it would
+     * identify this phone to every target, even over Tor.
+     */
+    const val UA = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
+
+    const val TOR_HOST = "127.0.0.1"
+    const val TOR_SOCKS_PORT = 9050
+
+    /** True if a Tor SOCKS listener (Orbot / Kaeru Dark) accepts connections on 127.0.0.1:9050. */
+    suspend fun torReachable(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            java.net.Socket().use { it.connect(InetSocketAddress(TOR_HOST, TOR_SOCKS_PORT), 800) }
+            true
+        }.getOrDefault(false)
+    }
 
     private fun openConn(urlStr: String, useTor: Boolean, timeoutMs: Int = 10000): HttpURLConnection {
         val url = URL(urlStr)
         val conn = if (useTor) {
-            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 9050))
+            // Android's HTTP stack passes the target hostname to a SOCKS proxy unresolved
+            // (SOCKS5 domain request), so the target is never looked up by local DNS.
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(TOR_HOST, TOR_SOCKS_PORT))
             url.openConnection(proxy) as HttpURLConnection
         } else {
             url.openConnection() as HttpURLConnection
@@ -43,6 +60,7 @@ object OsintEngine {
         conn.connectTimeout = timeoutMs
         conn.readTimeout = timeoutMs
         conn.setRequestProperty("User-Agent", UA)
+        conn.setRequestProperty("Accept-Language", "en-US,en;q=0.5")
         return conn
     }
 
@@ -423,47 +441,96 @@ object OsintEngine {
 
     // ----------------------------- Username & Email OSINT -----------------------------
 
-    data class ProfileHit(val platform: String, val url: String, val found: Boolean, val status: String)
+    /** [found] = profile exists; [unknown] = the site did not give a usable answer (rate limit, block, error). */
+    data class ProfileHit(val platform: String, val url: String, val found: Boolean, val status: String, val unknown: Boolean = false)
 
-    private val PLATFORMS = listOf(
-        "GitHub" to "https://github.com/%s",
-        "GitLab" to "https://gitlab.com/%s",
-        "Reddit" to "https://www.reddit.com/user/%s/about.json",
-        "HackerNews" to "https://hacker-news.firebaseio.com/v0/user/%s.json",
-        "Keybase" to "https://keybase.io/%s",
-        "PyPI" to "https://pypi.org/user/%s/",
-        "npm" to "https://www.npmjs.com/~%s",
-        "DockerHub" to "https://hub.docker.com/v2/users/%s/",
-        "Fosstodon" to "https://fosstodon.org/@%s",
-        "Mastodon.social" to "https://mastodon.social/@%s",
-        "Codeberg" to "https://codeberg.org/%s",
-        "Gravatar" to "https://en.gravatar.com/%s.json",
+    /** How a platform answers for an existing vs. missing user. */
+    enum class Rule {
+        /** 200 = exists, 404 = missing, anything else = unknown. */
+        STATUS,
+        /** 200 with a JSON array body: "[]" = missing, non-empty = exists. */
+        JSON_ARRAY_NONEMPTY,
+        /** 200 with body "null" = missing (Firebase). */
+        NOT_NULL_BODY,
+        /** Keybase lookup: "them":[null] = missing. */
+        KEYBASE,
+    }
+
+    data class Platform(val name: String, val apiUrl: String, val profileUrl: String, val rule: Rule)
+
+    /** Prefer each site's API: HTML profile pages often answer 200 for any name or block HEAD. */
+    val PLATFORMS = listOf(
+        Platform("GitHub", "https://api.github.com/users/%s", "https://github.com/%s", Rule.STATUS),
+        Platform("GitLab", "https://gitlab.com/api/v4/users?username=%s", "https://gitlab.com/%s", Rule.JSON_ARRAY_NONEMPTY),
+        Platform("Reddit", "https://www.reddit.com/user/%s/about.json", "https://www.reddit.com/user/%s", Rule.STATUS),
+        Platform("HackerNews", "https://hacker-news.firebaseio.com/v0/user/%s.json", "https://news.ycombinator.com/user?id=%s", Rule.NOT_NULL_BODY),
+        Platform("Keybase", "https://keybase.io/_/api/1.0/user/lookup.json?usernames=%s", "https://keybase.io/%s", Rule.KEYBASE),
+        Platform("PyPI", "https://pypi.org/user/%s/", "https://pypi.org/user/%s/", Rule.STATUS),
+        Platform("npm", "https://registry.npmjs.org/-/user/org.couchdb.user:%s", "https://www.npmjs.com/~%s", Rule.STATUS),
+        Platform("DockerHub", "https://hub.docker.com/v2/users/%s/", "https://hub.docker.com/u/%s", Rule.STATUS),
+        Platform("Fosstodon", "https://fosstodon.org/api/v1/accounts/lookup?acct=%s", "https://fosstodon.org/@%s", Rule.STATUS),
+        Platform("Mastodon.social", "https://mastodon.social/api/v1/accounts/lookup?acct=%s", "https://mastodon.social/@%s", Rule.STATUS),
+        Platform("Codeberg", "https://codeberg.org/api/v1/users/%s", "https://codeberg.org/%s", Rule.STATUS),
+        Platform("Gravatar", "https://en.gravatar.com/%s.json", "https://gravatar.com/%s", Rule.STATUS),
     )
+
+    /** Decides found / missing / unknown from an HTTP answer. Pure, for tests. */
+    fun judge(rule: Rule, code: Int, body: String): Pair<Boolean?, String> {
+        val b = body.trim()
+        return when (rule) {
+            Rule.STATUS -> when (code) {
+                200 -> true to "HTTP 200"
+                404, 410 -> false to "HTTP $code"
+                else -> null to "HTTP $code"
+            }
+            Rule.JSON_ARRAY_NONEMPTY -> when {
+                code != 200 -> null to "HTTP $code"
+                b == "[]" -> false to "no match"
+                b.startsWith("[") -> true to "HTTP 200"
+                else -> null to "unexpected body"
+            }
+            Rule.NOT_NULL_BODY -> when {
+                code != 200 -> null to "HTTP $code"
+                b == "null" || b.isEmpty() -> false to "null"
+                else -> true to "HTTP 200"
+            }
+            Rule.KEYBASE -> when {
+                code != 200 -> null to "HTTP $code"
+                b.contains("\"them\":[null]") -> false to "no match"
+                b.contains("\"them\":[{") -> true to "HTTP 200"
+                else -> null to "unexpected body"
+            }
+        }
+    }
+
+    private val HANDLE_RE = Regex("^[A-Za-z0-9._-]{1,64}$")
 
     suspend fun checkUsername(rawHandle: String, useTor: Boolean): List<ProfileHit> = withContext(Dispatchers.IO) {
         val handle = rawHandle.trim().removePrefix("@")
         if (handle.isBlank()) return@withContext emptyList()
+        if (!HANDLE_RE.matches(handle)) {
+            return@withContext listOf(ProfileHit("-", "", false, "Handles may only use letters, digits, . _ -", unknown = true))
+        }
         val enc = URLEncoder.encode(handle, "UTF-8")
         val gate = Semaphore(4)
         coroutineScope {
-            PLATFORMS.map { (name, tmpl) ->
+            PLATFORMS.map { pf ->
                 async {
                     gate.withPermit {
-                        val url = tmpl.format(enc)
+                        val profile = pf.profileUrl.format(enc)
                         var conn: HttpURLConnection? = null
                         try {
-                            conn = openConn(url, useTor, 7000).apply {
-                                requestMethod = if (name == "HackerNews") "GET" else "HEAD"
+                            conn = openConn(pf.apiUrl.format(enc), useTor, 8000).apply {
+                                requestMethod = "GET"
                                 instanceFollowRedirects = true
+                                setRequestProperty("Accept", "application/json, text/html;q=0.8")
                             }
                             val code = conn.responseCode
-                            val found = when (name) {
-                                "HackerNews" -> code == 200 && readBody(conn, 1024).trim() != "null"
-                                else -> code in 200..299
-                            }
-                            ProfileHit(name, url, found, "HTTP $code")
+                            val body = if (pf.rule == Rule.STATUS) "" else readBody(conn, 16 * 1024)
+                            val (found, status) = judge(pf.rule, code, body)
+                            ProfileHit(pf.name, profile, found == true, status, unknown = found == null)
                         } catch (e: Exception) {
-                            ProfileHit(name, url, false, e.javaClass.simpleName)
+                            ProfileHit(pf.name, profile, false, e.javaClass.simpleName, unknown = true)
                         } finally {
                             conn?.disconnect()
                         }

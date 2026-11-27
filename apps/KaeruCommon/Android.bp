@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Shared code for the Ryū KaeruOS apps: Obsidian+Emerald colour scheme, SectionCard, and window
+// hardening (overlay hiding + obscured-touch filtering against tapjacking).
+
+android_library {
+    name: "kaeru-common",
+    srcs: ["src/**/*.kt"],
+    manifest: "AndroidManifest.xml",
+    static_libs: [
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+}

@@ -2,6 +2,8 @@
 // Ryū KaeruOS Offline Privacy Auditor UI (zero INTERNET permission, FLAG_SECURE default).
 package org.froggerpro.privacyaudit
 
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruWindow
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -77,26 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private val KaeruColors = darkColorScheme(
-    primary = Color(0xFF3DDC84),
-    onPrimary = Color(0xFF041D10),
-    primaryContainer = Color(0xFF143524),
-    onPrimaryContainer = Color(0xFFA7F7C8),
-    secondary = Color(0xFF8AB4F8),
-    tertiary = Color(0xFFE83B30),
-    background = Color(0xFF070B0F),
-    onBackground = Color(0xFFEAEFF4),
-    surface = Color(0xFF070B0F),
-    onSurface = Color(0xFFEAEFF4),
-    surfaceContainerLow = Color(0xFF0C1219),
-    surfaceContainer = Color(0xFF0F151D),
-    surfaceContainerHigh = Color(0xFF161F2A),
-    onSurfaceVariant = Color(0xFF8C9BAE),
-    outlineVariant = Color(0xFF243242),
-    error = Color(0xFFE83B30),
-    errorContainer = Color(0xFF3A1416),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
 
 private enum class PrivacyTab { APPS, POSTURE, HYGIENE }
 
@@ -109,6 +91,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         applyFlagSecure(true)
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
@@ -224,14 +207,15 @@ private fun AppsAuditTab() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var includeSystem by remember { mutableStateOf(false) }
+    var deepScan by remember { mutableStateOf(false) }
     var onlyTrackers by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var apps by remember { mutableStateOf<List<PrivacyAuditEngine.AppAudit>>(emptyList()) }
     var busy by remember { mutableStateOf(true) }
 
-    LaunchedEffect(includeSystem) {
+    LaunchedEffect(includeSystem, deepScan) {
         busy = true
-        apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem)
+        apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem, deepScan)
         busy = false
     }
 
@@ -250,6 +234,11 @@ private fun AppsAuditTab() {
             label = { Text("System Apps", fontSize = 11.sp) },
         )
         FilterChip(
+            selected = deepScan,
+            onClick = { deepScan = !deepScan },
+            label = { Text("Deep (code)", fontSize = 11.sp) },
+        )
+        FilterChip(
             selected = onlyTrackers,
             onClick = { onlyTrackers = !onlyTrackers },
             label = { Text("With Trackers", fontSize = 11.sp) },
@@ -258,7 +247,7 @@ private fun AppsAuditTab() {
         OutlinedButton(onClick = {
             scope.launch {
                 busy = true
-                apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem)
+                apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem, deepScan)
                 busy = false
             }
         }) { Text("Rescan", fontSize = 11.sp) }
@@ -437,9 +426,9 @@ private fun HygieneTab() {
                             secret = p; entropy = e
                         }) { Text("32-char Alnum") }
                         OutlinedButton(onClick = {
-                            val (p, e) = PrivacyAuditEngine.generatePassphrase(6)
+                            val (p, e) = PrivacyAuditEngine.generateStrongPassphrase(ctx)
                             secret = p; entropy = e
-                        }) { Text("6-word Phrase") }
+                        }) { Text("Passphrase (77+ bits)") }
                     }
                     if (secret.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))

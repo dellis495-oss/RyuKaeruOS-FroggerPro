@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS shared theme and building blocks.
+package org.froggerpro.common
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Obsidian + Emerald dark scheme shared by the Kaeru apps. */
+val KaeruColors = darkColorScheme(
+    primary = Color(0xFF3DDC84),
+    onPrimary = Color(0xFF041D10),
+    primaryContainer = Color(0xFF143524),
+    onPrimaryContainer = Color(0xFFA7F7C8),
+    secondary = Color(0xFF8AB4F8),
+    tertiary = Color(0xFFE83B30),
+    background = Color(0xFF070B0F),
+    onBackground = Color(0xFFEAEFF4),
+    surface = Color(0xFF070B0F),
+    onSurface = Color(0xFFEAEFF4),
+    surfaceContainerLow = Color(0xFF0C1219),
+    surfaceContainer = Color(0xFF0F151D),
+    surfaceContainerHigh = Color(0xFF161F2A),
+    onSurfaceVariant = Color(0xFF8C9BAE),
+    outlineVariant = Color(0xFF243242),
+    error = Color(0xFFE83B30),
+    errorContainer = Color(0xFF3A1416),
+    onErrorContainer = Color(0xFFFFDAD6),
+)
+
+/** Titled card used for result sections. */
+@Composable
+fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(6.dp))
+            content()
+        }
+    }
+}
