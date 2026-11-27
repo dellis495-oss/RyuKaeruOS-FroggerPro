@@ -49,3 +49,13 @@ service kaeru_usb_autoload /system/bin/sh /system_ext/bin/kaeru-mode usb-autoloa
 
 on property:sys.boot_completed=1
     start kaeru_usb_autoload
+
+# BFU auto-reboot / lock-screen USB lockdown watchdog. Started on demand (`kaeru-bfu start`,
+# set-hours, usb-lockdown) through ctl.start; runs in the foreground so init keeps it alive, and
+# oneshot so init does not restart it when it exits because both features were turned off.
+service kaeru_bfu /system/bin/sh /system_ext/bin/kaeru-bfu daemon
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot

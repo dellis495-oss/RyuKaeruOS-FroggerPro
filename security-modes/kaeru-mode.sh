@@ -78,6 +78,7 @@ valid_iface() {
 #   kernel.unprivileged_bpf_disabled=1  one-way (stronger than 2)
 apply_baseline_sysctls() {
     failed=""
+    na=""
     for kv in \
         "kernel.kptr_restrict=2" \
         "kernel.dmesg_restrict=1" \
@@ -98,6 +99,12 @@ apply_baseline_sysctls() {
         v=${kv#*=}
         p="/proc/sys/$(echo "$k" | tr '.' '/')"
         if [ ! -e "$p" ]; then
+            # No kexec in the kernel at all (no /sys/kernel/kexec_loaded either) is stronger than
+            # kexec_load_disabled=1, so it is not a failure; it is listed as sysctl_na instead.
+            if [ "$k" = kernel.kexec_load_disabled ] && [ ! -e /sys/kernel/kexec_loaded ]; then
+                na="$na $k(kexec not built)"
+                continue
+            fi
             failed="$failed $k(absent)"
             continue
         fi
@@ -108,6 +115,7 @@ apply_baseline_sysctls() {
     done
     mkdir -p "$STATE_DIR" 2>/dev/null
     echo "${failed# }" > "$STATE_DIR/sysctl-failed" 2>/dev/null || true
+    echo "${na# }" > "$STATE_DIR/sysctl-na" 2>/dev/null || true
 }
 
 # Remove all kaeru-mode managed iptables/ip6tables jump rules and chains.
@@ -809,8 +817,10 @@ boot_init() {
     settings put global captive_portal_fallback_url "http://grapheneos.online/gen_204" 2>/dev/null || true
     settings put global captive_portal_other_fallback_urls "http://grapheneos.online/generate_204" 2>/dev/null || true
     # Resume BFU / USB-lockdown watchdog if user enabled it in /data/local/kaeru/bfu.conf.
+    # kaeru-bfu start hands the daemon to the init service kaeru_bfu; a background child of this
+    # oneshot service would be killed with its cgroup as soon as boot-init exits.
     if [ -x /system_ext/bin/kaeru-bfu ] && [ -f "$STATE_DIR/bfu.conf" ]; then
-        setsid /system/bin/sh /system_ext/bin/kaeru-bfu daemon </dev/null >/dev/null 2>&1 &
+        /system/bin/sh /system_ext/bin/kaeru-bfu start </dev/null >/dev/null 2>&1 || true
     fi
     # If SetupWizard recorded first-boot security selections that haven't been applied yet, apply them now.
     # Devices set up before the one-time marker existed: record that setup already happened.
@@ -1117,6 +1127,7 @@ print_status() {
     echo "dmesg_restrict=$(cat /proc/sys/kernel/dmesg_restrict 2>/dev/null)"
     echo "tiocsti=$(cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null)"
     echo "sysctl_failed=$(cat "$STATE_DIR/sysctl-failed" 2>/dev/null)"
+    echo "sysctl_na=$(cat "$STATE_DIR/sysctl-na" 2>/dev/null)"
     echo "selinux=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
     echo "selinux_reenforced=$( [ -f "$SELINUX_GUARD_LOG" ] && wc -l < "$SELINUX_GUARD_LOG" || echo 0)"
     echo "usb_autoload=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null || echo auto):$(usb_autoload_enabled && echo active || echo inactive)"
