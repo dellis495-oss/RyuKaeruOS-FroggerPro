@@ -183,6 +183,7 @@ AB_OTA_PARTITIONS += \
     init_boot \
     odm \
     product \
+    pvmfw \
     recovery \
     system \
     system_dlkm \

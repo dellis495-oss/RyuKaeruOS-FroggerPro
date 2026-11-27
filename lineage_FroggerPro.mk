@@ -14,10 +14,13 @@ PRODUCT_BRAND := Nothing
 PRODUCT_MODEL := A069P
 PRODUCT_MANUFACTURER := Nothing
 
-# pvmfw comes from stock firmware (proprietary-firmware.txt), like stock Nothing OS. Building
-# AOSP's pvmfw only put a hash descriptor into vbmeta for an image that was never flashed
-# (it was dropped from AB_OTA_PARTITIONS), which would fail verification on a relocked bootloader.
-PRODUCT_BUILD_PVMFW_IMAGE := false
+# Build our own protected VM firmware: vbmeta then carries a hash descriptor for pvmfw, and
+# BoardConfig.mk lists pvmfw in AB_OTA_PARTITIONS so the OTA / flash-lineage.sh write it.
+# On 2026-11-26 shipping stock pvmfw instead (PRODUCT_BUILD_PVMFW_IMAGE := false, commit
+# 3c3c4c3) left a self-signed vbmeta without a pvmfw descriptor next to Nothing's pvmfw, and
+# ABL rejected every boot of the slot within seconds (normal, recovery and `fastboot boot`).
+# The 2026-11-25 build (own pvmfw, vbmeta covering it) boots on the same firmware.
+PRODUCT_BUILD_PVMFW_IMAGE := true
 
 # Enable Lineage BoardConfig exports even when invoked without breakfast.
 LINEAGE_BUILD := FroggerPro
