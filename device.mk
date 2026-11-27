@@ -412,6 +412,28 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.profile.opp.enabled=true \
     bluetooth.profile.pbap.server.enabled=true \
     bluetooth.profile.bas.client.enabled=true
+
+# The rest of stock Nothing OS's profile set (stock getprop 2026-11-19): LE Audio (BAP unicast
+# and broadcast, CSIP, VCP, MCP, CCP, HAP hearing aids), ASHA hearing aids, Bluetooth
+# tethering (PAN NAP/PANU), SIM access and PBAP SIM. The stock BT audio provider
+# (audiohalservice.qti, libbluetooth_audio_session_aidl) implements LE_AUDIO software and
+# offload data paths, and the audio policy has the bt_ble_headset device. Stock's
+# bluetooth.hfp.*aptx* properties are left out: only Qualcomm's own stack reads them.
+PRODUCT_VENDOR_PROPERTIES += \
+    bluetooth.device.class_of_device=90,2,12 \
+    bluetooth.profile.asha.central.enabled=true \
+    bluetooth.profile.bap.broadcast.assist.enabled=true \
+    bluetooth.profile.bap.broadcast.source.enabled=true \
+    bluetooth.profile.bap.unicast.client.enabled=true \
+    bluetooth.profile.ccp.server.enabled=true \
+    bluetooth.profile.csip.set_coordinator.enabled=true \
+    bluetooth.profile.hap.client.enabled=true \
+    bluetooth.profile.mcp.server.enabled=true \
+    bluetooth.profile.pan.nap.enabled=true \
+    bluetooth.profile.pan.panu.enabled=true \
+    bluetooth.profile.pbap.sim.enabled=true \
+    bluetooth.profile.sap.server.enabled=true \
+    bluetooth.profile.vcp.controller.enabled=true
 # Keep the stock vibrator service paired with its OEM implementation libraries.
 $(call soong_config_set_bool,qti_vibrator,use_prebuilt_service,true)
 
