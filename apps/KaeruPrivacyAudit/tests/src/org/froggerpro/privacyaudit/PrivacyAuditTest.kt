@@ -72,7 +72,10 @@ class PrivacyAuditTest {
         val words = PrivacyAuditEngine.parseWordlist(listOf("11111\tabacus", "11112\tabdomen", "11112\tabdomen", "bad line!", "zebra"))
         assertEquals(listOf("abacus", "abdomen", "zebra"), words)
         assertEquals(6, PrivacyAuditEngine.wordsFor(77.0, 7776))
-        // Fallback 96-word list needs 12 words for the same strength.
-        assertEquals(12, PrivacyAuditEngine.wordsFor(77.0, PrivacyAuditEngine.FALLBACK_WORDS.size))
+        // The built-in fallback list (size read back from a one-word passphrase's entropy, since
+        // R8 strips test-only accessors from the release app) needs 12 words for the same strength.
+        val fallbackSize = Math.round(Math.pow(2.0, PrivacyAuditEngine.generatePassphrase(1).second)).toInt()
+        assertEquals(96, fallbackSize)
+        assertEquals(12, PrivacyAuditEngine.wordsFor(77.0, fallbackSize))
     }
 }

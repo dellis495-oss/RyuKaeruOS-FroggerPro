@@ -305,9 +305,6 @@ object PrivacyAuditEngine {
         return String(chars) to entropy
     }
 
-    /** Built-in fallback list (96 words, ~6.6 bits/word). */
-    val FALLBACK_WORDS get() = WORDS
-
     @Volatile private var cachedWordlist: List<String>? = null
 
     /**

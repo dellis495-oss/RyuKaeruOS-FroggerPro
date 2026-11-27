@@ -1,0 +1,4 @@
+# Keep the engines' public API (including Kotlin default-argument bridges) so the instrumentation
+# tests in tests/ exercise the shipped, R8-optimized APK without NoSuchMethodError.
+-keep class org.froggerpro.privacyaudit.PrivacyAuditEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.privacyaudit.DexScanner { public *; }
