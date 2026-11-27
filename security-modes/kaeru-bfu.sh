@@ -13,6 +13,7 @@
 #   kaeru-bfu status
 #   kaeru-bfu set-hours <0|1..168>
 #   kaeru-bfu usb-lockdown <on|off>
+#   kaeru-bfu start        (start the watchdog if bfu.conf enables it)
 #   kaeru-bfu daemon
 
 STATE_DIR="/data/local/kaeru"
@@ -81,8 +82,17 @@ usb_restore_unlocked() {
     fi
 }
 
+# On the ROM the daemon is the init service kaeru_bfu (init.kaeru-security.rc). A background
+# child of a oneshot service or of an app's su shell gets killed with that service's / app's
+# cgroup, which left the watchdog dead after boot (2026-11-26). setsid is only the fallback for
+# the standalone RyuHeart app on phones without the service.
 start_daemon_bg() {
     if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+        return 0
+    fi
+    # init.svc.kaeru_bfu only exists after the service's first start, so look for its definition.
+    if grep -qs '^service kaeru_bfu ' /system_ext/etc/init/init.kaeru-security.rc; then
+        setprop ctl.start kaeru_bfu
         return 0
     fi
     setsid /system/bin/sh "$0" daemon </dev/null >/dev/null 2>&1 &
@@ -187,7 +197,13 @@ case "$cmd" in
     daemon)
         run_daemon
         ;;
+    start)
+        # Start the watchdog if bfu.conf enables either feature (used by kaeru-mode boot-init).
+        if [ "$BFU_HOURS" -gt 0 ] 2>/dev/null || [ "$USB_LOCKDOWN" = "1" ]; then
+            start_daemon_bg
+        fi
+        ;;
     *)
-        die "usage: kaeru-bfu <status|set-hours <0..168>|usb-lockdown <on|off>|daemon>"
+        die "usage: kaeru-bfu <status|set-hours <0..168>|usb-lockdown <on|off>|start|daemon>"
         ;;
 esac
