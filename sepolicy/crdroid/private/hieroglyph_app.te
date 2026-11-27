@@ -4,3 +4,7 @@ hal_client_domain(hieroglyph_app, hal_matrix_leds)
 
 # ActivityThread and the app use ordinary Android framework services.
 allow hieroglyph_app app_api_service:service_manager find;
+
+# Privileged-app framework services (notification listener, Quick Settings tiles), as
+# platform_app and AOSP's permissioncontroller_app have.
+allow hieroglyph_app system_api_service:service_manager find;
