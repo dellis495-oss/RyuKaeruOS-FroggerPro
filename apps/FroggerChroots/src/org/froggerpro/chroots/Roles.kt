@@ -8,6 +8,7 @@
 // $USERNAME, $EMAIL, $PHONE, $HASHFILE, $FILE). Missing tools offer to install themselves.
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -287,7 +288,7 @@ fun RoleVarsCard(model: AppModel, names: List<String>) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Target variables", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.target_variables), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             for (name in names) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -314,7 +315,7 @@ fun RoleVarsCard(model: AppModel, names: List<String>) {
 @Composable
 fun RoleChrootRow(chroot: Chroot, onSelect: (Chroot) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Run in", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
+        Text(stringResource(R.string.run_in), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
         for (c in Chroot.values()) FilterChip(
             selected = c == chroot,
             onClick = { onSelect(c) },
@@ -391,13 +392,13 @@ fun OsintQuick(model: AppModel) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Quick settings", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text("Native on-phone Recon (no chroot mount needed):", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.native_on_phone_recon_no_chroot_mount_ne), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = { jumpRecon(0) }, label = { Text("Domain / IP + TLS") })
-                AssistChip(onClick = { jumpRecon(1) }, label = { Text("EXIF / GPS") })
-                AssistChip(onClick = { jumpRecon(2) }, label = { Text("Phone lookup") })
-                AssistChip(onClick = { jumpRecon(4) }, label = { Text("Port scan") })
+                AssistChip(onClick = { jumpRecon(0) }, label = { Text(stringResource(R.string.domain_ip_tls)) })
+                AssistChip(onClick = { jumpRecon(1) }, label = { Text(stringResource(R.string.exif_gps)) })
+                AssistChip(onClick = { jumpRecon(2) }, label = { Text(stringResource(R.string.phone_lookup)) })
+                AssistChip(onClick = { jumpRecon(4) }, label = { Text(stringResource(R.string.port_scan)) })
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingSwitchRow(
@@ -423,19 +424,19 @@ fun OsintQuick(model: AppModel) {
                                 "if pgrep -x tor >/dev/null; then echo 'Tor is already running.'; else setsid tor --RunAsDaemon 1 >/tmp/tor.log 2>&1 || setsid tor </dev/null >/tmp/tor.log 2>&1 & sleep 2; pgrep -ax tor || tail -n 10 /tmp/tor.log; fi",
                         )
                     },
-                    label = { Text("Start Tor (${chroot.label})") },
+                    label = { Text(stringResource(R.string.start_tor_1_s, chroot.label)) },
                 )
                 AssistChip(
                     onClick = {
                         model.run(chroot, "Stop Tor", "pkill -x tor 2>/dev/null && echo 'Tor stopped.' || echo 'Tor was not running.'")
                     },
-                    label = { Text("Stop Tor") },
+                    label = { Text(stringResource(R.string.stop_tor)) },
                 )
                 AssistChip(
                     onClick = {
                         model.run(chroot, "Tor check", "pgrep -ax tor || echo 'Tor not running'; command -v curl >/dev/null && curl -s --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip || true")
                     },
-                    label = { Text("Check Tor IP") },
+                    label = { Text(stringResource(R.string.check_tor_ip)) },
                 )
             }
         }
@@ -500,8 +501,8 @@ fun MobileQuick(model: AppModel) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Quick settings", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text("Refresh") }
+                Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
             }
             if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             val st = state
@@ -543,7 +544,7 @@ fun MobileQuick(model: AppModel) {
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text("On-device app helpers", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.on_device_app_helpers), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(
                     onClick = {
@@ -556,7 +557,7 @@ fun MobileQuick(model: AppModel) {
                             pickingPkg = true
                         }
                     },
-                    label = { Text("Pick installed app") },
+                    label = { Text(stringResource(R.string.pick_installed_app)) },
                 )
                 AssistChip(
                     enabled = !busySetting,
@@ -650,14 +651,14 @@ fun MobileQuick(model: AppModel) {
         }
         AlertDialog(
             onDismissRequest = { pickingPkg = false },
-            title = { Text("Pick installed app (${installedPkgs.size})") },
+            title = { Text(stringResource(R.string.pick_installed_app_1_s, installedPkgs.size)) },
             text = {
                 Column {
                     OutlinedTextField(
                         value = pkgQuery,
                         onValueChange = { pkgQuery = it },
                         singleLine = true,
-                        label = { Text("Filter package name") },
+                        label = { Text(stringResource(R.string.filter_package_name)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
@@ -677,7 +678,7 @@ fun MobileQuick(model: AppModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickingPkg = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { pickingPkg = false }) { Text(stringResource(R.string.close)) } },
         )
     }
 }

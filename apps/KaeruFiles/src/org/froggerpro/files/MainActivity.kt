@@ -2,6 +2,7 @@
 // Ryū KaeruOS Hardened File & Vault Manager UI (zero INTERNET permission, FLAG_SECURE default).
 package org.froggerpro.files
 
+import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 import android.content.Intent
@@ -211,7 +212,7 @@ private fun KaeruFilesApp(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        Text("Kaeru Files", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.kaeru_files), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     FilterChip(
                         selected = secureScreen,
@@ -225,9 +226,9 @@ private fun KaeruFilesApp(
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                NavigationBarItem(tab == FilesTab.FILES, { tab = FilesTab.FILES }, { Icon(Icons.Default.Folder, null) }, label = { Text("Files") })
-                NavigationBarItem(tab == FilesTab.VAULTS, { tab = FilesTab.VAULTS; reloadVaults() }, { Icon(Icons.Default.Lock, null) }, label = { Text("Vaults") })
-                NavigationBarItem(tab == FilesTab.METADATA, { tab = FilesTab.METADATA }, { Icon(Icons.Default.CleaningServices, null) }, label = { Text("EXIF") })
+                NavigationBarItem(tab == FilesTab.FILES, { tab = FilesTab.FILES }, { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.app_name)) })
+                NavigationBarItem(tab == FilesTab.VAULTS, { tab = FilesTab.VAULTS; reloadVaults() }, { Icon(Icons.Default.Lock, null) }, label = { Text(stringResource(R.string.vaults)) })
+                NavigationBarItem(tab == FilesTab.METADATA, { tab = FilesTab.METADATA }, { Icon(Icons.Default.CleaningServices, null) }, label = { Text(stringResource(R.string.exif)) })
             }
         },
     ) { pad ->
@@ -242,12 +243,12 @@ private fun KaeruFilesApp(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                         ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Grant All-Files access to browse & encrypt storage.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.grant_all_files_access_to_browse_encrypt), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                 Button(onClick = {
                                     if (Build.VERSION.SDK_INT >= 30) {
                                         ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
                                     }
-                                }) { Text("Grant") }
+                                }) { Text(stringResource(R.string.grant)) }
                             }
                         }
                     }
@@ -275,7 +276,7 @@ private fun KaeruFilesApp(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        label = { Text("Filter files") },
+                        label = { Text(stringResource(R.string.filter_files)) },
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     )
 
@@ -333,15 +334,14 @@ private fun KaeruFilesApp(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Shield, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("LUKS2 Encrypted Vaults", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.luks2_encrypted_vaults), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 }
-                                Text(
-                                    "Hardware-accelerated dm-crypt containers under /data/local/kaeru/vaults/ independent of Android FBE.",
+                                Text(stringResource(R.string.hardware_accelerated_dm_crypt_containers),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(enabled = !busy, onClick = { reloadVaults() }) { Text("Refresh") }
+                                    OutlinedButton(enabled = !busy, onClick = { reloadVaults() }) { Text(stringResource(R.string.refresh)) }
                                     Button(
                                         enabled = !busy,
                                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -354,7 +354,7 @@ private fun KaeruFilesApp(
                                                 reloadVaults()
                                             }
                                         },
-                                    ) { Text("Lock All Vaults") }
+                                    ) { Text(stringResource(R.string.lock_all_vaults)) }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 if (vaults.isEmpty()) {
@@ -369,9 +369,8 @@ private fun KaeruFilesApp(
 
                 FilesTab.METADATA -> {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Image Metadata (EXIF / GPS) Scrubber", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Select an image in the Files tab (or share a photo from Gallery/Camera to Kaeru Files) to inspect and strip identifying camera/GPS metadata offline.",
+                        Text(stringResource(R.string.image_metadata_exif_gps_scrubber), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.select_an_image_in_the_files_tab_or_shar),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -385,10 +384,10 @@ private fun KaeruFilesApp(
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(r.label, fontWeight = FontWeight.Bold)
                                     if (r.gps != null) {
-                                        Text("GPS LEAK DETECTED: ${r.gps}", color = MaterialTheme.colorScheme.error, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                                        Text(stringResource(R.string.gps_leak_detected_1_s, r.gps), color = MaterialTheme.colorScheme.error, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                                     }
                                     if (r.tags.isEmpty()) {
-                                        Text("Clean — no EXIF/GPS metadata found.", color = MaterialTheme.colorScheme.primary)
+                                        Text(stringResource(R.string.clean_no_exif_gps_metadata_found), color = MaterialTheme.colorScheme.primary)
                                     } else {
                                         SelectionContainer {
                                             Column {
@@ -406,7 +405,7 @@ private fun KaeruFilesApp(
                                                     msg = res.fold({ "Saved clean copy: ${it.name}" }, { "Strip failed: ${it.message}" })
                                                     reloadDir()
                                                 }
-                                            }) { Text("Save Clean Copy") }
+                                            }) { Text(stringResource(R.string.save_clean_copy)) }
                                             OutlinedButton(enabled = !busy, onClick = {
                                                 scope.launch {
                                                     busy = true
@@ -420,7 +419,7 @@ private fun KaeruFilesApp(
                                                         reloadDir()
                                                     }.onFailure { msg = "Strip failed: ${it.message}" }
                                                 }
-                                            }) { Text("Strip In-Place") }
+                                            }) { Text(stringResource(R.string.strip_in_place)) }
                                         }
                                     }
                                 }
@@ -444,11 +443,11 @@ private fun KaeruFilesApp(
                     Text("${formatSize(file.length())} · ${file.absolutePath}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     if (!isEnc) {
                         Button(onClick = { selected = null; encryptTarget = file }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.Lock, null); Spacer(Modifier.width(6.dp)); Text("Encrypt (AES-256-GCM)")
+                            Icon(Icons.Default.Lock, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.encrypt_aes_256_gcm))
                         }
                     } else {
                         Button(onClick = { selected = null; decryptTarget = file }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.LockOpen, null); Spacer(Modifier.width(6.dp)); Text("Decrypt .kaeru File")
+                            Icon(Icons.Default.LockOpen, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.decrypt_kaeru_file))
                         }
                     }
                     if (isImg) {
@@ -457,7 +456,7 @@ private fun KaeruFilesApp(
                             exifFile = file
                             tab = FilesTab.METADATA
                             scope.launch { exifReport = CryptoOps.readExif(file).getOrNull() }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Inspect / Strip EXIF Metadata") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.inspect_strip_exif_metadata)) }
                     }
                     OutlinedButton(onClick = {
                         selected = null
@@ -470,15 +469,15 @@ private fun KaeruFilesApp(
                                 { "Hash error: ${it.message}" },
                             )
                         }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Compute SHA-256 / SHA-512") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.compute_sha_256_sha_512)) }
                     OutlinedButton(
                         onClick = { selected = null; shredTarget = file },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) { Text("Secure Delete") }
+                    ) { Text(stringResource(R.string.secure_delete)) }
                 }
             },
-            confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text(stringResource(R.string.close)) } },
         )
     }
 
@@ -490,7 +489,7 @@ private fun KaeruFilesApp(
         val matches = pass == pass2
         AlertDialog(
             onDismissRequest = { encryptTarget = null },
-            title = { Text("Encrypt ${file.name}") },
+            title = { Text(stringResource(R.string.encrypt_1_s, file.name)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -498,7 +497,7 @@ private fun KaeruFilesApp(
                         onValueChange = { pass = it },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        label = { Text("Passphrase (min ${CryptoOps.MIN_PASSPHRASE} chars)") },
+                        label = { Text(stringResource(R.string.passphrase_min_1_s_chars, CryptoOps.MIN_PASSPHRASE)) },
                         isError = pass.isNotEmpty() && !longEnough,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -507,16 +506,16 @@ private fun KaeruFilesApp(
                         onValueChange = { pass2 = it },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        label = { Text("Confirm passphrase") },
+                        label = { Text(stringResource(R.string.confirm_passphrase)) },
                         isError = pass2.isNotEmpty() && !matches,
-                        supportingText = { if (pass2.isNotEmpty() && !matches) Text("Passphrases do not match") },
+                        supportingText = { if (pass2.isNotEmpty() && !matches) Text(stringResource(R.string.passphrases_do_not_match)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(shredOrig, { shredOrig = it })
-                        Text("Securely delete the plaintext original after the encrypted copy is verified (best effort)", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.securely_delete_the_plaintext_original_a), style = MaterialTheme.typography.bodySmall)
                     }
-                    Text("There is no recovery: without this passphrase the file cannot be opened.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.there_is_no_recovery_without_this_passph), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -529,9 +528,9 @@ private fun KaeruFilesApp(
                         msg = res.fold({ "Encrypted and verified -> ${it.name}" }, { "Encrypt failed: ${it.message}" })
                         reloadDir()
                     }
-                }) { Text("Encrypt") }
+                }) { Text(stringResource(R.string.encrypt)) }
             },
-            dismissButton = { TextButton(onClick = { encryptTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { encryptTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -539,14 +538,14 @@ private fun KaeruFilesApp(
         var pass by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { decryptTarget = null },
-            title = { Text("Decrypt ${file.name}") },
+            title = { Text(stringResource(R.string.decrypt_1_s, file.name)) },
             text = {
                 OutlinedTextField(
                     value = pass,
                     onValueChange = { pass = it },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    label = { Text("Passphrase") },
+                    label = { Text(stringResource(R.string.passphrase)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -560,17 +559,17 @@ private fun KaeruFilesApp(
                         msg = res.fold({ "Decrypted -> ${it.name}" }, { it.message ?: "Decrypt failed" })
                         reloadDir()
                     }
-                }) { Text("Decrypt") }
+                }) { Text(stringResource(R.string.decrypt)) }
             },
-            dismissButton = { TextButton(onClick = { decryptTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { decryptTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     shredTarget?.let { file ->
         AlertDialog(
             onDismissRequest = { shredTarget = null },
-            title = { Text("Securely delete ${file.name}?") },
-            text = { Text("Overwrites the file with random data and zeros, syncs, and deletes it. Best effort: on flash storage the old blocks can survive until the file system reuses them; Android's file-based encryption is what protects them. For files that must never be recoverable, keep them only inside a LUKS2 vault (or encrypt them here before they are ever written in plaintext).") },
+            title = { Text(stringResource(R.string.securely_delete_1_s, file.name)) },
+            text = { Text(stringResource(R.string.overwrites_the_file_with_random_data_and)) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -584,16 +583,16 @@ private fun KaeruFilesApp(
                             reloadDir()
                         }
                     },
-                ) { Text("Shred") }
+                ) { Text(stringResource(R.string.shred)) }
             },
-            dismissButton = { TextButton(onClick = { shredTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { shredTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     msg?.let { text ->
         AlertDialog(
             onDismissRequest = { msg = null },
-            confirmButton = { TextButton(onClick = { msg = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { msg = null }) { Text(stringResource(R.string.ok)) } },
             text = { SelectionContainer { Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp) } },
         )
     }

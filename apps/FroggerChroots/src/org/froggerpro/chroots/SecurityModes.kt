@@ -4,6 +4,7 @@
 // Wireless/RF, Hardware/USB Gadget, and enhanced quick-settings cards for Lab/Network/Web/Cracker.
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -202,15 +203,13 @@ fun OsPostureCard(model: AppModel) {
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "ISOLATED CONTAINER ACTIVE · USER $myUserId",
+                Text(stringResource(R.string.isolated_container_active_user_1_s, myUserId),
                     fontSize = 11.sp,
                     letterSpacing = 1.1.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error,
                 )
-                Text(
-                    "Running inside an isolated Android compartment. Eject returns to User 0; Eject & Wipe destroys this container permanently.",
+                Text(stringResource(R.string.running_inside_an_isolated_android_compa),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -219,7 +218,7 @@ fun OsPostureCard(model: AppModel) {
                         enabled = !busy,
                         modifier = Modifier.weight(1f),
                         onClick = { model.runKaeruAction("Ejecting to User 0") { KaeruMode.ejectContainer() } },
-                    ) { Text("Eject to User 0") }
+                    ) { Text(stringResource(R.string.eject_to_user_0)) }
                     Button(
                         enabled = !busy,
                         colors = ButtonDefaults.buttonColors(
@@ -228,7 +227,7 @@ fun OsPostureCard(model: AppModel) {
                         ),
                         modifier = Modifier.weight(1f),
                         onClick = { confirmEjectWipe = true },
-                    ) { Text("Eject & Wipe") }
+                    ) { Text(stringResource(R.string.eject_wipe)) }
                 }
             }
         }
@@ -247,8 +246,7 @@ fun OsPostureCard(model: AppModel) {
                 Box(Modifier.size(9.dp).clip(CircleShape).background(activeMode.accentColor))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "OS SECURITY POSTURE · ${activeMode.label.uppercase()}",
+                    Text(stringResource(R.string.os_security_posture_1_s, activeMode.label.uppercase()),
                         fontSize = 11.sp,
                         letterSpacing = 1.1.sp,
                         fontWeight = FontWeight.Bold,
@@ -262,14 +260,13 @@ fun OsPostureCard(model: AppModel) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                TextButton(enabled = !busy, onClick = { model.refreshOsMode() }) { Text("Sync") }
+                TextButton(enabled = !busy, onClick = { model.refreshOsMode() }) { Text(stringResource(R.string.sync)) }
             }
 
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
             if (!st.available && model.rootOk.value == true) {
-                Text(
-                    "kaeru-mode not installed in /system_ext/bin yet (arrives on next ROM build, or push security-modes/kaeru-mode.sh to /data/local/kaeru/kaeru-mode).",
+                Text(stringResource(R.string.kaeru_mode_not_installed_in_system_ext_b),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -327,11 +324,11 @@ fun OsPostureCard(model: AppModel) {
                         ),
                         modifier = Modifier.weight(1f),
                         onClick = { confirmBurn = true },
-                    ) { Text("Burn / Panic Session") }
+                    ) { Text(stringResource(R.string.burn_panic_session)) }
                     OutlinedButton(
                         enabled = !busy,
                         onClick = { model.wipeSessionTraces() },
-                    ) { Text("Wipe History") }
+                    ) { Text(stringResource(R.string.wipe_history)) }
                 }
             }
         }
@@ -340,7 +337,7 @@ fun OsPostureCard(model: AppModel) {
     if (confirmBurn) {
         AlertDialog(
             onDismissRequest = { confirmBurn = false },
-            title = { Text("Burn Dark Session?") },
+            title = { Text(stringResource(R.string.burn_dark_session)) },
             text = {
                 Text(
                     "Stops Tor and Termux:X11, wipes the RAM workspace and amnesic overlays, clears " +
@@ -352,19 +349,18 @@ fun OsPostureCard(model: AppModel) {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = { confirmBurn = false; model.burnDarkSession() },
-                ) { Text("Burn Now") }
+                ) { Text(stringResource(R.string.burn_now)) }
             },
-            dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     if (confirmEjectWipe && myUserId > 0) {
         AlertDialog(
             onDismissRequest = { confirmEjectWipe = false },
-            title = { Text("Eject & Wipe Container (User $myUserId)?") },
+            title = { Text(stringResource(R.string.eject_wipe_container_user_1_s, myUserId)) },
             text = {
-                Text(
-                    "Switches back to User 0, stops Tor & RAM overlays, clears clipboard, and permanently deletes this compartment and all apps/data inside it."
+                Text(stringResource(R.string.switches_back_to_user_0_stops_tor_ram_ov)
                 )
             },
             confirmButton = {
@@ -376,9 +372,9 @@ fun OsPostureCard(model: AppModel) {
                             KaeruMode.ejectAndWipeContainer(myUserId)
                         }
                     },
-                ) { Text("Eject & Wipe") }
+                ) { Text(stringResource(R.string.eject_wipe)) }
             },
-            dismissButton = { TextButton(onClick = { confirmEjectWipe = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmEjectWipe = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -442,8 +438,7 @@ fun DarkQuick(model: AppModel) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Dark / Anonymity OPSEC",
+                Text(stringResource(R.string.dark_anonymity_opsec),
                     style = MaterialTheme.typography.labelLarge,
                     color = OsMode.DARK.accentColor,
                     modifier = Modifier.weight(1f),
@@ -452,11 +447,10 @@ fun DarkQuick(model: AppModel) {
                     Button(
                         enabled = !busy,
                         onClick = { model.switchOsMode(OsMode.DARK) },
-                    ) { Text("Arm Dark OS") }
+                    ) { Text(stringResource(R.string.arm_dark_os)) }
                 }
             }
-            Text(
-                "Isolates deep-web analysis: disables ADB/BT/NFC/Location, enforces SELinux, mounts RAM-only tmpfs, routes tools via Tor SOCKS5h, and supports amnesic overlayfs shells.",
+            Text(stringResource(R.string.isolates_deep_web_analysis_disables_adb),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -481,7 +475,7 @@ fun DarkQuick(model: AppModel) {
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text("Tor daemon & circuits (${chroot.label})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.tor_daemon_circuits_1_s, chroot.label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(
                     enabled = !busy,
@@ -491,12 +485,12 @@ fun DarkQuick(model: AppModel) {
                 AssistChip(
                     enabled = !busy && st.torRunning,
                     onClick = { model.runKaeruAction("Rotating Tor circuit") { KaeruMode.torNewnym() } },
-                    label = { Text("New Circuit") },
+                    label = { Text(stringResource(R.string.new_circuit)) },
                 )
                 AssistChip(
                     enabled = !busy && st.torRunning,
                     onClick = { model.runKaeruAction("Stopping Tor") { KaeruMode.torStop() } },
-                    label = { Text("Stop Tor") },
+                    label = { Text(stringResource(R.string.stop_tor)) },
                 )
                 AssistChip(
                     onClick = {
@@ -508,12 +502,12 @@ fun DarkQuick(model: AppModel) {
                                 "echo; echo '=== Active Kill-Switch ==='; iptables -L KAERU_DARK_OUT -n -v 2>/dev/null | head -n 15 || echo 'Kill-switch off'",
                         )
                     },
-                    label = { Text("Verify Tor IP") },
+                    label = { Text(stringResource(R.string.verify_tor_ip)) },
                 )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text("Amnesic RAM Overlay Chroot (zero disk writes, no /mnt/sdcard)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.amnesic_ram_overlay_chroot_zero_disk_wri), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     enabled = !busy,
@@ -521,12 +515,12 @@ fun DarkQuick(model: AppModel) {
                         Sessions.open("DARK-RAM ${chroot.label}", KaeruMode.overlayEnterCmd(chroot))
                         model.tab.value = Tab.TERMINAL
                     },
-                ) { Text("Open RAM Shell (${chroot.label})") }
+                ) { Text(stringResource(R.string.open_ram_shell_1_s, chroot.label)) }
                 if (st.darkOverlays.isNotEmpty()) {
                     TextButton(
                         enabled = !busy,
                         onClick = { model.runKaeruAction("Wiping RAM overlays") { KaeruMode.darkOverlayUmount("all") } },
-                    ) { Text("Wipe Overlays") }
+                    ) { Text(stringResource(R.string.wipe_overlays)) }
                 }
             }
         }
@@ -565,9 +559,9 @@ fun WirelessQuick(model: AppModel) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Wireless & RF Control", style = MaterialTheme.typography.labelLarge, color = OsMode.RF.accentColor, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.wireless_rf_control), style = MaterialTheme.typography.labelLarge, color = OsMode.RF.accentColor, modifier = Modifier.weight(1f))
                 if (st.mode != OsMode.RF) {
-                    OutlinedButton(enabled = !busy, onClick = { model.switchOsMode(OsMode.RF) }) { Text("RF Silent") }
+                    OutlinedButton(enabled = !busy, onClick = { model.switchOsMode(OsMode.RF) }) { Text(stringResource(R.string.rf_silent)) }
                 }
             }
             Text(
@@ -605,23 +599,23 @@ fun WirelessQuick(model: AppModel) {
                 AssistChip(
                     enabled = !busy,
                     onClick = { model.runKaeruAction("Monitor ON ($iface)") { KaeruMode.rfMonitor(iface, true) } },
-                    label = { Text("Monitor ON ($iface)") },
+                    label = { Text(stringResource(R.string.monitor_on_1_s, iface)) },
                 )
                 AssistChip(
                     enabled = !busy,
                     onClick = { model.runKaeruAction("Monitor OFF ($iface)") { KaeruMode.rfMonitor(iface, false) } },
-                    label = { Text("Managed ($iface)") },
+                    label = { Text(stringResource(R.string.managed_1_s, iface)) },
                 )
                 AssistChip(
                     enabled = !busy,
                     onClick = { model.runKaeruAction("Randomizing MAC ($iface)") { KaeruMode.rfMac(iface) } },
-                    label = { Text("Random MAC") },
+                    label = { Text(stringResource(R.string.random_mac)) },
                 )
                 AssistChip(
                     onClick = {
                         model.run(chroot, "USB & Wi-Fi adapters", "echo '=== lsusb ==='; lsusb 2>/dev/null; echo; echo '=== iw dev ==='; iw dev 2>/dev/null")
                     },
-                    label = { Text("Detect Adapters") },
+                    label = { Text(stringResource(R.string.detect_adapters)) },
                 )
             }
         }
@@ -659,8 +653,8 @@ fun HardwareQuick(model: AppModel) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("USB ConfigFS Gadget & OTG", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(enabled = !busy, onClick = { model.refreshOsMode() }) { Text("Refresh") }
+                Text(stringResource(R.string.usb_configfs_gadget_otg), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                TextButton(enabled = !busy, onClick = { model.refreshOsMode() }) { Text(stringResource(R.string.refresh)) }
             }
             Text(
                 "UDC: ${st.usbUdc.ifBlank { "?" }} · Config: ${st.usbSysConfig.ifBlank { st.usbFuncs.ifBlank { "default" } }}",
@@ -680,22 +674,22 @@ fun HardwareQuick(model: AppModel) {
                 AssistChip(
                     enabled = !busy,
                     onClick = { model.runKaeruAction("USB -> Default") { KaeruMode.usbGadget("default") } },
-                    label = { Text("Default (MTP/ADB)") },
+                    label = { Text(stringResource(R.string.default_mtp_adb)) },
                 )
                 AssistChip(
                     enabled = !busy,
                     onClick = { model.runKaeruAction("USB -> RNDIS") { KaeruMode.usbGadget("rndis") } },
-                    label = { Text("RNDIS Ethernet") },
+                    label = { Text(stringResource(R.string.rndis_ethernet)) },
                 )
                 AssistChip(
                     enabled = !busy,
                     onClick = { model.runKaeruAction("USB -> ECM") { KaeruMode.usbGadget("ecm") } },
-                    label = { Text("ECM Ethernet") },
+                    label = { Text(stringResource(R.string.ecm_ethernet)) },
                 )
                 AssistChip(
                     enabled = !busy,
                     onClick = { model.runKaeruAction("USB -> HID") { KaeruMode.usbGadget("hid") } },
-                    label = { Text("HID Keyboard") },
+                    label = { Text(stringResource(R.string.hid_keyboard)) },
                 )
                 AssistChip(
                     enabled = !busy,
@@ -735,7 +729,7 @@ fun AirgapQuickCard(model: AppModel, chroot: Chroot) {
         border = BorderStroke(1.dp, OsMode.LAB.accentColor.copy(alpha = 0.45f)),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Sandbox & Isolation", style = MaterialTheme.typography.labelLarge, color = OsMode.LAB.accentColor)
+            Text(stringResource(R.string.sandbox_isolation), style = MaterialTheme.typography.labelLarge, color = OsMode.LAB.accentColor)
             SettingSwitchRow(
                 title = "Isolate commands offline (unshare -n)",
                 subtitle = if (perCmdAirgap) "Tools run in an empty network namespace (no outbound sockets)" else "Normal chroot network",
@@ -758,7 +752,7 @@ fun AirgapQuickCard(model: AppModel, chroot: Chroot) {
                             "f=\"\${FILE:?set FILE}\"; ls -lh \"\$f\"; file \"\$f\"; sha256sum \"\$f\"; md5sum \"\$f\"",
                         )
                     },
-                    label = { Text("SHA-256 & File Info") },
+                    label = { Text(stringResource(R.string.sha_256_file_info)) },
                 )
             }
         }
@@ -790,7 +784,7 @@ fun NetworkQuickCard(model: AppModel) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Local Network Context", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.local_network_context), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(
                 if (subnet.isNotBlank()) "Detected local subnet: $subnet on $iface"
                 else "Interfaces: ${st.ifaces.joinToString(", ").ifBlank { "none" }}",
@@ -816,7 +810,7 @@ fun NetworkQuickCard(model: AppModel) {
                             model.message.value = r.out.trim().ifBlank { "No IPv4 addresses." }
                         }
                     },
-                    label = { Text("Show All IPs") },
+                    label = { Text(stringResource(R.string.show_all_ips)) },
                 )
             }
         }
@@ -832,7 +826,7 @@ fun CrackerQuickCard(model: AppModel) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Quick Wordlists", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.quick_wordlists), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((label, path) in listOf(
                     "rockyou.txt" to "/usr/share/wordlists/rockyou.txt",
@@ -862,7 +856,7 @@ fun WebRoutingQuickCard(model: AppModel) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Engagement Routing & Output", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.engagement_routing_output), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             SettingSwitchRow(
                 title = "Route via Tor (proxychains4)",
                 subtitle = if (useTor) "Commands run through proxychains4 -q" else "Direct connection",

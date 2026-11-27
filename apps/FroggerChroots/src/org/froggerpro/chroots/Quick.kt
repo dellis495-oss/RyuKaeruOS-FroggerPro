@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,7 +96,7 @@ fun QuickScreen(model: AppModel) {
             else -> { RoleQuick(model); return@Column }
         }
         // ------------------------------------------------------------ favorites
-        Section("Favorites") { TextButton(onClick = { adding = true }) { Text("Add") } }
+        Section("Favorites") { TextButton(onClick = { adding = true }) { Text(stringResource(R.string.add)) } }
         if (model.favorites.isEmpty()) {
             Text(
                 "Star a command in a tool's Run dialog or in Recent, or tap Add. The first three also appear when you " +
@@ -132,7 +133,7 @@ fun QuickScreen(model: AppModel) {
                         Button(onClick = { model.runFavorite(f) }, modifier = Modifier.padding(start = 4.dp)) {
                             Icon(Icons.Default.PlayArrow, null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Run")
+                            Text(stringResource(R.string.run))
                         }
                     }
                 }
@@ -143,7 +144,7 @@ fun QuickScreen(model: AppModel) {
         Section("Graphical tools")
         val backend = model.guiBackend.value
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Display", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.display), style = MaterialTheme.typography.labelMedium)
             for (b in GuiBackend.values()) {
                 FilterChip(selected = b == backend, onClick = { model.setGuiBackend(b) }, label = { Text(b.label) })
             }
@@ -171,15 +172,15 @@ fun QuickScreen(model: AppModel) {
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { model.launchGui(guiChroot, "display", "") }) { Text("Start display") }
-            OutlinedButton(onClick = { model.showDisplay(guiChroot) }) { Text("Show") }
-            TextButton(onClick = { model.stopGui(guiChroot) }) { Text("Stop") }
-            TextButton(onClick = { model.guiSetup.value = guiChroot }) { Text("Setup…") }
+            OutlinedButton(onClick = { model.launchGui(guiChroot, "display", "") }) { Text(stringResource(R.string.start_display)) }
+            OutlinedButton(onClick = { model.showDisplay(guiChroot) }) { Text(stringResource(R.string.show)) }
+            TextButton(onClick = { model.stopGui(guiChroot) }) { Text(stringResource(R.string.stop)) }
+            TextButton(onClick = { model.guiSetup.value = guiChroot }) { Text(stringResource(R.string.setup)) }
         }
 
         // ------------------------------------------------------------ recent
-        Section("Recent") { if (model.recent.isNotEmpty()) TextButton(onClick = { model.clearRecent() }) { Text("Clear") } }
-        if (model.recent.isEmpty()) Text("Commands you run from Tools, Quick or Share show up here.", style = MaterialTheme.typography.bodySmall)
+        Section("Recent") { if (model.recent.isNotEmpty()) TextButton(onClick = { model.clearRecent() }) { Text(stringResource(R.string.clear)) } }
+        if (model.recent.isEmpty()) Text(stringResource(R.string.commands_you_run_from_tools_quick_or_sha), style = MaterialTheme.typography.bodySmall)
         for (r in model.recent.take(15)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(
@@ -222,13 +223,13 @@ fun QuickScreen(model: AppModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = newVar, onValueChange = { newVar = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(32) },
-                singleLine = true, label = { Text("New variable") },
+                singleLine = true, label = { Text(stringResource(R.string.new_variable)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 modifier = Modifier.weight(1f),
             )
             TextButton(enabled = Vars.NAME.matches(newVar) && newVar !in model.vars, onClick = {
                 model.setVar(newVar, ""); newVar = ""
-            }) { Text("Add") }
+            }) { Text(stringResource(R.string.add)) }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -247,24 +248,24 @@ private fun AddFavoriteDialog(onDismiss: () -> Unit, onSave: (Chroot, String, St
     var gui by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New favorite") },
+        title = { Text(stringResource(R.string.new_favorite)) },
         text = {
             Column {
                 Picker(c) { c = it }
-                OutlinedTextField(title, { title = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
-                    cmd, { cmd = it }, label = { Text("Command (runs as root)") },
+                    cmd, { cmd = it }, label = { Text(stringResource(R.string.command_runs_as_root)) },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(gui, { gui = it })
-                    Text("Graphical (run on Termux:X11 / VNC display)")
+                    Text(stringResource(R.string.graphical_run_on_termux_x11_vnc_display))
                 }
             }
         },
-        confirmButton = { Button(enabled = cmd.isNotBlank(), onClick = { onSave(c, title, cmd, gui) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { Button(enabled = cmd.isNotBlank(), onClick = { onSave(c, title, cmd, gui) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -276,7 +277,7 @@ fun ShareDialog(model: AppModel, target: SharedTarget) {
     val dismiss = { model.shared.value = null }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Shared target") },
+        title = { Text(stringResource(R.string.shared_target)) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
                 Mono(target.url ?: target.host, maxLines = 3)
@@ -284,13 +285,13 @@ fun ShareDialog(model: AppModel, target: SharedTarget) {
                 Picker(c) { c = it }
                 Spacer(Modifier.height(8.dp))
                 if (target.url == null) {
-                    Text("Web tools use ${target.webUrl}", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.web_tools_use_1_s, target.webUrl), style = MaterialTheme.typography.labelSmall)
                 }
                 for (a in SHARE_ACTIONS) {
                     Text(a.label, Modifier.fillMaxWidth().clickable { cmd = a.build(target) }.padding(vertical = 8.dp))
                 }
                 OutlinedTextField(
-                    value = cmd, onValueChange = { cmd = it }, label = { Text("Run in ${c.label} (as root)") },
+                    value = cmd, onValueChange = { cmd = it }, label = { Text(stringResource(R.string.run_in_1_s_as_root, c.label)) },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -305,9 +306,9 @@ fun ShareDialog(model: AppModel, target: SharedTarget) {
             Button(enabled = cmd.isNotBlank(), onClick = {
                 dismiss()
                 model.run(c, cmd.substringBefore(' '), cmd)
-            }) { Text("Run") }
+            }) { Text(stringResource(R.string.run)) }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -318,10 +319,10 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
     val b = model.guiBackend.value
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("${c.label} display setup") },
+        title = { Text(stringResource(R.string.s_1_s_display_setup, c.label)) },
         text = {
             Column {
-                Text("Graphical tools in ${c.label} need these packages:", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.graphical_tools_in_1_s_need_these_packag, c.label), style = MaterialTheme.typography.bodyMedium)
                 Mono(Gui.setupPackages(c, b), maxLines = 3)
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -342,9 +343,9 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
         dismissButton = {
             Row {
                 if (b == GuiBackend.VNC) {
-                    TextButton(onClick = { dismiss(); model.terminal(c, "VNC password", Gui.passwordCommand()) }) { Text("Password only") }
+                    TextButton(onClick = { dismiss(); model.terminal(c, "VNC password", Gui.passwordCommand()) }) { Text(stringResource(R.string.password_only)) }
                 }
-                TextButton(onClick = dismiss) { Text("Cancel") }
+                TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) }
             }
         },
     )
@@ -360,9 +361,9 @@ fun GuiMissingDialog(model: AppModel, c: Chroot, exe: String) {
     val dismiss = { model.guiMissing.value = null }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("$exe is not installed") },
-        text = { Text("Install the $pkg package in ${c.label}? It runs in a terminal tab; start the tool again when it finishes.") },
-        confirmButton = { Button(onClick = { dismiss(); model.terminal(c, "install $pkg", Pkg.install(c, Root.q(pkg))) }) { Text("Install") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+        title = { Text(stringResource(R.string.s_1_s_is_not_installed, exe)) },
+        text = { Text(stringResource(R.string.install_the_1_s_package_in_2_s_it_runs_i, pkg, c.label)) },
+        confirmButton = { Button(onClick = { dismiss(); model.terminal(c, "install $pkg", Pkg.install(c, Root.q(pkg))) }) { Text(stringResource(R.string.install)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

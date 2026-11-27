@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruWindow
 import android.Manifest
 import android.content.Intent
@@ -179,8 +180,7 @@ private fun BrandHeader(model: AppModel) {
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
-                Text(
-                    "RyuHeart",
+                Text(stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -363,7 +363,7 @@ fun App(model: AppModel = viewModel(), pending: MutableState<Intent?>? = null) {
     model.message.value?.let { msg ->
         AlertDialog(
             onDismissRequest = { model.message.value = null },
-            confirmButton = { TextButton(onClick = { model.message.value = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { model.message.value = null }) { Text(stringResource(R.string.ok)) } },
             text = { Text(msg) },
         )
     }

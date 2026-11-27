@@ -3,6 +3,7 @@
 // Username, IOC/JWT), URL Unshortener & Codec, and Dorks/Casebook. Optional Tor SOCKS5 routing.
 package org.froggerpro.osint
 
+import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.SectionCard
@@ -201,7 +202,7 @@ private fun OsintApp(
                     Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Kaeru OSINT", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(stringResource(R.string.kaeru_osint), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text(
                             when {
                                 useTor && torUp == false -> "Tor ON but 127.0.0.1:9050 is not answering: requests will fail (start Orbot)"
@@ -222,7 +223,7 @@ private fun OsintApp(
                             useTor = !useTor
                             prefs.edit().putBoolean("use_tor", useTor).apply()
                         },
-                        label = { Text("Tor", fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.tor), fontSize = 11.sp) },
                     )
                     Spacer(Modifier.width(6.dp))
                     IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
@@ -241,25 +242,25 @@ private fun OsintApp(
                     selected = tab == OsintTab.DOMAIN,
                     onClick = { tab = OsintTab.DOMAIN },
                     icon = { Icon(Icons.Filled.Language, null) },
-                    label = { Text("Infra") },
+                    label = { Text(stringResource(R.string.infra)) },
                 )
                 NavigationBarItem(
                     selected = tab == OsintTab.IDENTITY,
                     onClick = { tab = OsintTab.IDENTITY },
                     icon = { Icon(Icons.Filled.PersonSearch, null) },
-                    label = { Text("Identity") },
+                    label = { Text(stringResource(R.string.identity)) },
                 )
                 NavigationBarItem(
                     selected = tab == OsintTab.URL_CODEC,
                     onClick = { tab = OsintTab.URL_CODEC },
                     icon = { Icon(Icons.Filled.Link, null) },
-                    label = { Text("URL/Codec") },
+                    label = { Text(stringResource(R.string.url_codec)) },
                 )
                 NavigationBarItem(
                     selected = tab == OsintTab.DORKS,
                     onClick = { tab = OsintTab.DORKS },
                     icon = { Icon(Icons.Filled.Bookmark, null) },
-                    label = { Text("Dorks") },
+                    label = { Text(stringResource(R.string.dorks)) },
                 )
             }
         },
@@ -294,7 +295,7 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
     OutlinedTextField(
         value = target,
         onValueChange = onTargetChange,
-        label = { Text("Domain, host, or IP") },
+        label = { Text(stringResource(R.string.domain_host_or_ip)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -311,27 +312,27 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                     busy = false
                 }
             },
-        ) { Text("Full Passive") }
+        ) { Text(stringResource(R.string.full_passive)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
             onClick = { scope.launch { busy = true; dns = OsintEngine.lookupDns(target, useTor); busy = false } },
-        ) { Text("DoH DNS") }
+        ) { Text(stringResource(R.string.doh_dns)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
             onClick = { scope.launch { busy = true; rdap = OsintEngine.lookupRdap(target, useTor); busy = false } },
-        ) { Text("RDAP") }
+        ) { Text(stringResource(R.string.rdap)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
             onClick = { scope.launch { busy = true; crt = OsintEngine.lookupCrtSh(target, useTor); busy = false } },
-        ) { Text("crt.sh") }
+        ) { Text(stringResource(R.string.crt_sh)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
             onClick = { scope.launch { busy = true; http = OsintEngine.auditHttpTls(target, useTor); busy = false } },
-        ) { Text("HTTP/TLS") }
+        ) { Text(stringResource(R.string.http_tls)) }
         if (target.isNotBlank()) {
             AssistChip(
                 onClick = { shareTarget(ctx, target) },
-                label = { Text("Share") },
+                label = { Text(stringResource(R.string.share)) },
                 leadingIcon = { Icon(Icons.Filled.Share, null) },
             )
         }
@@ -348,7 +349,7 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                     SectionCard("DNS over HTTPS (${d.domain})") {
                         if (d.error != null) Text(d.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if (d.localIps.isNotEmpty()) KvLine("System Resolver", d.localIps.joinToString(", "))
-                        if (d.records.isEmpty() && d.error == null) Text("No records returned", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (d.records.isEmpty() && d.error == null) Text(stringResource(R.string.no_records_returned), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         d.records.forEach { (type, recs) ->
                             KvLine(type, recs.joinToString("\n") { "${it.data} (TTL ${it.ttl})" })
                         }
@@ -370,7 +371,7 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                         KvLine("Final URL", h.finalUrl)
                         if (h.securityAudit.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("Security Headers", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            Text(stringResource(R.string.security_headers), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                             h.securityAudit.forEach { (name, present) ->
                                 Text(
                                     "${if (present) "[OK]" else "[MISS]"} $name",
@@ -382,7 +383,7 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                         }
                         if (h.tls.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text("TLS Certificate Chain", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            Text(stringResource(R.string.tls_certificate_chain), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                             h.tls.forEach { (k, v) -> KvLine(k, v) }
                         }
                     }
@@ -395,7 +396,7 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                         if (c.subdomains.isNotEmpty()) {
                             AssistChip(
                                 onClick = { copyText(ctx, "subdomains", c.subdomains.joinToString("\n")) },
-                                label = { Text("Copy ${c.subdomains.size} subdomains") },
+                                label = { Text(stringResource(R.string.copy_1_s_subdomains, c.subdomains.size)) },
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                             )
                             Spacer(Modifier.height(4.dp))
@@ -424,7 +425,7 @@ private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor
     OutlinedTextField(
         value = target,
         onValueChange = onTargetChange,
-        label = { Text("Username, email, phone (+1...), MAC, hash, or JWT") },
+        label = { Text(stringResource(R.string.username_email_phone_1_mac_hash_or_jwt)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -433,15 +434,15 @@ private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor
         Button(
             enabled = !busy && target.isNotBlank(),
             onClick = { scope.launch { busy = true; profiles = OsintEngine.checkUsername(target, useTor); busy = false } },
-        ) { Text("Username Check") }
+        ) { Text(stringResource(R.string.username_check)) }
         OutlinedButton(
             enabled = !busy && target.contains('@'),
             onClick = { scope.launch { busy = true; emailIntel = OsintEngine.inspectEmail(target, useTor); busy = false } },
-        ) { Text("Email Intel") }
+        ) { Text(stringResource(R.string.email_intel)) }
         OutlinedButton(
             enabled = target.isNotBlank(),
             onClick = { iocInfo = OsintEngine.classifyIoc(target) },
-        ) { Text("Offline IOC / JWT") }
+        ) { Text(stringResource(R.string.offline_ioc_jwt)) }
     }
     if (busy) {
         Spacer(Modifier.height(6.dp))
@@ -501,7 +502,7 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
     OutlinedTextField(
         value = target,
         onValueChange = onTargetChange,
-        label = { Text("URL to unshorten/clean, or text to encode/decode") },
+        label = { Text(stringResource(R.string.url_to_unshorten_clean_or_text_to_encode)) },
         maxLines = 4,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -510,18 +511,18 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
         Button(
             enabled = !busy && target.isNotBlank(),
             onClick = { scope.launch { busy = true; trace = OsintEngine.traceUrl(target, useTor); busy = false } },
-        ) { Text("Trace Redirects") }
+        ) { Text(stringResource(R.string.trace_redirects)) }
         OutlinedButton(
             enabled = target.isNotBlank(),
             onClick = {
                 val (clean, removed) = OsintEngine.stripTrackingParams(target)
                 codecOut = "Cleaned URL:\n$clean\n\nRemoved params: ${if (removed.isEmpty()) "none" else removed.joinToString(", ")}"
             },
-        ) { Text("Strip Trackers") }
-        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.b64Encode(target) }) { Text("B64 Enc") }
-        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.b64Decode(target) }) { Text("B64 Dec") }
-        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.urlEncode(target) }) { Text("URL Enc") }
-        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.urlDecode(target) }) { Text("URL Dec") }
+        ) { Text(stringResource(R.string.strip_trackers)) }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.b64Encode(target) }) { Text(stringResource(R.string.b64_enc)) }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.b64Decode(target) }) { Text(stringResource(R.string.b64_dec)) }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.urlEncode(target) }) { Text(stringResource(R.string.url_enc)) }
+        OutlinedButton(enabled = target.isNotBlank(), onClick = { codecOut = OsintEngine.urlDecode(target) }) { Text(stringResource(R.string.url_dec)) }
     }
     if (busy) {
         Spacer(Modifier.height(6.dp))
@@ -545,14 +546,14 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AssistChip(
                                 onClick = { copyText(ctx, "cleaned URL", t.cleanedUrl) },
-                                label = { Text("Copy Clean") },
+                                label = { Text(stringResource(R.string.copy_clean)) },
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                             )
                             AssistChip(
                                 onClick = {
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.cleanedUrl))) }
                                 },
-                                label = { Text("Open") },
+                                label = { Text(stringResource(R.string.open)) },
                                 leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) },
                             )
                         }
@@ -566,7 +567,7 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
                         Spacer(Modifier.height(4.dp))
                         AssistChip(
                             onClick = { copyText(ctx, "output", codecOut) },
-                            label = { Text("Copy") },
+                            label = { Text(stringResource(R.string.copy)) },
                             leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                         )
                     }
@@ -597,7 +598,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
     OutlinedTextField(
         value = target,
         onValueChange = onTargetChange,
-        label = { Text("Target domain or keyword for OSINT dorks") },
+        label = { Text(stringResource(R.string.target_domain_or_keyword_for_osint_dorks)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -609,7 +610,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                     value = notes,
                     onValueChange = { notes = it },
                     enabled = loaded,
-                    label = { Text("Investigation notes (auto-saved, Keystore-encrypted)") },
+                    label = { Text(stringResource(R.string.investigation_notes_auto_saved_keystore)) },
                     minLines = 3,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -618,7 +619,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(
                         onClick = { copyText(ctx, "casebook notes", notes) },
-                        label = { Text("Copy Notes") },
+                        label = { Text(stringResource(R.string.copy_notes)) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                     )
                     AssistChip(
@@ -627,7 +628,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                             Casebook.wipe(ctx)
                             Toast.makeText(ctx, "Casebook wiped", Toast.LENGTH_SHORT).show()
                         },
-                        label = { Text("Wipe") },
+                        label = { Text(stringResource(R.string.wipe)) },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
                     )
                 }

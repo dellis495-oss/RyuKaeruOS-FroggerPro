@@ -1,4 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Files</string>
+    <string name="kaeru_files">Kaeru Files</string>
+    <string name="vaults">Vaults</string>
+    <string name="exif">EXIF</string>
+    <string name="grant_all_files_access_to_browse_encrypt">Grant All-Files access to browse &amp; encrypt storage.</string>
+    <string name="grant">Grant</string>
+    <string name="filter_files">Filter files</string>
+    <string name="luks2_encrypted_vaults">LUKS2 Encrypted Vaults</string>
+    <string name="hardware_accelerated_dm_crypt_containers">Hardware-accelerated dm-crypt containers under /data/local/kaeru/vaults/ independent of Android FBE.</string>
+    <string name="refresh">Refresh</string>
+    <string name="lock_all_vaults">Lock All Vaults</string>
+    <string name="image_metadata_exif_gps_scrubber">Image Metadata (EXIF / GPS) Scrubber</string>
+    <string name="select_an_image_in_the_files_tab_or_shar">Select an image in the Files tab (or share a photo from Gallery/Camera to Kaeru Files) to inspect and strip identifying camera/GPS metadata offline.</string>
+    <string name="clean_no_exif_gps_metadata_found">Clean — no EXIF/GPS metadata found.</string>
+    <string name="save_clean_copy">Save Clean Copy</string>
+    <string name="strip_in_place">Strip In-Place</string>
+    <string name="encrypt_aes_256_gcm">Encrypt (AES-256-GCM)</string>
+    <string name="decrypt_kaeru_file">Decrypt .kaeru File</string>
+    <string name="inspect_strip_exif_metadata">Inspect / Strip EXIF Metadata</string>
+    <string name="compute_sha_256_sha_512">Compute SHA-256 / SHA-512</string>
+    <string name="secure_delete">Secure Delete</string>
+    <string name="close">Close</string>
+    <string name="confirm_passphrase">Confirm passphrase</string>
+    <string name="passphrases_do_not_match">Passphrases do not match</string>
+    <string name="securely_delete_the_plaintext_original_a">Securely delete the plaintext original after the encrypted copy is verified (best effort)</string>
+    <string name="there_is_no_recovery_without_this_passph">There is no recovery: without this passphrase the file cannot be opened.</string>
+    <string name="encrypt">Encrypt</string>
+    <string name="cancel">Cancel</string>
+    <string name="passphrase">Passphrase</string>
+    <string name="decrypt">Decrypt</string>
+    <string name="overwrites_the_file_with_random_data_and">Overwrites the file with random data and zeros, syncs, and deletes it. Best effort: on flash storage the old blocks can survive until the file system reuses them; Android\'s file-based encryption is what protects them. For files that must never be recoverable, keep them only inside a LUKS2 vault (or encrypt them here before they are ever written in plaintext).</string>
+    <string name="shred">Shred</string>
+    <string name="ok">OK</string>
+    <string name="gps_leak_detected_1_s">GPS LEAK DETECTED: %1$s</string>
+    <string name="encrypt_1_s">Encrypt %1$s</string>
+    <string name="passphrase_min_1_s_chars">Passphrase (min %1$s chars)</string>
+    <string name="decrypt_1_s">Decrypt %1$s</string>
+    <string name="securely_delete_1_s">Securely delete %1$s?</string>
 </resources>
