@@ -1,4 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OSINT</string>
+    <string name="kaeru_osint">Kaeru OSINT</string>
+    <string name="tor">Tor</string>
+    <string name="infra">Infra</string>
+    <string name="identity">Identity</string>
+    <string name="url_codec">URL/Codec</string>
+    <string name="dorks">Dorks</string>
+    <string name="domain_host_or_ip">Domain, host, or IP</string>
+    <string name="full_passive">Full Passive</string>
+    <string name="doh_dns">DoH DNS</string>
+    <string name="rdap">RDAP</string>
+    <string name="crt_sh">crt.sh</string>
+    <string name="http_tls">HTTP/TLS</string>
+    <string name="share">Share</string>
+    <string name="no_records_returned">No records returned</string>
+    <string name="security_headers">Security Headers</string>
+    <string name="tls_certificate_chain">TLS Certificate Chain</string>
+    <string name="username_email_phone_1_mac_hash_or_jwt">Username, email, phone (+1...), MAC, hash, or JWT</string>
+    <string name="username_check">Username Check</string>
+    <string name="email_intel">Email Intel</string>
+    <string name="offline_ioc_jwt">Offline IOC / JWT</string>
+    <string name="url_to_unshorten_clean_or_text_to_encode">URL to unshorten/clean, or text to encode/decode</string>
+    <string name="trace_redirects">Trace Redirects</string>
+    <string name="strip_trackers">Strip Trackers</string>
+    <string name="b64_enc">B64 Enc</string>
+    <string name="b64_dec">B64 Dec</string>
+    <string name="url_enc">URL Enc</string>
+    <string name="url_dec">URL Dec</string>
+    <string name="copy_clean">Copy Clean</string>
+    <string name="open">Open</string>
+    <string name="copy">Copy</string>
+    <string name="target_domain_or_keyword_for_osint_dorks">Target domain or keyword for OSINT dorks</string>
+    <string name="investigation_notes_auto_saved_keystore">Investigation notes (auto-saved, Keystore-encrypted)</string>
+    <string name="copy_notes">Copy Notes</string>
+    <string name="wipe">Wipe</string>
+    <string name="copy_1_s_subdomains">Copy %1$s subdomains</string>
 </resources>

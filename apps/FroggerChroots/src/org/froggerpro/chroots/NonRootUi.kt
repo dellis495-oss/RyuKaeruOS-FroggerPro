@@ -3,6 +3,7 @@
 // for standalone KaeruChroots users on unrooted Android devices (and USB OTG on rooted devices).
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
@@ -79,14 +80,13 @@ fun NonRootShizukuCard(model: AppModel) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "NON-ROOT MODE · SHIZUKU + USB",
+                    Text(stringResource(R.string.non_root_mode_shizuku_usb),
                         fontSize = 11.sp,
                         letterSpacing = 1.1.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary,
                     )
-                    Text("Shizuku Bridge", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.shizuku_bridge), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 val (badgeText, badgeFg, badgeBg) = when (st.state) {
                     ShizukuState.READY -> Triple("UID ${st.uid}", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
@@ -123,12 +123,12 @@ fun NonRootShizukuCard(model: AppModel) {
                 when (st.state) {
                     ShizukuState.READY -> {
                         Button(enabled = busyMsg == null, onClick = { showShellDialog = true }) {
-                            Text("Shizuku Shell")
+                            Text(stringResource(R.string.shizuku_shell))
                         }
                     }
                     ShizukuState.NEED_PERMISSION -> {
                         Button(onClick = { ShizukuBridge.requestPermission() }) {
-                            Text("Authorize Shizuku")
+                            Text(stringResource(R.string.authorize_shizuku))
                         }
                     }
                     else -> {
@@ -144,8 +144,8 @@ fun NonRootShizukuCard(model: AppModel) {
                         )
                         model.message.value = "Copied USB ADB start command:\n${ShizukuBridge.USB_ADB_START_CMD}"
                     },
-                ) { Text("Copy USB ADB Cmd") }
-                TextButton(onClick = { ShizukuBridge.revision.value++ }) { Text("Check") }
+                ) { Text(stringResource(R.string.copy_usb_adb_cmd)) }
+                TextButton(onClick = { ShizukuBridge.revision.value++ }) { Text(stringResource(R.string.check)) }
             }
         }
     }
@@ -164,13 +164,13 @@ private fun ShizukuShellDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Shizuku Shell (Non-Root)") },
+        title = { Text(stringResource(R.string.shizuku_shell_non_root)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = cmd,
                     onValueChange = { cmd = it },
-                    label = { Text("Shell command") },
+                    label = { Text(stringResource(R.string.shell_command)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -203,9 +203,9 @@ private fun ShizukuShellDialog(onDismiss: () -> Unit) {
                         running = false
                     }
                 },
-            ) { Text("Run") }
+            ) { Text(stringResource(R.string.run)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }
 
@@ -229,19 +229,17 @@ fun UsbOtgHostCard(model: AppModel) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("USB OTG Host (No Root Required)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Detects Wi-Fi adapters, SDR dongles, Flipper/Proxmark/UART serial, and USB-ADB devices.",
+                    Text(stringResource(R.string.usb_otg_host_no_root_required), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.detects_wi_fi_adapters_sdr_dongles_flipp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = { tick++ }) { Text("Scan USB") }
+                TextButton(onClick = { tick++ }) { Text(stringResource(R.string.scan_usb)) }
             }
 
             if (devices.isEmpty()) {
-                Text(
-                    "No USB OTG devices attached. Connect an adapter or cable via USB-C OTG and tap Scan USB.",
+                Text(stringResource(R.string.no_usb_otg_devices_attached_connect_an_a),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -277,16 +275,16 @@ fun UsbOtgHostCard(model: AppModel) {
                                                 else "USB permission denied for ${d.title}"
                                         }
                                     },
-                                ) { Text("Grant USB") }
+                                ) { Text(stringResource(R.string.grant_usb)) }
                             } else if (d.serialCapable) {
-                                Button(onClick = { serialDevice = d }) { Text("Serial Console (115200)") }
+                                Button(onClick = { serialDevice = d }) { Text(stringResource(R.string.serial_console_115200)) }
                             }
                             if (d.isAdbTarget) {
                                 AssistChip(
                                     onClick = {
                                         model.message.value = "ADB target detected on ${d.path}. Use Shizuku or a rooted/Termux adb host to connect."
                                     },
-                                    label = { Text("ADB Target") },
+                                    label = { Text(stringResource(R.string.adb_target)) },
                                 )
                             }
                         }
@@ -330,7 +328,7 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("USB Serial · ${info.title}") },
+        title = { Text(stringResource(R.string.usb_serial_1_s, info.title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -347,7 +345,7 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text("TX line (CRLF)") },
+                    label = { Text(stringResource(R.string.tx_line_crlf)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -364,8 +362,8 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
                         log += "> $line" + if (sent < 0) " [TX err $sent]\n" else "\n"
                     }
                 },
-            ) { Text("Send") }
+            ) { Text(stringResource(R.string.send)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }

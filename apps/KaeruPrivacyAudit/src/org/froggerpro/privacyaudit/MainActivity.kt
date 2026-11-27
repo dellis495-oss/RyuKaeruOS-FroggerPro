@@ -2,6 +2,7 @@
 // Ryū KaeruOS Offline Privacy Auditor UI (zero INTERNET permission, FLAG_SECURE default).
 package org.froggerpro.privacyaudit
 
+import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 import android.content.ClipData
@@ -147,9 +148,8 @@ private fun PrivacyApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Uni
                     Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Kaeru Privacy", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(
-                            "Offline Auditor · Zero INTERNET Permission",
+                        Text(stringResource(R.string.kaeru_privacy), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(stringResource(R.string.offline_auditor_zero_internet_permission),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -170,19 +170,19 @@ private fun PrivacyApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Uni
                     selected = tab == PrivacyTab.APPS,
                     onClick = { tab = PrivacyTab.APPS },
                     icon = { Icon(Icons.Filled.Apps, null) },
-                    label = { Text("App Audit") },
+                    label = { Text(stringResource(R.string.app_audit)) },
                 )
                 NavigationBarItem(
                     selected = tab == PrivacyTab.POSTURE,
                     onClick = { tab = PrivacyTab.POSTURE },
                     icon = { Icon(Icons.Filled.PrivacyTip, null) },
-                    label = { Text("Posture") },
+                    label = { Text(stringResource(R.string.posture)) },
                 )
                 NavigationBarItem(
                     selected = tab == PrivacyTab.HYGIENE,
                     onClick = { tab = PrivacyTab.HYGIENE },
                     icon = { Icon(Icons.Filled.Password, null) },
-                    label = { Text("Hygiene") },
+                    label = { Text(stringResource(R.string.hygiene)) },
                 )
             }
         },
@@ -222,7 +222,7 @@ private fun AppsAuditTab() {
     OutlinedTextField(
         value = query,
         onValueChange = { query = it },
-        label = { Text("Filter apps, packages, or trackers") },
+        label = { Text(stringResource(R.string.filter_apps_packages_or_trackers)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -231,17 +231,17 @@ private fun AppsAuditTab() {
         FilterChip(
             selected = includeSystem,
             onClick = { includeSystem = !includeSystem },
-            label = { Text("System Apps", fontSize = 11.sp) },
+            label = { Text(stringResource(R.string.system_apps), fontSize = 11.sp) },
         )
         FilterChip(
             selected = deepScan,
             onClick = { deepScan = !deepScan },
-            label = { Text("Deep (code)", fontSize = 11.sp) },
+            label = { Text(stringResource(R.string.deep_code), fontSize = 11.sp) },
         )
         FilterChip(
             selected = onlyTrackers,
             onClick = { onlyTrackers = !onlyTrackers },
-            label = { Text("With Trackers", fontSize = 11.sp) },
+            label = { Text(stringResource(R.string.with_trackers), fontSize = 11.sp) },
         )
         Spacer(Modifier.weight(1f))
         OutlinedButton(onClick = {
@@ -250,7 +250,7 @@ private fun AppsAuditTab() {
                 apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem, deepScan)
                 busy = false
             }
-        }) { Text("Rescan", fontSize = 11.sp) }
+        }) { Text(stringResource(R.string.rescan), fontSize = 11.sp) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
 
@@ -264,8 +264,7 @@ private fun AppsAuditTab() {
         }
     }
     val trackerAppCount = apps.count { it.trackers.isNotEmpty() }
-    Text(
-        "Showing ${filtered.size} / ${apps.size} apps · $trackerAppCount with embedded tracker SDKs",
+    Text(stringResource(R.string.showing_1_s_2_s_apps_3_s_with_embedded_t, filtered.size, apps.size, trackerAppCount),
         fontSize = 11.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -297,8 +296,7 @@ private fun AppsAuditTab() {
                             Text(a.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(a.pkg, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(
-                            "Risk ${a.riskScore}",
+                        Text(stringResource(R.string.risk_1_s, a.riskScore),
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
@@ -345,11 +343,11 @@ private fun PostureTab() {
     var items by remember { mutableStateOf(PrivacyAuditEngine.readPosture(ctx)) }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { items = PrivacyAuditEngine.readPosture(ctx) }) { Text("Refresh Posture") }
+        Button(onClick = { items = PrivacyAuditEngine.readPosture(ctx) }) { Text(stringResource(R.string.refresh_posture)) }
         OutlinedButton(onClick = { wipeClipboard(ctx) }) {
             Icon(Icons.Filled.CleaningServices, null)
             Spacer(Modifier.width(4.dp))
-            Text("Wipe Clipboard")
+            Text(stringResource(R.string.wipe_clipboard))
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -383,12 +381,12 @@ private fun PostureTab() {
                 ) {
                     AssistChip(
                         onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } },
-                        label = { Text("Privacy Settings") },
+                        label = { Text(stringResource(R.string.privacy_settings)) },
                         leadingIcon = { Icon(Icons.Filled.Settings, null) },
                     )
                     AssistChip(
                         onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } },
-                        label = { Text("VPN Settings") },
+                        label = { Text(stringResource(R.string.vpn_settings)) },
                         leadingIcon = { Icon(Icons.Filled.Shield, null) },
                     )
                 }
@@ -414,21 +412,21 @@ private fun HygieneTab() {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(12.dp)) {
-                    Text("Offline CSPRNG Password / Passphrase", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.offline_csprng_password_passphrase), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = {
                             val (p, e) = PrivacyAuditEngine.generatePassword(24, true)
                             secret = p; entropy = e
-                        }) { Text("24-char Strong") }
+                        }) { Text(stringResource(R.string.s_24_char_strong)) }
                         OutlinedButton(onClick = {
                             val (p, e) = PrivacyAuditEngine.generatePassword(32, false)
                             secret = p; entropy = e
-                        }) { Text("32-char Alnum") }
+                        }) { Text(stringResource(R.string.s_32_char_alnum)) }
                         OutlinedButton(onClick = {
                             val (p, e) = PrivacyAuditEngine.generateStrongPassphrase(ctx)
                             secret = p; entropy = e
-                        }) { Text("Passphrase (77+ bits)") }
+                        }) { Text(stringResource(R.string.passphrase_77_bits)) }
                     }
                     if (secret.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
@@ -440,12 +438,12 @@ private fun HygieneTab() {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AssistChip(
                                 onClick = { copySecret(ctx, "secret", secret) },
-                                label = { Text("Copy") },
+                                label = { Text(stringResource(R.string.copy)) },
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                             )
                             AssistChip(
                                 onClick = { secret = ""; wipeClipboard(ctx) },
-                                label = { Text("Clear + Wipe Clipboard") },
+                                label = { Text(stringResource(R.string.clear_wipe_clipboard)) },
                                 leadingIcon = { Icon(Icons.Filled.CleaningServices, null) },
                             )
                         }
@@ -460,12 +458,12 @@ private fun HygieneTab() {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(12.dp)) {
-                    Text("Invisible-Unicode & Homoglyph Sanitizer", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.invisible_unicode_homoglyph_sanitizer), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = rawText,
                         onValueChange = { rawText = it },
-                        label = { Text("Paste text or domain to inspect/sanitize") },
+                        label = { Text(stringResource(R.string.paste_text_or_domain_to_inspect_sanitize)) },
                         minLines = 2,
                         maxLines = 5,
                         modifier = Modifier.fillMaxWidth(),
@@ -474,17 +472,15 @@ private fun HygieneTab() {
                     Button(
                         enabled = rawText.isNotEmpty(),
                         onClick = { sanitizeRes = PrivacyAuditEngine.sanitizeText(rawText) },
-                    ) { Text("Sanitize & Inspect") }
+                    ) { Text(stringResource(R.string.sanitize_inspect)) }
                     sanitizeRes?.let { r ->
                         Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Removed ${r.removedInvisible} invisible/zero-width char(s)",
+                        Text(stringResource(R.string.removed_1_s_invisible_zero_width_char_s, r.removedInvisible),
                             fontSize = 12.sp,
                             color = if (r.removedInvisible > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                         )
                         if (r.mixedScriptWarning) {
-                            Text(
-                                "WARNING: Mixed Latin + Cyrillic/Greek characters detected (possible IDN/homoglyph spoof)!",
+                            Text(stringResource(R.string.warning_mixed_latin_cyrillic_greek_chara),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.tertiary,
@@ -496,7 +492,7 @@ private fun HygieneTab() {
                         Spacer(Modifier.height(4.dp))
                         AssistChip(
                             onClick = { copySecret(ctx, "sanitized text", r.cleaned) },
-                            label = { Text("Copy Clean") },
+                            label = { Text(stringResource(R.string.copy_clean)) },
                             leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                         )
                     }

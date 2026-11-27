@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -106,12 +107,12 @@ fun ChrootsScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Chroot Images", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.chroot_images), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 model.toolsDir.value?.let {
-                    Text("Scripts: $it", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.scripts_1_s, it), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            TextButton(onClick = { model.refreshAll(); hwTick++ }) { Text("Refresh all") }
+            TextButton(onClick = { model.refreshAll(); hwTick++ }) { Text(stringResource(R.string.refresh_all)) }
         }
         Spacer(Modifier.height(12.dp))
         if (model.rootOk.value == false) {
@@ -125,9 +126,8 @@ fun ChrootsScreen(model: AppModel) {
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("First-Time Chroot Setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        "No chroot images installed yet. Tap Bootstrap on Alpine (~4 MB, instant), Kali Minimal (~120 MB), or BlackArch (~790 MB) to download, verify, and initialize a chroot right on your phone—no PC needed.",
+                    Text(stringResource(R.string.first_time_chroot_setup), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.no_chroot_images_installed_yet_tap_boots),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -188,7 +188,7 @@ fun ChrootsScreen(model: AppModel) {
                         s == null -> Text("Checking image status\u2026", style = MaterialTheme.typography.bodySmall)
                         s.error != null -> Text(s.error, color = MaterialTheme.colorScheme.error)
                         !s.exists -> {
-                            Text("No image at ${s.imagePath}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.no_image_at_1_s, s.imagePath), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val desc = if (model.rootOk.value == true) {
                                 when (c) {
                                     Chroot.ALPINE -> "Starts minimal (8G sparse) · official Alpine 3.21.3 (~4 MB, SHA-256 verified) + core tools."
@@ -238,32 +238,32 @@ fun ChrootsScreen(model: AppModel) {
                                 onClick = { model.bootstrapChroot(c) },
                             ) { Text(btnLabel) }
                         } else if (model.rootOk.value == true) {
-                            Button(onClick = { model.shell(c) }) { Text("Shell") }
+                            Button(onClick = { model.shell(c) }) { Text(stringResource(R.string.shell)) }
                             Button(
                                 enabled = busy == null,
                                 onClick = { model.startGuiX11(c) },
-                            ) { Text("Start in GUI") }
+                            ) { Text(stringResource(R.string.start_in_gui)) }
                             OutlinedButton(
                                 enabled = busy == null,
                                 onClick = { model.stopGui(c) },
-                            ) { Text("Reset GUI") }
+                            ) { Text(stringResource(R.string.reset_gui)) }
                             if (mounted) {
                                 OutlinedButton(onClick = { model.unmount(c, force = false) }) {
                                     Text(if (c == Chroot.KALI) "Unbind" else "Unmount")
                                 }
                             } else {
-                                OutlinedButton(onClick = { model.mount(c) }) { Text("Mount") }
+                                OutlinedButton(onClick = { model.mount(c) }) { Text(stringResource(R.string.mount)) }
                             }
-                            OutlinedButton(onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) }) { Text("Update") }
+                            OutlinedButton(onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) }) { Text(stringResource(R.string.update)) }
                             if (c == Chroot.BLACKARCH) {
                                 OutlinedButton(
                                     enabled = busy == null,
                                     onClick = { model.terminal(c, "Rate Mirrors", Pkg.rateMirrors()) },
-                                ) { Text("Rate Mirrors") }
+                                ) { Text(stringResource(R.string.rate_mirrors)) }
                                 OutlinedButton(
                                     enabled = busy == null,
                                     onClick = { model.terminal(c, "Fix Keys", Pkg.fixPacmanKeys()) },
-                                ) { Text("Fix Keys") }
+                                ) { Text(stringResource(R.string.fix_keys)) }
                             }
                             if (s != null && s.exists) {
                                 val curGb = s.imageBytes / (1024L * 1024L * 1024L)
@@ -275,27 +275,27 @@ fun ChrootsScreen(model: AppModel) {
                                 }
                             }
                         } else {
-                            Button(enabled = busy == null, onClick = { model.shell(c) }) { Text("Shell") }
+                            Button(enabled = busy == null, onClick = { model.shell(c) }) { Text(stringResource(R.string.shell)) }
                             OutlinedButton(
                                 enabled = busy == null,
                                 onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) },
-                            ) { Text("Update") }
+                            ) { Text(stringResource(R.string.update)) }
                             if (c == Chroot.BLACKARCH) {
                                 OutlinedButton(
                                     enabled = busy == null,
                                     onClick = { model.terminal(c, "Rate Mirrors", Pkg.rateMirrors()) },
-                                ) { Text("Rate Mirrors") }
+                                ) { Text(stringResource(R.string.rate_mirrors)) }
                                 OutlinedButton(
                                     enabled = busy == null,
                                     onClick = { model.terminal(c, "Fix Keys", Pkg.fixPacmanKeys()) },
-                                ) { Text("Fix Keys") }
+                                ) { Text(stringResource(R.string.fix_keys)) }
                             }
                             OutlinedButton(
                                 enabled = busy == null,
                                 onClick = { model.deleteProotChroot(c) },
-                            ) { Text("Remove") }
+                            ) { Text(stringResource(R.string.remove)) }
                         }
-                        TextButton(onClick = { model.refresh(c) }) { Text("Refresh") }
+                        TextButton(onClick = { model.refresh(c) }) { Text(stringResource(R.string.refresh)) }
                     }
                 }
             }
@@ -308,7 +308,7 @@ fun ChrootsScreen(model: AppModel) {
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("USB & Wireless Hardware", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.usb_wireless_hardware), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
                     for ((k, v) in hw) Line(k, v)
                 }
@@ -328,11 +328,10 @@ fun ChrootsScreen(model: AppModel) {
         val options = listOf(32, 64, 96).filter { it > curGb }
         AlertDialog(
             onDismissRequest = { expandTarget = null },
-            title = { Text("Expand ${c.label} Image") },
+            title = { Text(stringResource(R.string.expand_1_s_image, c.label)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Current sparse image: ${curGb}G. Expanding safely stops active shells in ${c.label}, runs e2fsck + resize2fs, and remounts. Sparse images only consume storage for files you actually install.",
+                    Text(stringResource(R.string.current_sparse_image_1_sg_expanding_safe, curGb, c.label),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -352,7 +351,7 @@ fun ChrootsScreen(model: AppModel) {
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { expandTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { expandTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -382,7 +381,7 @@ fun ToolsScreen(model: AppModel) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                placeholder = { Text("Search ${list.size} tools") },
+                placeholder = { Text(stringResource(R.string.search_1_s_tools, list.size)) },
                 singleLine = true, modifier = Modifier.weight(1f),
             )
             TextButton(onClick = { model.indexTools(chroot) }) { Text(if (list.isEmpty()) "Index" else "Re-index") }
@@ -393,8 +392,7 @@ fun ToolsScreen(model: AppModel) {
         }
         model.toolsError[chroot]?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         if (list.isEmpty() && model.busy[chroot] == null) {
-            Text(
-                "No tool index yet. Tap Index to read the installed ${chroot.label} tools (takes a minute).",
+            Text(stringResource(R.string.no_tool_index_yet_tap_index_to_read_the, chroot.label),
                 Modifier.padding(16.dp),
             )
         }
@@ -501,10 +499,10 @@ private fun RunDialog(
                 if (t.description.isNotEmpty()) Text(t.description, style = MaterialTheme.typography.bodyMedium)
                 if (t.commands.isEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("No command found in /usr/bin for this package; type one below.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.no_command_found_in_usr_bin_for_this_pac), style = MaterialTheme.typography.bodySmall)
                 } else {
                     Spacer(Modifier.height(8.dp))
-                    Text("Commands", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.commands), style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (c in t.commands.take(24)) {
                             val hasPage = pages?.any { it.name == c } == true
@@ -518,7 +516,7 @@ private fun RunDialog(
                     // tldr subcommand pages (nxc-smb -> "nxc smb").
                     val subs = pages.orEmpty().filter { it.name !in t.commands }
                     if (subs.isNotEmpty()) {
-                        Text("More examples", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.more_examples), style = MaterialTheme.typography.labelMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (p in subs) {
                                 val inv = Tldr.invocation(p.name, t.commands)
@@ -536,7 +534,7 @@ private fun RunDialog(
                         Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Examples (tap to use)", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.examples_tap_to_use), style = MaterialTheme.typography.labelMedium)
                     for (ex in page.examples) ExampleRow(ex) { cmd = Tldr.toShell(ex.command) }
                     Text(Tldr.CREDIT, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
@@ -550,10 +548,10 @@ private fun RunDialog(
                             Text("Reading $sel --help\u2026", style = MaterialTheme.typography.labelMedium)
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
                         } else {
-                            TextButton(onClick = { helpFor = sel }) { Text("Show $sel --help") }
+                            TextButton(onClick = { helpFor = sel }) { Text(stringResource(R.string.show_1_s_help, sel)) }
                         }
                     } else {
-                        Text("$sel --help", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.s_1_s_help, sel), style = MaterialTheme.typography.labelMedium)
                         Text(
                             h, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, softWrap = false,
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -564,8 +562,8 @@ private fun RunDialog(
 
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = cmd, onValueChange = { cmd = it }, label = { Text("Run in ${chroot.label} (as root)") },
-                    supportingText = { if ('<' in cmd && '>' in cmd) Text("Replace the <placeholders> before running.") },
+                    value = cmd, onValueChange = { cmd = it }, label = { Text(stringResource(R.string.run_in_1_s_as_root, chroot.label)) },
+                    supportingText = { if ('<' in cmd && '>' in cmd) Text(stringResource(R.string.replace_the_placeholders_before_running)) },
                     trailingIcon = {
                         IconButton(enabled = cmd.isNotBlank(), onClick = { onFavorite(cmd, false) }) {
                             Icon(Icons.Default.StarBorder, "Add to Quick favorites")
@@ -578,14 +576,14 @@ private fun RunDialog(
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (Vars.canFill(cmd, vars)) {
-                        TextButton(onClick = { cmd = Vars.fill(cmd, vars) }) { Text("Fill from variables") }
+                        TextButton(onClick = { cmd = Vars.fill(cmd, vars) }) { Text(stringResource(R.string.fill_from_variables)) }
                     }
-                    TextButton(enabled = cmd.isNotBlank(), onClick = { onGui(cmd) }) { Text("Run on display") }
+                    TextButton(enabled = cmd.isNotBlank(), onClick = { onGui(cmd) }) { Text(stringResource(R.string.run_on_display)) }
                 }
             }
         },
-        confirmButton = { Button(onClick = { onRun(cmd) }) { Text("Run") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { Button(onClick = { onRun(cmd) }) { Text(stringResource(R.string.run)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
 
@@ -624,11 +622,11 @@ fun PackagesScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ChrootPicker(chroot) { chroot = it }
         Column(Modifier.padding(horizontal = 16.dp)) {
-            Text("Everything runs as root inside ${chroot.label}, in a terminal tab you can watch and answer.",
+            Text(stringResource(R.string.everything_runs_as_root_inside_1_s_in_a, chroot.label),
                 style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(12.dp))
 
-            Text("Update", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.update), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { model.terminal(chroot, "${chroot.label} update", Pkg.update(chroot)) }) {
                     Text(
@@ -641,30 +639,30 @@ fun PackagesScreen(model: AppModel) {
                 }
                 if (chroot.usesPacman) {
                     OutlinedButton(onClick = { model.terminal(chroot, "Rate Mirrors", Pkg.rateMirrors()) }) {
-                        Text("Rate Mirrors")
+                        Text(stringResource(R.string.rate_mirrors))
                     }
                 }
             }
             Spacer(Modifier.height(16.dp))
 
-            Text("Install or remove by name", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.install_or_remove_by_name), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = names, onValueChange = { names = it }, singleLine = true,
-                placeholder = { Text("package names, space separated") },
+                placeholder = { Text(stringResource(R.string.package_names_space_separated)) },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.fillMaxWidth(),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = names.isNotBlank(), onClick = {
                     model.terminal(chroot, "install", Pkg.install(chroot, names.trim()))
-                }) { Text("Install") }
+                }) { Text(stringResource(R.string.install)) }
                 OutlinedButton(enabled = names.isNotBlank(), onClick = {
                     model.terminal(chroot, "remove", Pkg.remove(chroot, names.trim()))
-                }) { Text("Remove") }
+                }) { Text(stringResource(R.string.remove)) }
             }
             Spacer(Modifier.height(16.dp))
 
-            Text("Install a whole category", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.install_a_whole_category), style = MaterialTheme.typography.titleMedium)
             Text(
                 when {
                     chroot.usesPacman -> "BlackArch groups: installs every tool that resolves on aarch64 (ba-resolve + ba-install), skipping the rest."
@@ -673,10 +671,10 @@ fun PackagesScreen(model: AppModel) {
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
-            OutlinedButton(onClick = { pickCategory = true; model.loadCategories(chroot) }) { Text("Choose category…") }
+            OutlinedButton(onClick = { pickCategory = true; model.loadCategories(chroot) }) { Text(stringResource(R.string.choose_category)) }
             Spacer(Modifier.height(16.dp))
 
-            Text("Problems", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.problems), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { model.terminal(chroot, "repair", Pkg.repair(chroot)) }) {
                     Text(
@@ -689,7 +687,7 @@ fun PackagesScreen(model: AppModel) {
                 }
                 if (chroot.usesPacman) {
                     OutlinedButton(onClick = { model.terminal(chroot, "Fix Keys", Pkg.fixPacmanKeys()) }) {
-                        Text("Fix Keys (pacman-key)")
+                        Text(stringResource(R.string.fix_keys_pacman_key))
                     }
                 }
             }
@@ -703,7 +701,7 @@ fun PackagesScreen(model: AppModel) {
                 )
             }
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = { model.indexTools(chroot) }) { Text("Re-index tools after installing") }
+            TextButton(onClick = { model.indexTools(chroot) }) { Text(stringResource(R.string.re_index_tools_after_installing)) }
         }
     }
 
@@ -711,12 +709,12 @@ fun PackagesScreen(model: AppModel) {
         val cats = model.categories[chroot]
         AlertDialog(
             onDismissRequest = { pickCategory = false },
-            title = { Text("${chroot.label} categories") },
+            title = { Text(stringResource(R.string.s_1_s_categories, chroot.label)) },
             text = {
                 if (cats == null || model.busy[chroot] != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (cats.isEmpty()) {
-                    Text("None found. Run an update first.")
+                    Text(stringResource(R.string.none_found_run_an_update_first))
                 } else {
                     LazyColumn(Modifier.heightIn(max = 420.dp)) {
                         items(cats) { cat ->
@@ -728,7 +726,7 @@ fun PackagesScreen(model: AppModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickCategory = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { pickCategory = false }) { Text(stringResource(R.string.close)) } },
         )
     }
 }

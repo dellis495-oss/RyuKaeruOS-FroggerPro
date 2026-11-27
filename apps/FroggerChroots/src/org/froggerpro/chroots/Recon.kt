@@ -4,6 +4,7 @@
 // Ported from the RyuKaeruOS app (com.OSINT.ryukaeruos) into Chroots.
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
 import android.media.ExifInterface
@@ -332,23 +333,23 @@ private fun DomainTab(model: AppModel) {
                 val d = async { Recon.dns(target) }; val h = async { Recon.http(target) }
                 dns = d.await(); http = h.await(); busy = false
             }
-        }) { Text("DNS + HTTP/TLS") }
+        }) { Text(stringResource(R.string.dns_http_tls)) }
         OutlinedButton(enabled = target.isNotEmpty(), onClick = {
             model.run(Chroot.KALI, "whois ${Recon.host(target)}", "whois " + q(Recon.host(target)))
-        }) { Text("whois") }
+        }) { Text(stringResource(R.string.whois)) }
         OutlinedButton(enabled = target.isNotEmpty(), onClick = {
             model.run(Chroot.KALI, "nmap ${Recon.host(target)}", "nmap -sV -T4 " + q(Recon.host(target)))
-        }) { Text("nmap") }
+        }) { Text(stringResource(R.string.nmap)) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             dns?.let { d -> item { InfoCard("DNS") {
-                Text("Host: ${d.host}")
+                Text(stringResource(R.string.host_1_s, d.host))
                 d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: run {
                     if (d.canonical.isNotEmpty() && d.canonical != d.host && d.canonical !in d.addresses)
-                        Text("Canonical: ${d.canonical}")
+                        Text(stringResource(R.string.canonical_1_s, d.canonical))
                     d.addresses.forEach { ip -> Mono("• $ip" + (d.reverse[ip]?.let { "  ($it)" } ?: "")) }
                 }
             } } }
@@ -374,8 +375,8 @@ private fun ExifTab(model: AppModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) model.reconImage.value = uri
     }
-    Button({ pick.launch("image/*") }, Modifier.fillMaxWidth()) { Text("Pick an image") }
-    Text("Or share an image to RyuHeart from any app.", style = MaterialTheme.typography.bodySmall,
+    Button({ pick.launch("image/*") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.pick_an_image)) }
+    Text(stringResource(R.string.or_share_an_image_to_ryuheart_from_any_a), style = MaterialTheme.typography.bodySmall,
          modifier = Modifier.padding(top = 4.dp))
     Spacer(Modifier.height(8.dp))
     val r = result ?: return
@@ -387,13 +388,13 @@ private fun ExifTab(model: AppModel) {
                     OutlinedButton({
                         ctx.startActivity(Intent(Intent.ACTION_VIEW,
                             Uri.parse("geo:${r.lat},${r.lon}?q=${r.lat},${r.lon}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }) { Text("Open in maps") }
+                    }) { Text(stringResource(R.string.open_in_maps)) }
                 }
             }
             item {
                 InfoCard(r.name) {
                     r.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (r.tags.isEmpty() && r.error == null) Text("No EXIF metadata (stripped or not a camera image).")
+                    if (r.tags.isEmpty() && r.error == null) Text(stringResource(R.string.no_exif_metadata_stripped_or_not_a_camer))
                     r.tags.forEach { (k, v) -> Mono("$k = $v") }
                 }
             }
@@ -404,14 +405,14 @@ private fun ExifTab(model: AppModel) {
 @Composable
 private fun PhoneTab(model: AppModel) {
     var number by remember { mutableStateOf("") }
-    OutlinedTextField(number, { number = it }, label = { Text("Phone number (international, e.g. +15551234567)") },
+    OutlinedTextField(number, { number = it }, label = { Text(stringResource(R.string.phone_number_international_e_g_155512345)) },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     Button(enabled = number.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
         val n = q(number.trim())
         model.run(Chroot.KALI, "PhoneInfoga", "command -v phoneinfoga >/dev/null || " +
             "{ echo 'phoneinfoga is not installed in Kali: apt install phoneinfoga'; exit 127; }; " +
             "phoneinfoga scan -n $n")
-    }) { Text("Scan with PhoneInfoga (Kali, opens Terminal)") }
+    }) { Text(stringResource(R.string.scan_with_phoneinfoga_kali_opens_termina)) }
 }
 
 @Composable
@@ -422,8 +423,8 @@ private fun SocketsTab() {
     fun refresh() { busy = true; scope.launch { list = Recon.sockets(); busy = false } }
     LaunchedEffect(Unit) { refresh() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Sockets on this phone", style = MaterialTheme.typography.titleMedium)
-        OutlinedButton({ refresh() }, enabled = !busy) { Text("Refresh") }
+        Text(stringResource(R.string.sockets_on_this_phone), style = MaterialTheme.typography.titleMedium)
+        OutlinedButton({ refresh() }, enabled = !busy) { Text(stringResource(R.string.refresh)) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     Spacer(Modifier.height(8.dp))
@@ -458,7 +459,7 @@ private fun PortsTab(model: AppModel) {
     val ports = Recon.parsePorts(spec)
     TargetField(model, "Target IP or host")
     OutlinedTextField(spec, { spec = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        label = { Text("Ports (empty = ${Recon.COMMON_PORTS.size} common, or 22,80,8000-8100)") },
+        label = { Text(stringResource(R.string.ports_empty_1_s_common_or_22_80_8000_810, Recon.COMMON_PORTS.size)) },
         isError = ports == null)
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(enabled = !busy && target.isNotEmpty() && ports != null, modifier = Modifier.weight(1f), onClick = {
@@ -489,8 +490,8 @@ private fun AuditTab(model: AppModel) {
     fun refresh() { scope.launch { items = null; items = Recon.audit(ctx, model) } }
     LaunchedEffect(Unit) { refresh() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Device audit", style = MaterialTheme.typography.titleMedium)
-        OutlinedButton({ model.refreshAll(); refresh() }) { Text("Refresh") }
+        Text(stringResource(R.string.device_audit), style = MaterialTheme.typography.titleMedium)
+        OutlinedButton({ model.refreshAll(); refresh() }) { Text(stringResource(R.string.refresh)) }
     }
     val list = items
     if (list == null) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)); return }

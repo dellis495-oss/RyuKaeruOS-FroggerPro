@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
@@ -170,11 +171,11 @@ fun TerminalScreen(model: AppModel) {
                     Icon(Icons.Default.Add, contentDescription = "New shell", tint = MaterialTheme.colorScheme.primary)
                 }
                 DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                    DropdownMenuItem(text = { Text("Kali shell") }, onClick = { newMenu = false; model.shell(Chroot.KALI) })
-                    DropdownMenuItem(text = { Text("BlackArch shell") }, onClick = { newMenu = false; model.shell(Chroot.BLACKARCH) })
-                    DropdownMenuItem(text = { Text("Alpine shell") }, onClick = { newMenu = false; model.shell(Chroot.ALPINE) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.sc_kali)) }, onClick = { newMenu = false; model.shell(Chroot.KALI) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.sc_blackarch)) }, onClick = { newMenu = false; model.shell(Chroot.BLACKARCH) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.alpine_shell)) }, onClick = { newMenu = false; model.shell(Chroot.ALPINE) })
                     DropdownMenuItem(
-                        text = { Text("Android root shell") },
+                        text = { Text(stringResource(R.string.android_root_shell)) },
                         onClick = { newMenu = false; Sessions.open("Android root", "exec /system/bin/sh") },
                     )
                 }
@@ -192,19 +193,18 @@ fun TerminalScreen(model: AppModel) {
                     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.Terminal, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(10.dp))
-                        Text("No terminal session open", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.no_terminal_session_open), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Launch a root shell directly or run any tool from Quick, Tools, or Recon.",
+                        Text(stringResource(R.string.launch_a_root_shell_directly_or_run_any),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { model.shell(Chroot.KALI) }) { Text("Kali") }
-                            Button(onClick = { model.shell(Chroot.BLACKARCH) }) { Text("Arch") }
-                            Button(onClick = { model.shell(Chroot.ALPINE) }) { Text("Alpine") }
-                            OutlinedButton(onClick = { Sessions.open("Android root", "exec /system/bin/sh") }) { Text("Host") }
+                            Button(onClick = { model.shell(Chroot.KALI) }) { Text(stringResource(R.string.kali)) }
+                            Button(onClick = { model.shell(Chroot.BLACKARCH) }) { Text(stringResource(R.string.arch)) }
+                            Button(onClick = { model.shell(Chroot.ALPINE) }) { Text(stringResource(R.string.alpine)) }
+                            OutlinedButton(onClick = { Sessions.open("Android root", "exec /system/bin/sh") }) { Text(stringResource(R.string.host)) }
                         }
                     }
                 }
@@ -278,7 +278,7 @@ private fun ExtraKeys(
                 onClick = { mods.ctrl = false; mods.alt = false; send("\u0003") },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
             ) {
-                Text("^C", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                Text(stringResource(R.string.c), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
             }
             IconButton(onClick = onPaste, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.ContentPaste, "Paste", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -298,10 +298,10 @@ private fun ExtraKeys(
                 ) { Text(label, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             TextButton(onClick = { onFontDelta(-3) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                Text("A-", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.a), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { onFontDelta(3) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                Text("A+", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.a_2), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

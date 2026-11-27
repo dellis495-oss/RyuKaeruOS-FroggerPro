@@ -4,6 +4,7 @@
 // Android, inline variables, and defensive chroot tools that offer to install themselves.
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -299,8 +300,8 @@ fun BlueQuick(model: AppModel) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Quick settings", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text("Refresh") }
+                Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
             }
             if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             val st = state
@@ -308,7 +309,7 @@ fun BlueQuick(model: AppModel) {
                 // SELinux status + one-tap Enforce
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("SELinux", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.selinux), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
                             st.selinux + if (!st.selinuxEnforcing) " (weakened — tap Enforce)" else "",
                             style = MaterialTheme.typography.bodySmall,
@@ -317,7 +318,7 @@ fun BlueQuick(model: AppModel) {
                     }
                     if (!st.selinuxEnforcing) {
                         Button(enabled = !busySetting, onClick = { applySetting({ Blue.setSelinuxEnforcing() }) }) {
-                            Text("Enforce")
+                            Text(stringResource(R.string.enforce))
                         }
                     }
                 }
@@ -339,11 +340,11 @@ fun BlueQuick(model: AppModel) {
                 if (st.adbTcpActive) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("ADB over TCP", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text("Listening on port ${st.adbTcpPort}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.adb_over_tcp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.listening_on_port_1_s, st.adbTcpPort), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                         OutlinedButton(enabled = !busySetting, onClick = { applySetting({ Blue.setAdbTcp(-1) }) }) {
-                            Text("Close port")
+                            Text(stringResource(R.string.close_port))
                         }
                     }
                 }
@@ -354,27 +355,27 @@ fun BlueQuick(model: AppModel) {
                     "opportunistic", "" -> "Auto (opportunistic)"
                     else -> st.privateDnsMode
                 }
-                Text("Private DNS: $dnsSummary", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.private_dns_1_s, dnsSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = st.privateDnsMode == "off",
                         onClick = { applySetting({ Blue.setPrivateDns("off") }) },
-                        label = { Text("Off") },
+                        label = { Text(stringResource(R.string.off)) },
                     )
                     FilterChip(
                         selected = st.privateDnsMode == "opportunistic" || st.privateDnsMode.isBlank(),
                         onClick = { applySetting({ Blue.setPrivateDns("opportunistic") }) },
-                        label = { Text("Auto") },
+                        label = { Text(stringResource(R.string.auto)) },
                     )
                     FilterChip(
                         selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "dns.quad9.net",
                         onClick = { applySetting({ Blue.setPrivateDns("hostname", "dns.quad9.net") }) },
-                        label = { Text("Quad9") },
+                        label = { Text(stringResource(R.string.quad9)) },
                     )
                     FilterChip(
                         selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "1dot1dot1dot1.cloudflare-dns.com",
                         onClick = { applySetting({ Blue.setPrivateDns("hostname", "1dot1dot1dot1.cloudflare-dns.com") }) },
-                        label = { Text("Cloudflare") },
+                        label = { Text(stringResource(R.string.cloudflare)) },
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -384,15 +385,15 @@ fun BlueQuick(model: AppModel) {
                     )
                     AssistChip(
                         onClick = { applySetting({ Blue.flushArp() }, "ARP / neighbor cache flushed.") },
-                        label = { Text("Flush ARP") },
+                        label = { Text(stringResource(R.string.flush_arp)) },
                     )
                     AssistChip(
                         onClick = { model.reconTab.value = 5; model.tab.value = Tab.RECON },
-                        label = { Text("Device audit") },
+                        label = { Text(stringResource(R.string.device_audit)) },
                     )
                     AssistChip(
                         onClick = { model.reconTab.value = 3; model.tab.value = Tab.RECON },
-                        label = { Text("Sockets") },
+                        label = { Text(stringResource(R.string.sockets)) },
                     )
                 }
             }
@@ -400,8 +401,8 @@ fun BlueQuick(model: AppModel) {
     }
 
     // ---------------------------------------------------------------- phone check
-    Text("Phone check", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-    Text("Who has root, accessibility or admin access, sideloaded apps, SELinux, open ports, ADB, VPN/DNS/proxy.",
+    Text(stringResource(R.string.phone_check), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(stringResource(R.string.who_has_root_accessibility_or_admin_acce),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(enabled = !checking, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = {
         checking = true
@@ -421,7 +422,7 @@ fun BlueQuick(model: AppModel) {
                         Column(Modifier.padding(12.dp)) {
                             Text(f.title + if (f.lines.isEmpty()) ": none" else " (${f.lines.size})", fontWeight = FontWeight.SemiBold)
                             for (l in f.lines.take(40)) Text(l, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                            if (f.lines.size > 40) Text("… ${f.lines.size - 40} more", fontSize = 12.sp)
+                            if (f.lines.size > 40) Text(stringResource(R.string.s_1_s_more, f.lines.size - 40), fontSize = 12.sp)
                             if (f.note.isNotEmpty()) Text(f.note, style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -432,7 +433,7 @@ fun BlueQuick(model: AppModel) {
     }
 
     // ---------------------------------------------------------------- live monitors
-    Text("Live monitors", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(stringResource(R.string.live_monitors), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((title, cmd) in Blue.MONITORS) OutlinedButton(onClick = {
             Sessions.open(title, cmd); model.tab.value = Tab.TERMINAL
@@ -443,7 +444,7 @@ fun BlueQuick(model: AppModel) {
     RoleVarsCard(model, Blue.ROLE_VARS)
 
     Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Defensive tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         for (c in Chroot.values()) FilterChip(selected = c == chroot, onClick = { chroot = c }, label = { Text(c.label) },
             modifier = Modifier.padding(start = 6.dp))
     }

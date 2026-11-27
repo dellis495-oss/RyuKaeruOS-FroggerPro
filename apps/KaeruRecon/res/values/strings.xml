@@ -1,4 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Recon</string>
+    <string name="kaeru_recon">Kaeru Recon</string>
+    <string name="wi_fi_ble_tracker_radar_cell_gnss_lan">Wi-Fi · BLE Tracker Radar · Cell/GNSS · LAN</string>
+    <string name="perms">Perms</string>
+    <string name="wi_fi">Wi-Fi</string>
+    <string name="ble_tags">BLE/Tags</string>
+    <string name="cell_gnss">Cell/GNSS</string>
+    <string name="lan">LAN</string>
+    <string name="scan_wi_fi">Scan Wi-Fi</string>
+    <string name="read_cache">Read Cache</string>
+    <string name="grant_location_permission_to_read_wi_fi">Grant Location permission to read Wi-Fi BSSID/SSID survey.</string>
+    <string name="clear">Clear</string>
+    <string name="refresh_cells">Refresh Cells</string>
+    <string name="gnss_constellations">GNSS Constellations</string>
+    <string name="target_ip_host_for_tcp_port_banner_grab">Target IP/host for TCP port + banner grab</string>
+    <string name="port_banner">Port + Banner</string>
+    <string name="refresh">Refresh</string>
+    <string name="alert_1_s">ALERT: %1$s</string>
+    <string name="s_1_s_ble_2_s_flags">%1$s BLE · %2$s flags</string>
+    <string name="tracker_rf_alert_1_s">TRACKER / RF ALERT: %1$s</string>
+    <string name="s_1_s_towers">%1$s towers</string>
+    <string name="plmn_1_s_cellid_2_s_tac_lac_3_s_pci_4_s">PLMN %1$s · CellID %2$s · TAC/LAC %3$s · PCI %4$s · %5$s</string>
 </resources>

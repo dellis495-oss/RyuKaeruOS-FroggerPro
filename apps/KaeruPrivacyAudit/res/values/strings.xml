@@ -1,4 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Privacy</string>
+    <string name="kaeru_privacy">Kaeru Privacy</string>
+    <string name="offline_auditor_zero_internet_permission">Offline Auditor · Zero INTERNET Permission</string>
+    <string name="app_audit">App Audit</string>
+    <string name="posture">Posture</string>
+    <string name="hygiene">Hygiene</string>
+    <string name="filter_apps_packages_or_trackers">Filter apps, packages, or trackers</string>
+    <string name="system_apps">System Apps</string>
+    <string name="deep_code">Deep (code)</string>
+    <string name="with_trackers">With Trackers</string>
+    <string name="rescan">Rescan</string>
+    <string name="refresh_posture">Refresh Posture</string>
+    <string name="wipe_clipboard">Wipe Clipboard</string>
+    <string name="privacy_settings">Privacy Settings</string>
+    <string name="vpn_settings">VPN Settings</string>
+    <string name="offline_csprng_password_passphrase">Offline CSPRNG Password / Passphrase</string>
+    <string name="s_24_char_strong">24-char Strong</string>
+    <string name="s_32_char_alnum">32-char Alnum</string>
+    <string name="passphrase_77_bits">Passphrase (77+ bits)</string>
+    <string name="copy">Copy</string>
+    <string name="clear_wipe_clipboard">Clear + Wipe Clipboard</string>
+    <string name="invisible_unicode_homoglyph_sanitizer">Invisible-Unicode &amp; Homoglyph Sanitizer</string>
+    <string name="paste_text_or_domain_to_inspect_sanitize">Paste text or domain to inspect/sanitize</string>
+    <string name="sanitize_inspect">Sanitize &amp; Inspect</string>
+    <string name="warning_mixed_latin_cyrillic_greek_chara">WARNING: Mixed Latin + Cyrillic/Greek characters detected (possible IDN/homoglyph spoof)!</string>
+    <string name="copy_clean">Copy Clean</string>
+    <string name="showing_1_s_2_s_apps_3_s_with_embedded_t">Showing %1$s / %2$s apps · %3$s with embedded tracker SDKs</string>
+    <string name="risk_1_s">Risk %1$s</string>
+    <string name="removed_1_s_invisible_zero_width_char_s">Removed %1$s invisible/zero-width char(s)</string>
 </resources>

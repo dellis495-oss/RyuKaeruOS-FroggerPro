@@ -6,6 +6,7 @@
 // compartments (kaeru-compartment), and kernel hardening audit.
 package org.froggerpro.chroots
 
+import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruWindow
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -214,13 +215,12 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
-                        Text(
-                            "Security Center",
+                        Text(stringResource(R.string.security_center),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    TextButton(enabled = !busy, onClick = { refresh() }) { Text("Refresh") }
+                    TextButton(enabled = !busy, onClick = { refresh() }) { Text(stringResource(R.string.refresh)) }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -238,7 +238,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
 
             val s = snap
             if (s == null) {
-                Text("Reading OS security state...", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.reading_os_security_state), style = MaterialTheme.typography.bodyMedium)
                 return@Column
             }
             if (!s.rootOk) {
@@ -266,7 +266,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(10.dp).clip(CircleShape).background(mode.accentColor))
                         Spacer(Modifier.width(8.dp))
-                        Text("OS Security Posture: ${mode.label}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.os_security_posture_1_s_2, mode.label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                     Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -282,14 +282,14 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!s.posture.selinuxEnforcing) {
                             Button(enabled = !busy, onClick = { runAction { Blue.setSelinuxEnforcing() } }) {
-                                Text("Enforce SELinux")
+                                Text(stringResource(R.string.enforce_selinux))
                             }
                         }
                         OutlinedButton(
                             enabled = !busy,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             onClick = { confirmBurn = true },
-                        ) { Text("Burn / Panic Lockdown") }
+                        ) { Text(stringResource(R.string.burn_panic_lockdown)) }
                     }
                 }
             }
@@ -301,7 +301,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Physical & Idle Defense (kaeru-bfu)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.physical_idle_defense_kaeru_bfu), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     SettingSwitchRow(
                         title = "Lock-screen USB data lockdown",
                         subtitle = if (s.usbLockdown) "Active — forces charging-only USB while locked" else "Off — USB data stays allowed while locked",
@@ -337,9 +337,8 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val myUserId = remember { android.os.Process.myUid() / 100000 }
-                    Text("Android Compartments (Qubes-style)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        "Minimal base-necessity secondary users with Kaeru Chroots root pre-granted: Dark ships Tor Browser + Orbot + Chroots; Lab ships PCAPdroid + App Manager + Cromite + Chroots.",
+                    Text(stringResource(R.string.android_compartments_qubes_style), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.minimal_base_necessity_secondary_users_w),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -349,7 +348,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                                 enabled = !busy,
                                 modifier = Modifier.weight(1f),
                                 onClick = { runAction { OsSecurityCtl.runTool("kaeru-compartment", "eject") } },
-                            ) { Text("Eject to User 0") }
+                            ) { Text(stringResource(R.string.eject_to_user_0)) }
                             Button(
                                 enabled = !busy,
                                 colors = ButtonDefaults.buttonColors(
@@ -362,36 +361,36 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                                         ?: CompartmentInfo(myUserId.toString(), "Container", "", "")
                                     confirmWipeUser = cur
                                 },
-                            ) { Text("Eject & Wipe") }
+                            ) { Text(stringResource(R.string.eject_wipe)) }
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(
                             enabled = !busy,
                             onClick = { runAction { OsSecurityCtl.runTool("kaeru-compartment", "create-dark") } },
-                            label = { Text("+ Dark (Ephemeral)") },
+                            label = { Text(stringResource(R.string.dark_ephemeral)) },
                         )
                         AssistChip(
                             enabled = !busy,
                             onClick = { runAction { OsSecurityCtl.runTool("kaeru-compartment", "create-lab 'Kaeru Lab' 127.0.0.1:8080") } },
-                            label = { Text("+ Lab (Proxy)") },
+                            label = { Text(stringResource(R.string.lab_proxy)) },
                         )
                     }
                     for (c in s.compartments) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("${c.name} (user ${c.id})", fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.s_1_s_user_2_s, c.name, c.id), fontWeight = FontWeight.Medium)
                                 Text(c.extra.ifBlank { "flags ${c.flags}" }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (c.id != "0") {
                                 if (c.id != myUserId.toString()) {
                                     TextButton(enabled = !busy, onClick = { runAction { OsSecurityCtl.runTool("kaeru-compartment", "switch ${c.id}") } }) {
-                                        Text("Switch")
+                                        Text(stringResource(R.string.switch_label))
                                     }
                                 }
                                 TextButton(enabled = !busy, onClick = { confirmWipeUser = c }) {
-                                    Text("Eject & Wipe", color = MaterialTheme.colorScheme.error)
+                                    Text(stringResource(R.string.eject_wipe), color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
@@ -406,7 +405,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Encrypted Vaults & Hardware Cues", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.encrypted_vaults_hardware_cues), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     SettingSwitchRow(
                         title = "Nothing Glyph hardware security cues",
                         subtitle = if (s.glyphHw) (if (s.glyphEnabled) "Matrix LEDs pulse on mode changes & burn" else "Disabled") else "Matrix LED sysfs not present",
@@ -418,21 +417,20 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         AssistChip(
                             enabled = !busy,
                             onClick = { runAction { OsSecurityCtl.runTool("kaeru-glyph", "cue hardened") } },
-                            label = { Text("Test Glyph Cue") },
+                            label = { Text(stringResource(R.string.test_glyph_cue)) },
                         )
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text("LUKS2 Vaults (/data/local/kaeru/vaults/)", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.luks2_vaults_data_local_kaeru_vaults), style = MaterialTheme.typography.labelMedium)
                     if (s.vaults.isEmpty()) {
-                        Text(
-                            "No vaults yet. Create interactively in a root shell: kaeru-vault create <name> <mb>",
+                        Text(stringResource(R.string.no_vaults_yet_create_interactively_in_a),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         for (v in s.vaults) Text(v, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                         OutlinedButton(enabled = !busy, onClick = { runAction { OsSecurityCtl.runTool("kaeru-vault", "close-all") } }) {
-                            Text("Lock All Open Vaults")
+                            Text(stringResource(R.string.lock_all_open_vaults))
                         }
                     }
                 }
@@ -445,7 +443,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Kernel & Runtime Hardening", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.kernel_runtime_hardening), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     for ((k, v) in s.kernelFlags) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(k, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -461,7 +459,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     note?.let { msg ->
         AlertDialog(
             onDismissRequest = { note = null },
-            confirmButton = { TextButton(onClick = { note = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { note = null }) { Text(stringResource(R.string.ok)) } },
             text = { Text(msg) },
         )
     }
@@ -469,23 +467,23 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     if (confirmBurn) {
         AlertDialog(
             onDismissRequest = { confirmBurn = false },
-            title = { Text("Trigger Burn / Panic Lockdown?") },
-            text = { Text("Stops Tor & X11, wipes RAM overlays & Dark compartments, closes all LUKS2 vaults, clears clipboard, switches to Hardened mode and locks the device.") },
+            title = { Text(stringResource(R.string.trigger_burn_panic_lockdown)) },
+            text = { Text(stringResource(R.string.stops_tor_x11_wipes_ram_overlays_dark_co)) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = { confirmBurn = false; runAction { KaeruMode.burn() } },
-                ) { Text("Burn Now") }
+                ) { Text(stringResource(R.string.burn_now)) }
             },
-            dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     confirmWipeUser?.let { u ->
         AlertDialog(
             onDismissRequest = { confirmWipeUser = null },
-            title = { Text("Eject & Wipe ${u.name} (user ${u.id})?") },
-            text = { Text("Switches back to User 0, clears clipboard & Dark overlays, and permanently deletes this compartment and all apps/data inside it. User 0 (Personal) is untouched.") },
+            title = { Text(stringResource(R.string.eject_wipe_1_s_user_2_s, u.name, u.id)) },
+            text = { Text(stringResource(R.string.switches_back_to_user_0_clears_clipboard)) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -495,9 +493,9 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         val flag = if (u.id == selfUid.toString()) "--detach " else ""
                         runAction { OsSecurityCtl.runTool("kaeru-compartment", "eject-wipe $flag${u.id}") }
                     },
-                ) { Text("Eject & Wipe") }
+                ) { Text(stringResource(R.string.eject_wipe)) }
             },
-            dismissButton = { TextButton(onClick = { confirmWipeUser = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmWipeUser = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

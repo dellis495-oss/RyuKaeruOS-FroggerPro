@@ -2,6 +2,7 @@
 // Ryū KaeruOS Wireless, RF, BLE Tracker Radar, Cellular/GNSS & LAN Recon UI.
 package org.froggerpro.recon
 
+import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 import android.Manifest
@@ -154,15 +155,14 @@ private fun ReconApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit)
                     Icon(Icons.Filled.Radar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Kaeru Recon", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(
-                            "Wi-Fi · BLE Tracker Radar · Cell/GNSS · LAN",
+                        Text(stringResource(R.string.kaeru_recon), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(stringResource(R.string.wi_fi_ble_tracker_radar_cell_gnss_lan),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     OutlinedButton(onClick = { permLauncher.launch(neededPerms) }) {
-                        Text("Perms", fontSize = 11.sp)
+                        Text(stringResource(R.string.perms), fontSize = 11.sp)
                     }
                     IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
                         Icon(
@@ -180,25 +180,25 @@ private fun ReconApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit)
                     selected = tab == ReconTab.WIFI,
                     onClick = { tab = ReconTab.WIFI },
                     icon = { Icon(Icons.Filled.Wifi, null) },
-                    label = { Text("Wi-Fi") },
+                    label = { Text(stringResource(R.string.wi_fi)) },
                 )
                 NavigationBarItem(
                     selected = tab == ReconTab.BLE,
                     onClick = { tab = ReconTab.BLE },
                     icon = { Icon(Icons.Filled.BluetoothSearching, null) },
-                    label = { Text("BLE/Tags") },
+                    label = { Text(stringResource(R.string.ble_tags)) },
                 )
                 NavigationBarItem(
                     selected = tab == ReconTab.CELL_GNSS,
                     onClick = { tab = ReconTab.CELL_GNSS },
                     icon = { Icon(Icons.Filled.CellTower, null) },
-                    label = { Text("Cell/GNSS") },
+                    label = { Text(stringResource(R.string.cell_gnss)) },
                 )
                 NavigationBarItem(
                     selected = tab == ReconTab.LAN,
                     onClick = { tab = ReconTab.LAN },
                     icon = { Icon(Icons.Filled.Lan, null) },
-                    label = { Text("LAN") },
+                    label = { Text(stringResource(R.string.lan)) },
                 )
             }
         },
@@ -237,13 +237,13 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = {
             if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(true)
-        }) { Text("Scan Wi-Fi") }
-        OutlinedButton(onClick = { refresh(false) }) { Text("Read Cache") }
+        }) { Text(stringResource(R.string.scan_wi_fi)) }
+        OutlinedButton(onClick = { refresh(false) }) { Text(stringResource(R.string.read_cache)) }
         Spacer(Modifier.weight(1f))
         Text("${aps.size} APs", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
     }
     if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) {
-        Text("Grant Location permission to read Wi-Fi BSSID/SSID survey.", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
+        Text(stringResource(R.string.grant_location_permission_to_read_wi_fi), fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
     }
     err?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
     Spacer(Modifier.height(8.dp))
@@ -296,7 +296,7 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
                             color = MaterialTheme.colorScheme.secondary,
                         )
                         ap.riskFlag?.let {
-                            Text("ALERT: $it", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
+                            Text(stringResource(R.string.alert_1_s, it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                 }
@@ -370,11 +370,10 @@ private fun BleRadarTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
                 }
             }
         }) { Text(if (scanning) "Stop Radar" else "Start Radar") }
-        OutlinedButton(onClick = { devices.clear() }) { Text("Clear") }
+        OutlinedButton(onClick = { devices.clear() }) { Text(stringResource(R.string.clear)) }
         Spacer(Modifier.weight(1f))
         val alerts = devices.values.count { it.trackerAlert != null }
-        Text(
-            "${devices.size} BLE · $alerts flags",
+        Text(stringResource(R.string.s_1_s_ble_2_s_flags, devices.size, alerts),
             fontSize = 12.sp,
             color = if (alerts > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
         )
@@ -406,7 +405,7 @@ private fun BleRadarTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
                             Text("Services: ${d.services.joinToString(", ")}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.secondary)
                         }
                         d.trackerAlert?.let {
-                            Text("TRACKER / RF ALERT: $it", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                            Text(stringResource(R.string.tracker_rf_alert_1_s, it), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                 }
@@ -472,9 +471,9 @@ private fun CellGnssTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = { if (!canRead) onRequestPerms() else refreshCells() }) { Text("Refresh Cells") }
+        Button(onClick = { if (!canRead) onRequestPerms() else refreshCells() }) { Text(stringResource(R.string.refresh_cells)) }
         Spacer(Modifier.weight(1f))
-        Text("${cells.size} towers", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.s_1_s_towers, cells.size), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
     }
     cellErr?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
     Spacer(Modifier.height(8.dp))
@@ -487,7 +486,7 @@ private fun CellGnssTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("GNSS Constellations", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.gnss_constellations), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(4.dp))
                         Text(gnssSummary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
@@ -513,8 +512,7 @@ private fun CellGnssTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
                             )
                             Text("${c.dbm} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                         }
-                        Text(
-                            "PLMN ${c.plmn} · CellID ${c.cellId} · TAC/LAC ${c.tacLac} · PCI ${c.pciPsc} · ${c.arfcn}",
+                        Text(stringResource(R.string.plmn_1_s_cellid_2_s_tac_lac_3_s_pci_4_s, c.plmn, c.cellId, c.tacLac, c.pciPsc, c.arfcn),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -552,7 +550,7 @@ private fun LanTab() {
     OutlinedTextField(
         value = targetIp,
         onValueChange = { targetIp = it },
-        label = { Text("Target IP/host for TCP port + banner grab") },
+        label = { Text(stringResource(R.string.target_ip_host_for_tcp_port_banner_grab)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -567,7 +565,7 @@ private fun LanTab() {
                     busy = false
                 }
             },
-        ) { Text("Port + Banner") }
+        ) { Text(stringResource(R.string.port_banner)) }
         OutlinedButton(
             enabled = !busy && prefix != null,
             onClick = {
@@ -583,7 +581,7 @@ private fun LanTab() {
             val (ifs, pfx) = ReconEngine.listInterfaces()
             ifaces = ifs; prefix = pfx
             scope.launch { arp = ReconEngine.readArpTable() }
-        }) { Text("Refresh") }
+        }) { Text(stringResource(R.string.refresh)) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Spacer(Modifier.height(8.dp))

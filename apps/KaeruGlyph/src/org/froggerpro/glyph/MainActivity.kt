@@ -4,6 +4,7 @@
  */
 package org.froggerpro.glyph
 
+import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruWindow
 import android.content.Intent
 import android.os.Bundle
@@ -125,15 +126,13 @@ private fun KaeruGlyphApp() {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column {
-                Text(
-                    "RYŪ KAERU GLYPH",
+                Text(stringResource(R.string.ry_kaeru_glyph),
                     color = Emerald,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.6.sp,
                 )
-                Text(
-                    "13×13 Matrix (${uiState.pixelCount} LEDs) · ${uiState.statusText}",
+                Text(stringResource(R.string.s_13_13_matrix_1_s_leds_2_s, uiState.pixelCount, uiState.statusText),
                     color = TextMuted,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
@@ -261,7 +260,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                         onClick = { GlyphEngine.startPresetLoop(ctx, GlyphPreset.FROG, 0L) },
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = ObsidianBg),
                     ) {
-                        Text("FROG LIVE", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(stringResource(R.string.frog_live), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     OutlinedButton(
                         onClick = { GlyphEngine.setTorch(ctx, !uiState.torchOn) },
@@ -278,7 +277,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                             GlyphEngine.clearAll(ctx)
                         },
                     ) {
-                        Text("OFF", color = Crimson, fontSize = 12.sp)
+                        Text(stringResource(R.string.off), color = Crimson, fontSize = 12.sp)
                     }
                 }
             }
@@ -299,8 +298,8 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column {
-                        Text("Master Glyph Power", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text("Enable matrix animations & hardware cues", color = TextMuted, fontSize = 11.5.sp)
+                        Text(stringResource(R.string.master_glyph_power), color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(stringResource(R.string.enable_matrix_animations_hardware_cues), color = TextMuted, fontSize = 11.5.sp)
                     }
                     Switch(
                         checked = masterEnabled,
@@ -314,8 +313,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                 }
 
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Matrix Brightness: ${(brightness * 100).toInt()}%",
+                Text(stringResource(R.string.matrix_brightness_1_s, (brightness * 100).toInt()),
                     color = TextPrimary,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
@@ -331,8 +329,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                     colors = SliderDefaults.colors(thumbColor = Emerald, activeTrackColor = Emerald),
                 )
 
-                Text(
-                    "Red Alert LED: ${(redLed * 100).toInt()}%",
+                Text(stringResource(R.string.red_alert_led_1_s, (redLed * 100).toInt()),
                     color = TextPrimary,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
@@ -350,8 +347,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
         }
 
         // Preset Gallery
-        Text(
-            "GLYPH PRESETS (TAP TO PLAY · LONG-PRESS OR PIN FOR ALWAYS-ON)",
+        Text(stringResource(R.string.glyph_presets_tap_to_play_long_press_or),
             color = Emerald,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -478,8 +474,7 @@ private fun PixelStudioTab() {
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "SLOT ${s + 1}",
+                    Text(stringResource(R.string.slot_1_s, s + 1),
                         color = if (sel) Emerald else TextMuted,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
@@ -546,12 +541,12 @@ private fun PixelStudioTab() {
             OutlinedButton(onClick = {
                 grid = GlyphArtLibrary.FROG_OPEN.copyOf()
                 if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }) { Text("Load Frog", fontSize = 11.5.sp) }
+            }) { Text(stringResource(R.string.load_frog), fontSize = 11.5.sp) }
 
             OutlinedButton(onClick = {
                 grid = GlyphArtLibrary.SHIELD_ART.copyOf()
                 if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }) { Text("Load Shield", fontSize = 11.5.sp) }
+            }) { Text(stringResource(R.string.load_shield), fontSize = 11.5.sp) }
 
             OutlinedButton(onClick = {
                 val inv = IntArray(GlyphHalClient.GRID_CELLS) { idx ->
@@ -561,12 +556,12 @@ private fun PixelStudioTab() {
                 }
                 grid = inv
                 if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }) { Text("Invert", fontSize = 11.5.sp) }
+            }) { Text(stringResource(R.string.invert), fontSize = 11.5.sp) }
 
             OutlinedButton(onClick = {
                 grid = IntArray(GlyphHalClient.GRID_CELLS)
                 if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }) { Text("Clear", color = Crimson, fontSize = 11.5.sp) }
+            }) { Text(stringResource(R.string.clear), color = Crimson, fontSize = 11.5.sp) }
         }
 
         Button(
@@ -578,7 +573,7 @@ private fun PixelStudioTab() {
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = ObsidianBg),
         ) {
-            Text("SAVE TO CUSTOM SLOT ${activeSlot + 1} & PUSH TO BACK", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.save_to_custom_slot_1_s_push_to_back, activeSlot + 1), fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -660,7 +655,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
                 .border(1.dp, CardBorder, RoundedCornerShape(16.dp)),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Incoming Call Animation", color = Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(stringResource(R.string.incoming_call_animation), color = Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -681,7 +676,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
                 }
 
                 Spacer(Modifier.height(4.dp))
-                Text("Notification Pulse", color = Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(stringResource(R.string.notification_pulse), color = Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -708,7 +703,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Grant Notification Listener Access", color = TextPrimary, fontSize = 12.sp)
+                    Text(stringResource(R.string.grant_notification_listener_access), color = TextPrimary, fontSize = 12.sp)
                 }
             }
         }
@@ -767,16 +762,16 @@ private fun HalDiagTab(uiState: GlyphUiState) {
                 .border(1.dp, CardBorder, RoundedCornerShape(16.dp)),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("HARDWARE HAL TELEMETRY", color = Emerald, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                Text("Service: vendor.nukisystems.nanoglyph.IMatrixLeds/default", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                Text("Matrix Available: ${uiState.halAvailable}", color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text("Physical LEDs: ${uiState.pixelCount} (13×13 circular)", color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text("Red Alert LED Supported: ${uiState.redLedSupported}", color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text("Network Permission: NONE (100% offline)", color = Emerald, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.hardware_hal_telemetry), color = Emerald, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.service_vendor_nukisystems_nanoglyph_ima), color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.matrix_available_1_s, uiState.halAvailable), color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.physical_leds_1_s_13_13_circular, uiState.pixelCount), color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.red_alert_led_supported_1_s, uiState.redLedSupported), color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(stringResource(R.string.network_permission_none_100_offline), color = Emerald, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
         }
 
-        Text("TEST SECURITY POSTURE CUES (kaeru-glyph)", color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.test_security_posture_cues_kaeru_glyph), color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -793,7 +788,7 @@ private fun HalDiagTab(uiState: GlyphUiState) {
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = ObsidianBg),
         ) {
-            Text("RE-PROBE GLYPH HAL", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.re_probe_glyph_hal), fontWeight = FontWeight.Bold)
         }
     }
 }

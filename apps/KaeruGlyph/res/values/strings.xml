@@ -4,4 +4,30 @@
     <string name="notif_listener_label">Kaeru Glyph Notifications</string>
     <string name="qs_glyph_label">Kaeru Glyph</string>
     <string name="qs_torch_label">Glyph Torch</string>
+    <string name="ry_kaeru_glyph">RYŪ KAERU GLYPH</string>
+    <string name="frog_live">FROG LIVE</string>
+    <string name="off">OFF</string>
+    <string name="master_glyph_power">Master Glyph Power</string>
+    <string name="enable_matrix_animations_hardware_cues">Enable matrix animations &amp; hardware cues</string>
+    <string name="glyph_presets_tap_to_play_long_press_or">GLYPH PRESETS (TAP TO PLAY · LONG-PRESS OR PIN FOR ALWAYS-ON)</string>
+    <string name="load_frog">Load Frog</string>
+    <string name="load_shield">Load Shield</string>
+    <string name="invert">Invert</string>
+    <string name="clear">Clear</string>
+    <string name="incoming_call_animation">Incoming Call Animation</string>
+    <string name="notification_pulse">Notification Pulse</string>
+    <string name="grant_notification_listener_access">Grant Notification Listener Access</string>
+    <string name="hardware_hal_telemetry">HARDWARE HAL TELEMETRY</string>
+    <string name="service_vendor_nukisystems_nanoglyph_ima">Service: vendor.nukisystems.nanoglyph.IMatrixLeds/default</string>
+    <string name="network_permission_none_100_offline" formatted="false">Network Permission: NONE (100% offline)</string>
+    <string name="test_security_posture_cues_kaeru_glyph">TEST SECURITY POSTURE CUES (kaeru-glyph)</string>
+    <string name="re_probe_glyph_hal">RE-PROBE GLYPH HAL</string>
+    <string name="s_13_13_matrix_1_s_leds_2_s">13×13 Matrix (%1$s LEDs) · %2$s</string>
+    <string name="matrix_brightness_1_s">Matrix Brightness: %1$s%%</string>
+    <string name="red_alert_led_1_s">Red Alert LED: %1$s%%</string>
+    <string name="slot_1_s">SLOT %1$s</string>
+    <string name="save_to_custom_slot_1_s_push_to_back">SAVE TO CUSTOM SLOT %1$s &amp; PUSH TO BACK</string>
+    <string name="matrix_available_1_s">Matrix Available: %1$s</string>
+    <string name="physical_leds_1_s_13_13_circular">Physical LEDs: %1$s (13×13 circular)</string>
+    <string name="red_alert_led_supported_1_s">Red Alert LED Supported: %1$s</string>
 </resources>
