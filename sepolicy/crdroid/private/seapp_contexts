@@ -1,1 +1,4 @@
-user=system seinfo=platform isPrivApp=true name=org.froggerpro.glyph domain=hieroglyph_app type=system_app_data_file levelFrom=all
+# KaeruGlyph runs under its own app UID (no sharedUserId since f1dbc68), platform-signed and
+# privileged, like AOSP's PermissionController. The earlier user=system entry no longer matched,
+# so the app fell into platform_app and was denied hal_matrix_leds_service (2026-11-26).
+user=_app seinfo=platform isPrivApp=true name=org.froggerpro.glyph domain=hieroglyph_app type=privapp_data_file levelFrom=all
