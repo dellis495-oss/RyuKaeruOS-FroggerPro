@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.froggerpro.esimmode">
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- signature|privileged, declared by com.qti.phone (QtiTelephony). -->
+    <uses-permission android:name="com.qualcomm.qti.permission.USE_EXT_TELEPHONY_SERVICE" />
+
+    <application
+        android:label="eSIM slot mode"
+        android:allowBackup="false"
+        android:directBootAware="true"
+        android:defaultToDeviceProtectedStorage="true">
+
+        <uses-library android:name="com.qti.extphone.extphonelib" android:required="true" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".EsimModeService"
+            android:exported="false"
+            android:directBootAware="true" />
+    </application>
+</manifest>

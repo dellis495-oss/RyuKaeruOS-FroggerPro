@@ -375,8 +375,29 @@ PRODUCT_SYSTEM_PROPERTIES += ro.telephony.default_network=26,26
 # Stock declares two modem slots (system_ext/etc/build.prop). Without this telephony
 # assumes one slot, ignores the second modem slot, and never enumerates the eUICC.
 PRODUCT_SYSTEM_EXT_PROPERTIES += ro.telephony.sim_slots.count=2
-PRODUCT_VENDOR_PROPERTIES += ril.multisim.dsds_transition_supported=true
-PRODUCT_VENDOR_PROPERTIES += ril.multisim.voice_capability=2
+
+# eSIM. Slot 2 is dual-mode (physical SIM2 or the eSIM in the ST54L) and the modem keeps the
+# mode. Stock's nt-telephony-common forces it to eSIM at boot through Qualcomm's ExtTelephony
+# (QtiTelephony); Lineage has neither, so the mode drifts to physical and the eUICC vanishes.
+# FroggerEsimMode does the same check through extphonelib. persist.radio.nt.esim_switch uses
+# stock's name and values: 1 = eSIM (default), 0 = physical SIM2, -1 = leave the modem alone.
+PRODUCT_PACKAGES += \
+    extphonelib \
+    extphonelib.xml \
+    FroggerEsimMode
+PRODUCT_SYSTEM_EXT_PROPERTIES += persist.radio.nt.esim_switch=1
+
+# IPA connection manager (tethering/data offload). Stock runs vendor.ipacm; ours had its rc
+# but no binary. Built from CAF source like libipanat, which was already set up that way.
+PRODUCT_SOONG_NAMESPACES += hardware/qcom-caf/sm8750/data-ipa-cfg-mgr
+PRODUCT_PACKAGES += \
+    ipacm \
+    IPACM_cfg.xml \
+    IPACM_Filter_cfg.xml
+
+# Stock props our vendor blobs expect (data stack, radio, NFC, audio, Bluetooth, GLES, HWUI).
+# Generated from the stock C5.0-261021-1625 diff by frogger-build/gen-stock-props.sh.
+$(call inherit-product, device/nothing/FroggerPro/stock-props.mk)
 
 # IMS / VoLTE. Telephony binds Qualcomm's ImsService (FroggerTelephonyOverlay). AOSP's carrier
 # config for Spectrum Mobile (carrierid 2126, a Verizon MVNO with no CS voice) does not enable

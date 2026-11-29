@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+// FroggerEsimMode: keeps the modem's slot-2 SIM type in eSIM mode, replacing what stock
+// Nothing OS does in nt-telephony-common (NtESimConfigUtilQc). Slot 2 is dual-mode
+// (physical SIM2 or the ST54L eSIM); if the modem is left in physical mode with no card,
+// telephony reports CARDSTATE_ABSENT and EuiccManager stays disabled.
+//
+// Talks to QtiTelephony's ExtTelephonyService (com.qti.phone, qti.radio.extphone) through
+// extphonelib, which forwards to the vendor IQtiRadioConfig HAL.
+
+android_app {
+    name: "FroggerEsimMode",
+    srcs: ["src/**/*.java"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    libs: ["extphonelib"],
+    // Module name; extphonelib declares provides_uses_lib "com.qti.extphone.extphonelib".
+    uses_libs: ["extphonelib"],
+    required: [
+        "extphonelib",
+        "QtiTelephony",
+    ],
+    optimize: {
+        enabled: false,
+    },
+}
