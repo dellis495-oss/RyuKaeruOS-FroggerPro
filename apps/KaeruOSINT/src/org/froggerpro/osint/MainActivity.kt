@@ -7,12 +7,16 @@ import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.SectionCard
+import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -137,10 +141,30 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun copyText(ctx: Context, label: String, text: String) {
+private fun copyText(ctx: Context, label: String, text: String, sensitive: Boolean = false) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text)
+    if (sensitive && Build.VERSION.SDK_INT >= 33) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    cm.setPrimaryClip(clip)
     Toast.makeText(ctx, "Copied $label", Toast.LENGTH_SHORT).show()
+}
+
+private fun openHttpUrl(ctx: Context, rawUrl: String) {
+    val uri = Uri.parse(rawUrl)
+    val scheme = uri.scheme?.lowercase(java.util.Locale.US)
+    if (scheme != "http" && scheme != "https") {
+        Toast.makeText(ctx, "Blocked non-HTTP(S) URL", Toast.LENGTH_SHORT).show()
+        return
+    }
+    try {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(ctx, "No browser installed", Toast.LENGTH_SHORT).show()
+    }
 }
 
 private fun shareTarget(ctx: Context, text: String) {
@@ -550,9 +574,7 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                             )
                             AssistChip(
-                                onClick = {
-                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.cleanedUrl))) }
-                                },
+                                onClick = { openHttpUrl(ctx, t.cleanedUrl) },
                                 label = { Text(stringResource(R.string.open)) },
                                 leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) },
                             )
@@ -618,7 +640,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(
-                        onClick = { copyText(ctx, "casebook notes", notes) },
+                        onClick = { copyText(ctx, "casebook notes", notes, sensitive = true) },
                         label = { Text(stringResource(R.string.copy_notes)) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                     )
@@ -651,9 +673,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                     IconButton(onClick = { copyText(ctx, d.label, d.url) }) {
                         Icon(Icons.Filled.ContentCopy, "Copy URL")
                     }
-                    IconButton(onClick = {
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(d.url))) }
-                    }) {
+                    IconButton(onClick = { openHttpUrl(ctx, d.url) }) {
                         Icon(Icons.Filled.OpenInBrowser, "Open in browser", tint = MaterialTheme.colorScheme.primary)
                     }
                 }

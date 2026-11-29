@@ -67,7 +67,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,10 +80,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 
 private enum class ReconTab { WIFI, BLE, CELL_GNSS, LAN }
+private const val MAX_BLE_DEVICES = 256
+private const val BLE_UI_THROTTLE_MS = 500L
 
 class MainActivity : ComponentActivity() {
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
@@ -101,6 +105,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     ReconApp(
+                        lifecycle = this@MainActivity.lifecycle,
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -122,7 +127,7 @@ private fun hasPerm(ctx: Context, perm: String): Boolean =
     ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
 
 @Composable
-private fun ReconApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit) {
+private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(ReconTab.WIFI) }
     var permVersion by remember { mutableStateOf(0) }
@@ -211,8 +216,8 @@ private fun ReconApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit)
         ) {
             when (tab) {
                 ReconTab.WIFI -> WifiTab(ctx, permVersion) { permLauncher.launch(neededPerms) }
-                ReconTab.BLE -> BleRadarTab(ctx, permVersion) { permLauncher.launch(neededPerms) }
-                ReconTab.CELL_GNSS -> CellGnssTab(ctx, permVersion) { permLauncher.launch(neededPerms) }
+                ReconTab.BLE -> BleRadarTab(ctx, lifecycle, permVersion) { permLauncher.launch(neededPerms) }
+                ReconTab.CELL_GNSS -> CellGnssTab(ctx, lifecycle, permVersion) { permLauncher.launch(neededPerms) }
                 ReconTab.LAN -> LanTab()
             }
         }
@@ -307,73 +312,145 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
 
 @SuppressLint("MissingPermission")
 @Composable
-private fun BleRadarTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) {
+private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, onRequestPerms: () -> Unit) {
+    var userWantedScan by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf("Idle — tap Start Radar to scan BLE & AirTag/FindMy/Tile/Flipper beacons") }
-    val devices = remember { mutableStateMapOf<String, ReconEngine.BleDevice>() }
+    val rawDevices = remember { LinkedHashMap<String, ReconEngine.BleDevice>() }
+    val dirtyFlag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var sortedDevices by remember { mutableStateOf<List<ReconEngine.BleDevice>>(emptyList()) }
+
+    fun publishSnapshot() {
+        val snap = synchronized(rawDevices) {
+            dirtyFlag.set(false)
+            rawDevices.values.sortedWith(
+                compareByDescending<ReconEngine.BleDevice> { it.trackerAlert != null }.thenByDescending { it.rssi }
+            )
+        }
+        sortedDevices = snap
+    }
 
     val callback = remember {
         object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val d = ReconEngine.parseBleResult(result)
-                devices[d.address] = d
+                synchronized(rawDevices) {
+                    if (d.address !in rawDevices && rawDevices.size >= MAX_BLE_DEVICES) {
+                        val victim = rawDevices.values
+                            .filter { it.trackerAlert == null }
+                            .minWithOrNull(compareBy<ReconEngine.BleDevice> { it.lastSeenMs }.thenBy { it.rssi })
+                            ?: rawDevices.values.minByOrNull { it.lastSeenMs }
+                        if (victim != null) rawDevices.remove(victim.address)
+                    }
+                    rawDevices[d.address] = d
+                    dirtyFlag.set(true)
+                }
             }
 
             override fun onScanFailed(errorCode: Int) {
                 statusMsg = "BLE scan failed (code $errorCode)"
                 scanning = false
+                userWantedScan = false
             }
         }
     }
 
-    fun stopScan() {
-        runCatching {
-            val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-            bm?.adapter?.bluetoothLeScanner?.stopScan(callback)
-        }
-        scanning = false
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { stopScan() }
-    }
-
-    val canScan = if (Build.VERSION.SDK_INT >= 31) {
+    fun canScanNow(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
         hasPerm(ctx, Manifest.permission.BLUETOOTH_SCAN)
     } else {
         hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
     }
 
+    fun startHardwareScan() {
+        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val scanner = bm?.adapter?.bluetoothLeScanner
+        if (scanner == null) {
+            statusMsg = "Bluetooth is off or BLE scanner unavailable"
+            scanning = false
+            userWantedScan = false
+            return
+        }
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        runCatching {
+            scanner.startScan(null, settings, callback)
+            scanning = true
+            userWantedScan = true
+            statusMsg = "Scanning BLE spectrum..."
+        }.onFailure {
+            scanning = false
+            userWantedScan = false
+            statusMsg = "Start scan error: ${it.message}"
+        }
+    }
+
+    fun stopHardwareScan() {
+        runCatching {
+            val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            bm?.adapter?.bluetoothLeScanner?.stopScan(callback)
+        }
+        scanning = false
+        if (dirtyFlag.get()) publishSnapshot()
+    }
+
+    LaunchedEffect(scanning) {
+        while (scanning) {
+            if (dirtyFlag.get()) publishSnapshot()
+            delay(BLE_UI_THROTTLE_MS)
+        }
+        if (dirtyFlag.get()) publishSnapshot()
+    }
+
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (scanning) {
+                        stopHardwareScan()
+                        statusMsg = "Paused in background"
+                    }
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (userWantedScan && !scanning && canScanNow()) {
+                        startHardwareScan()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            stopHardwareScan()
+        }
+    }
+
+    val canScan = remember(permVersion) { canScanNow() }
+
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = {
             if (!canScan) {
                 onRequestPerms()
-            } else if (scanning) {
-                stopScan()
-                statusMsg = "Stopped (${devices.size} devices seen)"
+            } else if (scanning || userWantedScan) {
+                userWantedScan = false
+                stopHardwareScan()
+                statusMsg = "Stopped (${sortedDevices.size} devices seen)"
             } else {
-                val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-                val scanner = bm?.adapter?.bluetoothLeScanner
-                if (scanner == null) {
-                    statusMsg = "Bluetooth is off or BLE scanner unavailable"
-                } else {
-                    val settings = ScanSettings.Builder()
-                        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                        .build()
-                    runCatching {
-                        scanner.startScan(null, settings, callback)
-                        scanning = true
-                        statusMsg = "Scanning BLE spectrum..."
-                    }.onFailure {
-                        statusMsg = "Start scan error: ${it.message}"
-                    }
-                }
+                userWantedScan = true
+                startHardwareScan()
             }
         }) { Text(if (scanning) "Stop Radar" else "Start Radar") }
-        OutlinedButton(onClick = { devices.clear() }) { Text(stringResource(R.string.clear)) }
+        OutlinedButton(onClick = {
+            synchronized(rawDevices) {
+                rawDevices.clear()
+                dirtyFlag.set(false)
+            }
+            sortedDevices = emptyList()
+        }) { Text(stringResource(R.string.clear)) }
         Spacer(Modifier.weight(1f))
-        val alerts = devices.values.count { it.trackerAlert != null }
-        Text(stringResource(R.string.s_1_s_ble_2_s_flags, devices.size, alerts),
+        val alerts = remember(sortedDevices) { sortedDevices.count { it.trackerAlert != null } }
+        Text(stringResource(R.string.s_1_s_ble_2_s_flags, sortedDevices.size, alerts),
             fontSize = 12.sp,
             color = if (alerts > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
         )
@@ -381,12 +458,9 @@ private fun BleRadarTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
     Text(statusMsg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Spacer(Modifier.height(6.dp))
-    val sorted = devices.values.sortedWith(
-        compareByDescending<ReconEngine.BleDevice> { it.trackerAlert != null }.thenByDescending { it.rssi }
-    )
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-            items(sorted, key = { it.address }) { d ->
+            items(sortedDevices, key = { it.address }) { d ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     border = BorderStroke(
@@ -416,7 +490,7 @@ private fun BleRadarTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
 
 @SuppressLint("MissingPermission")
 @Composable
-private fun CellGnssTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) {
+private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, onRequestPerms: () -> Unit) {
     var cells by remember { mutableStateOf<List<ReconEngine.CellTower>>(emptyList()) }
     var cellErr by remember { mutableStateOf<String?>(null) }
     var gnssSummary by remember { mutableStateOf("Tap Refresh or enable Location for live GNSS satellite counts") }
@@ -434,8 +508,9 @@ private fun CellGnssTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
         if (canRead) refreshCells()
     }
 
-    DisposableEffect(permVersion) {
+    DisposableEffect(lifecycle, permVersion) {
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        var registered = false
         val cb = if (hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION) && lm != null) {
             object : GnssStatus.Callback() {
                 override fun onSatelliteStatusChanged(status: GnssStatus) {
@@ -461,12 +536,38 @@ private fun CellGnssTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Un
                     gnssSummary = "Visible: $total · Used in fix: $used · Avg C/N0: $avgCn0 dB-Hz\n" +
                         byConst.entries.joinToString("  ·  ") { "${it.key}: ${it.value}" }
                 }
-            }.also {
-                runCatching { lm.registerGnssStatusCallback(ctx.mainExecutor, it) }
             }
         } else null
+
+        fun registerGnss() {
+            if (cb != null && lm != null && !registered) {
+                if (runCatching { lm.registerGnssStatusCallback(ctx.mainExecutor, cb) }.getOrDefault(false)) {
+                    registered = true
+                }
+            }
+        }
+
+        fun unregisterGnss() {
+            if (cb != null && lm != null && registered) {
+                runCatching { lm.unregisterGnssStatusCallback(cb) }
+                registered = false
+            }
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> registerGnss()
+                Lifecycle.Event.ON_STOP -> unregisterGnss()
+                else -> Unit
+            }
+        }
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            registerGnss()
+        }
+        lifecycle.addObserver(observer)
         onDispose {
-            if (cb != null && lm != null) runCatching { lm.unregisterGnssStatusCallback(cb) }
+            lifecycle.removeObserver(observer)
+            unregisterGnss()
         }
     }
 

@@ -71,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -88,6 +89,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,6 +98,13 @@ import java.io.File
 
 
 private enum class FilesTab { FILES, VAULTS, METADATA }
+
+private data class DirEntry(
+    val file: File,
+    val isDir: Boolean,
+    val childCount: Int,
+    val sizeBytes: Long,
+)
 
 class MainActivity : ComponentActivity() {
     private val sharedImage: MutableState<Uri?> = mutableStateOf(null)
@@ -114,6 +124,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     KaeruFilesApp(
+                        lifecycle = this@MainActivity.lifecycle,
                         sharedImage = sharedImage,
                         secureScreen = secureFlag.value,
                         onToggleSecure = { on ->
@@ -144,6 +155,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KaeruFilesApp(
+    lifecycle: Lifecycle,
     sharedImage: MutableState<Uri?>,
     secureScreen: Boolean,
     onToggleSecure: (Boolean) -> Unit,
@@ -152,7 +164,7 @@ private fun KaeruFilesApp(
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(FilesTab.FILES) }
     var curDir by remember { mutableStateOf(Environment.getExternalStorageDirectory()) }
-    var entries by remember { mutableStateOf<List<File>>(emptyList()) }
+    var entries by remember { mutableStateOf<List<DirEntry>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<File?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -166,13 +178,28 @@ private fun KaeruFilesApp(
     var exifFile by remember { mutableStateOf<File?>(null) }
 
     // Vault state
-    var vaults by remember { mutableStateOf<List<String>>(emptyList()) }
+    var vaults by remember { mutableStateOf<List<CryptoOps.Vault>>(emptyList()) }
+    var cryptsetupOk by remember { mutableStateOf(true) }
+    var createVault by remember { mutableStateOf(false) }
+    var openVaultTarget by remember { mutableStateOf<CryptoOps.Vault?>(null) }
+    var shredVaultTarget by remember { mutableStateOf<CryptoOps.Vault?>(null) }
 
     fun reloadDir() {
         val dir = curDir
         scope.launch {
             entries = withContext(Dispatchers.IO) {
-                dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
+                dir.listFiles()
+                    ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+                    ?.map { f ->
+                        val isDir = f.isDirectory
+                        DirEntry(
+                            file = f,
+                            isDir = isDir,
+                            childCount = if (isDir) f.list()?.size ?: 0 else 0,
+                            sizeBytes = if (isDir) 0L else f.length(),
+                        )
+                    }
+                    .orEmpty()
             }
         }
     }
@@ -180,8 +207,8 @@ private fun KaeruFilesApp(
     fun reloadVaults() {
         scope.launch {
             busy = true
-            val (_, out) = CryptoOps.runRoot("sh /system_ext/bin/kaeru-vault list")
-            vaults = out.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("[kaeru-vault]") }
+            vaults = CryptoOps.listVaults().first
+            cryptsetupOk = CryptoOps.hasCryptsetup()
             busy = false
         }
     }
@@ -194,7 +221,22 @@ private fun KaeruFilesApp(
         exifReport = CryptoOps.readExifUri(ctx, u).getOrElse { CryptoOps.ExifReport("Shared image", null, listOf("Error" to (it.message ?: "failed"))) }
     }
 
-    val hasAllFiles = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else true
+    var hasAllFiles by remember {
+        mutableStateOf(if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else true)
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else true
+                if (granted != hasAllFiles) {
+                    hasAllFiles = granted
+                    if (granted) reloadDir()
+                }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -282,16 +324,17 @@ private fun KaeruFilesApp(
 
                     val shown = remember(entries, query) {
                         val q = query.trim().lowercase()
-                        if (q.isEmpty()) entries else entries.filter { it.name.lowercase().contains(q) }
+                        if (q.isEmpty()) entries else entries.filter { it.file.name.lowercase().contains(q) }
                     }
 
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(shown, key = { it.absolutePath }) { f ->
+                        items(shown, key = { it.file.absolutePath }) { entry ->
+                            val f = entry.file
                             val isEnc = f.name.endsWith(".kaeru")
                             val isImg = f.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp")
                             Card(
                                 Modifier.fillMaxWidth().clickable {
-                                    if (f.isDirectory) { curDir = f; query = "" } else selected = f
+                                    if (entry.isDir) { curDir = f; query = "" } else selected = f
                                 },
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                                 border = BorderStroke(1.dp, if (isEnc) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
@@ -299,19 +342,19 @@ private fun KaeruFilesApp(
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         when {
-                                            f.isDirectory -> Icons.Default.Folder
+                                            entry.isDir -> Icons.Default.Folder
                                             isEnc -> Icons.Default.EnhancedEncryption
                                             isImg -> Icons.Default.Image
                                             else -> Icons.Default.Description
                                         },
                                         null,
-                                        tint = if (isEnc || f.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (isEnc || entry.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(f.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            if (f.isDirectory) "${f.list()?.size ?: 0} items" else formatSize(f.length()),
+                                            if (entry.isDir) "${entry.childCount} items" else formatSize(entry.sizeBytes),
                                             fontSize = 11.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -357,10 +400,42 @@ private fun KaeruFilesApp(
                                     ) { Text(stringResource(R.string.lock_all_vaults)) }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                if (!cryptsetupOk) {
+                                    Text(stringResource(R.string.vault_no_cryptsetup), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                }
+                                Button(enabled = !busy && cryptsetupOk, onClick = { createVault = true }) { Text(stringResource(R.string.vault_create)) }
                                 if (vaults.isEmpty()) {
-                                    Text("No vaults found. Create one in root shell:\n  kaeru-vault create work 1024", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                                } else {
-                                    for (v in vaults) Text(v, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                                    Text(stringResource(R.string.vault_none), style = MaterialTheme.typography.bodySmall)
+                                }
+                                for (v in vaults) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        val stateText = when (v.state) {
+                                            CryptoOps.Vault.State.OPEN -> stringResource(R.string.vault_state_open)
+                                            CryptoOps.Vault.State.MAPPED -> stringResource(R.string.vault_state_mapped)
+                                            CryptoOps.Vault.State.LOCKED -> stringResource(R.string.vault_state_locked)
+                                        }
+                                        Text(stringResource(R.string.vault_row_1_s_2_s_3_s, v.name, v.size, stateText), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (v.state == CryptoOps.Vault.State.OPEN) {
+                                                v.mountPoint?.let { mp ->
+                                                    AssistChip(onClick = { curDir = File(mp); tab = FilesTab.FILES }, label = { Text(stringResource(R.string.vault_browse)) })
+                                                }
+                                                AssistChip(enabled = !busy, onClick = {
+                                                    scope.launch {
+                                                        busy = true
+                                                        val (_, out) = CryptoOps.closeVault(v.name)
+                                                        busy = false
+                                                        msg = out
+                                                        reloadVaults()
+                                                    }
+                                                }, label = { Text(stringResource(R.string.vault_close)) })
+                                            } else {
+                                                AssistChip(enabled = !busy && cryptsetupOk, onClick = { openVaultTarget = v }, label = { Text(stringResource(R.string.vault_open)) })
+                                            }
+                                            AssistChip(enabled = !busy, onClick = { shredVaultTarget = v }, label = { Text(stringResource(R.string.vault_shred), color = MaterialTheme.colorScheme.error) })
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -586,6 +661,100 @@ private fun KaeruFilesApp(
                 ) { Text(stringResource(R.string.shred)) }
             },
             dismissButton = { TextButton(onClick = { shredTarget = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (createVault) {
+        var name by remember { mutableStateOf("") }
+        var sizeMb by remember { mutableStateOf("1024") }
+        var pass by remember { mutableStateOf("") }
+        var pass2 by remember { mutableStateOf("") }
+        val nameOk = CryptoOps.validVaultName(name)
+        val size = sizeMb.toIntOrNull() ?: 0
+        val sizeOk = size >= CryptoOps.VAULT_MIN_MB
+        val passOk = pass.length >= CryptoOps.VAULT_MIN_PASSPHRASE && pass == pass2
+        AlertDialog(
+            onDismissRequest = { createVault = false },
+            title = { Text(stringResource(R.string.vault_create)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(name, { name = it.trim() }, singleLine = true, isError = name.isNotEmpty() && !nameOk,
+                        label = { Text(stringResource(R.string.vault_name_hint)) }, modifier = Modifier.fillMaxWidth())
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (mb in listOf(256, 1024, 4096, 16384)) {
+                            FilterChip(selected = size == mb, onClick = { sizeMb = mb.toString() },
+                                label = { Text(if (mb < 1024) "$mb MB" else "${mb / 1024} GB") })
+                        }
+                    }
+                    OutlinedTextField(sizeMb, { sizeMb = it.filter(Char::isDigit) }, singleLine = true, isError = !sizeOk,
+                        label = { Text(stringResource(R.string.vault_size_hint_1_s, CryptoOps.VAULT_MIN_MB.toString())) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pass, { pass = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.vault_pass_hint_1_s, CryptoOps.VAULT_MIN_PASSPHRASE.toString())) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pass2, { pass2 = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        isError = pass2.isNotEmpty() && pass != pass2,
+                        label = { Text(stringResource(R.string.vault_pass_confirm)) }, modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.vault_no_recovery), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                Button(enabled = nameOk && sizeOk && passOk && !busy, onClick = {
+                    val n = name; val p = pass; createVault = false
+                    scope.launch {
+                        busy = true
+                        val (code, out) = runCatching { CryptoOps.createVault(n, size, p) }.getOrElse { 1 to (it.message ?: "failed") }
+                        busy = false
+                        msg = if (code == 0) out.lines().lastOrNull { it.isNotBlank() } ?: "Vault created" else out
+                        reloadVaults()
+                    }
+                }) { Text(stringResource(R.string.vault_create)) }
+            },
+            dismissButton = { TextButton(onClick = { createVault = false }) { Text("Cancel") } },
+        )
+    }
+
+    openVaultTarget?.let { v ->
+        var pass by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { openVaultTarget = null },
+            title = { Text(stringResource(R.string.vault_open_1_s, v.name)) },
+            text = {
+                OutlinedTextField(pass, { pass = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    label = { Text(stringResource(R.string.vault_pass)) }, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                Button(enabled = pass.isNotEmpty() && !busy, onClick = {
+                    val p = pass; openVaultTarget = null
+                    scope.launch {
+                        busy = true
+                        val (_, out) = CryptoOps.openVault(v.name, p)
+                        busy = false
+                        msg = out
+                        reloadVaults()
+                    }
+                }) { Text(stringResource(R.string.vault_open)) }
+            },
+            dismissButton = { TextButton(onClick = { openVaultTarget = null }) { Text("Cancel") } },
+        )
+    }
+
+    shredVaultTarget?.let { v ->
+        AlertDialog(
+            onDismissRequest = { shredVaultTarget = null },
+            title = { Text(stringResource(R.string.vault_shred_1_s, v.name)) },
+            text = { Text(stringResource(R.string.vault_shred_warning)) },
+            confirmButton = {
+                Button(colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = {
+                    shredVaultTarget = null
+                    scope.launch {
+                        busy = true
+                        val (_, out) = CryptoOps.shredVault(v.name)
+                        busy = false
+                        msg = out
+                        reloadVaults()
+                    }
+                }) { Text(stringResource(R.string.vault_shred)) }
+            },
+            dismissButton = { TextButton(onClick = { shredVaultTarget = null }) { Text("Cancel") } },
         )
     }
 

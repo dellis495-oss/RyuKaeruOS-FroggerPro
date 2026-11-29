@@ -32,9 +32,12 @@ ifeq ($(KAERU_INCLUDE_EUICC),true)
 PRODUCT_PACKAGES += FroggerEuiccGoogle
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
-    $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-frogger-euicc.xml\
-    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.chroots.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.chroots.xml
+    $(LOCAL_PATH)/configs/permissions/privapp-permissions-frogger-euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-frogger-euicc.xml
 endif
+
+# Default runtime permission grants for RyuHeart (must not depend on KAERU_INCLUDE_EUICC).
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.ryuheart.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.ryuheart.xml
 
 # Privileged permission allowlists must share the APKs' system_ext partition.
 PRODUCT_COPY_FILES += \
@@ -47,17 +50,10 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.qti.qcv.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.qcv.sh
 PRODUCT_VENDOR_PROPERTIES += ro.vendor.init_dev_config.path=/vendor/bin/init.qti.qcv.sh
 
-# Enable early userspace diagnostics only when explicitly requested.
-FROGGER_INIT_DIAGNOSTICS ?= false
-ifeq ($(FROGGER_INIT_DIAGNOSTICS),true)
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/init/init.frogger-diagnostics.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.frogger-diagnostics.rc
-endif
-
 # Set KAERU_RELEASE_HARDEN=true for shareable/production Security OS builds
 # (automatically defaults to true on `user` builds): enables full AVB (--flags 0),
-# disables baked host ADB keys, omits adb-shell-readable pstore dump, and marks
-# the build as release-hardened.
+# disables baked host ADB keys and early init diagnostics, omits adb-shell-readable
+# pstore dump, and marks the build as release-hardened.
 ifeq ($(TARGET_BUILD_VARIANT),user)
 KAERU_RELEASE_HARDEN ?= true
 else
@@ -65,7 +61,15 @@ KAERU_RELEASE_HARDEN ?= false
 endif
 ifeq ($(KAERU_RELEASE_HARDEN),true)
 FROGGER_BAKE_ADB_KEYS := false
+FROGGER_INIT_DIAGNOSTICS := false
 PRODUCT_SYSTEM_PROPERTIES += ro.kaeru.release_hardened=1
+endif
+
+# Enable early userspace diagnostics only when explicitly requested (and never on hardened builds).
+FROGGER_INIT_DIAGNOSTICS ?= false
+ifeq ($(FROGGER_INIT_DIAGNOSTICS),true)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/init/init.frogger-diagnostics.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.frogger-diagnostics.rc
 endif
 
 # Non-hardened builds keep the last 3 boots' pstore logs in /data/misc/frogger_lastkmsg
@@ -116,9 +120,9 @@ PRODUCT_PACKAGES += kaeru_mode
 # ba-*.sh tools via `required`; SELinux type in sepolicy/system_ext/private/frogger_chroot.te.
 PRODUCT_PACKAGES += frogger_chroot_firstboot
 
-# Chroots app (apps/FroggerChroots/, GPLv3): tool browser with tldr examples, chroot control,
+# RyuHeart (apps/RyuHeart/, GPLv3): tool browser with tldr examples, chroot control,
 # package management and an embedded Termux terminal for the BlackArch and Kali chroots.
-PRODUCT_PACKAGES += FroggerChroots
+PRODUCT_PACKAGES += RyuHeart
 
 # Hardened File & Vault Manager (apps/KaeruFiles/, GPLv3): zero INTERNET permission,
 # AES-256-GCM file encryption, cryptographic file shredder, EXIF/GPS stripper, LUKS2 vault browser.
@@ -136,7 +140,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += FDroid FDroidPrivilegedExtension
 # Kali NetHunter Store + its privileged extension (prebuilts/nethunter-store/, OffSec-signed).
 PRODUCT_PACKAGES += NetHunterStore NetHunterStorePrivilegedExtension
-# Termux:X11 fork (prebuilts/termux-x11): display for Chroots' graphical tools.
+# Termux:X11 fork (prebuilts/termux-x11): display for RyuHeart's graphical tools.
 PRODUCT_PACKAGES += FroggerTermuxX11
 
 # Optional prebuilt privacy, comms, media & recon apps staged by
@@ -368,6 +372,11 @@ PRODUCT_VENDOR_PROPERTIES += vendor.usb.rndis.func.name=rndis
 PRODUCT_VENDOR_PROPERTIES += persist.radio.multisim.config=dsds
 # Keep LTE and NR enabled on both slots after a clean install.
 PRODUCT_SYSTEM_PROPERTIES += ro.telephony.default_network=26,26
+# Stock declares two modem slots (system_ext/etc/build.prop). Without this telephony
+# assumes one slot, ignores the second modem slot, and never enumerates the eUICC.
+PRODUCT_SYSTEM_EXT_PROPERTIES += ro.telephony.sim_slots.count=2
+PRODUCT_VENDOR_PROPERTIES += ril.multisim.dsds_transition_supported=true
+PRODUCT_VENDOR_PROPERTIES += ril.multisim.voice_capability=2
 
 # IMS / VoLTE. Telephony binds Qualcomm's ImsService (FroggerTelephonyOverlay). AOSP's carrier
 # config for Spectrum Mobile (carrierid 2126, a Verizon MVNO with no CS voice) does not enable
@@ -398,6 +407,19 @@ PRODUCT_PACKAGES += \
     frogger_radio_vintf_sap \
     frogger_radio_vintf_sim \
     frogger_radio_vintf_voice
+
+# cryptsetup for kaeru-vault's LUKS2 vaults (Alpine v3.24 musl build, run through its own loader;
+# fetched and pinned by frogger-build/fetch-cryptsetup.sh into prebuilts/cryptsetup/).
+PRODUCT_PACKAGES += kaeru_cryptsetup
+
+# RAM expansion: Android's mmd backs zram with a swap file under /data/per_boot/zram that idle
+# compressed pages are written back to (stock Nothing OS "RAM Booster"; its default was 2 GB).
+# 12 GiB by default; RyuHeart's Security Center picks Off/2/4/8/12 GB through
+# `device_config put mmd_native zram.writeback.device_size` (persist.device_config.mmd_native.*,
+# which mmd reads before these), applied at the next boot. mmd still keeps >= 1.5 GB of /data free.
+PRODUCT_VENDOR_PROPERTIES += \
+    mmd.zram.writeback.enabled=true \
+    mmd.zram.writeback.device_size=12884901888
 
 # Stock classic Bluetooth profiles; absent properties default to disabled.
 PRODUCT_VENDOR_PROPERTIES += \

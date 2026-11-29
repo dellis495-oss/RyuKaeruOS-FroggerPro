@@ -25,5 +25,6 @@ android_app {
     optimize: {
         enabled: true,
         shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
     },
 }

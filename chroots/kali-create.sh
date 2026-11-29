@@ -25,7 +25,7 @@ ba_is_mounted "$BA_MNT" && ba_die "something is already mounted at $BA_MNT"
 if [ "$TARBALL" != "-" ] && [ -f "$TARBALL.sha256" ]; then
     want=$(awk '{ print $1; exit }' "$TARBALL.sha256")
     have=$(sha256sum "$TARBALL" | awk '{ print $1 }')
-    [ "$want" = "$have" ] || ba_die "sha256 mismatch for $TARBALL (want $want, got $have)"
+    [ -n "$want" ] && [ "$want" = "$have" ] || ba_die "sha256 mismatch for $TARBALL (want ${want:-empty}, got ${have:-empty})"
     ba_log "sha256 OK"
 fi
 
@@ -44,7 +44,11 @@ find_xzcat() {
 
 mkdir -p "$BA_DIR" "${BA_MNT%/*}" "$BA_MNT" || ba_die "cannot create $BA_DIR / $BA_MNT"
 chmod 0700 "$BA_DIR"
-chmod 0755 "${BA_MNT%/*}"
+# Keep parent dir root-only (0700) to protect chroot /tmp X11 sockets (matches ba-mount.sh).
+case "${BA_MNT%/*}" in
+    /data|/data/local|"") ;;
+    *) chmod 0700 "${BA_MNT%/*}" ;;
+esac
 
 ba_log "creating sparse $SIZE image $BA_IMG"
 truncate -s "$SIZE" "$BA_IMG" || ba_die "truncate failed"
@@ -58,24 +62,55 @@ ba_label_image
 mount -t ext4 -o loop,noatime "$BA_IMG" "$BA_MNT" || { rm -f "$BA_IMG"; ba_die "cannot loop-mount $BA_IMG"; }
 
 ba_log "extracting Kali rootfs into $BA_MNT (takes a few minutes)..."
+# Official NetHunter rootfs tarballs have a single top-level kali-arm64/ directory. Extract it
+# as-is inside $BA_MNT (nothing can write outside the loop-mounted ext4), then move its contents
+# up. Do NOT use --strip-components: toybox tar strips entry names but not hard-link targets, so
+# every hard link (perl, gzip, klibc tools...) fails with "can't link 'kali-arm64/...'".
 ok=0
 case "$TARBALL" in
     -)
-        tar -xpf - -C "${BA_MNT%/*}" && ok=1
+        tar -xpf - -C "$BA_MNT" && ok=1
         ;;
     *.tar.xz|*.txz)
-        XZCAT=$(find_xzcat) || { umount "$BA_MNT"; rm -f "$BA_IMG"; ba_die "no xz/busybox xzcat found to extract .tar.xz"; }
+        XZCAT=$(find_xzcat) || { umount "$BA_MNT" 2>/dev/null || true; ba_detach_loops; rm -f "$BA_IMG"; ba_die "no xz/busybox xzcat found to extract .tar.xz"; }
         ba_log "using decompressor: $XZCAT"
-        # Official NetHunter rootfs tarballs contain top-level kali-arm64/ matching $BA_MNT's basename.
-        $XZCAT "$TARBALL" | tar -xpf - -C "${BA_MNT%/*}" && ok=1
+        xz_rc_file="$BA_DIR/.kali-xz-rc.$$"
+        rm -f "$xz_rc_file"
+        ( $XZCAT "$TARBALL"; echo "$?" > "$xz_rc_file" ) | tar -xpf - -C "$BA_MNT"
+        tar_rc=$?
+        xz_rc=$(cat "$xz_rc_file" 2>/dev/null)
+        rm -f "$xz_rc_file"
+        [ "$tar_rc" -eq 0 ] && [ "$xz_rc" = "0" ] && ok=1
         ;;
     *.tar.gz|*.tgz)
-        tar -xzpf "$TARBALL" -C "${BA_MNT%/*}" && ok=1
+        tar -xzpf "$TARBALL" -C "$BA_MNT" && ok=1
         ;;
     *)
-        tar -xpf "$TARBALL" -C "${BA_MNT%/*}" && ok=1
+        tar -xpf "$TARBALL" -C "$BA_MNT" && ok=1
         ;;
 esac
+
+# Flatten the single top-level directory (kali-arm64/ or similar) into $BA_MNT.
+if [ "$ok" = 1 ] && [ ! -d "$BA_MNT/usr" ]; then
+    top=""
+    for e in "$BA_MNT"/* "$BA_MNT"/.[!.]* "$BA_MNT"/..?*; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        [ "$e" = "$BA_MNT/lost+found" ] && continue
+        if [ -z "$top" ] && [ -d "$e" ] && [ ! -L "$e" ]; then top=$e; else top=""; break; fi
+    done
+    if [ -n "$top" ] && [ -d "$top/usr" ]; then
+        ba_log "moving ${top##*/}/ up to the image root"
+        for e in "$top"/* "$top"/.[!.]* "$top"/..?*; do
+            [ -e "$e" ] || [ -L "$e" ] || continue
+            n=${e##*/}
+            if [ "$n" = lost+found ] && [ -d "$BA_MNT/lost+found" ]; then rm -rf "$e"; continue; fi
+            mv "$e" "$BA_MNT/" || { ok=0; break; }
+        done
+        [ "$ok" = 1 ] && { rmdir "$top" || ok=0; }
+    else
+        ok=0
+    fi
+fi
 
 if [ "$ok" != 1 ]; then
     umount "$BA_MNT" 2>/dev/null || true

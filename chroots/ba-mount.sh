@@ -12,7 +12,11 @@ ba_global_ns "$SELF" "$@"
 [ -f "$BA_IMG" ] || ba_die "no image at $BA_IMG (run ba-create.sh first)"
 mkdir -p "$BA_MNT"
 # Parent dir root-only: the X11 file socket lives in the chroot's /tmp/.X11-unix.
-chmod 0700 "$(dirname "$BA_MNT")" 2>/dev/null || true
+# Never chmod /data or /data/local if BA_MNT was overridden.
+case "$(dirname "$BA_MNT")" in
+    /data|/data/local|"") ;;
+    *) chmod 0700 "$(dirname "$BA_MNT")" 2>/dev/null || true ;;
+esac
 
 if ! ba_is_mounted "$BA_MNT"; then
     ba_label_image
@@ -27,6 +31,11 @@ mount_once() {
     mkdir -p "$target"
     ba_is_mounted "$target" && return 0
     mount "$@" "$target" || ba_die "mount failed: $* -> $target"
+    # The host's /dev is a shared mount: a bind of it inherits that peer group, so any mount made
+    # inside the chroot (or a bind of /dev/pts) propagates back to the phone. That replaced the
+    # host's devpts with a tmpfs and broke /dev/ptmx for every terminal (RyuHeart: "Cannot open
+    # /dev/ptmx"). Keep chroot mounts private to the chroot.
+    mount --make-rprivate "$target" 2>/dev/null || ba_log "warn: could not make $target private"
 }
 
 mount_once /proc     -t proc proc

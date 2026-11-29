@@ -5,14 +5,14 @@
 # Uses Android's multi-user UID and storage boundary to isolate untrusted or sensitive
 # activities from user 0 (Personal). Each compartment is trimmed strictly to base
 # necessities (minimal attack surface, no personal apps) and pre-grants KernelSU-Next
-# root to Kaeru Chroots (org.froggerpro.chroots) for that user's UID so chroots and
+# root to RyuHeart (org.froggerpro.ryuheart) for that user's UID so chroots and
 # Dark/Lab OPSEC controls work immediately without exposing KernelSU Manager inside
 # the isolated compartment.
 #
-#   - Dark compartment : ephemeral secondary user (Tor Browser, Orbot, Kaeru Chroots w/ root,
+#   - Dark compartment : ephemeral secondary user (Tor Browser, Orbot, RyuHeart w/ root,
 #                        Termux:X11, Files, Settings; clearnet browsers & personal apps hidden)
 #   - Lab compartment  : isolated secondary user for analyzing untrusted APKs with optional
-#                        proxy (Kaeru Chroots w/ root, PCAPdroid, App Manager, Cromite,
+#                        proxy (RyuHeart w/ root, PCAPdroid, App Manager, Cromite,
 #                        Termux:X11, Files, Settings; personal apps hidden)
 #
 # Usage (as root):
@@ -26,6 +26,10 @@
 #   kaeru-compartment wipe <user_id>
 #   kaeru-compartment wipe-ephemeral
 
+STATE_DIR="/data/local/kaeru"
+DARK_USERS_FILE="$STATE_DIR/dark-users"
+PENDING_WIPE_FILE="$STATE_DIR/pending-wipe-uid"
+
 log() { echo "[kaeru-compartment] $*"; }
 die() { echo "[kaeru-compartment] ERROR: $*" >&2; exit 1; }
 
@@ -37,6 +41,13 @@ valid_uid() {
     case "$1" in
         ""|*[!0-9]*) return 1 ;;
         0) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+valid_pkg() {
+    case "$1" in
+        ""|*[!A-Za-z0-9._]*) return 1 ;;
         *) return 0 ;;
     esac
 }
@@ -56,13 +67,14 @@ find_ksud() {
     return 1
 }
 
-# Pre-grant KernelSU-Next root to a package (default: org.froggerpro.chroots) in user <uid>.
+# Pre-grant KernelSU-Next root to a package (default: org.froggerpro.ryuheart) in user <uid>.
 grant_root_for_user() {
     u="$1"
-    pkg="${2:-org.froggerpro.chroots}"
+    pkg="${2:-org.froggerpro.ryuheart}"
     case "$u" in
         ""|*[!0-9]*) die "usage: kaeru-compartment grant-root <user_id> [pkg]" ;;
     esac
+    valid_pkg "$pkg" || die "invalid package name '$pkg'"
 
     ksud=$(find_ksud) || {
         log "WARN: ksud not found; skipping KernelSU root grant for $pkg (user $u)"
@@ -143,7 +155,7 @@ prune_to_allowlist() {
 }
 
 # Core Android UI packages every compartment keeps enabled.
-BASE_CORE_APPS="com.android.launcher3 com.android.settings com.android.documentsui com.google.android.documentsui com.android.inputmethod.latin org.froggerpro.chroots com.termux.x11"
+BASE_CORE_APPS="com.android.launcher3 com.android.settings com.android.documentsui com.google.android.documentsui com.android.inputmethod.latin org.froggerpro.ryuheart com.termux.x11"
 
 create_dark() {
     name="${1:-Kaeru Dark}"
@@ -159,20 +171,30 @@ create_dark() {
     settings put --user "$uid" global wifi_scan_always_enabled 0 2>/dev/null || true
     settings put --user "$uid" global ble_scan_always_enabled 0 2>/dev/null || true
 
-    # Provision Dark anonymity base necessities (Tor Browser, Orbot, Kaeru Chroots, Termux:X11).
-    install_compartment_apps "$uid" org.torproject.torbrowser org.torproject.android org.froggerpro.chroots com.termux.x11
+    # Provision Dark anonymity base necessities (Tor Browser, Orbot, RyuHeart, Termux:X11).
+    install_compartment_apps "$uid" org.torproject.torbrowser org.torproject.android org.froggerpro.ryuheart com.termux.x11
 
     # Trim every non-essential / personal / clearnet launcher app out of the Dark drawer.
     prune_to_allowlist "$uid" $BASE_CORE_APPS org.torproject.torbrowser org.torproject.android
 
-    # Pre-grant KernelSU-Next root to Kaeru Chroots inside this compartment (no KSU Manager needed).
-    grant_root_for_user "$uid" org.froggerpro.chroots
+    # Track Dark compartment UID so Burn/wipe-ephemeral catches custom-named Dark users too.
+    mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+    grep -qx "$uid" "$DARK_USERS_FILE" 2>/dev/null || echo "$uid" >> "$DARK_USERS_FILE"
+    chmod 600 "$DARK_USERS_FILE" 2>/dev/null || true
 
-    log "Created Dark compartment user $uid ($name) [Tor Browser, Orbot, Kaeru Chroots (root), Termux:X11, Files, Settings]."
+    # Pre-grant KernelSU-Next root to RyuHeart inside this compartment (no KSU Manager needed).
+    grant_root_for_user "$uid" org.froggerpro.ryuheart
+
+    log "Created Dark compartment user $uid ($name) [Tor Browser, Orbot, RyuHeart (root), Termux:X11, Files, Settings]."
     echo "USER_ID=$uid"
 }
 
 create_lab() {
+    grant_root=1
+    if [ "${1:-}" = "--no-root" ]; then
+        grant_root=0
+        shift
+    fi
     name="${1:-Kaeru Lab}"
     proxy="${2:-}"
     out=$(pm create-user "$name" 2>&1) || die "create-user failed: $out"
@@ -185,19 +207,26 @@ create_lab() {
         case "$proxy" in
             *[!A-Za-z0-9._:\[\]-]*) die "invalid proxy '$proxy'" ;;
         esac
-        settings put --user "$uid" global http_proxy "$proxy" 2>/dev/null || true
+        # Android's `global http_proxy` is device-wide (affects User 0 too). Record the desired
+        # Lab proxy in a per-compartment state file for PCAPdroid / Lab tools instead of clobbering User 0.
+        mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+        echo "$proxy" > "$STATE_DIR/lab-proxy-$uid"
+        chmod 600 "$STATE_DIR/lab-proxy-$uid"
+        log "Saved Lab proxy '$proxy' to $STATE_DIR/lab-proxy-$uid (not setting global http_proxy to avoid affecting User 0)."
     fi
 
-    # Provision Lab sandbox base necessities (PCAPdroid, App Manager, Cromite, Kaeru Chroots, Termux:X11).
-    install_compartment_apps "$uid" com.emanuelef.remote_capture io.github.muntashirakon.AppManager org.cromite.cromite org.froggerpro.chroots com.termux.x11
+    # Provision Lab sandbox base necessities (PCAPdroid, App Manager, Cromite, RyuHeart, Termux:X11).
+    install_compartment_apps "$uid" com.emanuelef.remote_capture io.github.muntashirakon.AppManager org.cromite.cromite org.froggerpro.ryuheart com.termux.x11
 
     # Trim every non-essential / personal launcher app out of the Lab drawer.
     prune_to_allowlist "$uid" $BASE_CORE_APPS com.emanuelef.remote_capture io.github.muntashirakon.AppManager org.cromite.cromite
 
-    # Pre-grant KernelSU-Next root to Kaeru Chroots inside this compartment.
-    grant_root_for_user "$uid" org.froggerpro.chroots
+    if [ "$grant_root" = 1 ]; then
+        # Pre-grant KernelSU-Next root to RyuHeart inside this compartment (pass --no-root for strict untrusted-APK isolation).
+        grant_root_for_user "$uid" org.froggerpro.ryuheart
+    fi
 
-    log "Created Lab compartment user $uid ($name) [Kaeru Chroots (root), PCAPdroid, App Manager, Cromite, Termux:X11, Files, Settings]."
+    log "Created Lab compartment user $uid ($name) [RyuHeart (root=$grant_root), PCAPdroid, App Manager, Cromite, Termux:X11, Files, Settings]."
     echo "USER_ID=$uid"
 }
 
@@ -215,23 +244,27 @@ eject_to_owner() {
     log "Ejected to primary user 0."
 }
 
+is_dark_user() {
+    u="$1"; uname="$2"
+    case "$uname" in "Kaeru Dark"*) return 0 ;; esac
+    [ -f "$DARK_USERS_FILE" ] && grep -qx "$u" "$DARK_USERS_FILE" 2>/dev/null
+}
+
 eject_and_wipe_now() {
     uid="$1"
     valid_uid "$uid" || die "refusing to eject/wipe invalid or primary user '$uid'"
     uname=$(list_users | awk -F'|' -v id="$uid" '$1 == id { print $2; exit }')
 
     # Clear clipboard and tear down any ephemeral Dark artifacts if wiping a Dark container.
-    cmd clipboard set "" 2>/dev/null || service call clipboard 2 i32 0 >/dev/null 2>&1 || true
-    case "$uname" in
-        "Kaeru Dark"*)
-            [ -x /system_ext/bin/kaeru-mode ] && {
-                /system_ext/bin/kaeru-mode tor-stop >/dev/null 2>&1 || true
-                /system_ext/bin/kaeru-mode dark-overlay-umount all >/dev/null 2>&1 || true
-            }
-            am broadcast -a com.termux.x11.ACTION_STOP -p com.termux.x11 >/dev/null 2>&1 || true
-            [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn >/dev/null 2>&1 || true
-            ;;
-    esac
+    cmd clipboard clear 2>/dev/null || cmd clipboard set "" 2>/dev/null || true
+    if is_dark_user "$uid" "$uname"; then
+        [ -x /system_ext/bin/kaeru-mode ] && {
+            /system_ext/bin/kaeru-mode tor-stop >/dev/null 2>&1 || true
+            /system_ext/bin/kaeru-mode dark-overlay-umount all >/dev/null 2>&1 || true
+        }
+        am broadcast -a com.termux.x11.ACTION_STOP -p com.termux.x11 >/dev/null 2>&1 || true
+        [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn >/dev/null 2>&1 || true
+    fi
 
     cur=$(am get-current-user 2>/dev/null | tr -d '\r\n')
     if [ "$cur" = "$uid" ]; then
@@ -239,7 +272,16 @@ eject_and_wipe_now() {
         sleep 1.5
     fi
     am stop-user -w -f "$uid" >/dev/null 2>&1 || true
-    pm remove-user "$uid" || die "pm remove-user $uid failed"
+    # Ephemeral users may already be removed by Android on switch-out; only fail if user still exists.
+    if list_users | awk -F'|' -v id="$uid" '$1 == id { found=1 } END { exit !found }'; then
+        pm remove-user "$uid" || die "pm remove-user $uid failed"
+    fi
+    rm -f "$STATE_DIR/lab-proxy-$uid" 2>/dev/null || true
+    if [ -f "$DARK_USERS_FILE" ]; then
+        grep -vx "$uid" "$DARK_USERS_FILE" > "$DARK_USERS_FILE.tmp" 2>/dev/null || true
+        mv -f "$DARK_USERS_FILE.tmp" "$DARK_USERS_FILE" 2>/dev/null || true
+        chmod 600 "$DARK_USERS_FILE" 2>/dev/null || true
+    fi
     log "Ejected and wiped compartment user $uid ($uname)."
 }
 
@@ -256,11 +298,27 @@ eject_wipe() {
     valid_uid "$uid" || die "refusing to eject/wipe invalid or primary user '$uid'"
 
     if [ "$detach" = 1 ]; then
-        # Detach so killing the compartment's own processes cannot interrupt pm remove-user.
-        setsid /system/bin/sh "$0" eject-wipe "$uid" </dev/null >/dev/null 2>&1 &
+        # Hand off to init's kaeru_compartment_wipe service so killing the compartment's
+        # cgroup cannot kill this cleanup mid-flight. Fall back to setsid only on standalone hosts.
+        if grep -qs '^service kaeru_compartment_wipe ' /system_ext/etc/init/init.kaeru-security.rc; then
+            mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+            echo "$uid" > "$PENDING_WIPE_FILE"
+            chmod 600 "$PENDING_WIPE_FILE"
+            setprop ctl.start kaeru_compartment_wipe
+        else
+            setsid /system/bin/sh "$0" eject-wipe "$uid" </dev/null >/dev/null 2>&1 &
+        fi
         log "Eject & wipe scheduled for user $uid."
         return 0
     fi
+    eject_and_wipe_now "$uid"
+}
+
+wipe_pending() {
+    [ -f "$PENDING_WIPE_FILE" ] || return 0
+    uid=$(cat "$PENDING_WIPE_FILE" 2>/dev/null | tr -d '\r\n')
+    rm -f "$PENDING_WIPE_FILE"
+    valid_uid "$uid" || return 0
     eject_and_wipe_now "$uid"
 }
 
@@ -270,16 +328,15 @@ wipe_user() {
 
 wipe_ephemeral() {
     wiped=0
-    for line in $(list_users | tr ' ' '_'); do
-        uid=$(echo "$line" | cut -d'|' -f1)
-        uname=$(echo "$line" | cut -d'|' -f2 | tr '_' ' ')
+    while IFS='|' read -r uid uname flags running; do
+        [ -n "$uid" ] || continue
         [ "$uid" = "0" ] && continue
-        case "$uname" in
-            "Kaeru Dark"*)
-                wipe_user "$uid" >/dev/null 2>&1 && wiped=$((wiped + 1)) || true
-                ;;
-        esac
-    done
+        if is_dark_user "$uid" "$uname"; then
+            wipe_user "$uid" >/dev/null 2>&1 && wiped=$((wiped + 1)) || true
+        fi
+    done <<EOF
+$(list_users)
+EOF
     log "Wiped $wiped Dark compartment(s)."
 }
 
@@ -294,7 +351,8 @@ case "$cmd" in
     switch)         switch_user "$@" ;;
     eject)          eject_to_owner ;;
     eject-wipe)     eject_wipe "$@" ;;
+    wipe-pending)   wipe_pending ;;
     wipe|remove)    wipe_user "$@" ;;
     wipe-ephemeral) wipe_ephemeral ;;
-    *)              die "usage: kaeru-compartment <list|create-dark [name]|create-lab [name] [proxy]|grant-root <id> [pkg]|switch <id>|eject|eject-wipe [--detach] [id]|wipe <id>|wipe-ephemeral>" ;;
+    *)              die "usage: kaeru-compartment <list|create-dark [name]|create-lab [--no-root] [name] [proxy]|grant-root <id> [pkg]|switch <id>|eject|eject-wipe [--detach] [id]|wipe <id>|wipe-ephemeral>" ;;
 esac

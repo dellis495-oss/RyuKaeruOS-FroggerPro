@@ -52,11 +52,27 @@ is_locked() {
     return 1
 }
 
+SELINUX_MARKER="/data/adb/selinux-switch/permissive-boot"
+
+# Monotonic boot-time seconds (CLOCK_BOOTTIME: advances across suspend-to-RAM and is immune
+# to NTP/NITZ wall-clock jumps). Falls back to epoch seconds only if /proc/uptime is unreadable.
+boottime_sec() {
+    up=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
+    case "$up" in
+        ""|*[!0-9]*) date +%s ;;
+        *) echo "$up" ;;
+    esac
+}
+
 enforce_selinux_guard() {
     cur_mode=$(cat "$STATE_DIR/mode" 2>/dev/null)
     case "$cur_mode" in
         hardened|dark)
             if [ "$(getenforce 2>/dev/null)" = "Permissive" ]; then
+                boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+                if [ -n "$boot_id" ] && [ "$(cat "$SELINUX_MARKER" 2>/dev/null)" = "$boot_id" ]; then
+                    return 0
+                fi
                 setenforce 1 2>/dev/null || true
                 [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1 || true
             fi
@@ -68,11 +84,16 @@ usb_enforce_locked() {
     cur=$(getprop sys.usb.config 2>/dev/null)
     if [ -n "$cur" ] && [ "$cur" != "none" ]; then
         echo "$cur" > "$SAVED_USB"
+        chmod 600 "$SAVED_USB" 2>/dev/null || true
         setprop sys.usb.config none 2>/dev/null || true
+        svc usb setFunctions none 2>/dev/null || true
     fi
+    # Also disable USB data signaling at the HAL/port level when supported (blocks USB host/OTG too).
+    cmd usb enable-usb-data false 2>/dev/null || true
 }
 
 usb_restore_unlocked() {
+    cmd usb enable-usb-data true 2>/dev/null || true
     if [ -f "$SAVED_USB" ]; then
         prev=$(cat "$SAVED_USB" 2>/dev/null)
         rm -f "$SAVED_USB"
@@ -122,7 +143,7 @@ run_daemon() {
         fi
 
         if is_locked; then
-            now=$(date +%s)
+            now=$(boottime_sec)
             if [ "$was_locked" = 0 ]; then
                 locked_since="$now"
                 was_locked=1
@@ -150,9 +171,10 @@ run_daemon() {
                 fi
             fi
         fi
-        # Poll every 15s when USB lockdown is enabled, otherwise 60s for minimal wakeups.
+        # Poll faster when USB lockdown is enabled; when locked and USB lockdown is on,
+        # keep polling responsive without hammering dumpsys while unlocked.
         if [ "$USB_LOCKDOWN" = "1" ]; then
-            sleep 15
+            sleep 5
         else
             sleep 60
         fi

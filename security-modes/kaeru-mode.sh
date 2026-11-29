@@ -133,9 +133,9 @@ fw_clear_all() {
     echo "off" > "$GUARD_FILE"
 }
 
-# Inbound unsolicited-connection drop for Hardened mode (keeps loopback + established).
-fw_hardened_on() {
-    fw_clear_all
+# Inbound unsolicited-connection drop (keeps loopback + established).
+# Called by Hardened mode, Dark mode, and Dark+Tor kill-switch.
+fw_hardened_in_apply() {
     for bin in iptables ip6tables; do
         command -v "$bin" >/dev/null 2>&1 || continue
         "$bin" -w -N KAERU_HARDENED_IN 2>/dev/null || true
@@ -151,6 +151,12 @@ fw_hardened_on() {
         "$bin" -w -A KAERU_HARDENED_IN -j DROP
         "$bin" -w -I INPUT 1 -j KAERU_HARDENED_IN
     done
+}
+
+# Inbound unsolicited-connection drop for Hardened mode (keeps loopback + established).
+fw_hardened_on() {
+    fw_clear_all
+    fw_hardened_in_apply
     echo "hardened" > "$GUARD_FILE"
 }
 
@@ -184,6 +190,7 @@ fw_tor_guard() {
     case "$1" in
         on)
             fw_clear_all
+            fw_hardened_in_apply
             tor_uids=$(detect_tor_uids)
             if command -v ip6tables >/dev/null 2>&1; then
                 ip6tables -w -N KAERU_DARK_OUT 2>/dev/null || true
@@ -259,11 +266,19 @@ fw_airgap() {
 }
 
 # Mount/unmount RAM-only tmpfs workspace for Dark mode.
+# Uses `noswap` (Linux 6.4+) so tmpfs pages cannot be compressed into zram and written back
+# to /data/per_boot/zram when mmd RAM expansion is enabled; falls back if unsupported.
+mount_ram_tmpfs() {
+    opts="$1"; target="$2"
+    mount -t tmpfs -o "${opts},noswap" tmpfs "$target" 2>/dev/null || \
+        mount -t tmpfs -o "$opts" tmpfs "$target"
+}
+
 dark_tmp_mount() {
     mkdir -p "$DARK_TMP"
     chmod 700 "$DARK_TMP"
     if ! is_mounted "$DARK_TMP"; then
-        mount -t tmpfs -o size=512M,mode=0700,nosuid,nodev tmpfs "$DARK_TMP" || die "cannot mount RAM workspace $DARK_TMP"
+        mount_ram_tmpfs "size=512M,mode=0700,nosuid,nodev" "$DARK_TMP" || die "cannot mount RAM workspace $DARK_TMP"
     fi
 }
 
@@ -301,7 +316,7 @@ dark_overlay_mount() {
     mkdir -p "$ram_dir" "$merged"
 
     if ! is_mounted "$ram_dir"; then
-        mount -t tmpfs -o size=1024M,mode=0755,nosuid,nodev tmpfs "$ram_dir" || die "cannot mount overlay tmpfs"
+        mount_ram_tmpfs "size=1024M,mode=0755,nosuid,nodev" "$ram_dir" || die "cannot mount overlay tmpfs"
     fi
     mkdir -p "$ram_dir/upper" "$ram_dir/work"
 
@@ -316,10 +331,7 @@ dark_overlay_mount() {
         "/proc|-t proc proc" \
         "/sys|-o bind /sys" \
         "/dev|-o bind /dev" \
-        "/dev/pts|-o bind /dev/pts" \
-        "/dev/shm|-t tmpfs -o mode=1777,nosuid,nodev tmpfs" \
-        "/tmp|-t tmpfs -o mode=1777,nosuid,nodev tmpfs" \
-        "/run|-t tmpfs -o mode=0755,nosuid,nodev tmpfs"
+        "/dev/pts|-o bind /dev/pts"
     do
         sub=${pair%%|*}
         args=${pair#*|}
@@ -328,6 +340,19 @@ dark_overlay_mount() {
         if ! is_mounted "$tgt"; then
             # shellcheck disable=SC2086
             mount $args "$tgt" || die "overlay bind failed: $tgt"
+        fi
+    done
+    for pair in \
+        "/dev/shm|mode=1777,nosuid,nodev" \
+        "/tmp|mode=1777,nosuid,nodev" \
+        "/run|mode=0755,nosuid,nodev"
+    do
+        sub=${pair%%|*}
+        opts=${pair#*|}
+        tgt="$merged$sub"
+        mkdir -p "$tgt"
+        if ! is_mounted "$tgt"; then
+            mount_ram_tmpfs "$opts" "$tgt" || die "overlay tmpfs failed: $tgt"
         fi
     done
 
@@ -435,6 +460,16 @@ tor_start() {
     c="${1:-kali}"
     [ -f "$CHROOT_SCRIPTS/ba-enter.sh" ] || die "ba-enter.sh not found"
     CHROOT="$c" sh "$CHROOT_SCRIPTS/ba-mount.sh" >/dev/null || die "cannot mount $c"
+    tor_start_in_chroot "$c" || return 1
+    # The Dark kill-switch allows Tor by UID, read when it is armed: re-arm it now so a Tor
+    # started after the switch is not blocked by it.
+    if [ "$(cat "$GUARD_FILE" 2>/dev/null)" = "dark_tor" ]; then
+        fw_tor_guard on
+    fi
+}
+
+tor_start_in_chroot() {
+    c="$1"
     CHROOT="$c" sh "$CHROOT_SCRIPTS/ba-enter.sh" /bin/sh -c '
         command -v tor >/dev/null || { echo "NO_TOR"; exit 127; }
         if pgrep -x tor >/dev/null; then
@@ -538,6 +573,33 @@ clear_http_proxy() {
     settings delete global http_proxy 2>/dev/null || true
 }
 
+# Dark and RF switch radios off; Ops and Lab give them back. The state before the first
+# restrictive posture is kept (Dark -> RF still remembers the original), and Hardened leaves it
+# alone, so Dark -> Hardened (also at boot) stays radio-quiet until Ops/Lab.
+RADIOS_SAVED="$STATE_DIR/radios.saved"
+
+radios_save() {
+    [ -f "$RADIOS_SAVED" ] && return 0
+    nfc=$(dumpsys nfc 2>/dev/null | sed -n 's/^ *mState=//p' | head -n 1)
+    {
+        echo "bt=$(settings get global bluetooth_on 2>/dev/null)"
+        echo "loc=$(settings get secure location_mode 2>/dev/null)"
+        echo "nfc=$nfc"
+    } > "$RADIOS_SAVED" 2>/dev/null && chmod 600 "$RADIOS_SAVED"
+}
+
+radios_restore() {
+    [ -f "$RADIOS_SAVED" ] || return 0
+    bt=$(sed -n 's/^bt=//p' "$RADIOS_SAVED")
+    loc=$(sed -n 's/^loc=//p' "$RADIOS_SAVED")
+    nfc=$(sed -n 's/^nfc=//p' "$RADIOS_SAVED")
+    [ "$bt" = 1 ] && { cmd bluetooth_manager enable 2>/dev/null || svc bluetooth enable 2>/dev/null || true; }
+    case "$loc" in [1-9]*) settings put secure location_mode "$loc" 2>/dev/null || true ;; esac
+    [ "$nfc" = on ] && { svc nfc enable 2>/dev/null || true; }
+    rm -f "$RADIOS_SAVED"
+    log "Radios restored to their state before Dark/RF (bt=${bt:-?} location=${loc:-?} nfc=${nfc:-?})."
+}
+
 set_mode() {
     mode="$1"; shift || true
     unmount_chroots=0
@@ -548,6 +610,7 @@ set_mode() {
     case "$mode" in
         ops)
             fw_clear_all
+            radios_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
             settings put global airplane_mode_on 0 2>/dev/null || true
@@ -587,7 +650,10 @@ set_mode() {
             log "OS mode -> HARDENED (SELinux Enforcing, ADB off, strict DNS, inbound firewall active)."
             ;;
         dark)
+            radios_save
             fw_clear_all
+            fw_hardened_in_apply
+            echo "hardened" > "$GUARD_FILE"
             setenforce 1 2>/dev/null || true
             disable_adb_all
             clear_http_proxy
@@ -606,6 +672,7 @@ set_mode() {
             ;;
         lab)
             fw_clear_all
+            radios_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
             mkdir -p "$LAB_DIR" 2>/dev/null || true
@@ -616,6 +683,7 @@ set_mode() {
             log "OS mode -> LAB (sandbox/analysis posture; workspace $LAB_DIR ready)."
             ;;
         rf)
+            radios_save
             fw_clear_all
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
@@ -656,7 +724,7 @@ burn_session() {
     [ -x /system_ext/bin/kaeru-compartment ] && /system_ext/bin/kaeru-compartment wipe-ephemeral >/dev/null 2>&1 || true
     [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn || true
     # Clear Android clipboard.
-    cmd clipboard set "" 2>/dev/null || service call clipboard 2 i32 0 >/dev/null 2>&1 || true
+    cmd clipboard clear 2>/dev/null || cmd clipboard set "" 2>/dev/null || true
     cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
     svc nfc disable 2>/dev/null || true
     settings put secure location_mode 0 2>/dev/null || true
@@ -746,16 +814,28 @@ usb_gadget_set() {
     [ -n "$udc" ] || udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
     [ -n "$udc" ] || die "no UDC controller found"
 
+    adb_ok=0
+    cur_mode=$(cat "$MODE_FILE" 2>/dev/null)
+    if [ "$(settings get global adb_enabled 2>/dev/null)" = "1" ] && [ "$cur_mode" != "hardened" ] && [ "$cur_mode" != "dark" ]; then
+        adb_ok=1
+    fi
+
     case "$profile" in
         default)
-            # Hand control back to Android's USB HAL.
+            # Hand control back to Android's USB HAL without silently re-enabling ADB.
             echo "" > "$g/UDC" 2>/dev/null || true
             for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
-            setprop sys.usb.config "mtp,adb" 2>/dev/null || setprop sys.usb.config "adb" 2>/dev/null || true
-            log "USB gadget restored to Android default."
+            if [ "$adb_ok" = 1 ]; then
+                setprop sys.usb.config "mtp,adb" 2>/dev/null || setprop sys.usb.config "adb" 2>/dev/null || true
+            else
+                setprop sys.usb.config "mtp" 2>/dev/null || setprop sys.usb.config "none" 2>/dev/null || true
+            fi
+            log "USB gadget restored to Android default (adb=$adb_ok)."
             ;;
         rndis)
-            setprop sys.usb.config "rndis,adb" 2>/dev/null || {
+            rndis_cfg="rndis"
+            [ "$adb_ok" = 1 ] && rndis_cfg="rndis,adb"
+            setprop sys.usb.config "$rndis_cfg" 2>/dev/null || {
                 echo "" > "$g/UDC" 2>/dev/null || true
                 for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
                 ln -sf "$g/functions/rndis.rndis" "$g/configs/b.1/f1"
@@ -804,6 +884,10 @@ usb_gadget_set() {
 boot_init() {
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
+    # On release-hardened builds, purge any leftover adb-readable lastkmsg logs from earlier dev boots.
+    if [ "$(getprop ro.kaeru.release_hardened 2>/dev/null)" = "1" ]; then
+        rm -rf /data/misc/frogger_lastkmsg 2>/dev/null || true
+    fi
     # Amnesic guarantee: always drop any leftover Dark state on boot.
     dark_overlay_umount all >/dev/null 2>&1 || true
     dark_tmp_wipe
@@ -832,11 +916,16 @@ boot_init() {
     fi
     # If previous mode was dark, boot back cleanly into hardened posture.
     # If previous mode was hardened, re-arm the inbound firewall on boot.
+    # If Lab ran with the airgap armed, re-arm it: firewall rules do not survive a reboot, and an
+    # analysis phone silently coming back online would defeat the airgap.
     prev=$(cat "$MODE_FILE" 2>/dev/null)
+    prev_guard=$(cat "$GUARD_FILE" 2>/dev/null)
     if [ "$prev" = "dark" ]; then
         set_mode hardened >/dev/null 2>&1 || { echo "hardened" > "$MODE_FILE"; fw_hardened_on; }
     elif [ "$prev" = "hardened" ]; then
         fw_hardened_on
+    elif [ "$prev" = "lab" ] && [ "$prev_guard" = "lab_airgap" ]; then
+        fw_airgap on >/dev/null 2>&1 || true
     elif [ -z "$prev" ]; then
         echo "ops" > "$MODE_FILE"
         echo "off" > "$GUARD_FILE"
@@ -925,7 +1014,7 @@ selinux_guard() {
             elif echo 1 > /sys/fs/selinux/enforce 2>/dev/null; then
                 count=$((count + 1))
                 echo "$(date '+%F %T') re-enforced unauthorized Permissive (#$count this boot)" >> "$SELINUX_GUARD_LOG"
-                log -t kaeru-selinux-guard "re-enforced unauthorized Permissive (#$count)" 2>/dev/null || true
+                /system/bin/log -t kaeru-selinux-guard "re-enforced unauthorized Permissive (#$count)" 2>/dev/null || true
                 if [ "$count" -eq 1 ]; then
                     [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1
                     cmd notification post -S bigtext -t "SELinux kept Enforcing" kaeru_selinux_guard \
@@ -1052,7 +1141,7 @@ usb_autoload() {
                 done
                 msg="$id ${name:-USB device} -> $mod${new:+ (${new# })}"
                 echo "$(date '+%F %T') loaded $msg" >> "$USB_AUTOLOAD_LOG"
-                log -t kaeru-usb-autoload "loaded $msg" 2>/dev/null || true
+                /system/bin/log -t kaeru-usb-autoload "loaded $msg" 2>/dev/null || true
                 cmd notification post -S bigtext -t "USB adapter ready" "kaeru_usb_$mod" "$msg" >/dev/null 2>&1 || true
             else
                 echo "$(date '+%F %T') FAILED $id ${name:-USB device} -> $mod" >> "$USB_AUTOLOAD_LOG"
@@ -1128,7 +1217,7 @@ print_status() {
     echo "tiocsti=$(cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null)"
     echo "sysctl_failed=$(cat "$STATE_DIR/sysctl-failed" 2>/dev/null)"
     echo "sysctl_na=$(cat "$STATE_DIR/sysctl-na" 2>/dev/null)"
-    echo "selinux=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
+    echo "selinux_enforce=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
     echo "selinux_reenforced=$( [ -f "$SELINUX_GUARD_LOG" ] && wc -l < "$SELINUX_GUARD_LOG" || echo 0)"
     echo "usb_autoload=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null || echo auto):$(usb_autoload_enabled && echo active || echo inactive)"
     echo "usb_autoload_last=$(tail -n 1 "$USB_AUTOLOAD_LOG" 2>/dev/null | cut -c21-)"

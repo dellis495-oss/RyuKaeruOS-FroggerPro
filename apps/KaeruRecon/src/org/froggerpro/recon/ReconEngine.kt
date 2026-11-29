@@ -224,16 +224,23 @@ object ReconEngine {
 
         val mfg = rec?.manufacturerSpecificData
         if (mfg != null && mfg.size() > 0) {
-            val cid = mfg.keyAt(0)
-            vendor = BLE_COMPANIES[cid] ?: "Company 0x${cid.toString(16).uppercase(Locale.US)}"
-            val payload = mfg.valueAt(0)
-            // Apple Find My / AirTag offline finding advertisement: company 0x004C, type 0x12 (len 0x19) or 0x07
-            if (cid == 0x004C && payload != null && payload.size >= 2) {
-                val type = payload[0].toInt() and 0xFF
-                if (type == 0x12) {
-                    tracker = "Apple FindMy / AirTag beacon"
-                } else if (type == 0x10 && payload.size >= 3) {
-                    vendor = "Apple (Nearby)"
+            val firstCid = mfg.keyAt(0)
+            vendor = BLE_COMPANIES[firstCid] ?: "Company 0x${firstCid.toString(16).uppercase(Locale.US)}"
+            for (i in 0 until mfg.size()) {
+                val cid = mfg.keyAt(i)
+                val payload = mfg.valueAt(i)
+                if (vendor.startsWith("Company 0x") && cid in BLE_COMPANIES) {
+                    vendor = BLE_COMPANIES[cid]!!
+                }
+                // Apple Find My / AirTag offline finding advertisement: company 0x004C, type 0x12 (len 0x19) or 0x07
+                if (cid == 0x004C && payload != null && payload.size >= 2) {
+                    val type = payload[0].toInt() and 0xFF
+                    if (type == 0x12) {
+                        vendor = "Apple"
+                        tracker = "Apple FindMy / AirTag beacon"
+                    } else if (type == 0x10 && payload.size >= 3) {
+                        vendor = "Apple (Nearby)"
+                    }
                 }
             }
         }
@@ -408,12 +415,25 @@ object ReconEngine {
         ArpEntry(p[0], mac, if (dev >= 0 && dev + 1 < p.size) p[dev + 1] else "?", lookupOui(mac))
     }
 
-    private fun runCmd(vararg cmd: String): String? = runCatching {
+    private suspend fun runCmd(vararg cmd: String): String? = runCatching {
         val proc = ProcessBuilder(*cmd).redirectErrorStream(true).start()
         proc.outputStream.close()
-        val out = proc.inputStream.bufferedReader().readText()
-        if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { proc.destroyForcibly(); null }
-        else if (proc.exitValue() == 0) out else null
+        coroutineScope {
+            val out = async(Dispatchers.IO) {
+                runCatching { proc.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+            }
+            if (!proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                proc.destroyForcibly()
+                runCatching { proc.inputStream.close() }
+                out.cancel()
+                null
+            } else if (proc.exitValue() == 0) {
+                out.await()
+            } else {
+                out.await()
+                null
+            }
+        }
     }.getOrNull()
 
     /**
@@ -462,7 +482,8 @@ object ReconEngine {
     }
 
     suspend fun scanAndGrabBanners(host: String): List<BannerHit> = withContext(Dispatchers.IO) {
-        val h = host.trim()
+        val h = host.filter { it.code in 0x21..0x7E }
+        if (h.isEmpty()) return@withContext emptyList()
         val gate = Semaphore(24)
         coroutineScope {
             BANNER_PORTS.entries.map { (port, svc) ->

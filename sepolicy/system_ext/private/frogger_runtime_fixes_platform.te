@@ -1,11 +1,8 @@
 # Platform-side runtime fixes from the 2026-11-22 release-key boot
 # (frogger-build/boot-diag-20261122-145926-release). Platform domains are only visible here.
-
-# HieroGlyph runs as the system UID (seapp_contexts: domain=hieroglyph_app,
-# type=system_app_data_file) now that it carries the platform key, so its own data
-# directory is system_app_data_file. Same access system_app has to its data.
-allow hieroglyph_app system_app_data_file:dir create_dir_perms;
-allow hieroglyph_app system_app_data_file:{ file lnk_file } create_file_perms;
+#
+# Note: obsolete `hieroglyph_app system_app_data_file` rw rules were removed after
+# KaeruGlyph moved off user=system to privapp_data_file with levelFrom=all (seapp_contexts).
 
 # Noise only: vold walks /mnt/product. (PermissionController's QSPM HAL lookup can't be
 # silenced here: system_ext policy is compiled without vendor types.)

@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.froggerpro.ryuheart">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Recon tab: DNS, HTTP/TLS and TCP connect scans run in the app itself. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Non-root Shizuku API (ADB-level shell & userspace rootfs on unrooted phones). -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
+    <!-- Optional USB OTG Host hardware inspection & non-root USB-Serial console. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <!-- Package visibility: detect Termux:X11 and Shizuku Manager. -->
+    <queries>
+        <package android:name="com.termux.x11" />
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.RyuHeart"
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:usesCleartextTraffic="false"
+        android:supportsRtl="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Share a URL / hostname / IP into RyuHeart: it only pre-fills a target the user
+                 still has to confirm (AppModel.handleIntent). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Share an image into Recon → EXIF (metadata and GPS location). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <!-- Long-press shortcuts: Kali / BlackArch shell. Favorites are added at runtime. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Native Android Settings entry: Ryū KaeruOS Security Center (injected dynamically
+             into Settings -> Security and Settings -> Privacy via IA_SETTINGS). -->
+        <activity
+            android:name=".SecuritySettingsActivity"
+            android:exported="true"
+            android:label="@string/kaeru_security_title"
+            android:icon="@drawable/ic_tile_lockdown">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                <action android:name="org.froggerpro.ryuheart.action.SECURITY_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.security" />
+            <meta-data
+                android:name="com.android.settings.order"
+                android:value="-200" />
+            <meta-data
+                android:name="com.android.settings.profile"
+                android:value="primary_profile_only" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/kaeru_security_summary" />
+        </activity>
+
+        <activity-alias
+            android:name=".SecuritySettingsPrivacyEntry"
+            android:exported="true"
+            android:label="@string/kaeru_security_title"
+            android:icon="@drawable/ic_tile_lockdown"
+            android:targetActivity=".SecuritySettingsActivity">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.privacy" />
+            <meta-data
+                android:name="com.android.settings.order"
+                android:value="-200" />
+            <meta-data
+                android:name="com.android.settings.profile"
+                android:value="primary_profile_only" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/kaeru_security_summary" />
+        </activity-alias>
+
+        <!-- Quick Settings tile: root shell in the last-used chroot (unlocks first). -->
+        <service
+            android:name=".ShellTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings tiles for Blue Team, OSINT and Mobile Analyst roles (unlock first). -->
+        <service
+            android:name=".BlueTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_blue"
+            android:label="@string/tile_blue"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".OsintTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_osint"
+            android:label="@string/tile_osint"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".MobileTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_mobile"
+            android:label="@string/tile_mobile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".DarkTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_dark"
+            android:label="@string/tile_dark"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".WirelessTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_wireless"
+            android:label="@string/tile_wireless"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".HardenedTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_lockdown"
+            android:label="@string/tile_hardened"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".SessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps root terminal sessions (package installs, tools) running" />
+        </service>
+
+        <!-- Shizuku binder receiver for non-root standalone mode. -->
+        <provider
+            android:name=".ShizukuReceiverProvider"
+            android:authorities="org.froggerpro.ryuheart.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </application>
+</manifest>

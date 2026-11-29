@@ -64,12 +64,19 @@ ba_is_mounted() {
     awk -v m="$1" '$2 == m { found = 1 } END { exit !found }' /proc/mounts
 }
 
-# Phone's current DNS servers (space separated), or the fallback.
+# Phone's active DNS servers (prefer VPN/active non-empty DnsAddresses), or the fallback.
 ba_dns_servers() {
-    servers=$(dumpsys connectivity 2>/dev/null \
-        | sed -n 's/.*DnsAddresses: \[\([^]]*\)\].*/\1/p' | head -n 1 \
-        | tr -d '/' | tr ',' ' ')
-    [ -n "$servers" ] || servers="$BA_DNS_FALLBACK"
+    conn=$(dumpsys connectivity 2>/dev/null)
+    # Prefer VPN network DNS if active so chroots never leak clearnet DNS around a VPN.
+    servers=$(printf '%s\n' "$conn" \
+        | awk '/Transports:.*VPN/{vpn=1} /DnsAddresses: \[[^]]+\]/{ if (vpn) { print; exit } }' \
+        | sed -n 's/.*DnsAddresses: \[\([^]]*\)\].*/\1/p' | tr -d '/' | tr ',' ' ')
+    if [ -z "$(echo "$servers" | tr -d ' \t')" ]; then
+        servers=$(printf '%s\n' "$conn" \
+            | sed -n 's/.*DnsAddresses: \[\([^]]\+\)\].*/\1/p' | head -n 1 \
+            | tr -d '/' | tr ',' ' ')
+    fi
+    [ -n "$(echo "$servers" | tr -d ' \t')" ] || servers="$BA_DNS_FALLBACK"
     echo "$servers"
 }
 

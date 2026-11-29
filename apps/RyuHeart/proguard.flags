@@ -1,0 +1,23 @@
+# libtermux.so calls into these by JNI name; keep the Termux terminal classes intact.
+-keep class com.termux.terminal.** { *; }
+-keep class com.termux.view.** { *; }
+# Shizuku server deserializes moe.shizuku.api.BinderContainer by exact class name.
+-keep class moe.shizuku.api.BinderContainer { *; }
+-keep class org.froggerpro.ryuheart.ShizukuReceiverProvider { *; }
+# Keep pure-logic APIs exercised by RyuHeartTests instrumentation tests under R8.
+-keep class org.froggerpro.ryuheart.Root {
+    public static final org.froggerpro.ryuheart.Root INSTANCE;
+    public java.lang.String q(java.lang.String);
+    public java.lang.String global(java.lang.String);
+    public java.lang.String findTool(java.lang.String, java.lang.String);
+}
+-keep class org.froggerpro.ryuheart.Pkg {
+    public static final org.froggerpro.ryuheart.Pkg INSTANCE;
+    public java.lang.String quotePackages(java.lang.String);
+    public boolean validToken(java.lang.String);
+    public java.lang.String install(org.froggerpro.ryuheart.Chroot, java.lang.String);
+    public java.lang.String remove(org.froggerpro.ryuheart.Chroot, java.lang.String);
+    public java.lang.String installCategory(org.froggerpro.ryuheart.Chroot, java.lang.String);
+}
+-keep class org.froggerpro.ryuheart.ShareParse { *; }
+-keep class org.froggerpro.ryuheart.Vars { *; }

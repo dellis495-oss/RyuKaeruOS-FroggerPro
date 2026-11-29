@@ -215,7 +215,7 @@ class GlyphCueReceiver : BroadcastReceiver() {
             ACTION_SHOW_PRESET -> {
                 val id = intent.getStringExtra("preset") ?: GlyphPreset.FROG.id
                 val preset = GlyphPreset.entries.find { it.id == id } ?: GlyphPreset.FROG
-                val duration = intent.getLongExtra("duration_ms", 0L)
+                val duration = intent.getLongExtra("duration_ms", 0L).coerceAtLeast(0L)
                 GlyphEngine.startPresetLoop(context, preset, duration)
             }
             ACTION_CLEAR -> GlyphEngine.clearAll(context)

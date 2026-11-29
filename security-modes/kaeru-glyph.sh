@@ -38,7 +38,10 @@ pulse_all() {
 
 emit_cue() {
     cue="$1"
-    enabled || return 0
+    # Always allow `clear` even after disabling cues so LEDs actually turn off.
+    if [ "$cue" != "clear" ]; then
+        enabled || return 0
+    fi
     # Preferred Enforcing-SELinux path: dispatch to KaeruGlyph (IMatrixLeds + IRedLed HAL).
     if command -v am >/dev/null 2>&1; then
         if [ "$cue" = "clear" ]; then
@@ -84,13 +87,14 @@ case "$cmd" in
         ;;
     disable)
         mkdir -p "$STATE_DIR"
-        echo 0 > "$FLAG"
         emit_cue clear
+        echo 0 > "$FLAG"
         log "Glyph hardware security cues DISABLED."
         ;;
     cue)
-        # Run asynchronously so callers never block UI transitions.
-        ( emit_cue "${1:-ops}" ) </dev/null >/dev/null 2>&1 &
+        # Run broadcast synchronously (fast; avoids oneshot cgroup kill before delivery).
+        # Sysfs pulse fallback is only hit on early boot when `am` is unavailable.
+        emit_cue "${1:-ops}" >/dev/null 2>&1 || true
         ;;
     *)
         die "usage: kaeru-glyph <status|enable|disable|cue <ops|dark|hardened|lab|rf|warn|burn|clear>>"

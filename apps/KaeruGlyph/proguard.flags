@@ -1,0 +1,6 @@
+# Keep tested GlyphNotificationListener and GlyphEngine public APIs (including Companion and
+# Kotlin default-argument bridges) so the instrumentation tests in tests/ exercise the shipped,
+# R8-optimized APK without NoSuchMethodError.
+-keep class org.froggerpro.glyph.GlyphNotificationListener { public *; }
+-keep class org.froggerpro.glyph.GlyphNotificationListener$Companion { public *; }
+-keep class org.froggerpro.glyph.GlyphEngine { public *; public static *** *$default(...); }

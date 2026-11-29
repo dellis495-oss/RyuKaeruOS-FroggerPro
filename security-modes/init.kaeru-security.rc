@@ -59,3 +59,12 @@ service kaeru_bfu /system/bin/sh /system_ext/bin/kaeru-bfu daemon
     seclabel u:r:ksu:s0
     disabled
     oneshot
+
+# Detached compartment eject-and-wipe worker. Running inside init's own cgroup ensures
+# `am stop-user -f` cannot kill the cleanup mid-flight when triggered from inside the compartment.
+service kaeru_compartment_wipe /system/bin/sh /system_ext/bin/kaeru-compartment wipe-pending
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot

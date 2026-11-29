@@ -1,0 +1,4 @@
+# Keep OsintEngine public API (including nested models/enums and default-argument bridges) so the
+# instrumentation tests in tests/ exercise the shipped, R8-optimized APK without NoSuchMethodError.
+-keep class org.froggerpro.osint.OsintEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.osint.OsintEngine$* { public *; }
