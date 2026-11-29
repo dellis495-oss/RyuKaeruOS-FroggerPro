@@ -579,4 +579,13 @@
             <instance>default</instance>
         </interface>
     </hal>
+    <!-- TrustZone MinK IPC (hlosminkdaemon + minkipcbinder service), restored from stock. -->
+    <hal format="aidl" optional="true">
+        <name>vendor.qti.hardware.minkipcbinder</name>
+        <version>1</version>
+        <interface>
+            <name>IMinkServer</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
 </compatibility-matrix>
