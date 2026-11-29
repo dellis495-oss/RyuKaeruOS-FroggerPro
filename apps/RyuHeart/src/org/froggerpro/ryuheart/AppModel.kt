@@ -1,0 +1,706 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.ryuheart
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.lang.ref.WeakReference
+
+enum class Tab { QUICK, CHROOTS, TOOLS, RECON, PACKAGES, TERMINAL }
+
+@Volatile
+private var activeAppModel: WeakReference<AppModel>? = null
+
+/**
+ * Shared Burn/Panic trace wiper called by both [AppModel.burnDarkSession] and
+ * [SecuritySettingsActivity] before invoking `kaeru-mode burn`. Closes every open terminal
+ * session, wipes persisted Recent history and all saved variables (default + custom), and
+ * resets in-memory target/image/dialog state.
+ */
+fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.get()) {
+    Sessions.closeAll()
+    Store.wipeTraces(ctx)
+    model?.resetVolatileTraces()
+}
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    val tab = mutableStateOf(Tab.QUICK)
+    val rootOk = mutableStateOf<Boolean?>(null)
+    val toolsDir = mutableStateOf<String?>(null)
+    val status = mutableStateMapOf<Chroot, ChrootStatus>()
+    val busy = mutableStateMapOf<Chroot, String>()
+    val tools = mutableStateMapOf<Chroot, List<Tool>>()
+    val toolsError = mutableStateMapOf<Chroot, String>()
+    val categories = mutableStateMapOf<Chroot, List<String>>()
+    val message = mutableStateOf<String?>(null)
+    /** Recon tab: selected sub-tab, shared target (domain/IP/URL) and image for EXIF. */
+    val reconTab = mutableStateOf(0)
+    /** Quick tab role (Athena-style "Choose your Role"); RED keeps the favorites workspace. */
+    val role = mutableStateOf(Role.RED)
+    val osintTor = mutableStateOf(false)
+    val osintSaveOutput = mutableStateOf(false)
+    val darkNoTrace = mutableStateOf(true)
+    val labAirgap = mutableStateOf(false)
+    val webTor = mutableStateOf(false)
+    val webSaveOutput = mutableStateOf(false)
+    /** System-wide Ryū KaeruOS security posture state (backed by /system_ext/bin/kaeru-mode). */
+    val osModeStatus = mutableStateOf(OsModeStatus())
+    val osModeBusy = mutableStateOf(false)
+    val reconTarget = mutableStateOf("")
+    val reconImage = mutableStateOf<android.net.Uri?>(null)
+
+    private val ctx get() = getApplication<Application>()
+    val favorites = mutableStateListOf<Fav>()
+    val recent = mutableStateListOf<Recent>()
+    val vars = mutableStateMapOf<String, String>()
+    /** A URL/host shared from another app, waiting for the user to pick a tool. */
+    val shared = mutableStateOf<SharedTarget?>(null)
+    /** Untrusted ACTION_SHELL intent (e.g. static launcher shortcut or external app) awaiting user confirmation. */
+    val pendingShell = mutableStateOf<Chroot?>(null)
+    /** Chroot whose display needs setup (no Xvnc or no VNC password yet). */
+    val guiSetup = mutableStateOf<Chroot?>(null)
+    /** GUI tool that is not installed: chroot and package to offer. */
+    val guiMissing = mutableStateOf<Pair<Chroot, String>?>(null)
+    /** Termux:X11 when installed, else VNC, unless the user picked one. */
+    val guiBackend = mutableStateOf(GuiBackend.VNC)
+
+    init {
+        activeAppModel = WeakReference(this)
+        for (c in Chroot.values()) loadToolCache(c)?.let { tools[c] = it }
+        favorites.addAll(Store.favorites(ctx))
+        recent.addAll(Store.recent(ctx))
+        vars.putAll(Vars.DEFAULTS.keys.associateWith { "" })
+        vars.putAll(Store.vars(ctx))
+        role.value = Store.lastRole(ctx)
+        osintTor.value = Store.osintTor(ctx)
+        osintSaveOutput.value = Store.osintSaveOutput(ctx)
+        darkNoTrace.value = Store.darkNoTrace(ctx)
+        labAirgap.value = Store.labAirgap(ctx)
+        webTor.value = Store.webTor(ctx)
+        webSaveOutput.value = Store.webSaveOutput(ctx)
+        guiBackend.value = Store.guiBackend(ctx) ?: if (Gui.x11Installed(ctx)) GuiBackend.X11 else GuiBackend.VNC
+        refreshAll()
+    }
+
+    override fun onCleared() {
+        if (activeAppModel?.get() === this) activeAppModel = null
+        super.onCleared()
+    }
+
+    internal fun resetVolatileTraces() {
+        recent.clear()
+        vars.clear()
+        vars.putAll(Vars.DEFAULTS.keys.associateWith { "" })
+        reconTarget.value = ""
+        reconImage.value = null
+        shared.value = null
+        pendingShell.value = null
+    }
+
+    fun setRole(r: Role) { role.value = r; Store.setLastRole(ctx, r) }
+    fun setOsintTor(on: Boolean) { osintTor.value = on; Store.setOsintTor(ctx, on) }
+    fun setOsintSaveOutput(on: Boolean) { osintSaveOutput.value = on; Store.setOsintSaveOutput(ctx, on) }
+    fun setDarkNoTrace(on: Boolean) { darkNoTrace.value = on; Store.setDarkNoTrace(ctx, on) }
+    fun setLabAirgap(on: Boolean) { labAirgap.value = on; Store.setLabAirgap(ctx, on) }
+    fun setWebTor(on: Boolean) { webTor.value = on; Store.setWebTor(ctx, on) }
+    fun setWebSaveOutput(on: Boolean) { webSaveOutput.value = on; Store.setWebSaveOutput(ctx, on) }
+
+    private val isNoTraceActive: Boolean
+        get() = osModeStatus.value.mode == OsMode.DARK || (role.value == Role.DARK && darkNoTrace.value)
+
+    fun refreshOsMode() = viewModelScope.launch {
+        if (rootOk.value != true) return@launch
+        osModeBusy.value = true
+        osModeStatus.value = KaeruMode.readStatus()
+        osModeBusy.value = false
+    }
+
+    fun runKaeruAction(label: String, action: suspend () -> Root.Result) = viewModelScope.launch {
+        if (rootOk.value != true) {
+            message.value = "OS Security Posture ($label) requires root (KernelSU-Next / Magisk / Ryū KaeruOS). PRoot Linux shells, Shizuku, Recon, and USB OTG work without root!"
+            return@launch
+        }
+        osModeBusy.value = true
+        val r = action()
+        osModeStatus.value = KaeruMode.readStatus()
+        osModeBusy.value = false
+        val txt = (r.out + "\n" + r.err).trim()
+        if (!r.ok) message.value = txt.ifBlank { "$label failed (${r.code})" }
+        else if (txt.isNotBlank()) message.value = txt.lines().takeLast(4).joinToString("\n")
+    }
+
+    fun switchOsMode(mode: OsMode, unmountChroots: Boolean = false) = runKaeruAction("Switch to ${mode.label}") {
+        KaeruMode.setMode(mode, unmountChroots)
+    }
+
+    fun setTorGuard(on: Boolean) = runKaeruAction("Tor kill-switch") { KaeruMode.torGuard(on) }
+    fun setLabOsAirgap(on: Boolean) = runKaeruAction("OS Airgap") { KaeruMode.airgap(on) }
+
+    fun wipeSessionTraces() {
+        clearRecent()
+        // Clear all default sensitive variables AND any user-added custom variables, plus Recon target/image.
+        val sensitiveDefaults = setOf(
+            "ONION", "TARGET", "URL", "DOMAIN", "USERNAME", "EMAIL", "PHONE",
+            "TOKEN", "APK", "PKG", "FILE", "HASHFILE", "LHOST", "PROXY",
+        )
+        val toRemove = vars.keys.filter { it !in Vars.DEFAULTS }
+        for (k in toRemove) vars.remove(k)
+        for (k in sensitiveDefaults) {
+            if (k in vars) vars[k] = ""
+        }
+        reconTarget.value = ""
+        reconImage.value = null
+        Store.saveVars(ctx, vars.toMap())
+        message.value = "Cleared Recent history, custom variables, Recon target/image, and sensitive target variables."
+    }
+
+    fun burnDarkSession() = viewModelScope.launch {
+        osModeBusy.value = true
+        wipeRyuHeartTraces(ctx, this@AppModel)
+        val r = KaeruMode.burn()
+        osModeStatus.value = KaeruMode.readStatus()
+        osModeBusy.value = false
+        for (c in Chroot.values()) refresh(c)
+        setRole(Role.BLUE)
+        message.value = (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+    }
+
+    fun refreshAll() = viewModelScope.launch {
+        rootOk.value = Root.available()
+        if (rootOk.value == true) {
+            StandaloneBootstrap.ensureScriptsInstalled(ctx)
+            toolsDir.value = ChrootTools.dir()
+            osModeStatus.value = KaeruMode.readStatus()
+        } else {
+            toolsDir.value = if (ProotRuntime.hasBinary(ctx)) "PRoot (rootless)" else null
+        }
+        for (c in Chroot.values()) refresh(c)
+    }
+
+    fun bootstrapChroot(c: Chroot) = viewModelScope.launch {
+        if (rootOk.value != true) {
+            busy[c] = "Preparing ${c.label} (rootless PRoot)…"
+            val res = ProotRuntime.bootstrapAndPrepareCmd(ctx, c) { step -> busy[c] = step }
+            busy.remove(c)
+            res.onSuccess { cmd ->
+                Sessions.openLocal("Bootstrap ${c.label}", cmd)
+                tab.value = Tab.TERMINAL
+            }.onFailure { err ->
+                message.value = "Rootless ${c.label} bootstrap failed: ${err.message}"
+            }
+            return@launch
+        }
+        val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        busy[c] = "Preparing ${c.label}…"
+        val res = StandaloneBootstrap.downloadAndPrepareCmd(ctx, c, d) { step ->
+            busy[c] = step
+        }
+        busy.remove(c)
+        res.onSuccess { cmd ->
+            Sessions.open("Bootstrap ${c.label}", cmd)
+            tab.value = Tab.TERMINAL
+        }.onFailure { err ->
+            message.value = "${c.label} bootstrap failed: ${err.message}"
+        }
+    }
+
+    fun deleteProotChroot(c: Chroot) = viewModelScope.launch {
+        busy[c] = "Removing ${c.label}…"
+        val ok = ProotRuntime.delete(ctx, c)
+        busy.remove(c)
+        message.value = if (ok) "Removed rootless ${c.label}." else "Could not remove ${c.label}."
+        refresh(c)
+    }
+
+    fun expandChroot(c: Chroot, sizeGb: Int) = viewModelScope.launch {
+        val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        val cmd = StandaloneBootstrap.expandCmd(ctx, c, d, sizeGb)
+        Sessions.open("Expand ${c.label} → ${sizeGb}G", cmd)
+        tab.value = Tab.TERMINAL
+    }
+
+    fun refresh(c: Chroot) = viewModelScope.launch {
+        busy[c] = "Checking"
+        status[c] = if (rootOk.value == true) ChrootTools.status(c) else ProotRuntime.status(ctx, c)
+        busy.remove(c)
+    }
+
+    private fun withDir(block: (String) -> Unit) {
+        val d = toolsDir.value
+        if (d == null) message.value = "Chroot tools not found. Is root granted to RyuHeart in KernelSU-Next?"
+        else block(d)
+    }
+
+    /** Open a terminal tab in [c], optionally running [inner] first. */
+    fun terminal(c: Chroot, title: String, inner: String? = null): TermSession? {
+        if (rootOk.value != true) {
+            if (!ProotRuntime.isInstalled(ctx, c)) {
+                message.value = "${c.label} is not bootstrapped yet. Tap Bootstrap on the Chroots tab."
+                return null
+            }
+            val s = Sessions.openLocal(title, ProotRuntime.enterCmd(ctx, c, inner, keepShellOpen = !inner.isNullOrBlank()))
+            tab.value = Tab.TERMINAL
+            return s
+        }
+        val d = toolsDir.value
+        if (d == null) {
+            message.value = "Chroot tools not found. Is root granted to RyuHeart in KernelSU-Next?"
+            return null
+        }
+        val s = Sessions.open(title, ChrootTools.interactive(d, c, inner))
+        tab.value = Tab.TERMINAL
+        return s
+    }
+
+    /** The scripts directory, looked up now if the first refresh has not finished yet. */
+    private suspend fun ensureDir(): String? =
+        toolsDir.value ?: ChrootTools.dir()?.also { toolsDir.value = it }
+
+    private val NO_DIR = "Chroot tools not found. Is root granted to RyuHeart in KernelSU-Next?"
+
+    /** Root (or rootless PRoot) shell in [c] (shortcut, tile or the Shell button). */
+    fun shell(c: Chroot) = viewModelScope.launch {
+        if (rootOk.value != true) {
+            if (!ProotRuntime.isInstalled(ctx, c)) {
+                message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
+                tab.value = Tab.CHROOTS
+                return@launch
+            }
+            Store.setLastChroot(ctx, c)
+            Sessions.openLocal("${c.label} PRoot", ProotRuntime.enterCmd(ctx, c, null))
+            tab.value = Tab.TERMINAL
+            return@launch
+        }
+        val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        Store.setLastChroot(ctx, c)
+        Sessions.open("${c.label} shell", ChrootTools.interactive(d, c, null))
+        tab.value = Tab.TERMINAL
+    }
+
+    /** Run a user command in a terminal tab, with the saved variables exported; adds it to Recent (unless No-Trace). */
+    fun run(c: Chroot, title: String, cmd: String) = viewModelScope.launch {
+        val noTrace = isNoTraceActive
+        if (!noTrace) remember(c, cmd, gui = false)
+        val prefix = if (noTrace) "export HISTFILE=/dev/null HISTSIZE=0; " else ""
+        if (rootOk.value != true) {
+            if (!ProotRuntime.isInstalled(ctx, c)) {
+                message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
+                tab.value = Tab.CHROOTS
+                return@launch
+            }
+            Sessions.openLocal(title, ProotRuntime.enterCmd(ctx, c, prefix + Vars.wrap(cmd, vars), keepShellOpen = true))
+            tab.value = Tab.TERMINAL
+            return@launch
+        }
+        val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        Sessions.open(title, ChrootTools.interactive(d, c, prefix + Vars.wrap(cmd, vars)))
+        tab.value = Tab.TERMINAL
+    }
+
+    private fun remember(c: Chroot, cmd: String, gui: Boolean) {
+        val t = cmd.trim()
+        if (t.isEmpty()) return
+        Store.setLastChroot(ctx, c)
+        recent.removeAll { it.chroot == c && it.command == t && it.gui == gui }
+        recent.add(0, Recent(c, t, System.currentTimeMillis(), gui))
+        while (recent.size > Store.MAX_RECENT) recent.removeAt(recent.lastIndex)
+        Store.saveRecent(ctx, recent.toList())
+    }
+
+    fun clearRecent() { recent.clear(); Store.saveRecent(ctx, emptyList()) }
+
+    // ---------------------------------------------------------------- favorites
+
+    fun addFavorite(c: Chroot, title: String, cmd: String, gui: Boolean) {
+        val t = cmd.trim()
+        if (t.isEmpty()) return
+        if (favorites.any { it.chroot == c && it.command == t && it.gui == gui }) {
+            message.value = "Already in Quick favorites."; return
+        }
+        favorites.add(Fav(Store.newId(), c, title.trim().ifEmpty { t.substringBefore(' ') }, t, gui))
+        saveFavorites()
+        message.value = "Saved to Quick favorites."
+    }
+
+    fun deleteFavorite(f: Fav) {
+        favorites.remove(f)
+        saveFavorites(listOf(f.id))
+    }
+
+    fun moveFavorite(f: Fav, up: Boolean) {
+        val i = favorites.indexOf(f)
+        val j = if (up) i - 1 else i + 1
+        if (i < 0 || j !in favorites.indices) return
+        favorites[i] = favorites[j]; favorites[j] = f
+        saveFavorites()
+    }
+
+    private fun saveFavorites(removed: List<String> = emptyList()) {
+        Store.saveFavorites(ctx, favorites.toList())
+        Launch.sync(ctx, favorites.toList(), removed)
+    }
+
+    fun runFavorite(f: Fav) = if (f.gui) launchGui(f.chroot, f.title, f.command) else run(f.chroot, f.title, f.command)
+
+    fun pin(f: Fav) {
+        if (!Launch.pin(ctx, f)) message.value = "This launcher cannot pin shortcuts. Long-press the RyuHeart icon instead."
+    }
+
+    // ---------------------------------------------------------------- variables
+
+    fun setVar(name: String, value: String) {
+        if (!Vars.NAME.matches(name)) return
+        vars[name] = value
+        Store.saveVars(ctx, vars.toMap())
+    }
+
+    fun removeVar(name: String) {
+        if (name in Vars.DEFAULTS) vars[name] = "" else vars.remove(name)
+        Store.saveVars(ctx, vars.toMap())
+    }
+
+    // ---------------------------------------------------------------- GUI display
+
+    fun setGuiBackend(b: GuiBackend) { guiBackend.value = b; Store.setGuiBackend(ctx, b) }
+
+    private data class PendingGui(
+        val chroot: Chroot,
+        val title: String,
+        val cmd: String,
+        val ramOverlay: Boolean = false,
+        val requiredExe: String? = null,
+    )
+
+    private var pendingGui: PendingGui? = null
+
+    /**
+     * Install the display setup packages for [c] in a visible terminal, then automatically
+     * start the display and connect to Termux:X11 (or VNC) once installation succeeds.
+     */
+    fun setupGuiAndConnect(c: Chroot) {
+        val backend = guiBackend.value
+        val installCmd = Gui.setupCommand(c, backend)
+        if (rootOk.value != true) {
+            if (!ProotRuntime.isInstalled(ctx, c)) {
+                message.value = "${c.label} is not bootstrapped yet. Tap Bootstrap on the Chroots tab."
+                return
+            }
+            val cmd = "$installCmd && echo && echo 'Display setup complete — connecting to ${backend.label}…'"
+            val session = Sessions.openLocal("display setup", ProotRuntime.enterCmd(ctx, c, cmd, keepShellOpen = false))
+            tab.value = Tab.TERMINAL
+            viewModelScope.launch {
+                while (!session.finished.value) delay(400)
+                if (session.exitCode.value == 0) {
+                    val p = pendingGui?.takeIf { it.chroot == c }
+                    pendingGui = null
+                    if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe)
+                    else startGuiX11(c, allowSetupPrompt = false)
+                }
+            }
+            return
+        }
+        val d = toolsDir.value ?: run {
+            message.value = NO_DIR
+            return
+        }
+        // Use ChrootTools.enter (non-interactive) so the session finishes cleanly with exit code 0
+        // when apk/apt/pacman completes, triggering automatic display startup & Termux:X11 launch.
+        val cmd = "$installCmd && echo && echo 'Display setup complete — connecting to ${backend.label}…'"
+        val session = Sessions.open("display setup", ChrootTools.enter(d, c, cmd))
+        tab.value = Tab.TERMINAL
+        viewModelScope.launch {
+            while (!session.finished.value) {
+                delay(400)
+            }
+            if (session.exitCode.value == 0) {
+                val p = pendingGui?.takeIf { it.chroot == c }
+                pendingGui = null
+                if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe)
+                else startGuiX11(c, allowSetupPrompt = false)
+            }
+        }
+    }
+
+    /** Start a full GUI desktop (XFCE if installed, else openbox + xterm) and auto-open Termux:X11. */
+    fun startGuiX11(c: Chroot, allowSetupPrompt: Boolean = true) {
+        if (Gui.x11Installed(ctx) && guiBackend.value != GuiBackend.X11) {
+            setGuiBackend(GuiBackend.X11)
+        }
+        val desktopCmd =
+            "if command -v startxfce4 >/dev/null 2>&1; then " +
+                "pgrep -f xfce4-session >/dev/null 2>&1 || " +
+                "if command -v dbus-run-session >/dev/null 2>&1; then exec dbus-run-session -- startxfce4; else exec startxfce4; fi; " +
+                "elif command -v xterm >/dev/null 2>&1; then " +
+                "exec xterm; fi"
+        launchGui(c, "${c.label} GUI", desktopCmd, allowSetupPrompt)
+    }
+
+    private fun tail(r: Root.Result, fallback: String) = (r.out + "\n" + r.err).lines().map { it.trim() }
+        .filter { it.isNotEmpty() && it != "STARTED" && it != "RUNNING" }.takeLast(6).joinToString("\n").ifBlank { fallback }
+
+    /**
+     * Start [cmd] on [c]'s display (starting the display if needed), then show it: the
+     * Termux:X11 window for [GuiBackend.X11], a vnc:// viewer for [GuiBackend.VNC].
+     * When [ramOverlay] is true (Dark mode GUI tools), runs inside `kaeru-mode dark-overlay-enter`
+     * so all writes stay in noswap RAM tmpfs with no `/mnt/sdcard` mount.
+     */
+    fun launchGui(
+        c: Chroot,
+        title: String,
+        cmd: String,
+        allowSetupPrompt: Boolean = true,
+        ramOverlay: Boolean = false,
+        requiredExe: String? = null,
+    ) = viewModelScope.launch {
+        if (rootOk.value != true) {
+            if (ramOverlay) {
+                message.value = "Amnesic RAM overlay GUI ($title) requires root (Ryū KaeruOS)."
+                return@launch
+            }
+            if (!ProotRuntime.isInstalled(ctx, c)) {
+                message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
+                tab.value = Tab.CHROOTS
+                return@launch
+            }
+            if (guiBackend.value == GuiBackend.X11) {
+                message.value = "Auto-launching Termux:X11 requires root. Switch Display to VNC on the Quick tab for rootless GUI apps (works with AVNC from F-Droid)."
+                return@launch
+            }
+            if (cmd.isNotBlank() && !isNoTraceActive) remember(c, cmd, gui = true)
+            busy[c] = if (cmd.isBlank()) "Starting VNC display" else "Starting $title"
+            try {
+                val server = Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n"
+                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + Gui.clientScript(c, cmd), 90)
+                val out = r.out.lines().map { it.trim() }
+                when {
+                    "STARTED" in out -> showDisplay(c)
+                    "NEED_SETUP" in out || "NEED_PASSWORD" in out -> {
+                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                        else message.value = "${c.label} display packages still missing after setup; check the terminal tab."
+                    }
+                    "NEED_TOOL" in out -> guiMissing.value = c to (requiredExe ?: cmd.trim().substringBefore(' '))
+                    else -> message.value = tail(r, "Rootless VNC display failed to start (${r.code}).")
+                }
+            } finally {
+                busy.remove(c)
+            }
+            return@launch
+        }
+        val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        if (cmd.isNotBlank() && !isNoTraceActive && !ramOverlay) remember(c, cmd, gui = true)
+        val backend = guiBackend.value
+        busy[c] = if (cmd.isBlank()) "Starting display" else "Starting $title"
+        try {
+            if (backend == GuiBackend.X11) {
+                val x11Err = Gui.verifyX11App(ctx)
+                if (x11Err != null) {
+                    message.value = x11Err
+                    return@launch
+                }
+                val s = Root.run(Gui.x11ServerScript(d, c), 60)
+                val so = s.out.lines().map { it.trim() }
+                when {
+                    "NO_X11_APP" in so -> { message.value = Gui.NO_X11; return@launch }
+                    "X11_UNTRUSTED" in so -> {
+                        message.value = "Refusing to start Termux:X11 as root: APK failed system-partition / integrity check."
+                        return@launch
+                    }
+                    "NEED_SETUP" in so -> {
+                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                        else message.value = "${c.label} XKB/WM files not found after setup; check the terminal tab."
+                        return@launch
+                    }
+                    "STARTED" !in so && "RUNNING" !in so -> { message.value = tail(s, "Termux:X11 failed to start (${s.code})."); return@launch }
+                }
+            }
+            val exeCheck = when (requiredExe) {
+                null -> ""
+                "firefox-esr" -> "command -v firefox-esr >/dev/null || command -v firefox >/dev/null || { echo NEED_TOOL; exit 6; }\n"
+                else -> "command -v ${Root.q(requiredExe)} >/dev/null || { echo NEED_TOOL; exit 6; }\n"
+            }
+            val r = if (ramOverlay) {
+                if (backend == GuiBackend.VNC) {
+                    val vncRes = Root.run(ChrootTools.enter(d, c, Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second)), 60)
+                    val vo = vncRes.out.lines().map { it.trim() }
+                    if ("NEED_SETUP" in vo || "NEED_PASSWORD" in vo) {
+                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                        else message.value = "${c.label} display setup incomplete; check the terminal tab."
+                        return@launch
+                    } else if (!vncRes.ok) {
+                        message.value = tail(vncRes, "VNC display failed to start (${vncRes.code}).")
+                        return@launch
+                    }
+                }
+                Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd)), 90)
+            } else {
+                val server = if (backend == GuiBackend.VNC) Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n" else ""
+                Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd)), 90)
+            }
+            val out = r.out.lines().map { it.trim() }
+            when {
+                "STARTED" in out -> showDisplay(c)
+                "NEED_SETUP" in out || "NEED_PASSWORD" in out -> {
+                    if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                    else message.value = "${c.label} display setup incomplete; check the terminal tab."
+                }
+                "NEED_TOOL" in out -> guiMissing.value = c to (requiredExe ?: cmd.trim().substringBefore(' '))
+                else -> message.value = tail(r, "Display failed to start (${r.code}).")
+            }
+        } finally {
+            busy.remove(c)
+        }
+    }
+
+    fun stopGui(c: Chroot) = viewModelScope.launch {
+        if (rootOk.value != true) {
+            val r = ProotRuntime.runInProot(ctx, c, Gui.vncStopScript(c), 30)
+            message.value = if ("STOPPED" in r.out) "${c.label} VNC display stopped." else "Stop failed: ${r.err.take(200)}"
+            return@launch
+        }
+        val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        val r = if (guiBackend.value == GuiBackend.X11) Root.run(Gui.x11StopScript(d, c), 30)
+            else Root.run(ChrootTools.enter(d, c, Gui.vncStopScript(c)), 30)
+        message.value = if ("STOPPED" in r.out) "${c.label} display stopped." else "Stop failed: ${r.err.take(200)}"
+    }
+
+    /** Show [c]'s display in the current backend's viewer. */
+    fun showDisplay(c: Chroot) {
+        if (guiBackend.value == GuiBackend.X11) {
+            if (!Gui.openX11(ctx, c)) message.value = Gui.NO_X11
+        } else if (!Gui.openVnc(ctx, c)) {
+            message.value = Gui.NO_VIEWER.format(Gui.port(c))
+        }
+    }
+
+    // ---------------------------------------------------------------- intents
+
+    /**
+     * Shortcut, tile and share intents. Shared text only becomes a target the user still has to
+     * confirm; role, OS-mode, favorite, and direct shell intents run only when carrying this
+     * install's secret token (untrusted shell intents such as static launcher shortcuts switch
+     * to the Chroots tab and ask the user to confirm first).
+     */
+    fun handleIntent(i: Intent) {
+        when (i.action) {
+            Launch.ACTION_SHELL -> {
+                val c = Store.chroot(i.getStringExtra(Launch.EXTRA_CHROOT)) ?: return
+                if (Launch.trusted(ctx, i)) {
+                    shell(c)
+                } else {
+                    tab.value = Tab.CHROOTS
+                    pendingShell.value = c
+                }
+            }
+            Launch.ACTION_ROLE -> {
+                if (!Launch.trusted(ctx, i)) {
+                    message.value = "Ignored a role intent that did not come from this app."
+                    return
+                }
+                Role.values().firstOrNull { it.name == i.getStringExtra(Launch.EXTRA_ROLE) }?.let {
+                    setRole(it)
+                    tab.value = Tab.QUICK
+                }
+            }
+            Launch.ACTION_OS_MODE -> {
+                if (!Launch.trusted(ctx, i)) {
+                    message.value = "Ignored an OS security mode intent that did not come from this app."
+                    return
+                }
+                val m = OsMode.fromId(i.getStringExtra(Launch.EXTRA_OS_MODE))
+                tab.value = Tab.QUICK
+                when (m) {
+                    OsMode.DARK -> setRole(Role.DARK)
+                    OsMode.HARDENED -> setRole(Role.BLUE)
+                    OsMode.RF -> setRole(Role.WIRELESS)
+                    else -> {}
+                }
+                switchOsMode(m)
+            }
+            Launch.ACTION_FAVORITE -> {
+                if (!Launch.trusted(ctx, i)) { message.value = "Ignored a favorite shortcut that did not come from this app."; return }
+                val f = favorites.firstOrNull { it.id == i.getStringExtra(Launch.EXTRA_ID) }
+                if (f == null) message.value = "That favorite was deleted." else runFavorite(f)
+            }
+            Intent.ACTION_SEND -> {
+                if (i.type?.startsWith("image/") == true) {
+                    val uri = if (android.os.Build.VERSION.SDK_INT >= 33)
+                        i.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                    else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
+                    if (uri == null) message.value = "No image in the share."
+                    else { reconImage.value = uri; reconTab.value = RECON_EXIF; tab.value = Tab.RECON }
+                    return
+                }
+                val t = ShareParse.parse(i.getStringExtra(Intent.EXTRA_TEXT))
+                if (t == null) message.value = "No URL, hostname or IP address found in the shared text."
+                else { shared.value = t; reconTarget.value = i.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty(); tab.value = Tab.QUICK }
+            }
+        }
+    }
+
+    fun mount(c: Chroot) = withDir { d -> runAction(c, "Mounting", ChrootTools.mount(d, c)) }
+
+    /** Termux:X11 runs outside the chroot, so stop it first or /tmp would only lazily unmount. */
+    fun unmount(c: Chroot, force: Boolean) = withDir { d ->
+        runAction(c, "Unmounting", Gui.x11StopScript(d, c) + " >/dev/null\n" + ChrootTools.unmount(d, c, force))
+    }
+
+    private fun runAction(c: Chroot, label: String, cmd: String) = viewModelScope.launch {
+        busy[c] = label
+        val r = Root.run(cmd, 300)
+        busy.remove(c)
+        message.value = (r.out + "\n" + r.err).lines().map { it.trim() }.filter { it.isNotEmpty() }
+            .takeLast(4).joinToString("\n").ifBlank { if (r.ok) "$label: done" else "$label failed (${r.code})" }
+        refresh(c)
+    }
+
+    fun indexTools(c: Chroot) = viewModelScope.launch {
+        busy[c] = "Indexing tools"
+        toolsError.remove(c)
+        val exec: (suspend (String) -> Root.Result)? =
+            if (rootOk.value == true) null else { script -> ProotRuntime.runInProot(ctx, c, script, 600) }
+        ChrootTools.indexTools(c, exec)
+            .onSuccess { tools[c] = it; saveToolCache(c, it) }
+            .onFailure { toolsError[c] = it.message ?: it.toString() }
+        busy.remove(c)
+        refresh(c)
+    }
+
+    fun loadCategories(c: Chroot) = viewModelScope.launch {
+        busy[c] = "Loading categories"
+        val exec: (suspend (String) -> Root.Result)? =
+            if (rootOk.value == true) null else { cmd -> ProotRuntime.runInProot(ctx, c, cmd, 300) }
+        categories[c] = ChrootTools.installableCategories(c, exec)
+        busy.remove(c)
+    }
+
+    // Tool index cache: one tab-separated line per tool (pkg, description, categories, commands).
+    // v2: index gained the "standard" category; older caches are ignored so it gets rebuilt.
+    private fun cacheFile(c: Chroot) = File(getApplication<Application>().filesDir, "tools-v2-${c.id}.tsv")
+
+    private fun saveToolCache(c: Chroot, list: List<Tool>) = viewModelScope.launch(Dispatchers.IO) {
+        cacheFile(c).writeText(list.joinToString("\n") { t ->
+            listOf(t.pkg, t.description.replace('\t', ' '), t.categories.joinToString(","), t.commands.joinToString(","))
+                .joinToString("\t")
+        })
+    }
+
+    private fun loadToolCache(c: Chroot): List<Tool>? = try {
+        cacheFile(c).takeIf { it.exists() }?.readLines()?.mapNotNull { l ->
+            val f = l.split('\t')
+            if (f.size < 4) null
+            else Tool(f[0], f[1], f[3].split(',').filter { it.isNotEmpty() }, f[2].split(',').filter { it.isNotEmpty() }.toSet())
+        }
+    } catch (e: Exception) { null }
+
+    suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+}

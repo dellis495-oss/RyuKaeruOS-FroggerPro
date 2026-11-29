@@ -3,7 +3,7 @@
 <!-- Ryū KaeruOS first-boot 5x5 homescreen layout (unprefixed attributes supported natively
      by Launcher3's XmlElement.get() fallback for static RROs):
        - Screen 0: Digital Clock centered over the Ryū KaeruOS emblem + 5 core tools on row 4
-       - Hotseat dock: Molly FOSS, Fossify Messages, Chroots (center), F-Droid, Cromite
+       - Hotseat dock: Molly FOSS, Fossify Messages, RyuHeart (center), F-Droid, Cromite
        - Screen 1: 5 clean role folders (Dark & Net, RF & Recon, Vault & Sec, Comms & Media, System) -->
 <favorites>
 
@@ -36,8 +36,8 @@
         screen="2"
         x="2"
         y="0"
-        packageName="org.froggerpro.chroots"
-        className="org.froggerpro.chroots.MainActivity" />
+        packageName="org.froggerpro.ryuheart"
+        className="org.froggerpro.ryuheart.MainActivity" />
 
     <favorite
         container="-101"

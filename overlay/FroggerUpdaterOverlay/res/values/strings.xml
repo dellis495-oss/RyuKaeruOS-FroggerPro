@@ -6,7 +6,9 @@
          releasekey) applies either way. A resource overlay rather than the lineage.updater.uri
          property, because updater_app may not read unlabeled properties and would silently
          fall back to download.lineageos.org. Replace with the Ryū KaeruOS feed when one exists:
-         a JSON list of {datetime, filename, id, romtype, size, url, version}, HTTPS only. -->
+         a LineageOS 24 top-level JSON array of {datetime, type, version, files: [{filename,
+         sha256, size, url, os_sdk_level, os_patch_level, ota_property_files}]}, HTTPS only
+         with no HTTP redirects (see frogger-build/generate-ota-feed.sh). -->
     <string name="updater_server_url" translatable="false">https://127.0.0.1/ryukaeruos/updates-not-configured/{device}</string>
     <string name="header_build_version" translatable="false">Ryū KaeruOS (based on LineageOS <xliff:g id="version" example="24.0">%1$s</xliff:g>)</string>
 </resources>

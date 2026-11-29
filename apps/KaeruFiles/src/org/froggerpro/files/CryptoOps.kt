@@ -46,11 +46,13 @@ object CryptoOps {
 
     private fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(password, salt, iterations, 256)
+        var bytes: ByteArray? = null
         return try {
-            val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
             SecretKeySpec(bytes, "AES")
         } finally {
             spec.clearPassword()
+            bytes?.fill(0)
         }
     }
 
@@ -102,21 +104,24 @@ object CryptoOps {
                 val dst = File(src.parentFile, src.name + ".kaeru")
                 require(!dst.exists()) { "${dst.name} already exists; rename or remove it first" }
                 val tmp = File(src.parentFile, ".${dst.name}.tmp")
+                val passChars = passphrase.toCharArray()
                 try {
                     FileInputStream(src).use { input ->
                         FileOutputStream(tmp).use { out ->
-                            encryptStream(input, out, passphrase.toCharArray(), PBKDF2_ITERS)
+                            encryptStream(input, out, passChars, PBKDF2_ITERS)
                             out.fd.sync()
                         }
                     }
                     // Verify before anything is destroyed: the file must decrypt to the same SHA-256.
                     val want = sha256(src)
-                    val got = FileInputStream(tmp).use { decryptToDigest(it, passphrase.toCharArray()) }
+                    val got = FileInputStream(tmp).use { decryptToDigest(it, passChars) }
                     check(want.contentEquals(got)) { "Verification failed; original kept" }
                     check(tmp.renameTo(dst)) { "Failed to write ${dst.name}" }
                 } catch (e: Throwable) {
                     tmp.delete()
                     throw e
+                } finally {
+                    passChars.fill('\u0000')
                 }
                 if (shredOriginal) shredFile(src).getOrThrow()
                 dst
@@ -252,20 +257,25 @@ object CryptoOps {
                 val baseName = if (src.name.endsWith(".kaeru")) src.name.removeSuffix(".kaeru") else "${src.name}.dec"
                 val dst = uniqueFile(src.parentFile, baseName)
                 val tmp = File(src.parentFile, ".${dst.name}.tmp")
+                val passChars = passphrase.toCharArray()
                 try {
                     FileInputStream(src).use { input ->
                         FileOutputStream(tmp).use { out ->
-                            decryptStream(input, out, passphrase.toCharArray())
+                            decryptStream(input, out, passChars)
                             out.fd.sync()
                         }
                     }
                     check(tmp.renameTo(dst)) { "Failed to write ${dst.name}" }
                 } catch (e: IllegalArgumentException) {
+                    runCatching { overwriteContents(tmp) }
                     tmp.delete()
                     throw e
                 } catch (e: Exception) {
+                    runCatching { overwriteContents(tmp) }
                     tmp.delete()
                     throw IllegalArgumentException("Decryption failed (wrong passphrase or corrupted file)")
+                } finally {
+                    passChars.fill('\u0000')
                 }
                 dst
             }
@@ -408,8 +418,8 @@ object CryptoOps {
                 throw e
             }
             if (overwrite) {
-                val reencodedExt = !isJpeg && ext != "webp" && ext != "png"
-                val target = if (reencodedExt) File(src.parentFile, "${src.nameWithoutExtension}.png") else src
+                val reencodedExt = !isJpeg && !(ext == "webp" && Build.VERSION.SDK_INT >= 30) && ext != "png"
+                val target = if (reencodedExt) uniqueFile(src.parentFile, "${src.nameWithoutExtension}.png") else src
                 overwriteContents(src)
                 if (!tmp.renameTo(target)) error("Rename failed; clean copy kept as ${tmp.name}")
                 if (target != src) check(src.delete()) { "Clean copy saved as ${target.name}; could not remove the original" }
@@ -428,18 +438,25 @@ object CryptoOps {
     }.getOrDefault(false)
 
     /**
-     * Copies a JPEG, dropping metadata segments before the first SOS; image data from SOS to EOI
-     * is copied unchanged. Exposed for tests.
+     * Copies a JPEG, dropping metadata segments (including between scans of progressive/multi-scan
+     * JPEGs) and any trailing data appended after EOI. Exposed for tests.
      */
     fun stripJpegSegments(input: java.io.InputStream, out: java.io.OutputStream) {
         val d = DataInputStream(input)
         require(d.readUnsignedByte() == 0xFF && d.readUnsignedByte() == 0xD8) { "Not a JPEG" }
         out.write(0xFF); out.write(0xD8)
+        var pendingMarker = -1
         while (true) {
-            val b = d.readUnsignedByte()
-            require(b == 0xFF) { "Corrupt JPEG marker" }
-            var marker = d.readUnsignedByte()
-            while (marker == 0xFF) marker = d.readUnsignedByte() // fill bytes
+            var marker: Int
+            if (pendingMarker >= 0) {
+                marker = pendingMarker
+                pendingMarker = -1
+            } else {
+                val b = d.readUnsignedByte()
+                require(b == 0xFF) { "Corrupt JPEG marker" }
+                marker = d.readUnsignedByte()
+                while (marker == 0xFF) marker = d.readUnsignedByte() // fill bytes
+            }
             if (marker == 0xD9) { out.write(0xFF); out.write(0xD9); return }
             if (marker in 0xD0..0xD7 || marker == 0x01) { out.write(0xFF); out.write(marker); continue }
             val len = d.readUnsignedShort()
@@ -459,17 +476,27 @@ object CryptoOps {
                 out.write(body)
             }
             if (marker == 0xDA) {
-                // SOS: copy the image data (and any later scans/tables) up to and including EOI.
-                // Data appended after EOI (motion-photo video, vendor trailers) is dropped.
-                // In entropy-coded data a literal 0xFF is always followed by 0x00 or RSTn, so an
-                // unstuffed FF D9 is the real end of image.
-                var prev = -1
+                // SOS: copy entropy-coded scan data until the next real marker.
+                // Byte-stuffed 0xFF 0x00 and restart markers (0xFF 0xD0..0xD7) remain inside the
+                // scan; any other 0xFF <marker> ends the scan so segment parsing resumes properly
+                // for progressive/multi-scan JPEGs, inter-scan APPn/COM stripping, and EOI.
                 while (true) {
                     val c = d.read()
                     if (c < 0) return
-                    out.write(c)
-                    if (prev == 0xFF && c == 0xD9) return
-                    prev = c
+                    if (c != 0xFF) {
+                        out.write(c)
+                        continue
+                    }
+                    var next = d.read()
+                    while (next == 0xFF) next = d.read() // fill bytes before marker
+                    if (next < 0) return
+                    if (next == 0x00 || next in 0xD0..0xD7) {
+                        out.write(0xFF)
+                        out.write(next)
+                    } else {
+                        pendingMarker = next
+                        break
+                    }
                 }
             }
         }
@@ -490,8 +517,96 @@ object CryptoOps {
 
     // ---------------------------------------------------------------- LUKS2 vault bridge
 
+    // ---------------------------------------------------------------- LUKS2 vaults (kaeru-vault)
+
+    data class Vault(val name: String, val size: String, val state: State, val mountPoint: String?) {
+        enum class State { LOCKED, OPEN, MAPPED }
+    }
+
+    private val VAULT_NAME = Regex("^[A-Za-z0-9_-]{1,32}$")
+    const val VAULT_MIN_MB = 32
+    const val VAULT_MIN_PASSPHRASE = 8
+
+    fun validVaultName(name: String) = VAULT_NAME.matches(name)
+
+    /** Parses `kaeru-vault list`: "name  size  LOCKED|OPEN (/path)|MAPPED (unmounted)". Pure, for tests. */
+    fun parseVaultList(out: String): List<Vault> = out.lines().mapNotNull { line ->
+        val l = line.trim()
+        if (l.isEmpty() || l.startsWith("[kaeru-vault]") || l.startsWith("No encrypted")) return@mapNotNull null
+        val parts = l.split(Regex("\\s+"), limit = 3)
+        if (parts.size < 3 || !validVaultName(parts[0])) return@mapNotNull null
+        val rest = parts[2]
+        when {
+            rest.startsWith("OPEN") ->
+                Vault(parts[0], parts[1], Vault.State.OPEN, Regex("\\((/[^)]+)\\)").find(rest)?.groupValues?.get(1))
+            rest.startsWith("MAPPED") -> Vault(parts[0], parts[1], Vault.State.MAPPED, null)
+            rest.startsWith("LOCKED") -> Vault(parts[0], parts[1], Vault.State.LOCKED, null)
+            else -> null
+        }
+    }
+
+    private const val KAERU_VAULT = "sh /system_ext/bin/kaeru-vault"
+
+    suspend fun listVaults(): Pair<List<Vault>, String> {
+        val (_, out) = runRoot("$KAERU_VAULT list")
+        return parseVaultList(out) to out
+    }
+
+    /** Creates a LUKS2 vault; the passphrase goes over stdin (`kaeru-vault --stdin`), never argv. */
+    suspend fun createVault(name: String, sizeMb: Int, passphrase: String): Pair<Int, String> {
+        require(validVaultName(name)) { "Use 1-32 letters, digits, - or _" }
+        require(sizeMb >= VAULT_MIN_MB) { "Minimum size is $VAULT_MIN_MB MB" }
+        require(passphrase.length >= VAULT_MIN_PASSPHRASE) { "Use at least $VAULT_MIN_PASSPHRASE characters" }
+        return runRootStdin("$KAERU_VAULT --stdin create $name $sizeMb", passphrase, timeoutSec = 300)
+    }
+
+    suspend fun openVault(name: String, passphrase: String): Pair<Int, String> {
+        require(validVaultName(name))
+        return runRootStdin("$KAERU_VAULT --stdin open $name", passphrase, timeoutSec = 120)
+    }
+
+    suspend fun closeVault(name: String): Pair<Int, String> {
+        require(validVaultName(name))
+        return runRoot("$KAERU_VAULT close $name", 60)
+    }
+
+    suspend fun shredVault(name: String): Pair<Int, String> {
+        require(validVaultName(name))
+        return runRoot("$KAERU_VAULT shred $name", 120)
+    }
+
+    /** True when a cryptsetup is reachable (ROM-bundled, or a chroot's). */
+    suspend fun hasCryptsetup(): Boolean = runRoot(
+        "command -v cryptsetup >/dev/null 2>&1 || [ -x /data/local/nhsystem/kali-arm64/usr/sbin/cryptsetup ] || " +
+            "[ -x /data/local/chroots/blackarch/usr/bin/cryptsetup ] || [ -x /data/local/chroots/blackarch/usr/sbin/cryptsetup ]",
+        15,
+    ).first == 0
+
     /** Single-quote a string for /system/bin/sh. */
     fun shq(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+    /**
+     * Like [runRoot], but writes [input] plus a newline to the command's stdin and closes it:
+     * for secrets (vault passphrases) that must not appear in argv, /proc/<pid>/cmdline or logs.
+     */
+    suspend fun runRootStdin(cmd: String, input: String, timeoutSec: Long = 60): Pair<Int, String> = withContext(Dispatchers.IO) {
+        try {
+            val p = ProcessBuilder("su", "-c", "nsenter -t 1 -m -- /system/bin/sh -c " + shq(cmd)).start()
+            p.outputStream.use { it.write((input + "\n").toByteArray(Charsets.UTF_8)) }
+            coroutineScope {
+                val out = async { p.inputStream.bufferedReader().readText() }
+                val err = async { p.errorStream.bufferedReader().readText() }
+                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
+                    p.destroyForcibly()
+                    124 to (out.await() + "\n" + err.await() + "\nTimed out").trim()
+                } else {
+                    p.exitValue() to (out.await() + "\n" + err.await()).trim()
+                }
+            }
+        } catch (e: Exception) {
+            127 to (e.message ?: "no root")
+        }
+    }
 
     /** Runs [cmd] as root in init's mount namespace; stdout/stderr are drained concurrently. */
     suspend fun runRoot(cmd: String, timeoutSec: Long = 20): Pair<Int, String> = withContext(Dispatchers.IO) {

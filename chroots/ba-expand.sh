@@ -16,13 +16,15 @@ ba_global_ns "$SELF" "$@"
 
 TARGET="$1"
 case "$TARGET" in
-    [0-9]*G|[0-9]*g) ;;
+    *[Gg]) target_gb="${TARGET%[Gg]}" ;;
     *) ba_die "usage: CHROOT=<blackarch|kali|alpine> $0 <sizeG, e.g. 32G|64G|96G>" ;;
+esac
+case "$target_gb" in
+    ""|*[!0-9]*) ba_die "usage: CHROOT=<blackarch|kali|alpine> $0 <sizeG, e.g. 32G|64G|96G>" ;;
 esac
 
 [ -f "$BA_IMG" ] || ba_die "no image at $BA_IMG"
 
-target_gb=$(echo "$TARGET" | sed 's/[Gg]$//')
 cur_bytes=$(stat -c %s "$BA_IMG" 2>/dev/null || ls -l "$BA_IMG" | awk '{ print $5 }')
 [ -n "$cur_bytes" ] || ba_die "cannot read current size of $BA_IMG"
 # Android mksh arithmetic is 32-bit (64*1024^3 overflows to 0!); compare in GB via awk.
@@ -31,12 +33,20 @@ cur_gb=$(awk -v b="$cur_bytes" 'BEGIN { printf "%d", b / 1073741824 }')
 
 ba_log "expanding $BA_IMG -> ${target_gb}G (sparse ext4)"
 
-# Unmount binds + base image cleanly (override BA_KEEP_IMAGE so Kali's base image also unmounts).
+# Unmount binds + base image cleanly (never lazy-unmount before truncate/e2fsck/resize2fs:
+# a lazy unmount leaves ext4 mounted on a busy loop device and corrupts the filesystem).
 BA_KEEP_IMAGE=0 sh "$SCRIPT_DIR/ba-umount.sh" --force || true
 if ba_is_mounted "$BA_MNT"; then
-    umount "$BA_MNT" || umount -l "$BA_MNT" || ba_die "cannot unmount $BA_MNT"
+    umount "$BA_MNT" || ba_die "cannot cleanly unmount $BA_MNT (close all processes using $CHROOT and retry)"
 fi
 ba_detach_loops
+# Verify no loop device is still attached to $BA_IMG before modifying it offline.
+for bf in /sys/block/loop*/loop/backing_file; do
+    [ -r "$bf" ] || continue
+    if [ "$(cat "$bf" 2>/dev/null)" = "$BA_IMG" ]; then
+        ba_die "$BA_IMG is still attached to a busy loop device ($bf); aborting resize to prevent corruption"
+    fi
+done
 
 truncate -s "${target_gb}G" "$BA_IMG" || ba_die "truncate failed"
 chmod 0600 "$BA_IMG"

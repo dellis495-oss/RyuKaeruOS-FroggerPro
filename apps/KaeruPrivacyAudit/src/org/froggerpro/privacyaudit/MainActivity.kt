@@ -6,12 +6,14 @@ import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
@@ -125,9 +127,15 @@ private fun wipeClipboard(ctx: Context) {
     Toast.makeText(ctx, "Clipboard wiped", Toast.LENGTH_SHORT).show()
 }
 
-private fun copySecret(ctx: Context, label: String, value: String) {
+private fun copySecret(ctx: Context, label: String, value: String, sensitive: Boolean = true) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText(label, value))
+    val clip = ClipData.newPlainText(label, value)
+    if (sensitive && Build.VERSION.SDK_INT >= 33) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    cm.setPrimaryClip(clip)
     Toast.makeText(ctx, "Copied $label", Toast.LENGTH_SHORT).show()
 }
 
@@ -491,7 +499,7 @@ private fun HygieneTab() {
                         }
                         Spacer(Modifier.height(4.dp))
                         AssistChip(
-                            onClick = { copySecret(ctx, "sanitized text", r.cleaned) },
+                            onClick = { copySecret(ctx, "sanitized text", r.cleaned, sensitive = false) },
                             label = { Text(stringResource(R.string.copy_clean)) },
                             leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                         )

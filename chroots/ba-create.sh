@@ -18,13 +18,18 @@ SIZE="${2:-32G}"
 [ -f "$TARBALL" ] || ba_die "no such file: $TARBALL"
 [ -e "$BA_IMG" ] && ba_die "$BA_IMG already exists; not overwriting it"
 
-if [ -f "$TARBALL.md5" ]; then
+if [ -f "$TARBALL.sha256" ]; then
+    want=$(awk '{ print $1; exit }' "$TARBALL.sha256")
+    have=$(sha256sum "$TARBALL" | awk '{ print $1 }')
+    [ -n "$want" ] && [ "$want" = "$have" ] || ba_die "sha256 mismatch for $TARBALL (want ${want:-empty}, got ${have:-empty})"
+    ba_log "sha256 OK"
+elif [ -f "$TARBALL.md5" ]; then
     want=$(awk '{ print $1; exit }' "$TARBALL.md5")
     have=$(md5sum "$TARBALL" | awk '{ print $1 }')
-    [ "$want" = "$have" ] || ba_die "md5 mismatch for $TARBALL (want $want, got $have)"
+    [ -n "$want" ] && [ "$want" = "$have" ] || ba_die "md5 mismatch for $TARBALL (want ${want:-empty}, got ${have:-empty})"
     ba_log "md5 OK"
 else
-    ba_log "WARNING: no $TARBALL.md5 next to the tarball; skipping the checksum"
+    ba_log "WARNING: no $TARBALL.sha256 or $TARBALL.md5 next to the tarball; skipping the checksum"
 fi
 
 mkdir -p "$BA_DIR" "$BA_MNT" || ba_die "cannot create $BA_DIR"
@@ -32,20 +37,22 @@ chmod 0700 "$BA_DIR"
 
 ba_log "creating sparse $SIZE image $BA_IMG"
 truncate -s "$SIZE" "$BA_IMG" || ba_die "truncate failed"
+chmod 0600 "$BA_IMG"
 if ! mke2fs -F -q -t ext4 -m 1 -L blackarch "$BA_IMG"; then
     rm -f "$BA_IMG"
     ba_die "mke2fs failed"
 fi
 
 ba_label_image
-mount -t ext4 -o loop,noatime "$BA_IMG" "$BA_MNT" || ba_die "cannot loop-mount $BA_IMG"
+mount -t ext4 -o loop,noatime "$BA_IMG" "$BA_MNT" || { rm -f "$BA_IMG"; ba_die "cannot loop-mount $BA_IMG"; }
 
 ba_log "extracting $TARBALL (takes a few minutes)"
 if ! tar -xzpf "$TARBALL" -C "$BA_MNT"; then
-    umount "$BA_MNT"
+    umount "$BA_MNT" 2>/dev/null || true
+    ba_detach_loops
     ba_die "extract failed; image left at $BA_IMG for inspection (delete it to retry)"
 fi
-[ -x "$BA_MNT/usr/bin/pacman" ] || { umount "$BA_MNT"; ba_die "no /usr/bin/pacman in the extracted rootfs"; }
+[ -x "$BA_MNT/usr/bin/pacman" ] || { umount "$BA_MNT" 2>/dev/null || true; ba_detach_loops; ba_die "no /usr/bin/pacman in the extracted rootfs"; }
 
 # pacman downloads in a Landlock sandbox as user alpm; this kernel has no Landlock, so
 # every sync fails ("Landlock is not supported by the kernel"). Enable the opt-outs
@@ -66,4 +73,4 @@ sync
 umount "$BA_MNT" || ba_die "cannot unmount $BA_MNT"
 ba_detach_loops
 ba_log "done: $BA_IMG ($(du -h "$BA_IMG" | awk '{ print $1 }') used)"
-ba_log "next: su -c sh $BA_DIR/ba-enter.sh"
+ba_log "next: su -c sh /system_ext/bin/ba-enter.sh"

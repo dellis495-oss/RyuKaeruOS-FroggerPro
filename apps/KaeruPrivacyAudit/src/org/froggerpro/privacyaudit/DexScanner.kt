@@ -29,7 +29,7 @@ object DexScanner {
                         .toList()
                     for (e in dexes) {
                         if (e.size > MAX_DEX_BYTES) continue
-                        val bytes = zip.getInputStream(e).use { readAll(it, e.size) }
+                        val bytes = zip.getInputStream(e).use { readAll(it, e.size) } ?: continue
                         forEachTypeDescriptor(bytes) { desc ->
                             for ((p, name) in prefixes) {
                                 if (name !in found && desc.startsWith(p) &&
@@ -45,17 +45,21 @@ object DexScanner {
         return found
     }
 
-    private fun readAll(input: InputStream, size: Long): ByteArray =
-        if (size in 0..Int.MAX_VALUE.toLong()) {
-            val out = ByteArray(size.toInt())
-            var off = 0
-            while (off < out.size) {
-                val n = input.read(out, off, out.size - off)
-                if (n <= 0) break
-                off += n
-            }
-            if (off == out.size) out else out.copyOf(off)
-        } else input.readBytes()
+    private fun readAll(input: InputStream, size: Long): ByteArray? {
+        if (size > MAX_DEX_BYTES) return null
+        val initCap = if (size in 1..MAX_DEX_BYTES.toLong()) size.toInt().coerceAtMost(1024 * 1024) else 64 * 1024
+        val out = java.io.ByteArrayOutputStream(initCap)
+        val buf = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            if (n > MAX_DEX_BYTES - total) return null
+            out.write(buf, 0, n)
+            total += n
+        }
+        return out.toByteArray()
+    }
 
     private fun u32(b: ByteArray, off: Int): Int =
         (b[off].toInt() and 0xFF) or ((b[off + 1].toInt() and 0xFF) shl 8) or

@@ -13,6 +13,8 @@
 #   kaeru-vault close <name>
 #   kaeru-vault close-all
 #   kaeru-vault shred <name>
+#   kaeru-vault --stdin create <name> <size_mb>   (passphrase: first line of stdin, for apps)
+#   kaeru-vault --stdin open <name>
 
 VAULT_DIR="/data/local/kaeru/vaults"
 MNT_BASE="/data/local/kaeru/mnt"
@@ -97,6 +99,17 @@ list_vaults() {
     [ "$found" = 1 ] || echo "No encrypted vaults in $VAULT_DIR."
 }
 
+# With --stdin the passphrase was read once into VAULT_PASS (never exported, never on a command
+# line) and goes to cryptsetup as --key-file=- (exact bytes, no newline, matching what an
+# interactive prompt produces). Without it cryptsetup prompts on the terminal as before.
+run_cryptsetup_key() {
+    if [ "$PASS_STDIN" = 1 ]; then
+        printf '%s' "$VAULT_PASS" | run_cryptsetup --key-file=- "$@"
+    else
+        run_cryptsetup "$@"
+    fi
+}
+
 create_vault() {
     name="$1"; size_mb="${2:-512}"
     valid_name "$name" || die "invalid vault name '$name' (use letters, digits, - or _)"
@@ -122,15 +135,21 @@ create_vault() {
     fi
 
     cs_img=$(vault_img_arg "$name")
-    log "Formatting LUKS2 header (AES-XTS-Plain64, 512-bit key)..."
-    run_cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 --pbkdf pbkdf2 "$cs_img" || {
-        rm -f "$img"
-        die "luksFormat failed"
-    }
+    log "Formatting LUKS2 header (AES-XTS-Plain64, 512-bit key, Argon2id KDF)..."
+    batch=""
+    [ "$PASS_STDIN" = 1 ] && batch="--batch-mode"
+    if ! run_cryptsetup_key luksFormat $batch --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 \
+            --pbkdf argon2id --pbkdf-memory 262144 --pbkdf-parallel 4 "$cs_img"; then
+        log "WARN: Argon2id luksFormat failed; falling back to PBKDF2-SHA256."
+        run_cryptsetup_key luksFormat $batch --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 --pbkdf pbkdf2 "$cs_img" || {
+            rm -f "$img"
+            die "luksFormat failed"
+        }
+    fi
 
     mapper="kaeru_vault_$name"
     log "Opening vault to create ext4 filesystem..."
-    run_cryptsetup open "$cs_img" "$mapper" || die "could not open newly created vault"
+    run_cryptsetup_key open "$cs_img" "$mapper" || die "could not open newly created vault"
     dev="/dev/mapper/$mapper"
     [ -e "$dev" ] || dev="/dev/block/mapper/$mapper"
     mke2fs -t ext4 -L "vault_$name" "$dev" || {
@@ -155,7 +174,7 @@ open_vault() {
     fi
     cs_img=$(vault_img_arg "$name")
     if [ ! -e "/dev/mapper/$mapper" ] && [ ! -e "/dev/block/mapper/$mapper" ]; then
-        run_cryptsetup open "$cs_img" "$mapper" || die "unlock failed for '$name'"
+        run_cryptsetup_key open "$cs_img" "$mapper" || die "unlock failed for '$name'"
     fi
     dev="/dev/mapper/$mapper"
     [ -e "$dev" ] || dev="/dev/block/mapper/$mapper"
@@ -179,12 +198,30 @@ close_vault() {
         umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
     fi
     if [ -e "/dev/mapper/$mapper" ] || [ -e "/dev/block/mapper/$mapper" ]; then
-        run_cryptsetup close "$mapper" 2>/dev/null || dmctl delete "$mapper" 2>/dev/null || true
+        if ! run_cryptsetup close "$mapper" 2>/dev/null; then
+            dmctl delete "$mapper" 2>/dev/null || true
+            # Detach any backing loop device left behind by dmctl delete.
+            for bf in /sys/block/loop*/loop/backing_file; do
+                [ -r "$bf" ] || continue
+                case "$(cat "$bf" 2>/dev/null)" in
+                    "$VAULT_DIR/$name.luks"|"/mnt/kaeru-vaults/$name.luks")
+                        ldev="${bf#/sys/block/}"; ldev="${ldev%%/*}"
+                        losetup -d "/dev/block/$ldev" 2>/dev/null || losetup -d "/dev/$ldev" 2>/dev/null || true
+                        ;;
+                esac
+            done
+        fi
     fi
-    # Clean up chroot bind mount if idle.
-    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch; do
-        is_mounted "$base/mnt/kaeru-vaults" && umount "$base/mnt/kaeru-vaults" 2>/dev/null || true
+    # Clean up chroot bind mount only when no other kaeru_vault_* devices remain open.
+    any_open=0
+    for m in /dev/mapper/kaeru_vault_* /dev/block/mapper/kaeru_vault_*; do
+        [ -e "$m" ] && { any_open=1; break; }
     done
+    if [ "$any_open" = 0 ]; then
+        for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch; do
+            is_mounted "$base/mnt/kaeru-vaults" && umount "$base/mnt/kaeru-vaults" 2>/dev/null || true
+        done
+    fi
     log "Vault '$name' locked."
 }
 
@@ -208,19 +245,34 @@ shred_vault() {
     img="$VAULT_DIR/$name.luks"
     [ -f "$img" ] || die "vault '$name' not found"
     close_vault "$name"
-    # Cryptographic erasure: overwrite first 16 MiB (LUKS2 header + keyslots) with random bytes, then remove.
+    # Best-effort cryptographic erasure: overwrite first 16 MiB (LUKS2 header + keyslots),
+    # remove the container, and trigger fstrim. Note: F2FS/UFS wear-leveling writes out of place,
+    # so key-material erasure relies on Android's FBE + UFS TRIM/GC in addition to this overwrite.
     dd if=/dev/urandom of="$img" bs=1M count=16 conv=notrunc 2>/dev/null || true
     sync
     rm -f "$img"
     rmdir "$MNT_BASE/$name" 2>/dev/null || true
-    log "Vault '$name' LUKS header overwritten and container deleted."
+    sm fstrim >/dev/null 2>&1 || true
+    log "Vault '$name' LUKS header overwritten, container deleted, and TRIM requested."
 }
 
 require_root
 ensure_global_ns "$@"
 
+PASS_STDIN=0
+if [ "$1" = "--stdin" ]; then
+    PASS_STDIN=1
+    shift
+fi
 cmd="${1:-list}"
 shift || true
+if [ "$PASS_STDIN" = 1 ]; then
+    IFS= read -r VAULT_PASS || true
+    [ -n "$VAULT_PASS" ] || die "--stdin given but no passphrase on stdin"
+    if [ "$cmd" = create ] && [ "${#VAULT_PASS}" -lt 8 ]; then
+        die "use a passphrase of at least 8 characters"
+    fi
+fi
 case "$cmd" in
     list|status) list_vaults ;;
     create)      create_vault "$@" ;;

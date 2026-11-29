@@ -21,25 +21,77 @@ echo "== $(date '+%F %T') frogger-ksunext-manager"
 want=$(sha256sum "$APK" | cut -d' ' -f1)
 have=$(cat "$STAMP" 2>/dev/null)
 
-grant_default_root() {
-    grant_stamp="$DIR/chroots-root-granted"
-    target_pkg="org.froggerpro.chroots"
-    [ -f "$grant_stamp" ] && return 0
-
-    ksud=""
+find_verified_ksud() {
     if [ -x /data/adb/ksud ]; then
-        ksud="/data/adb/ksud"
-    else
-        mgr_apk=$(pm path "$PKG" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
-        if [ -n "$mgr_apk" ] && [ -x "$(dirname "$mgr_apk")/lib/arm64/libksud.so" ]; then
-            ksud="$(dirname "$mgr_apk")/lib/arm64/libksud.so"
+        echo "/data/adb/ksud"
+        return 0
+    fi
+    mgr_apk=$(pm path "$PKG" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
+    if [ -n "$mgr_apk" ] && [ -f "$mgr_apk" ] && [ ! -L "$mgr_apk" ]; then
+        # Verify installed manager APK matches the ROM-shipped KernelSU_Next.apk before executing libksud.so as root.
+        mgr_hash=$(sha256sum "$mgr_apk" 2>/dev/null | cut -d' ' -f1)
+        if [ "$mgr_hash" = "$want" ] && [ -x "$(dirname "$mgr_apk")/lib/arm64/libksud.so" ]; then
+            echo "$(dirname "$mgr_apk")/lib/arm64/libksud.so"
+            return 0
+        fi
+        echo "WARN: installed $PKG hash mismatch ($mgr_hash != $want); refusing to execute untrusted libksud.so" >&2
+    fi
+    return 1
+}
+
+revoke_legacy_chroots_root() {
+    ksud="$1"
+    legacy_pkg="org.froggerpro.chroots"
+    legacy_stamp="$DIR/chroots-root-granted"
+    # Only revoke if the legacy package is no longer installed on a read-only system partition.
+    legacy_path=$(pm path "$legacy_pkg" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
+    case "$legacy_path" in
+        /system_ext/*|/system/*|/product/*) return 0 ;;
+    esac
+    if [ -f "$legacy_stamp" ]; then
+        rm -f "$legacy_stamp"
+        legacy_uid=$(awk -v p="$legacy_pkg" '$1 == p { print $2; exit }' /data/system/packages.list 2>/dev/null)
+        case "$legacy_uid" in
+            ""|*[!0-9]*) legacy_uid=0 ;;
+        esac
+        if [ "$legacy_uid" -gt 0 ]; then
+            "$ksud" profile set - <<EOF >/dev/null 2>&1 && echo "revoked legacy root profile for $legacy_pkg (uid $legacy_uid)"
+{
+  "key": "$legacy_pkg",
+  "uid": $legacy_uid,
+  "allow_su": false
+}
+EOF
         fi
     fi
-    [ -n "$ksud" ] || { echo "ksud not found yet; skipping default root grant for $target_pkg"; return 0; }
+}
+
+grant_default_root() {
+    target_pkg="org.froggerpro.ryuheart"
+    # One stamp per package: the old single "chroots-root-granted" stamp outlived the rename to
+    # org.froggerpro.ryuheart, so the new package was never granted root (2026-11-27).
+    grant_stamp="$DIR/root-granted-$target_pkg"
+
+    ksud=$(find_verified_ksud) || {
+        echo "verified ksud not found yet; skipping default root grant for $target_pkg"
+        return 0
+    }
+    revoke_legacy_chroots_root "$ksud"
+
+    [ -f "$grant_stamp" ] && return 0
+
+    # Only pre-grant root to a ROM-shipped system_ext/system/product RyuHeart APK.
+    target_path=$(pm path "$target_pkg" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
+    case "$target_path" in
+        /system_ext/*|/system/*|/product/*) ;;
+        *) echo "refusing default root grant: $target_pkg not on system partition (path=${target_path:-none})"; return 0 ;;
+    esac
 
     app_uid=$(pm list packages -U --user 0 "$target_pkg" 2>/dev/null | awk -v p="package:$target_pkg" '$1 == p { sub(/^uid:/, "", $2); print $2; exit }')
     [ -n "$app_uid" ] || app_uid=$(awk -v p="$target_pkg" '$1 == p { print $2; exit }' /data/system/packages.list 2>/dev/null)
-    [ -n "$app_uid" ] || { echo "$target_pkg not found; skipping default root grant"; return 0; }
+    case "$app_uid" in
+        ""|*[!0-9]*) echo "$target_pkg UID invalid (${app_uid:-empty}); skipping default root grant"; return 0 ;;
+    esac
 
     # Respect an explicit existing KernelSU profile if one is already stored.
     if "$ksud" profile get "$target_pkg" --uid "$app_uid" 2>/dev/null | grep -q '"stored"[[:space:]]*:[[:space:]]*true'; then
@@ -73,6 +125,11 @@ EOF
     fi
 }
 
+# boot_completed is set before every package manager command is ready on some boots;
+# wait before checking pm path in either the already-installed or fresh-install paths.
+i=0
+while [ "$i" -lt 60 ] && ! pm path android >/dev/null 2>&1; do sleep 2; i=$((i + 1)); done
+
 if [ "$want" = "$have" ]; then
     if pm path "$PKG" >/dev/null 2>&1; then
         echo "manager $want already installed"
@@ -82,10 +139,6 @@ if [ "$want" = "$have" ]; then
     fi
     exit 0
 fi
-
-# boot_completed is set before every package manager command is ready on some boots.
-i=0
-while [ "$i" -lt 60 ] && ! pm path android >/dev/null 2>&1; do sleep 2; i=$((i + 1)); done
 
 if out=$(pm install -r "$APK" 2>&1); then
     echo "$out"

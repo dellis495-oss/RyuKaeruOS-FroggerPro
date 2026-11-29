@@ -1,6 +1,0 @@
-# libtermux.so calls into these by JNI name; keep the Termux terminal classes intact.
--keep class com.termux.terminal.** { *; }
--keep class com.termux.view.** { *; }
-# Shizuku server deserializes moe.shizuku.api.BinderContainer by exact class name.
--keep class moe.shizuku.api.BinderContainer { *; }
--keep class org.froggerpro.chroots.ShizukuReceiverProvider { *; }

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shell-kali"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_kali"
+        android:shortcutLongLabel="@string/sc_kali_long">
+        <intent
+            android:action="org.froggerpro.ryuheart.action.SHELL"
+            android:targetPackage="org.froggerpro.ryuheart"
+            android:targetClass="org.froggerpro.ryuheart.MainActivity">
+            <extra android:name="chroot" android:value="kali" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="shell-blackarch"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_blackarch"
+        android:shortcutLongLabel="@string/sc_blackarch_long">
+        <intent
+            android:action="org.froggerpro.ryuheart.action.SHELL"
+            android:targetPackage="org.froggerpro.ryuheart"
+            android:targetClass="org.froggerpro.ryuheart.MainActivity">
+            <extra android:name="chroot" android:value="blackarch" />
+        </intent>
+    </shortcut>
+</shortcuts>

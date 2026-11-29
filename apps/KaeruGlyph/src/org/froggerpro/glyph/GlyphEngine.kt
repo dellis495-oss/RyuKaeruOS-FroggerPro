@@ -9,17 +9,19 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.Executors
 
 data class GlyphUiState(
     val liveGrid: IntArray = GlyphArtLibrary.EMPTY,
@@ -35,7 +37,11 @@ data class GlyphUiState(
 )
 
 object GlyphEngine {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Single-threaded dispatcher serializes all activeJob state transitions and HAL calls in FIFO order.
+    private val glyphDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "KaeruGlyphEngine").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + glyphDispatcher)
     private var activeJob: Job? = null
 
     private const val FRAME_MS = 90L
@@ -54,99 +60,125 @@ object GlyphEngine {
     val state: StateFlow<GlyphUiState> = _state.asStateFlow()
 
     fun refreshHalStatus(ctx: Context) {
+        val appCtx = ctx.applicationContext
         scope.launch {
             val avail = GlyphHalClient.isMatrixAvailable()
             val count = GlyphHalClient.getPixelCount()
             val red = GlyphHalClient.isRedLedSupported()
-            val aod = GlyphPrefs.getAlwaysOnPresetId(ctx)
-            _state.value = _state.value.copy(
-                halAvailable = avail,
-                pixelCount = count,
-                redLedSupported = red,
-                alwaysOnPresetId = aod,
-            )
-            if (aod.isNotEmpty() && activeJob == null && GlyphPrefs.isMasterEnabled(ctx)) {
+            val aod = GlyphPrefs.getAlwaysOnPresetId(appCtx)
+            _state.update {
+                it.copy(
+                    halAvailable = avail,
+                    pixelCount = count,
+                    redLedSupported = red,
+                    alwaysOnPresetId = aod,
+                )
+            }
+            if (aod.isNotEmpty() && activeJob == null && GlyphPrefs.isMasterEnabled(appCtx)) {
                 val preset = GlyphPreset.entries.find { it.id == aod }
-                if (preset != null) startPresetLoop(ctx, preset, durationMs = 0L)
+                if (preset != null) startPresetLoopLocked(appCtx, preset, durationMs = 0L)
             }
         }
     }
 
     fun setFaceDown(ctx: Context, faceDown: Boolean) {
-        if (_state.value.flipFaceDown == faceDown) return
-        _state.value = _state.value.copy(flipFaceDown = faceDown)
-        if (faceDown && GlyphPrefs.isMasterEnabled(ctx) && GlyphPrefs.isFlipToGlyph(ctx)) {
-            playOneShotCue(ctx, "frog")
+        val appCtx = ctx.applicationContext
+        scope.launch {
+            if (_state.value.flipFaceDown == faceDown) return@launch
+            _state.update { it.copy(flipFaceDown = faceDown) }
+            if (faceDown && GlyphPrefs.isMasterEnabled(appCtx) && GlyphPrefs.isFlipToGlyph(appCtx)) {
+                playOneShotCueLocked(appCtx, "frog")
+            }
         }
     }
 
     fun setTorch(ctx: Context, on: Boolean) {
-        activeJob?.cancel()
-        activeJob = null
-        if (on) {
-            _state.value = _state.value.copy(
-                torchOn = true,
-                activePreset = GlyphPreset.TORCH,
-                liveGrid = GlyphArtLibrary.TORCH_FULL,
-                statusText = "Matrix Torch ON",
-            )
-            scope.launch {
+        val appCtx = ctx.applicationContext
+        _state.update { it.copy(torchOn = on) }
+        scope.launch {
+            activeJob?.cancel()
+            activeJob = null
+            if (on) {
+                _state.update {
+                    it.copy(
+                        torchOn = true,
+                        activePreset = GlyphPreset.TORCH,
+                        liveGrid = GlyphArtLibrary.TORCH_FULL,
+                        statusText = "Matrix Torch ON",
+                    )
+                }
                 GlyphHalClient.setAlwaysOn(true)
                 GlyphHalClient.sendGridFrame(GlyphArtLibrary.TORCH_FULL, 1.0f)
+            } else {
+                _state.update { it.copy(torchOn = false) }
+                resumeIdleOrClearLocked(appCtx)
             }
-        } else {
-            _state.value = _state.value.copy(torchOn = false)
-            resumeIdleOrClear(ctx)
         }
     }
 
     fun setManualRedLed(level: Int) {
         val clamped = level.coerceIn(0, 255)
-        _state.value = _state.value.copy(redLedLevel = clamped)
         scope.launch {
+            _state.update { it.copy(redLedLevel = clamped) }
             GlyphHalClient.setRedLed(clamped)
         }
     }
 
     fun sendLiveStudioFrame(ctx: Context, grid: IntArray) {
-        activeJob?.cancel()
-        activeJob = null
-        val scale = GlyphPrefs.getBrightness(ctx)
+        val appCtx = ctx.applicationContext
         val copy = grid.copyOf()
-        _state.value = _state.value.copy(
-            liveGrid = copy,
-            torchOn = false,
-            activePreset = null,
-            statusText = "Studio Live Preview",
-        )
         scope.launch {
+            activeJob?.cancel()
+            activeJob = null
+            val scale = GlyphPrefs.getBrightness(appCtx)
+            _state.update {
+                it.copy(
+                    liveGrid = copy,
+                    torchOn = false,
+                    activePreset = null,
+                    statusText = "Studio Live Preview",
+                )
+            }
             GlyphHalClient.sendGridFrame(copy, scale)
         }
     }
 
     fun toggleAlwaysOn(ctx: Context, preset: GlyphPreset?) {
+        val appCtx = ctx.applicationContext
         val id = preset?.id ?: ""
-        GlyphPrefs.setAlwaysOnPresetId(ctx, id)
-        _state.value = _state.value.copy(alwaysOnPresetId = id)
-        if (preset != null && GlyphPrefs.isMasterEnabled(ctx)) {
-            startPresetLoop(ctx, preset, durationMs = 0L)
-        } else {
-            clearAll(ctx)
+        GlyphPrefs.setAlwaysOnPresetId(appCtx, id)
+        scope.launch {
+            _state.update { it.copy(alwaysOnPresetId = id) }
+            if (preset != null && GlyphPrefs.isMasterEnabled(appCtx)) {
+                startPresetLoopLocked(appCtx, preset, durationMs = 0L)
+            } else {
+                clearAllLocked()
+            }
         }
     }
 
     fun startPresetLoop(ctx: Context, preset: GlyphPreset, durationMs: Long = 0L) {
-        if (!GlyphPrefs.isMasterEnabled(ctx) && preset != GlyphPreset.TORCH) return
-        activeJob?.cancel()
         val appCtx = ctx.applicationContext
+        val safeDuration = durationMs.coerceAtLeast(0L)
+        scope.launch {
+            startPresetLoopLocked(appCtx, preset, safeDuration)
+        }
+    }
+
+    private fun startPresetLoopLocked(appCtx: Context, preset: GlyphPreset, durationMs: Long) {
+        val safeDuration = durationMs.coerceAtLeast(0L)
+        if (!GlyphPrefs.isMasterEnabled(appCtx) && preset != GlyphPreset.TORCH) return
+        activeJob?.cancel()
         val customSlots = GlyphPrefs.loadAllCustomSlots(appCtx)
-        _state.value = _state.value.copy(
-            activePreset = preset,
-            torchOn = preset == GlyphPreset.TORCH,
-            statusText = if (durationMs > 0) "Playing: ${preset.title}" else "Active: ${preset.title}",
-        )
+        _state.update {
+            it.copy(
+                activePreset = preset,
+                torchOn = preset == GlyphPreset.TORCH,
+                statusText = if (safeDuration > 0L) "Playing: ${preset.title}" else "Active: ${preset.title}",
+            )
+        }
         activeJob = scope.launch {
-            GlyphHalClient.setAlwaysOn(durationMs == 0L)
+            GlyphHalClient.setAlwaysOn(safeDuration == 0L)
             val startTime = System.currentTimeMillis()
             var tick = 0
             var battery = readBattery(appCtx)
@@ -155,7 +187,7 @@ object GlyphEngine {
             var lastBrightness = -1f
             var lastRed = -1
             var lastSentAt = 0L
-            val staticHold = !preset.animated && durationMs == 0L
+            val staticHold = !preset.animated && safeDuration == 0L
             while (isActive) {
                 val now = System.currentTimeMillis()
                 // Battery is a sticky-broadcast lookup; poll it every 5 s, not every frame.
@@ -172,7 +204,7 @@ object GlyphEngine {
                     brightness != lastBrightness || redLed != lastRed
                 // Send only what changed; static frames get a slow heartbeat in case the HAL drops them.
                 if (changed || now - lastSentAt >= STATIC_HEARTBEAT_MS) {
-                    _state.value = _state.value.copy(liveGrid = frame, redLedLevel = redLed)
+                    _state.update { it.copy(liveGrid = frame, redLedLevel = redLed) }
                     GlyphHalClient.sendGridFrame(frame, brightness)
                     if (redLed != lastRed) GlyphHalClient.setRedLed(redLed)
                     lastFrame = frame; lastBrightness = brightness; lastRed = redLed; lastSentAt = now
@@ -184,20 +216,26 @@ object GlyphEngine {
                     delay(FRAME_MS)
                 }
                 tick++
-                if (durationMs > 0L && System.currentTimeMillis() - startTime >= durationMs) {
+                if (safeDuration > 0L && System.currentTimeMillis() - startTime >= safeDuration) {
                     break
                 }
             }
-            if (durationMs > 0L) {
-                resumeIdleOrClear(appCtx)
+            if (isActive && safeDuration > 0L) {
+                resumeIdleOrClearLocked(appCtx)
             }
         }
     }
 
     fun playOneShotCue(ctx: Context, cue: String) {
         val appCtx = ctx.applicationContext
+        scope.launch {
+            playOneShotCueLocked(appCtx, cue)
+        }
+    }
+
+    private fun playOneShotCueLocked(appCtx: Context, cue: String) {
         if (cue == "clear" || cue == "off") {
-            clearAll(appCtx)
+            clearAllLocked()
             return
         }
         if (!GlyphPrefs.isMasterEnabled(appCtx)) return
@@ -205,62 +243,72 @@ object GlyphEngine {
             return
         }
         when (cue.lowercase()) {
-            "frog" -> startPresetLoop(appCtx, GlyphPreset.FROG, 3200L)
-            "ops" -> startPresetLoop(appCtx, GlyphPreset.DRAGON_RING, 2600L)
-            "hardened" -> startPresetLoop(appCtx, GlyphPreset.SHIELD, 2600L)
-            "dark" -> startPresetLoop(appCtx, GlyphPreset.DARK_EYE, 2800L)
-            "lab", "rf" -> startPresetLoop(appCtx, GlyphPreset.RF_RADAR, 3000L)
-            "tor" -> startPresetLoop(appCtx, GlyphPreset.TOR_ONION, 2800L)
-            "vault" -> startPresetLoop(appCtx, GlyphPreset.VAULT, 2400L)
-            "warn", "burn", "alert" -> startPresetLoop(appCtx, GlyphPreset.ALERT, 3400L)
-            "charge" -> startPresetLoop(appCtx, GlyphPreset.BATTERY, 4000L)
+            "frog" -> startPresetLoopLocked(appCtx, GlyphPreset.FROG, 3200L)
+            "ops" -> startPresetLoopLocked(appCtx, GlyphPreset.DRAGON_RING, 2600L)
+            "hardened" -> startPresetLoopLocked(appCtx, GlyphPreset.SHIELD, 2600L)
+            "dark" -> startPresetLoopLocked(appCtx, GlyphPreset.DARK_EYE, 2800L)
+            "lab", "rf" -> startPresetLoopLocked(appCtx, GlyphPreset.RF_RADAR, 3000L)
+            "tor" -> startPresetLoopLocked(appCtx, GlyphPreset.TOR_ONION, 2800L)
+            "vault" -> startPresetLoopLocked(appCtx, GlyphPreset.VAULT, 2400L)
+            "warn", "burn", "alert" -> startPresetLoopLocked(appCtx, GlyphPreset.ALERT, 3400L)
+            "charge" -> startPresetLoopLocked(appCtx, GlyphPreset.BATTERY, 4000L)
             "notif" -> {
                 val id = GlyphPrefs.getNotifPresetId(appCtx)
                 val p = GlyphPreset.entries.find { it.id == id } ?: GlyphPreset.FROG
-                startPresetLoop(appCtx, p, 2400L)
+                startPresetLoopLocked(appCtx, p, 2400L)
             }
             "call" -> {
                 val id = GlyphPrefs.getCallPresetId(appCtx)
                 val p = GlyphPreset.entries.find { it.id == id } ?: GlyphPreset.CALL_WAVE
-                startPresetLoop(appCtx, p, 0L)
+                startPresetLoopLocked(appCtx, p, 0L)
             }
-            else -> startPresetLoop(appCtx, GlyphPreset.FROG, 2400L)
+            else -> startPresetLoopLocked(appCtx, GlyphPreset.FROG, 2400L)
         }
     }
 
     fun stopCallRing(ctx: Context) {
-        if (_state.value.activePreset?.id == GlyphPrefs.getCallPresetId(ctx)
-            || _state.value.activePreset == GlyphPreset.CALL_WAVE) {
-            resumeIdleOrClear(ctx)
+        val appCtx = ctx.applicationContext
+        scope.launch {
+            if (_state.value.activePreset?.id == GlyphPrefs.getCallPresetId(appCtx)
+                || _state.value.activePreset == GlyphPreset.CALL_WAVE
+            ) {
+                resumeIdleOrClearLocked(appCtx)
+            }
         }
     }
 
     fun clearAll(ctx: Context) {
-        activeJob?.cancel()
-        activeJob = null
-        _state.value = _state.value.copy(
-            liveGrid = GlyphArtLibrary.EMPTY,
-            activePreset = null,
-            torchOn = false,
-            redLedLevel = 0,
-            statusText = "Off",
-        )
         scope.launch {
-            GlyphHalClient.setAlwaysOn(false)
-            GlyphHalClient.clearMatrix()
-            GlyphHalClient.setRedLed(0)
+            clearAllLocked()
         }
     }
 
-    private fun resumeIdleOrClear(ctx: Context) {
+    private fun clearAllLocked() {
+        activeJob?.cancel()
+        activeJob = null
+        _state.update {
+            it.copy(
+                liveGrid = GlyphArtLibrary.EMPTY,
+                activePreset = null,
+                torchOn = false,
+                redLedLevel = 0,
+                statusText = "Off",
+            )
+        }
+        GlyphHalClient.setAlwaysOn(false)
+        GlyphHalClient.clearMatrix()
+        GlyphHalClient.setRedLed(0)
+    }
+
+    private fun resumeIdleOrClearLocked(ctx: Context) {
         val aod = GlyphPrefs.getAlwaysOnPresetId(ctx)
         val preset = if (aod.isNotEmpty() && GlyphPrefs.isMasterEnabled(ctx)) {
             GlyphPreset.entries.find { it.id == aod }
         } else null
         if (preset != null) {
-            startPresetLoop(ctx, preset, 0L)
+            startPresetLoopLocked(ctx, preset, 0L)
         } else {
-            clearAll(ctx)
+            clearAllLocked()
         }
     }
 

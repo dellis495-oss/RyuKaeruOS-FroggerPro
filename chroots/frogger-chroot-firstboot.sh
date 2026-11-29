@@ -23,13 +23,15 @@ echo "== $(date '+%F %T') frogger-chroot-firstboot"
 [ -e "$BA_IMG" ] && { ba_log "image already exists; nothing to do"; exit 0; }
 [ -e "$BA_DIR/firstboot.failed" ] && { ba_log "previous attempt failed; delete $BA_DIR/firstboot.failed to retry"; exit 0; }
 
+# Only accept tarballs placed in root-only $BA_DIR (0700 root:root). Never pull from
+# world-writable /data/media/0/Download, which would allow any app to gain u:r:ksu:s0 root.
 tarball=""
-for d in "$BA_DIR" /data/media/0/Download; do
-    if [ -f "$d/$TARBALL_NAME" ]; then tarball="$d/$TARBALL_NAME"; break; fi
-done
-[ -n "$tarball" ] || { ba_log "no $TARBALL_NAME in $BA_DIR or Download; skipping"; exit 0; }
-if [ ! -f "$tarball.md5" ]; then
-    ba_log "no $tarball.md5 next to the tarball; refusing to install an unverified rootfs"
+if [ -f "$BA_DIR/$TARBALL_NAME" ] && [ ! -L "$BA_DIR/$TARBALL_NAME" ]; then
+    tarball="$BA_DIR/$TARBALL_NAME"
+fi
+[ -n "$tarball" ] || { ba_log "no $TARBALL_NAME in $BA_DIR; skipping"; exit 0; }
+if [ ! -f "$tarball.sha256" ] && [ ! -f "$tarball.md5" ]; then
+    ba_log "no $tarball.sha256 or $tarball.md5 next to the tarball; refusing to install an unverified rootfs"
     exit 0
 fi
 

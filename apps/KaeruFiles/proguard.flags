@@ -1,0 +1,3 @@
+# Keep CryptoOps public API (including Kotlin default-argument bridges) so the instrumentation
+# tests in tests/ exercise the shipped, R8-optimized APK without NoSuchMethodError.
+-keep class org.froggerpro.files.CryptoOps { public *; public static *** *$default(...); }

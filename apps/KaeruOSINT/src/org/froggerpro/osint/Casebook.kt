@@ -66,6 +66,11 @@ object Casebook {
 
     fun wipe(ctx: Context) {
         File(ctx.filesDir, FILE).delete()
+        File(ctx.filesDir, "$FILE.tmp").delete()
         File(ctx.filesDir, LEGACY_FILE).delete()
+        runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
+        }
     }
 }

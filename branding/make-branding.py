@@ -683,7 +683,7 @@ if __name__ == "__main__":
         art_wallpaper(os.path.join(OUT, "kaeru-wallpaper-1260x2800.jpg"))
         here = os.path.dirname(os.path.abspath(__file__))
         ov = os.path.join(here, "..", "overlay", "FroggerFrameworkOverlay", "res")
-        app_res = os.path.join(here, "..", "apps", "FroggerChroots", "res")
+        app_res = os.path.join(here, "..", "apps", "RyuHeart", "res")
         if OUT == here and os.path.isdir(ov):
             import shutil                    # the ROM's default wallpaper (all densities)
             for dens in ("nodpi", "xxhdpi", "xxxhdpi"):

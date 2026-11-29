@@ -4,5 +4,6 @@
 # Previous boots' pstore logs (init.frogger-lastkmsg.rc), readable by adb shell.
 /data/misc/frogger_lastkmsg(/.*)?                        u:object_r:frogger_lastkmsg_file:s0
 
-# Loop-mounted chroot images (frogger_chroot.te, chroots/ba-*.sh).
+# Loop-mounted chroot images and LUKS2 vaults (frogger_chroot.te, chroots/ba-*.sh, kaeru-vault).
 /data/local/chroots/[^/]+\.img                           u:object_r:frogger_chroot_image_file:s0
+/data/local/kaeru/vaults/[^/]+\.luks                     u:object_r:frogger_chroot_image_file:s0

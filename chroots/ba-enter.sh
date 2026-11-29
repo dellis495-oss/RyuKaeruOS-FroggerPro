@@ -1,10 +1,10 @@
 #!/system/bin/sh
-# Enter the BlackArch chroot (mounting it first if needed).
+# Enter the BlackArch/Kali/Alpine chroot (mounting it first if needed).
 #
-#   su -c sh /data/local/chroots/ba-enter.sh              login shell as root
-#   su -c sh /data/local/chroots/ba-enter.sh pacman -Syu  run one command
+#   su -c sh /system_ext/bin/ba-enter.sh              login shell as root
+#   su -c sh /system_ext/bin/ba-enter.sh pacman -Syu  run one command
 #
-# The phone's environment is not passed in: the chroot gets a clean Arch one.
+# The phone's environment is not passed in: the chroot gets a clean environment.
 
 SELF=$(readlink -f "$0")
 . "${SELF%/*}/ba-common.sh"
@@ -15,12 +15,21 @@ sh "${SELF%/*}/ba-mount.sh" || exit 1
 
 CHROOT_SHELL="/bin/bash"
 [ -x "$BA_MNT/bin/bash" ] || CHROOT_SHELL="/bin/sh"
-CLEAN_ENV="HOME=/root TERM=${TERM:-xterm-256color} LANG=C.UTF-8 SHELL=$CHROOT_SHELL PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 if [ $# -eq 0 ]; then
-    # shellcheck disable=SC2086 # CLEAN_ENV is meant to split into NAME=value words
-    exec chroot "$BA_MNT" /usr/bin/env -i $CLEAN_ENV "$CHROOT_SHELL" -l
+    exec chroot "$BA_MNT" /usr/bin/env -i \
+        "HOME=/root" \
+        "TERM=${TERM:-xterm-256color}" \
+        "LANG=C.UTF-8" \
+        "SHELL=$CHROOT_SHELL" \
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        "$CHROOT_SHELL" -l
 else
-    # shellcheck disable=SC2086
-    exec chroot "$BA_MNT" /usr/bin/env -i $CLEAN_ENV "$@"
+    exec chroot "$BA_MNT" /usr/bin/env -i \
+        "HOME=/root" \
+        "TERM=${TERM:-xterm-256color}" \
+        "LANG=C.UTF-8" \
+        "SHELL=$CHROOT_SHELL" \
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        "$@"
 fi

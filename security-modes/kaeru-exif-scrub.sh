@@ -14,14 +14,18 @@ die() { echo "[kaeru-exif-scrub] ERROR: $*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -e "$TARGET" ] || die "path not found: $TARGET"
+[ ! -L "$TARGET" ] || die "refusing symlink target: $TARGET"
+
+# Canonicalize before prefix-checking to block `../` traversal outside shared storage.
+CANON=$(realpath "$TARGET" 2>/dev/null || readlink -f "$TARGET" 2>/dev/null) || die "cannot resolve path: $TARGET"
 
 # Translate Android shared storage path into chroot /mnt/sdcard path.
-case "$TARGET" in
+case "$CANON" in
     /storage/emulated/0)       CHROOT_TGT="/mnt/sdcard" ;;
-    /storage/emulated/0/*)     CHROOT_TGT="/mnt/sdcard/${TARGET#/storage/emulated/0/}" ;;
-    /sdcard)                   CHROOT_TGT="/mnt/sdcard" ;;
-    /sdcard/*)                 CHROOT_TGT="/mnt/sdcard/${TARGET#/sdcard/}" ;;
-    *)                         die "path must be under /storage/emulated/0 (got $TARGET)" ;;
+    /storage/emulated/0/*)     CHROOT_TGT="/mnt/sdcard/${CANON#/storage/emulated/0/}" ;;
+    /data/media/0)             CHROOT_TGT="/mnt/sdcard" ;;
+    /data/media/0/*)           CHROOT_TGT="/mnt/sdcard/${CANON#/data/media/0/}" ;;
+    *)                         die "path must resolve under /storage/emulated/0 (got $CANON)" ;;
 esac
 
 for pair in "kali|/data/local/nhsystem/kali-arm64" "blackarch|/data/local/chroots/blackarch"; do

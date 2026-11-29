@@ -21,7 +21,7 @@ SIZE="${2:-8G}"
 if [ -f "$TARBALL.sha256" ]; then
     want=$(awk '{ print $1; exit }' "$TARBALL.sha256")
     have=$(sha256sum "$TARBALL" | awk '{ print $1 }')
-    [ "$want" = "$have" ] || ba_die "sha256 mismatch for $TARBALL (want $want, got $have)"
+    [ -n "$want" ] && [ "$want" = "$have" ] || ba_die "sha256 mismatch for $TARBALL (want ${want:-empty}, got ${have:-empty})"
     ba_log "sha256 OK"
 fi
 
@@ -30,20 +30,22 @@ chmod 0700 "$BA_DIR"
 
 ba_log "creating sparse $SIZE image $BA_IMG"
 truncate -s "$SIZE" "$BA_IMG" || ba_die "truncate failed"
+chmod 0600 "$BA_IMG"
 if ! mke2fs -F -q -t ext4 -m 1 -L alpine "$BA_IMG"; then
     rm -f "$BA_IMG"
     ba_die "mke2fs failed"
 fi
 
 ba_label_image
-mount -t ext4 -o loop,noatime "$BA_IMG" "$BA_MNT" || ba_die "cannot loop-mount $BA_IMG"
+mount -t ext4 -o loop,noatime "$BA_IMG" "$BA_MNT" || { rm -f "$BA_IMG"; ba_die "cannot loop-mount $BA_IMG"; }
 
 ba_log "extracting $TARBALL"
 if ! tar -xzpf "$TARBALL" -C "$BA_MNT"; then
-    umount "$BA_MNT"
+    umount "$BA_MNT" 2>/dev/null || true
+    ba_detach_loops
     ba_die "extract failed; image left at $BA_IMG for inspection"
 fi
-[ -x "$BA_MNT/sbin/apk" ] || { umount "$BA_MNT"; ba_die "no /sbin/apk in extracted rootfs"; }
+[ -x "$BA_MNT/sbin/apk" ] || { umount "$BA_MNT" 2>/dev/null || true; ba_detach_loops; ba_die "no /sbin/apk in extracted rootfs"; }
 
 # Ensure both main and community repos are enabled for security/dev packages.
 if [ -f "$BA_MNT/etc/apk/repositories" ]; then

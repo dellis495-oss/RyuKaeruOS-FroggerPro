@@ -64,6 +64,54 @@ object OsintEngine {
         return conn
     }
 
+    private fun isHttpUrl(url: URL): Boolean {
+        val p = url.protocol.lowercase(Locale.US)
+        return p == "http" || p == "https"
+    }
+
+    private fun isRestrictedAddress(addr: InetAddress): Boolean {
+        if (addr.isLoopbackAddress || addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress || addr.isAnyLocalAddress || addr.isMulticastAddress
+        ) return true
+        val b = addr.address
+        if (b.size == 4) {
+            val b0 = b[0].toInt() and 0xFF
+            val b1 = b[1].toInt() and 0xFF
+            if (b0 == 127 || b0 == 0 || b0 == 10) return true
+            if (b0 == 169 && b1 == 254) return true
+            if (b0 == 172 && b1 in 16..31) return true
+            if (b0 == 192 && b1 == 168) return true
+        } else if (b.size == 16) {
+            val b0 = b[0].toInt() and 0xFF
+            val b1 = b[1].toInt() and 0xFF
+            // IPv6 ULA fc00::/7 and link-local fe80::/10
+            if ((b0 and 0xFE) == 0xFC) return true
+            if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return true
+            // IPv4-mapped IPv6 ::ffff:0:0/96
+            val isV4Mapped = (0..9).all { b[it] == 0.toByte() } &&
+                b[10] == 0xFF.toByte() && b[11] == 0xFF.toByte()
+            if (isV4Mapped) {
+                val v4 = InetAddress.getByAddress(b.copyOfRange(12, 16))
+                if (isRestrictedAddress(v4)) return true
+            }
+        }
+        return false
+    }
+
+    private fun checkRedirectTargetSafe(url: URL, useTor: Boolean) {
+        if (!isHttpUrl(url)) {
+            throw SecurityException("Blocked non-HTTP(S) redirect scheme: ${url.protocol}")
+        }
+        if (!useTor) {
+            val host = url.host
+            if (host.isNullOrBlank()) throw SecurityException("Blocked redirect with empty host")
+            val addrs = InetAddress.getAllByName(host)
+            if (addrs.any { isRestrictedAddress(it) }) {
+                throw SecurityException("Blocked redirect to local/private address ($host)")
+            }
+        }
+    }
+
     private fun readBody(conn: HttpURLConnection, maxBytes: Int = 512 * 1024): String {
         val stream = if (conn.responseCode in 200..399) conn.inputStream else conn.errorStream
         if (stream == null) return ""
@@ -320,42 +368,66 @@ object OsintEngine {
 
     suspend fun auditHttpTls(target: String, useTor: Boolean): HttpAudit = withContext(Dispatchers.IO) {
         val t = target.trim()
-        val url = if (t.startsWith("http://") || t.startsWith("https://")) t else "https://$t"
+        val url = if (t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true)) {
+            t
+        } else if (t.contains("://")) {
+            return@withContext HttpAudit(t, -1, "", emptyList(), emptyList(), emptyList(), "Only http:// and https:// URLs are supported")
+        } else {
+            "https://$t"
+        }
+        var current = url
         var conn: HttpURLConnection? = null
         try {
-            conn = openConn(url, useTor, 10000).apply {
-                requestMethod = "HEAD"
-                instanceFollowRedirects = true
-            }
-            val code = conn.responseCode
-            val msg = conn.responseMessage ?: ""
-            val headers = conn.headerFields
-                .filterKeys { it != null }
-                .flatMap { (k, vals) -> vals.map { k!! to it } }
-                .sortedBy { it.first.lowercase(Locale.US) }
-            val lowerNames = headers.map { it.first.lowercase(Locale.US) }.toSet()
-            val secAudit = SEC_HEADERS.map { h -> h to (h in lowerNames) }
-            val tls = mutableListOf<Pair<String, String>>()
-            if (conn is HttpsURLConnection) {
-                tls += "Cipher" to (conn.cipherSuite ?: "?")
-                conn.serverCertificates.filterIsInstance<X509Certificate>().forEachIndexed { idx, cert ->
-                    val tag = if (idx == 0) "Leaf" else "Chain $idx"
-                    tls += "$tag Subject" to cert.subjectX500Principal.name
-                    tls += "$tag Issuer" to cert.issuerX500Principal.name
-                    tls += "$tag Valid" to "${cert.notBefore} -> ${cert.notAfter}"
-                    if (idx == 0) {
-                        val sha256 = shaHex(cert.encoded, "SHA-256")
-                        tls += "Leaf SHA-256" to sha256
-                        val sans = cert.subjectAlternativeNames
-                            ?.mapNotNull { it.getOrNull(1)?.toString() }
-                            ?.distinct()
-                        if (!sans.isNullOrEmpty()) tls += "Leaf SANs" to sans.joinToString(", ")
+            var hops = 0
+            while (true) {
+                val c = openConn(current, useTor, 10000).apply {
+                    requestMethod = "HEAD"
+                    instanceFollowRedirects = false
+                }
+                conn = c
+                val code = c.responseCode
+                val loc = c.getHeaderField("Location")
+                if (code in 300..399 && !loc.isNullOrBlank()) {
+                    if (hops >= 10) throw IllegalStateException("Too many redirects")
+                    val nextUrl = URL(URL(current), loc)
+                    checkRedirectTargetSafe(nextUrl, useTor)
+                    c.disconnect()
+                    conn = null
+                    current = nextUrl.toString()
+                    hops++
+                    continue
+                }
+                val msg = c.responseMessage ?: ""
+                val headers = c.headerFields
+                    .filterKeys { it != null }
+                    .flatMap { (k, vals) -> vals.map { k!! to it } }
+                    .sortedBy { it.first.lowercase(Locale.US) }
+                val lowerNames = headers.map { it.first.lowercase(Locale.US) }.toSet()
+                val secAudit = SEC_HEADERS.map { h -> h to (h in lowerNames) }
+                val tls = mutableListOf<Pair<String, String>>()
+                if (c is HttpsURLConnection) {
+                    tls += "Cipher" to (c.cipherSuite ?: "?")
+                    c.serverCertificates.filterIsInstance<X509Certificate>().forEachIndexed { idx, cert ->
+                        val tag = if (idx == 0) "Leaf" else "Chain $idx"
+                        tls += "$tag Subject" to cert.subjectX500Principal.name
+                        tls += "$tag Issuer" to cert.issuerX500Principal.name
+                        tls += "$tag Valid" to "${cert.notBefore} -> ${cert.notAfter}"
+                        if (idx == 0) {
+                            val sha256 = shaHex(cert.encoded, "SHA-256")
+                            tls += "Leaf SHA-256" to sha256
+                            val sans = cert.subjectAlternativeNames
+                                ?.mapNotNull { it.getOrNull(1)?.toString() }
+                                ?.distinct()
+                            if (!sans.isNullOrEmpty()) tls += "Leaf SANs" to sans.joinToString(", ")
+                        }
                     }
                 }
+                return@withContext HttpAudit(c.url.toString(), code, msg, secAudit, headers, tls)
             }
-            HttpAudit(conn.url.toString(), code, msg, secAudit, headers, tls)
+            @Suppress("UNREACHABLE_CODE")
+            HttpAudit(current, -1, "", emptyList(), emptyList(), emptyList(), "Unexpected redirect loop exit")
         } catch (e: Exception) {
-            HttpAudit(url, -1, "", emptyList(), emptyList(), emptyList(), "${e.javaClass.simpleName}: ${e.message}")
+            HttpAudit(current, -1, "", emptyList(), emptyList(), emptyList(), "${e.javaClass.simpleName}: ${e.message}")
         } finally {
             conn?.disconnect()
         }
@@ -408,11 +480,24 @@ object OsintEngine {
     }
 
     suspend fun traceUrl(input: String, useTor: Boolean): UrlTrace = withContext(Dispatchers.IO) {
-        val start = input.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
+        val trimmed = input.trim()
+        val start = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else if (trimmed.contains("://")) {
+            return@withContext UrlTrace(trimmed, emptyList(), "", "", emptyList(), "Only http:// and https:// URLs are supported")
+        } else {
+            "https://$trimmed"
+        }
         val hops = mutableListOf<RedirectHop>()
         var current = start
         var err: String? = null
         try {
+            val startUrl = URL(current)
+            if (!isHttpUrl(startUrl)) {
+                throw SecurityException("Blocked non-HTTP(S) URL scheme: ${startUrl.protocol}")
+            }
             for (step in 0 until 12) {
                 var conn: HttpURLConnection? = null
                 try {
@@ -424,7 +509,9 @@ object OsintEngine {
                     val loc = conn.getHeaderField("Location")
                     hops += RedirectHop(code, current, loc)
                     if (code in 300..399 && !loc.isNullOrBlank()) {
-                        current = URL(URL(current), loc).toString()
+                        val nextUrl = URL(URL(current), loc)
+                        checkRedirectTargetSafe(nextUrl, useTor)
+                        current = nextUrl.toString()
                     } else {
                         break
                     }
@@ -435,7 +522,11 @@ object OsintEngine {
         } catch (e: Exception) {
             err = "${e.javaClass.simpleName}: ${e.message}"
         }
-        val (cleaned, removed) = stripTrackingParams(current)
+        val (cleaned, removed) = if (runCatching { isHttpUrl(URL(current)) }.getOrDefault(false)) {
+            stripTrackingParams(current)
+        } else {
+            "" to emptyList()
+        }
         UrlTrace(start, hops, current, cleaned, removed, err)
     }
 
@@ -570,14 +661,16 @@ object OsintEngine {
         val txt = queryDohSingle(domain, "TXT", useTor).map { it.data }
         val spf = txt.filter { it.contains("v=spf1", ignoreCase = true) }
         val dmarc = queryDohSingle("_dmarc.$domain", "TXT", useTor).map { it.data }
+        var gravConn: HttpURLConnection? = null
         val gravatar = try {
-            val c = openConn("https://gravatar.com/avatar/$hash?d=404", useTor, 6000)
-            c.requestMethod = "HEAD"
-            val ok = c.responseCode == 200
-            c.disconnect()
-            ok
+            gravConn = openConn("https://gravatar.com/avatar/$hash?d=404", useTor, 6000).apply {
+                requestMethod = "HEAD"
+            }
+            gravConn.responseCode == 200
         } catch (_: Exception) {
             false
+        } finally {
+            gravConn?.disconnect()
         }
         EmailIntel(
             email = email,

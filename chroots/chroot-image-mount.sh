@@ -26,7 +26,10 @@ mount_one() {
     fi
     mkdir -p "$mnt"
     # Parent dir root-only: the X11 file socket lives in the chroot's /tmp/.X11-unix.
-    chmod 0700 "$(dirname "$mnt")" 2>/dev/null || true
+    case "$(dirname "$mnt")" in
+        /data|/data/local|"") ;;
+        *) chmod 0700 "$(dirname "$mnt")" 2>/dev/null || true ;;
+    esac
     label "$img" || { log "cannot label $img"; return 1; }
     if mount -t ext4 -o loop,noatime "$img" "$mnt"; then
         log "mounted $img at $mnt"
@@ -36,6 +39,13 @@ mount_one() {
 }
 
 [ "$(id -u)" = 0 ] || { log "run as root"; exit 1; }
+
+# Ensure manual `su` runs mount in init's global mount namespace.
+if [ -z "$BA_IN_GLOBAL_NS" ] && [ "$(readlink /proc/self/ns/mnt 2>/dev/null)" != "$(readlink /proc/1/ns/mnt 2>/dev/null)" ]; then
+    if command -v nsenter >/dev/null 2>&1; then
+        BA_IN_GLOBAL_NS=1 exec nsenter -t 1 -m -- /system/bin/sh "$0" "$@"
+    fi
+fi
 
 if [ "$1" = --boot ]; then
     rc=0

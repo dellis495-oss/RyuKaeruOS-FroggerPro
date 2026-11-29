@@ -38,4 +38,24 @@
     <string name="passphrase_min_1_s_chars">Passphrase (min %1$s chars)</string>
     <string name="decrypt_1_s">Decrypt %1$s</string>
     <string name="securely_delete_1_s">Securely delete %1$s?</string>
+    <string name="vault_create">Create vault</string>
+    <string name="vault_none">No vaults yet.</string>
+    <string name="vault_no_cryptsetup">cryptsetup is not available on this build, so vaults cannot be created or opened yet.</string>
+    <string name="vault_state_open">open</string>
+    <string name="vault_state_mapped">unlocked, not mounted</string>
+    <string name="vault_state_locked">locked</string>
+    <string name="vault_row_1_s_2_s_3_s">%1$s · %2$s · %3$s</string>
+    <string name="vault_browse">Browse</string>
+    <string name="vault_open">Open</string>
+    <string name="vault_open_1_s">Open %1$s</string>
+    <string name="vault_close">Close</string>
+    <string name="vault_shred">Shred</string>
+    <string name="vault_shred_1_s">Shred %1$s?</string>
+    <string name="vault_shred_warning">Closes the vault, overwrites its LUKS2 header and key slots with random data and deletes it. Nothing inside can be recovered, even with the passphrase.</string>
+    <string name="vault_name_hint">Name (letters, digits, - or _)</string>
+    <string name="vault_size_hint_1_s">Size in MB (at least %1$s)</string>
+    <string name="vault_pass">Passphrase</string>
+    <string name="vault_pass_hint_1_s">Passphrase (at least %1$s characters)</string>
+    <string name="vault_pass_confirm">Confirm passphrase</string>
+    <string name="vault_no_recovery">There is no recovery: without this passphrase the vault cannot be opened.</string>
 </resources>

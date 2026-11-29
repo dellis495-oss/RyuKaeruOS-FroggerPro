@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.ryuheart
+
+import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.KaeruWindow
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+/** Ryū KaeruOS tactical obsidian, emerald-frog & dragon-crimson palette. */
+object KaeruPalette {
+    val Obsidian = Color(0xFF070B0F)
+    val SurfaceDark = Color(0xFF0F151D)
+    val SurfaceElevated = Color(0xFF161F2A)
+    val Border = Color(0xFF243242)
+    val Emerald = Color(0xFF3DDC84)
+    val EmeraldDim = Color(0xFF143524)
+    val Crimson = Color(0xFFE83B30)
+    val CrimsonContainer = Color(0xFF3A1416)
+    val Steel = Color(0xFF8AB4F8)
+    val SteelContainer = Color(0xFF182A42)
+    val TextPrimary = Color(0xFFEAEFF4)
+    val TextMuted = Color(0xFF8C9BAE)
+}
+
+private val KaeruDarkColors = darkColorScheme(
+    primary = KaeruPalette.Emerald,
+    onPrimary = Color(0xFF041D10),
+    primaryContainer = KaeruPalette.EmeraldDim,
+    onPrimaryContainer = Color(0xFFA7F7C8),
+    secondary = KaeruPalette.Steel,
+    onSecondary = Color(0xFF081B33),
+    secondaryContainer = KaeruPalette.SteelContainer,
+    onSecondaryContainer = Color(0xFFD0E4FF),
+    tertiary = KaeruPalette.Crimson,
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = KaeruPalette.CrimsonContainer,
+    onTertiaryContainer = Color(0xFFFFDAD6),
+    background = KaeruPalette.Obsidian,
+    onBackground = KaeruPalette.TextPrimary,
+    surface = KaeruPalette.Obsidian,
+    onSurface = KaeruPalette.TextPrimary,
+    surfaceVariant = KaeruPalette.SurfaceElevated,
+    onSurfaceVariant = KaeruPalette.TextMuted,
+    surfaceContainerLowest = Color(0xFF05080B),
+    surfaceContainerLow = Color(0xFF0C1219),
+    surfaceContainer = KaeruPalette.SurfaceDark,
+    surfaceContainerHigh = KaeruPalette.SurfaceElevated,
+    surfaceContainerHighest = Color(0xFF1D2836),
+    outline = Color(0xFF3B4D61),
+    outlineVariant = KaeruPalette.Border,
+    error = KaeruPalette.Crimson,
+    onError = Color(0xFFFFFFFF),
+    errorContainer = KaeruPalette.CrimsonContainer,
+    onErrorContainer = Color(0xFFFFDAD6),
+)
+
+private val KaeruLightColors = lightColorScheme(
+    primary = Color(0xFF117A43),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFC8F5D8),
+    onPrimaryContainer = Color(0xFF00210E),
+    secondary = Color(0xFF28558A),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD6E4FF),
+    onSecondaryContainer = Color(0xFF001C3B),
+    tertiary = Color(0xFFB3261E),
+    onTertiary = Color(0xFFFFFFFF),
+    error = Color(0xFFB3261E),
+)
+
+class MainActivity : ComponentActivity() {
+    /** Shortcut / tile / share intent waiting for the model. */
+    private val pending = mutableStateOf<Intent?>(null)
+    /** Default FLAG_SECURE on (blocks screenshots and recents thumbnails); user can toggle in header. */
+    private val secureFlag = mutableStateOf(true)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        Sessions.init(this)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        // Not on recreation: the intent was already handled.
+        if (savedInstanceState == null) pending.value = intent
+        setContent {
+            ChrootsTheme {
+                App(
+                    pending = pending,
+                    secureScreen = secureFlag.value,
+                    onToggleSecure = { on ->
+                        secureFlag.value = on
+                        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pending.value = intent
+    }
+}
+
+@Composable
+fun ChrootsTheme(content: @Composable () -> Unit) {
+    val scheme = if (isSystemInDarkTheme()) KaeruDarkColors else KaeruLightColors
+    MaterialTheme(colorScheme = scheme) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
+    }
+}
+
+@Composable
+private fun BrandHeader(
+    model: AppModel,
+    secureScreen: Boolean = true,
+    onToggleSecure: ((Boolean) -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "RY\u016a KAERUOS",
+                    fontSize = 10.sp,
+                    letterSpacing = 1.6.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+                Text(stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onToggleSecure != null) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .clickable { onToggleSecure(!secureScreen) }
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (secureScreen) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = "FLAG_SECURE",
+                            tint = if (secureScreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                val osMode = model.osModeStatus.value.mode
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(osMode.accentColor.copy(alpha = 0.16f))
+                        .border(1.dp, osMode.accentColor.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .clickable { model.tab.value = Tab.QUICK }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(osMode.accentColor))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        osMode.short,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = osMode.accentColor,
+                    )
+                }
+                for (c in Chroot.values()) {
+                    val mounted = model.status[c]?.mounted == true
+                    val dotColor = if (mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(1.dp, if (mounted) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+                            .clickable { model.tab.value = Tab.CHROOTS }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            when (c) {
+                                Chroot.BLACKARCH -> "Arch"
+                                Chroot.ALPINE -> "Alp"
+                                else -> c.label
+                            },
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            color = if (mounted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun NavLabel(text: String) = Text(
+    text,
+    fontSize = 10.sp,
+    maxLines = 1,
+    softWrap = false,
+    overflow = TextOverflow.Ellipsis,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun App(
+    model: AppModel = viewModel(),
+    pending: MutableState<Intent?>? = null,
+    secureScreen: Boolean = true,
+    onToggleSecure: ((Boolean) -> Unit)? = null,
+) {
+    val incoming = pending?.value
+    LaunchedEffect(incoming) {
+        if (incoming != null) {
+            pending.value = null
+            model.handleIntent(incoming)
+        }
+    }
+    val tab = model.tab.value
+    val imeVisible = WindowInsets.isImeVisible
+    val sessionCount = Sessions.sessions.size
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            if (!imeVisible && tab != Tab.TERMINAL) BrandHeader(model, secureScreen, onToggleSecure)
+        },
+        bottomBar = {
+            if (!imeVisible) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+                        NavigationBarItem(tab == Tab.QUICK, { model.tab.value = Tab.QUICK },
+                            { Icon(Icons.Default.Bolt, null) }, label = { NavLabel("Quick") }, colors = navColors)
+                        NavigationBarItem(tab == Tab.CHROOTS, { model.tab.value = Tab.CHROOTS },
+                            { Icon(Icons.Default.Storage, null) }, label = { NavLabel("Chroots") }, colors = navColors)
+                        NavigationBarItem(tab == Tab.TOOLS, { model.tab.value = Tab.TOOLS },
+                            { Icon(Icons.Default.Build, null) }, label = { NavLabel("Tools") }, colors = navColors)
+                        NavigationBarItem(tab == Tab.RECON, { model.tab.value = Tab.RECON },
+                            { Icon(Icons.Default.TravelExplore, null) }, label = { NavLabel("Recon") }, colors = navColors)
+                        NavigationBarItem(tab == Tab.PACKAGES, { model.tab.value = Tab.PACKAGES },
+                            { Icon(Icons.Default.Inventory2, null) }, label = { NavLabel("Pkgs") }, colors = navColors)
+                        NavigationBarItem(
+                            tab == Tab.TERMINAL,
+                            { model.tab.value = Tab.TERMINAL },
+                            {
+                                BadgedBox(badge = {
+                                    if (sessionCount > 0) Badge(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ) { Text(sessionCount.toString()) }
+                                }) { Icon(Icons.Default.Terminal, null) }
+                            },
+                            label = { NavLabel("Term") },
+                            colors = navColors,
+                        )
+                    }
+                }
+            }
+        },
+    ) { pad ->
+        Box(
+            Modifier
+                .padding(pad)
+                .consumeWindowInsets(pad)
+                .imePadding()
+                .then(if (tab == Tab.TERMINAL) Modifier.statusBarsPadding() else Modifier)
+                .fillMaxSize()
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                if (model.rootOk.value == false) {
+                    val shizRev = ShizukuBridge.revision.value
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    val shizStState = androidx.compose.runtime.remember { mutableStateOf(ShizukuBridge.cachedStatus(ctx)) }
+                    LaunchedEffect(shizRev) {
+                        shizStState.value = ShizukuBridge.statusAsync(ctx)
+                    }
+                    val shizSt = shizStState.value
+                    val bannerBg = if (shizSt.state == ShizukuState.READY) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val bannerFg = if (shizSt.state == ShizukuState.READY) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                    val bannerMsg = if (shizSt.state == ShizukuState.READY) {
+                        "Rootless PRoot + Shizuku (uid=${shizSt.uid}) active \u00b7 Alpine, Kali & BlackArch shells run natively; Shizuku & USB OTG ready in Chroots."
+                    } else {
+                        "Rootless PRoot mode \u00b7 Tap Chroots to bootstrap Alpine/Kali/BlackArch (no root needed), scan USB OTG, or connect Shizuku."
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(bannerBg)
+                            .clickable { model.tab.value = Tab.CHROOTS }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(bannerMsg, color = bannerFg, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                when (tab) {
+                    Tab.QUICK -> QuickScreen(model)
+                    Tab.CHROOTS -> ChrootsScreen(model)
+                    Tab.TOOLS -> ToolsScreen(model)
+                    Tab.RECON -> ReconScreen(model)
+                    Tab.PACKAGES -> PackagesScreen(model)
+                    Tab.TERMINAL -> TerminalScreen(model)
+                }
+            }
+        }
+    }
+    model.shared.value?.let { ShareDialog(model, it) }
+    model.pendingShell.value?.let { c ->
+        AlertDialog(
+            onDismissRequest = { model.pendingShell.value = null },
+            title = { Text("Open ${c.label} shell?") },
+            text = { Text("A shortcut or external intent asked to open a ${c.label} shell. Confirm to launch it.") },
+            confirmButton = {
+                TextButton(onClick = { model.pendingShell.value = null; model.shell(c) }) {
+                    Text(stringResource(R.string.shell))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { model.pendingShell.value = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+    model.guiSetup.value?.let { GuiSetupDialog(model, it) }
+    model.guiMissing.value?.let { (c, exe) -> GuiMissingDialog(model, c, exe) }
+    model.message.value?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { model.message.value = null },
+            confirmButton = { TextButton(onClick = { model.message.value = null }) { Text(stringResource(R.string.ok)) } },
+            text = { Text(msg) },
+        )
+    }
+}
