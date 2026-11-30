@@ -206,6 +206,20 @@
         </activity-alias>
         <!-- red-team-alias:end -->
 
+        <!-- blue-team-alias:begin (stripped from the standalone APK by ryuheart_standalone_manifest) -->
+        <activity-alias
+            android:name=".BlueTeamLauncher"
+            android:exported="true"
+            android:label="@string/blue_team_launcher"
+            android:icon="@mipmap/ic_blue_team"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- blue-team-alias:end -->
+
         <!-- Shares the saved red-team report (no-root) out to other apps. -->
         <provider
             android:name="androidx.core.content.FileProvider"
