@@ -37,4 +37,32 @@ class ScopeTest {
         assertTrue(Scope.inScope("http://192.168.1.20:8080", TargetType.URL, listOf("192.168.1.0/24")))
     }
     @Test fun emptyScopeIsOutOfScope() = assertFalse(Scope.inScope("10.0.0.1", TargetType.IP, emptyList()))
+
+    @Test fun rejectsLeadingZeroOctets() {
+        assertNull(TargetParse.detect("010.0.0.1"))
+        assertNull(TargetParse.detect("10.0.0.01"))
+        assertNull(TargetParse.detect("010.0.0.0/8"))
+        assertFalse(Scope.inScope("010.0.0.1", TargetType.IP, listOf("10.0.0.0/8")))
+        assertFalse(Scope.inScope("10.0.0.1", TargetType.IP, listOf("010.0.0.0/8")))
+        assertEquals(TargetType.IP, TargetParse.detect("10.0.0.0"))
+    }
+
+    @Test fun rejectsMalformedIpv6WithoutDns() {
+        assertNull(TargetParse.detect("1:2:3:4:5:6:7:8:9"))
+        assertNull(TargetParse.detect("abc::def::1"))
+        assertNull(TargetParse.detect("a:b:c"))
+        assertEquals(TargetType.IP, TargetParse.detect("1:2:3:4:5:6:7:8"))
+        assertEquals(TargetType.IP, TargetParse.detect("::1"))
+        assertEquals(TargetType.IP, TargetParse.detect("::ffff:10.0.0.1"))
+        assertEquals(TargetType.IP, TargetParse.detect("fe80::1%eth0"))
+        assertEquals(TargetType.CIDR, TargetParse.detect("2001:db8::/32"))
+    }
+
+    @Test fun ipv6AndIpv4NeverMix() {
+        assertFalse(Scope.inScope("::ffff:10.0.0.0/8", TargetType.CIDR, listOf("10.0.0.0/8")))
+        assertFalse(Scope.inScope("::ffff:10.0.0.1", TargetType.IP, listOf("10.0.0.0/8")))
+        assertTrue(Scope.inScope("2001:db8::5", TargetType.IP, listOf("2001:db8::/32")))
+        assertTrue(Scope.inScope("2001:db8:1::/48", TargetType.CIDR, listOf("2001:db8::/32")))
+        assertFalse(Scope.inScope("2001:db9::5", TargetType.IP, listOf("2001:db8::/32")))
+    }
 }
