@@ -12,6 +12,12 @@
     <privapp-permissions package="com.qualcomm.qcrilmsgtunnel">
         <permission name="android.permission.INTERACT_ACROSS_USERS" />
     </privapp-permissions>
+    <!-- FroggerEsimMode: calls ExtTelephonyService.registerCallbackWithEvents and setSimType.
+         Without these grants the app crash-loops with SecurityException on every boot. -->
+    <privapp-permissions package="org.froggerpro.esimmode">
+        <permission name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+        <permission name="android.permission.MODIFY_PHONE_STATE" />
+    </privapp-permissions>
     <!-- QtiTelephony (ExtTelephonyService, qti.radio.extphone). Same list as stock
          telephony_system-ext_privapp-permissions-qti.xml (C5.0-261021-1625). -->
     <privapp-permissions package="com.qti.phone">

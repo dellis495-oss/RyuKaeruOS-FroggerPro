@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- signature|privileged, declared by com.qti.phone (QtiTelephony). -->
     <uses-permission android:name="com.qualcomm.qti.permission.USE_EXT_TELEPHONY_SERVICE" />
+    <!-- Required by ExtTelephonyService.registerCallbackWithEvents(); must also be in the
+         privapp allowlist (configs/permissions/privapp-permissions-frogger-telephony.xml). -->
+    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
+    <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" />
 
     <application
         android:label="eSIM slot mode"
