@@ -205,6 +205,14 @@ object KaeruMode {
     suspend fun ejectContainer() = Root.run("${FIND_COMP}sh \"\$KC\" eject", 15)
     suspend fun ejectAndWipeContainer(userId: Int) =
         Root.run("${FIND_COMP}sh \"\$KC\" eject-wipe --detach $userId", 15)
+
+    /** Create an ephemeral Dark compartment (isolated secondary Android user). */
+    suspend fun createDarkContainer(name: String = "Kaeru Dark") =
+        Root.run("${FIND_COMP}sh \"\$KC\" create-dark ${Root.q(name)}", 90)
+
+    /** Create an isolated Lab compartment for detonating untrusted apps. */
+    suspend fun createLabContainer(name: String = "Kaeru Lab") =
+        Root.run("${FIND_COMP}sh \"\$KC\" create-lab ${Root.q(name)}", 90)
 }
 
 // ---------------------------------------------------------------- OS Posture Strip (top of Quick tab)
@@ -475,6 +483,11 @@ fun DarkQuick(model: AppModel) {
             Text(stringResource(R.string.isolates_deep_web_analysis_disables_adb),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            AssistChip(
+                enabled = !busy,
+                onClick = { model.runKaeruAction("Creating Dark container") { KaeruMode.createDarkContainer() } },
+                label = { Text(stringResource(R.string.new_dark_container)) },
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -890,6 +903,43 @@ fun WebRoutingQuickCard(model: AppModel) {
                 subtitle = if (saveOut) "Tee output into \$WORKSPACE (or Download)" else "Terminal display only",
                 checked = saveOut,
                 onCheckedChange = { model.setWebSaveOutput(it) },
+            )
+        }
+    }
+}
+
+/**
+ * Lab board container control: spin up an isolated kaeru-compartment Lab user (a "container")
+ * for detonating untrusted apps, mirroring Dark's compartment usage. Switch/wipe live in the
+ * Security settings compartment manager.
+ */
+@Composable
+fun LabContainerCard(model: AppModel) {
+    val busy = model.osModeBusy.value
+    LaunchedEffect(model.rootOk.value) {
+        if (model.rootOk.value == true) model.refreshOsMode()
+    }
+    Card(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, OsMode.LAB.accentColor.copy(alpha = 0.5f)),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.lab_container_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = OsMode.LAB.accentColor,
+            )
+            Text(stringResource(R.string.lab_container_blurb),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                enabled = !busy && model.rootOk.value == true,
+                onClick = { model.runKaeruAction("Creating Lab container") { KaeruMode.createLabContainer() } },
+            ) { Text(stringResource(R.string.lab_create_container)) }
+            Text(stringResource(R.string.lab_manage_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

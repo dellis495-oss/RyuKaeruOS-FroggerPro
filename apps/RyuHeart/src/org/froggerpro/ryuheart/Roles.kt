@@ -262,6 +262,23 @@ enum class Role(
         Blue.Tool("capa", "Capabilities of \$FILE (capa)", "capa", "capa", "capa", "capa \"\${FILE:?set FILE}\""),
         Blue.Tool("radare2", "Open \$FILE in radare2 (static analysis)", "r2", "radare2", "radare2", "r2 -A \"\${FILE:?set FILE}\""),
     ), listOf("FILE", "YARA_RULES")),
+
+    LAB("🧪", "Lab / Detonation", "Isolated container (kaeru-compartment) to run and trace a sample in \$FILE — pair with the Lab OS airgap.", listOf(
+        Blue.Tool("Isolation check", "Confirm the chroot has no network route (airgap on)", "ip", "iproute2", "iproute2",
+            "echo 'Routes (should be empty under Lab airgap):'; ip route 2>/dev/null; echo -n 'Default gateway: '; ip route show default 2>/dev/null | grep -q . && echo 'PRESENT - airgap OFF' || echo 'none'"),
+        Blue.Tool("Hash & identify", "file type and md5/sha1/sha256 of \$FILE", "sha256sum", "coreutils", "coreutils",
+            "file \"\${FILE:?set FILE}\"; for a in md5sum sha1sum sha256sum; do printf '%s: ' \"\$a\"; \"\$a\" \"\${FILE}\"; done"),
+        Blue.Tool("Static strings", "readable strings of \$FILE", "strings", "binutils", "binutils",
+            "strings -n 8 \"\${FILE:?set FILE}\" | head -n 200"),
+        Blue.Tool("Syscall trace (strace)", "Run \$FILE under strace (file/network/process)", "strace", "strace", "strace",
+            "strace -f -e trace=file,network,process \"\${FILE:?set FILE}\" 2>&1 | head -n 200"),
+        Blue.Tool("Library trace (ltrace)", "Run \$FILE under ltrace", "ltrace", "ltrace", "ltrace",
+            "ltrace -f \"\${FILE:?set FILE}\" 2>&1 | head -n 120"),
+        Blue.Tool("Debug (radare2)", "Open \$FILE in the radare2 debugger", "r2", "radare2", "radare2",
+            "r2 -d \"\${FILE:?set FILE}\""),
+        Blue.Tool("Ghidra (GUI)", "Open Ghidra on the display for decompilation", "ghidra", "ghidra", "ghidra",
+            "ghidra", gui = true),
+    ), listOf("FILE")),
 }
 
 // ---------------------------------------------------------------- shared quick-role building blocks
@@ -701,6 +718,7 @@ fun RoleQuick(model: AppModel) {
     var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
     val role = model.role.value
     when (role) {
+        Role.LAB -> { LabContainerCard(model); AirgapQuickCard(model, chroot) }
         Role.FORENSIC, Role.MALWARE -> AirgapQuickCard(model, chroot)
         Role.NETWORK -> NetworkQuickCard(model)
         Role.CRACKER -> CrackerQuickCard(model)
