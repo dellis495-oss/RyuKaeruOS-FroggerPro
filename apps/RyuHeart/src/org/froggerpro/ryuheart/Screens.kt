@@ -194,12 +194,14 @@ fun ChrootsScreen(model: AppModel) {
                                     Chroot.ALPINE -> "Starts minimal (8G sparse) · official Alpine 3.21.3 (~4 MB, SHA-256 verified) + core tools."
                                     Chroot.KALI -> "Starts minimal (16G sparse) · official Kali NetHunter Minimal (~120 MB, SHA-256 verified). Expand to 64G anytime."
                                     Chroot.BLACKARCH -> "Starts minimal (16G sparse) · Arch Linux ARM (~790 MB, MD5 verified) + BlackArch repo. Expand to 64G/96G anytime."
+                                    Chroot.PARROT -> "Root-only (32G sparse) · push the pinned Parrot core arm64 rootfs (fetch-parrot-rootfs.sh --push) then run parrot-create.sh."
                                 }
                             } else {
                                 when (c) {
                                     Chroot.ALPINE -> "Rootless PRoot · official Alpine 3.21.3 (~4 MB, SHA-256 verified) + core tools · auto-sized to free storage."
                                     Chroot.KALI -> "Rootless PRoot · official Kali NetHunter Minimal (~120 MB, SHA-256 verified) · runs with zero root."
                                     Chroot.BLACKARCH -> "Rootless PRoot · Arch Linux ARM (~790 MB, MD5 verified) + BlackArch repo · runs with zero root."
+                                    Chroot.PARROT -> "Parrot is root-only; it is not available in rootless PRoot mode."
                                 }
                             }
                             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -227,11 +229,19 @@ fun ChrootsScreen(model: AppModel) {
                     }
                     Spacer(Modifier.height(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (s != null && !s.exists) {
+                        if (s != null && !s.exists && c == Chroot.PARROT) {
+                            Text(
+                                "Create from a terminal: parrot-create.sh /data/local/chroots/parrot-core-arm64.tar.gz",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else if (s != null && !s.exists) {
                             val btnLabel = when (c) {
                                 Chroot.ALPINE -> "Bootstrap Alpine (4 MB)"
                                 Chroot.KALI -> "Bootstrap Kali Minimal (120 MB)"
                                 Chroot.BLACKARCH -> "Bootstrap BlackArch (790 MB)"
+                                Chroot.PARROT -> "" // handled above
                             }
                             Button(
                                 enabled = busy == null,
@@ -296,6 +306,14 @@ fun ChrootsScreen(model: AppModel) {
                             ) { Text(stringResource(R.string.remove)) }
                         }
                         TextButton(onClick = { model.refresh(c) }) { Text(stringResource(R.string.refresh)) }
+                    }
+                    if (s != null && s.exists) {
+                        Spacer(Modifier.height(6.dp))
+                        EverythingButton(model, c)
+                    }
+                    if (c == Chroot.PARROT && s != null && s.exists && model.rootOk.value == true) {
+                        Spacer(Modifier.height(6.dp))
+                        ParrotPrivacyCard(model)
                     }
                 }
             }

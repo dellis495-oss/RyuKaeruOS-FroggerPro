@@ -187,6 +187,8 @@ object KaeruMode {
     suspend fun torStop() = exec("tor-stop", 20)
     suspend fun torNewnym() = exec("tor-newnym", 20)
     suspend fun torGuard(on: Boolean) = exec("tor-guard ${if (on) "on" else "off"}", 25)
+    suspend fun parrotTor(start: Boolean) = exec("parrot-tor ${if (start) "start" else "stop"}", 60)
+    suspend fun anonsurfStatus() = exec("anonsurf-status", 15)
     suspend fun airgap(on: Boolean) = exec("airgap ${if (on) "on" else "off"}", 25)
     suspend fun darkOverlayUmount(target: String = "all") = exec("dark-overlay-umount $target", 30)
     suspend fun rfMonitor(iface: String, on: Boolean) = exec("rf-monitor ${Root.q(iface)} ${if (on) "on" else "off"}", 25)

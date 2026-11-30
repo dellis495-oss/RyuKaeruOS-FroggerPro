@@ -111,6 +111,7 @@ object StandaloneBootstrap {
         Chroot.ALPINE -> downloadAlpineAndPrepareCmd(ctx, dir, onProgress)
         Chroot.KALI -> downloadKaliAndPrepareCmd(ctx, dir, onProgress)
         Chroot.BLACKARCH -> downloadBlackArchAndPrepareCmd(ctx, dir, onProgress)
+        Chroot.PARROT -> Result.failure(IllegalStateException("Parrot is root-only"))
     }
 
     /** Download & SHA-256 verify official Alpine Linux 3.21.3 aarch64 minirootfs (~4 MB). */

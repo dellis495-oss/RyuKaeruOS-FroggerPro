@@ -259,4 +259,30 @@
     <string name="red_add_finding">Add finding</string>
     <string name="red_title">Title</string>
     <string name="red_note">Note</string>
+    <string name="red_team_launcher">Red Team</string>
+    <string name="red_scope_run_title">Out of engagement scope</string>
+    <string name="red_scope_run_body">%1$s is not in the scope of %2$s. Run anyway?</string>
+
+    <!-- Parrot: Everything install -->
+    <string name="everything_install">Install %1$s everything</string>
+    <string name="everything_need_create">Create the chroot first.</string>
+    <string name="everything_need_mount">Mount the chroot first.</string>
+    <string name="parrot_needs_root">Parrot needs root.</string>
+    <string name="everything_detail">About %1$d GB of downloads and up to %2$d minutes. This installs the full tool set.</string>
+    <string name="everything_sure1">Install the complete tool set?</string>
+    <string name="everything_continue">Continue</string>
+    <string name="everything_sure2">Really install everything?</string>
+    <string name="everything_yes">Yes, install everything</string>
+    <string name="everything_toast">OK, backdooring your system now…</string>
+
+    <!-- Parrot: privacy / our own AnonSurf -->
+    <string name="parrot_privacy">Parrot privacy (AnonSurf)</string>
+    <string name="parrot_privacy_blurb">Runs Tor inside the Parrot chroot (SOCKS 127.0.0.1:9050). Verify egress with Check Tor IP.</string>
+    <string name="parrot_start">Start</string>
+    <string name="parrot_stop">Stop</string>
+    <string name="parrot_status">Status</string>
+    <string name="parrot_check_tor">Check Tor IP</string>
+    <string name="parrot_dark_blocked">Dark mode\'s kill-switch only lets Tor apps (Orbot, Tor Browser) and VPNs out, so AnonSurf can\'t run. Leave Dark mode first.</string>
+    <string name="parrot_mode_unknown">OS mode is unknown; AnonSurf is unavailable.</string>
+    <string name="parrot_state_unknown">AnonSurf state is unknown (iptables unavailable).</string>
 </resources>

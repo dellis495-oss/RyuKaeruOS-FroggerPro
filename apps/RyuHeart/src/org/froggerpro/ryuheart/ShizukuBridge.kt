@@ -298,6 +298,7 @@ object ShizukuBridge {
             val hashAlgo: String
 
             when (chroot) {
+                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Parrot is root-only"))
                 Chroot.ALPINE -> {
                     fname = "alpine-minirootfs-${StandaloneBootstrap.ALPINE_VER}-aarch64.tar.gz"
                     url = StandaloneBootstrap.ALPINE_URL
