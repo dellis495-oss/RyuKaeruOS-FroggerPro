@@ -646,6 +646,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             tab.value = Tab.QUICK
             return
         }
+        if (i.component?.className?.endsWith(".DarkTorLauncher") == true) {
+            role.value = Role.DARK
+            tab.value = Tab.QUICK
+            return
+        }
+        if (i.component?.className?.endsWith(".RfLauncher") == true) {
+            role.value = Role.WIRELESS
+            tab.value = Tab.QUICK
+            return
+        }
         when (i.action) {
             Launch.ACTION_SHELL -> {
                 val c = Store.chroot(i.getStringExtra(Launch.EXTRA_CHROOT)) ?: return

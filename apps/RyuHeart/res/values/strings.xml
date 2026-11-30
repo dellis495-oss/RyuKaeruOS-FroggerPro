@@ -261,6 +261,8 @@
     <string name="red_note">Note</string>
     <string name="red_team_launcher">Red Team</string>
     <string name="blue_team_launcher">Blue Team</string>
+    <string name="darktor_launcher">Dark / Tor</string>
+    <string name="rf_launcher">RF / Wireless</string>
     <string name="red_scope_run_title">Out of engagement scope</string>
     <string name="red_scope_run_body">%1$s is not in the scope of %2$s. Run anyway?</string>
 

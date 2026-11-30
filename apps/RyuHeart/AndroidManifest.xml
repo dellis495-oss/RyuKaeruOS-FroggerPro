@@ -220,6 +220,34 @@
         </activity-alias>
         <!-- blue-team-alias:end -->
 
+        <!-- darktor-alias:begin (stripped from the standalone APK by ryuheart_standalone_manifest) -->
+        <activity-alias
+            android:name=".DarkTorLauncher"
+            android:exported="true"
+            android:label="@string/darktor_launcher"
+            android:icon="@mipmap/ic_dark_tor"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- darktor-alias:end -->
+
+        <!-- rf-alias:begin (stripped from the standalone APK by ryuheart_standalone_manifest) -->
+        <activity-alias
+            android:name=".RfLauncher"
+            android:exported="true"
+            android:label="@string/rf_launcher"
+            android:icon="@mipmap/ic_rf"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- rf-alias:end -->
+
         <!-- Shares the saved red-team report (no-root) out to other apps. -->
         <provider
             android:name="androidx.core.content.FileProvider"
