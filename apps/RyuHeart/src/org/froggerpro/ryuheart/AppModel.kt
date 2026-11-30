@@ -29,6 +29,7 @@ private var activeAppModel: WeakReference<AppModel>? = null
  */
 fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.get()) {
     Sessions.closeAll()
+    org.froggerpro.ryuheart.red.RedController.wipeAll(ctx)
     Store.wipeTraces(ctx)
     model?.resetVolatileTraces()
 }
@@ -60,6 +61,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val reconImage = mutableStateOf<android.net.Uri?>(null)
 
     private val ctx get() = getApplication<Application>()
+    /** Application context for helpers that live outside this ViewModel (e.g. [red.RedController]). */
+    internal val appCtx: Context get() = getApplication<Application>()
+    /** Red-team board state and actions, built on this engine. */
+    val red = org.froggerpro.ryuheart.red.RedController(this)
     val favorites = mutableStateListOf<Fav>()
     val recent = mutableStateListOf<Recent>()
     val vars = mutableStateMapOf<String, String>()
@@ -117,6 +122,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private val isNoTraceActive: Boolean
         get() = osModeStatus.value.mode == OsMode.DARK || (role.value == Role.DARK && darkNoTrace.value)
+
+    /** Red-team board's view of No-Trace (keep engagement data in memory only). */
+    internal val noTraceNow: Boolean get() = isNoTraceActive
 
     fun refreshOsMode() = viewModelScope.launch {
         if (rootOk.value != true) return@launch
