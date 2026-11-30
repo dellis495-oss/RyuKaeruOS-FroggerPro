@@ -128,6 +128,10 @@ PRODUCT_PACKAGES += RyuHeart
 # AES-256-GCM file encryption, cryptographic file shredder, EXIF/GPS stripper, LUKS2 vault browser.
 PRODUCT_PACKAGES += KaeruFiles
 
+# Mode apps (one per Ryū KaeruOS posture): OPS = red team, DARK = Tor-only status,
+# HARDENED = blue team, LAB = detonation workflow, RF = radios and OTG.
+PRODUCT_PACKAGES += KaeruDarkTor KaeruBlueTeam KaeruLab KaeruRF
+
 # Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, and Offline Privacy Audit suite
 # (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruPrivacyAudit/, GPLv3).
 PRODUCT_PACKAGES += \
