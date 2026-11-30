@@ -248,6 +248,20 @@
         </activity-alias>
         <!-- rf-alias:end -->
 
+        <!-- lab-alias:begin (stripped from the standalone APK by ryuheart_standalone_manifest) -->
+        <activity-alias
+            android:name=".LabLauncher"
+            android:exported="true"
+            android:label="@string/lab_launcher"
+            android:icon="@mipmap/ic_lab"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- lab-alias:end -->
+
         <!-- Shares the saved red-team report (no-root) out to other apps. -->
         <provider
             android:name="androidx.core.content.FileProvider"

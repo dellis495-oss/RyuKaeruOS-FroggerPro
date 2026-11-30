@@ -263,6 +263,12 @@
     <string name="blue_team_launcher">Blue Team</string>
     <string name="darktor_launcher">Dark / Tor</string>
     <string name="rf_launcher">RF / Wireless</string>
+    <string name="lab_launcher">Lab</string>
+    <string name="new_dark_container">New Dark container</string>
+    <string name="lab_container_title">Lab container (compartment)</string>
+    <string name="lab_container_blurb">Create an isolated secondary-user compartment to install and detonate untrusted apps away from your main profile.</string>
+    <string name="lab_create_container">Create Lab container</string>
+    <string name="lab_manage_hint">Switch into or wipe containers from Security settings → Compartments.</string>
     <string name="red_scope_run_title">Out of engagement scope</string>
     <string name="red_scope_run_body">%1$s is not in the scope of %2$s. Run anyway?</string>
 
