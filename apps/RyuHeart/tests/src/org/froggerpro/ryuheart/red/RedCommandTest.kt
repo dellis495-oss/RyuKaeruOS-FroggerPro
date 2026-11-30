@@ -50,9 +50,47 @@ class RedCommandTest {
     }
 
     @Test fun prootPathsAreReadableWithoutRoot() {
-        val ep = RedPaths.forEngagement(EngagementOps.create("Lab", emptyList(), "", 0), root = false, noTrace = false, prootRootfs = "/data/user/0/x/files/proot/kali")
-        assertEquals("/root/engagements/Lab", ep.chrootDir)
-        assertEquals("/data/user/0/x/files/proot/kali/root/engagements/Lab", ep.hostDir)
+        val e = EngagementOps.create("Lab", emptyList(), "", 0)
+        val seg = "Lab-" + e.id.take(8)
+        val ep = RedPaths.forEngagement(e, root = false, noTrace = false, prootRootfs = "/data/user/0/x/files/proot/kali")
+        assertEquals("/root/engagements/$seg", ep.chrootDir)
+        assertEquals("/data/user/0/x/files/proot/kali/root/engagements/$seg", ep.hostDir)
         assertFalse(ep.viaRoot)
+    }
+
+    @Test fun rootPathsUseIdSuffix() {
+        val e = EngagementOps.create("Lab", emptyList(), "", 0)
+        val seg = "Lab-" + e.id.take(8)
+        val ep = RedPaths.forEngagement(e, root = true, noTrace = false, prootRootfs = "/x")
+        assertEquals("${RedPaths.ROOT_CHROOT}/$seg", ep.chrootDir)
+        assertEquals("${RedPaths.ROOT_HOST}/$seg", ep.hostDir)
+    }
+
+    @Test fun differentEngagementsGetDifferentFolders() {
+        fun dir(n: String) = RedPaths.forEngagement(EngagementOps.create(n, emptyList(), "", 0), true, false, "/x").chrootDir
+        assertTrue(dir("ラボ") != dir("テスト"))
+        assertTrue(dir("Home Lab") != dir("Home/Lab"))
+    }
+
+    @Test fun ipv6UrlIsBracketed() {
+        val b = RedCommand.build(Chroot.KALI, nmap, Target("t3", "::1", TargetType.IP), p, "x")
+        assertTrue(b.command, b.command.contains("URL=" + Root.q("http://[::1]")))
+    }
+
+    @Test fun evilTargetIsValidShell() {
+        val v = "a'\$(id)`id`\nb"
+        val evil = Target("t4", v, TargetType.DOMAIN)
+        for (c in Chroot.values()) {
+            val cmd = RedCommand.build(c, nmap, evil, p, "x").command
+            assertTrue(cmd.contains(Root.q(v)))
+            assertEquals(0, ProcessBuilder("/system/bin/sh", "-n", "-c", cmd).start().waitFor())
+        }
+    }
+
+    @Test fun urlTargetDerivesHost() {
+        val v = "http://user@[::1]:8080/x"
+        val cmd = RedCommand.build(Chroot.KALI, nmap, Target("t5", v, TargetType.URL), p, "x").command
+        assertTrue(cmd.contains("TARGET=" + Root.q("::1")))
+        assertTrue(cmd.contains("URL=" + Root.q(v)))
     }
 }
