@@ -59,4 +59,35 @@ class StepsReportTest {
 
     @Test fun emptyEngagementSaysNone() =
         assertTrue(RedReport.render(EngagementOps.create("E", emptyList(), "", 0), 0).contains("None."))
+
+    // RedCommand only exports TARGET, URL, DOMAIN, WORKSPACE: a tool that requires $HASHFILE/$WORDLIST
+    // via ${VAR:?} aborts on a red-team step, so those picks must use defaulted vars instead.
+    @Test fun crackStepToolsRunWithoutHashfileOrWordlist() {
+        val tools = RedSteps.tools(TargetType.IP, Step.CRACK)
+        assertTrue(tools.isNotEmpty())
+        for (t in tools) {
+            assertTrue(t.title, !t.cmd.contains("HASHFILE:?"))
+            assertTrue(t.title, !t.cmd.contains("WORDLIST:?"))
+        }
+    }
+
+    @Test fun webContentDiscoveryRunsWithoutWordlist() {
+        val tools = RedSteps.tools(TargetType.URL, Step.WEB)
+        val ffuf = tools.firstOrNull { it.exe == "ffuf" }
+        assertTrue("expected an ffuf tool", ffuf != null)
+        assertTrue(ffuf!!.cmd, !ffuf.cmd.contains("WORDLIST:?"))
+    }
+
+    @Test fun cidrDiscoverDoesNotScanPhoneLan() {
+        // netdiscover ignores the CIDR target and scans the phone's own Wi-Fi LAN: a scope leak.
+        val tools = RedSteps.tools(TargetType.CIDR, Step.DISCOVER)
+        assertTrue(tools.isNotEmpty())
+        assertTrue(tools.none { it.exe == "netdiscover" })
+    }
+
+    @Test fun toolsSkipMissingGracefully() {
+        // tools() must resolve picks with firstOrNull and never throw, even for combinations
+        // outside the real steps() lists, so a renamed/removed role tool can't crash the board.
+        for (type in TargetType.values()) for (s in Step.values()) RedSteps.tools(type, s)
+    }
 }
