@@ -236,11 +236,11 @@ enum class Role(
 
     BUGBOUNTY("🐞", "Bug Bounty Hunter", "Recon-to-findings pipeline for \$DOMAIN / \$URL.", listOf(
         Blue.Tool("Subdomains", "Passive subdomains for \$DOMAIN into subs.txt", "subfinder", "subfinder", "subfinder",
-            "subfinder -d \"\${DOMAIN:?set DOMAIN}\" -silent | tee /root/subs.txt | wc -l"),
+            "subfinder -d \"\${DOMAIN:?set DOMAIN}\" -silent | tee \"\${WORKSPACE:-/root}/subs.txt\" | wc -l"),
         Blue.Tool("Live hosts", "Which of subs.txt answer HTTP (httpx)", "httpx", "httpx-toolkit", "httpx",
-            "[ -s /root/subs.txt ] || { echo 'Run Subdomains first'; exit 1; }; httpx -l /root/subs.txt -silent | tee /root/live.txt | wc -l"),
+            "[ -s \"\${WORKSPACE:-/root}/subs.txt\" ] || { echo 'Run Subdomains first'; exit 1; }; httpx -l \"\${WORKSPACE:-/root}/subs.txt\" -silent | tee \"\${WORKSPACE:-/root}/live.txt\" | wc -l"),
         Blue.Tool("Nuclei", "Run nuclei templates against the live hosts", "nuclei", "nuclei", "nuclei",
-            "[ -s /root/live.txt ] || { echo 'Run Live hosts first'; exit 1; }; nuclei -l /root/live.txt -severity low,medium,high,critical"),
+            "[ -s \"\${WORKSPACE:-/root}/live.txt\" ] || { echo 'Run Live hosts first'; exit 1; }; nuclei -l \"\${WORKSPACE:-/root}/live.txt\" -severity low,medium,high,critical"),
     ), listOf("DOMAIN", "URL")),
 
     FORENSIC("🔍", "Forensic Analyst", "Examine a file or image set in \$FILE.", listOf(
@@ -357,10 +357,14 @@ fun RoleToolCard(t: Blue.Tool, onRun: () -> Unit) {
 
 // ---------------------------------------------------------------- OSINT quick settings + tools
 
-private fun osintWrapped(c: Chroot, t: Blue.Tool, useTor: Boolean, saveOutput: Boolean): String {
+internal fun installCheck(c: Chroot, t: Blue.Tool): String {
     val pkg = if (c.usesPacman) t.archPkg else t.kaliPkg
-    val toolCheck = "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(pkg)}; " +
+    return "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(pkg)}; " +
         "read a; case \"\$a\" in y|Y) ${Pkg.install(c, pkg)} || exit 1 ;; *) exit 127 ;; esac; }; "
+}
+
+private fun osintWrapped(c: Chroot, t: Blue.Tool, useTor: Boolean, saveOutput: Boolean): String {
+    val toolCheck = installCheck(c, t)
     val pcPkg = if (c.usesPacman || c.usesApk) "proxychains-ng" else "proxychains4"
     val torCheck = if (!useTor) "" else
         "command -v proxychains4 >/dev/null || { printf 'proxychains4 is not installed. Install %s now? [y/N] ' ${Root.q(pcPkg)}; " +
