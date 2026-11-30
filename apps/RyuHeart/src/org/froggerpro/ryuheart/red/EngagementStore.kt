@@ -40,10 +40,13 @@ object EngagementOps {
 
     fun addSuggestions(e: Engagement, targetId: String, file: String, hosts: List<String>): Engagement =
         update(e, targetId) { t ->
-            if (file in t.parsedFiles) t else {
+            val key = "sug:$file"
+            if (key in t.parsedFiles) t else {
                 val known = e.targets.map { it.value }.toSet() + t.suggested
-                val fresh = hosts.map { it.trim().lowercase() }.filter { it.isNotEmpty() && it !in known }.distinct()
-                t.copy(suggested = t.suggested + fresh, parsedFiles = t.parsedFiles + file)
+                val fresh = hosts.mapNotNull { h ->
+                    TargetParse.detect(h)?.let { TargetParse.normalize(h, it) }
+                }.filter { it !in known }.distinct()
+                t.copy(suggested = t.suggested + fresh, parsedFiles = t.parsedFiles + key)
             }
         }
 
