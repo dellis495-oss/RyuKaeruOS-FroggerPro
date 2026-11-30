@@ -33,7 +33,9 @@ export a report.
 - Blocking out-of-scope runs (warn and confirm only).
 - Network access from new code beyond what the launched tools do themselves.
 - Keeping the old KaeruRedTeam app's stored scope/targets/log (test data only).
-- Redesigning the other mode apps (Blue, DarkTor, Lab, RF). They may follow this pattern later.
+- Redesigning the other mode apps (Blue, DarkTor, Lab, RF) in this work. **User decision
+  (2026-11-30): they get the same treatment afterwards**, each as its own follow-up design
+  (folded into RyuHeart's matching role, with the shared engagement scope below).
 
 ## Anti-goals (a failure even if it works)
 
@@ -112,6 +114,14 @@ A target is in scope if it equals or falls inside any scope entry: IP inside a C
 to or a subdomain of a scope domain, URL whose host is in scope. Out-of-scope targets show a red
 tag; running a tool against one shows a confirm dialog ("Not in this engagement's scope. Run
 anyway?"). Unit-tested.
+
+### Shared scope across all roles and modes (user decision, 2026-11-30)
+
+The active engagement's scope also guards tools started from **every** RyuHeart role and OS mode
+(Network, Web, Bug Bounty, OSINT, Dark, Wireless/RF, Lab, favorites, Recent): when an engagement
+is active and a command references `$TARGET`, `$URL`, `$DOMAIN` or `$ONION` whose saved value is
+set and out of scope, RyuHeart asks before running (same confirm as the board). No active
+engagement → no check. Commands typed freely into a terminal are not checked.
 
 ### Board (Red Teamer home, replaces the `Role.RED -> {}` fall-through)
 
