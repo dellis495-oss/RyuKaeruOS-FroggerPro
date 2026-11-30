@@ -8,7 +8,7 @@
 
 BA_DIR="${BA_DIR:-/data/local/chroots}"
 
-# CHROOT selects the profile: blackarch (default) or kali. Kali's image is mounted
+# CHROOT selects the profile: blackarch (default), kali, alpine or parrot. Kali's image is mounted
 # permanently at boot (chroot-image-mount.sh) at the path the NetHunter app expects, so
 # for Kali ba-umount.sh removes only the binds and leaves the image mounted.
 CHROOT="${CHROOT:-blackarch}"
@@ -31,8 +31,14 @@ case "$CHROOT" in
         BA_ROOTFS_CHECK="${BA_ROOTFS_CHECK:-/sbin/apk}"
         BA_KEEP_IMAGE="${BA_KEEP_IMAGE:-0}"
         ;;
+    parrot)
+        BA_IMG="${BA_IMG:-$BA_DIR/parrot.img}"
+        BA_MNT="${BA_MNT:-$BA_DIR/parrot}"
+        BA_ROOTFS_CHECK="${BA_ROOTFS_CHECK:-/usr/bin/apt}"
+        BA_KEEP_IMAGE="${BA_KEEP_IMAGE:-0}"
+        ;;
     *)
-        echo "[chroot] ERROR: unknown CHROOT=$CHROOT (blackarch|kali|alpine)" >&2; exit 1 ;;
+        echo "[chroot] ERROR: unknown CHROOT=$CHROOT (blackarch|kali|alpine|parrot)" >&2; exit 1 ;;
 esac
 # 1 = bind the phone's shared storage at /mnt/sdcard inside the chroot.
 BA_SDCARD="${BA_SDCARD:-1}"

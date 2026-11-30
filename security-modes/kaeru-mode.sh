@@ -13,14 +13,14 @@
 #   kaeru-mode usb-autoload-set on|off|auto
 #   kaeru-mode usb-autoload-check [modalias...]   (read-only: which driver each device would get)
 #   kaeru-mode set <ops|dark|hardened|lab|rf> [--unmount-chroots]
-#   kaeru-mode tor-start <kali|blackarch|alpine>
+#   kaeru-mode tor-start <kali|blackarch|alpine|parrot>
 #   kaeru-mode tor-stop
 #   kaeru-mode tor-newnym
 #   kaeru-mode tor-guard <on|off>
 #   kaeru-mode airgap <on|off>
-#   kaeru-mode dark-overlay-mount <kali|blackarch|alpine>
-#   kaeru-mode dark-overlay-enter <kali|blackarch|alpine> [cmd...]
-#   kaeru-mode dark-overlay-umount [kali|blackarch|alpine|all]
+#   kaeru-mode dark-overlay-mount <kali|blackarch|alpine|parrot>
+#   kaeru-mode dark-overlay-enter <kali|blackarch|alpine|parrot> [cmd...]
+#   kaeru-mode dark-overlay-umount [kali|blackarch|alpine|parrot|all]
 #   kaeru-mode rf-monitor <iface> <on|off>
 #   kaeru-mode rf-mac <iface>
 #   kaeru-mode usb-status
@@ -265,6 +265,70 @@ fw_airgap() {
     esac
 }
 
+# --- Parrot "our own AnonSurf": Tor inside the Parrot chroot -----------------------------------
+# NOTE: the Parrot chroot shares the host network namespace and its tools run as root, so a
+# transparent nat REDIRECT of its traffic cannot be scoped to the chroot without capturing all
+# device traffic. We therefore run Tor on loopback (SOCKS 9050, DNS 5353, TransPort 9040) inside
+# the chroot; tools reach it via that SOCKS, and the RyuHeart "Check Tor IP" button validates
+# egress. A device-wide transparent redirect is intentionally NOT installed. KAERU_PARROT_OUT is
+# created as an empty marker chain (never touching netd's chains) so status detection and the
+# approved chain name hold; transparent rules are deferred to live validation after a ROM build.
+PARROT_MNT="/data/local/chroots/parrot"
+PARROT_TOR_STATE="$STATE_DIR/parrot-tor.on"
+
+parrot_tor_running() {
+    pgrep -f "DataDirectory /tmp/kaeru-parrot-tor" >/dev/null 2>&1
+}
+
+# active (exit 0) | inactive (exit 1) | unknown (exit 2, iptables unavailable/errors)
+anonsurf_status() {
+    command -v iptables >/dev/null 2>&1 || { echo unknown; return 2; }
+    iptables -w -S >/dev/null 2>&1 || { echo unknown; return 2; }
+    if { [ -f "$PARROT_TOR_STATE" ] && parrot_tor_running; } || iptables -w -S KAERU_PARROT_OUT >/dev/null 2>&1; then
+        echo active; return 0
+    fi
+    echo inactive; return 1
+}
+
+parrot_tor() {
+    scripts="${CHROOT_SCRIPTS:-/system_ext/bin}"
+    case "$1" in
+        start)
+            [ -x "$PARROT_MNT/usr/bin/apt" ] || die "Parrot chroot not created (run parrot-create.sh)"
+            is_mounted "$PARROT_MNT" || CHROOT=parrot sh "$scripts/ba-mount.sh" >/dev/null 2>&1 \
+                || die "could not mount the Parrot chroot"
+            # torrc on the chroot's tmpfs; loopback only.
+            CHROOT=parrot sh "$scripts/ba-enter.sh" -c '
+                mkdir -p /tmp/kaeru-parrot-tor && chmod 0700 /tmp/kaeru-parrot-tor
+                cat > /tmp/kaeru-parrot-torrc <<EOF
+DataDirectory /tmp/kaeru-parrot-tor
+SocksPort 127.0.0.1:9050
+DNSPort 127.0.0.1:5353
+TransPort 127.0.0.1:9040
+Log notice file /tmp/kaeru-parrot-tor/tor.log
+EOF
+                command -v tor >/dev/null 2>&1 || { echo NO_TOR; exit 3; }
+                pgrep -f "DataDirectory /tmp/kaeru-parrot-tor" >/dev/null 2>&1 || \
+                    setsid tor -f /tmp/kaeru-parrot-torrc >/dev/null 2>&1 &
+                exit 0' || die "Parrot has no tor installed (apt-get install -y tor inside the chroot)"
+            # Empty marker chain (detection; never touches netd).
+            command -v iptables >/dev/null 2>&1 && { iptables -w -N KAERU_PARROT_OUT 2>/dev/null || true; }
+            mkdir -p "${PARROT_TOR_STATE%/*}" 2>/dev/null || true
+            : > "$PARROT_TOR_STATE"
+            log "Parrot Tor ON (SOCKS 127.0.0.1:9050, DNS :5353 inside the chroot). Verify with Check Tor IP."
+            ;;
+        stop)
+            pkill -f "DataDirectory /tmp/kaeru-parrot-tor" 2>/dev/null || true
+            command -v iptables >/dev/null 2>&1 && { iptables -w -F KAERU_PARROT_OUT 2>/dev/null || true; iptables -w -X KAERU_PARROT_OUT 2>/dev/null || true; }
+            rm -f "$PARROT_TOR_STATE" 2>/dev/null || true
+            log "Parrot Tor OFF."
+            ;;
+        *)
+            die "usage: kaeru-mode parrot-tor <start|stop>"
+            ;;
+    esac
+}
+
 # Mount/unmount RAM-only tmpfs workspace for Dark mode.
 # Uses `noswap` (Linux 6.4+) so tmpfs pages cannot be compressed into zram and written back
 # to /data/per_boot/zram when mmd RAM expansion is enabled; falls back if unsupported.
@@ -297,7 +361,8 @@ chroot_base_mnt() {
         blackarch) echo "/data/local/chroots/blackarch" ;;
         kali)      echo "/data/local/nhsystem/kali-arm64" ;;
         alpine)    echo "/data/local/chroots/alpine" ;;
-        *)         die "unknown chroot '$1' (expected kali, blackarch, or alpine)" ;;
+        parrot)    echo "/data/local/chroots/parrot" ;;
+        *)         die "unknown chroot '$1' (expected kali, blackarch, alpine, or parrot)" ;;
     esac
 }
 
@@ -416,13 +481,14 @@ dark_overlay_umount() {
             dark_overlay_umount_one kali
             dark_overlay_umount_one blackarch
             dark_overlay_umount_one alpine
+            dark_overlay_umount_one parrot
             rmdir "$DARK_OVL" 2>/dev/null || true
             ;;
-        kali|blackarch|alpine)
+        kali|blackarch|alpine|parrot)
             dark_overlay_umount_one "$target"
             ;;
         *)
-            die "usage: kaeru-mode dark-overlay-umount [kali|blackarch|alpine|all]"
+            die "usage: kaeru-mode dark-overlay-umount [kali|blackarch|alpine|parrot|all]"
             ;;
     esac
 }
@@ -522,14 +588,14 @@ EOF
 
 tor_stop() {
     pkill -x tor 2>/dev/null && log "Tor stopped." || log "Tor was not running."
-    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch /data/local/chroots/alpine; do
+    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch /data/local/chroots/alpine /data/local/chroots/parrot; do
         rm -rf "$base/tmp/tor-data" "$base/tmp/torrc.kaeru" "$base/tmp/tor.log" "$base/tmp/tor-start.log" 2>/dev/null || true
     done
 }
 
 tor_newnym() {
     cookie=""
-    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch /data/local/chroots/alpine; do
+    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch /data/local/chroots/alpine /data/local/chroots/parrot; do
         if [ -r "$base/tmp/tor-data/control_auth_cookie" ]; then
             cookie="$base/tmp/tor-data/control_auth_cookie"
             break
@@ -539,7 +605,7 @@ tor_newnym() {
     hex=$(od -An -tx1 "$cookie" 2>/dev/null | tr -d ' \n')
     [ -n "$hex" ] || die "could not read Tor control cookie"
     # Use chroot python3 or nc to send SIGNAL NEWNYM to 127.0.0.1:9051.
-    for c in kali blackarch alpine; do
+    for c in kali blackarch alpine parrot; do
         base=$(chroot_base_mnt "$c")
         if [ -x "$base/usr/bin/python3" ]; then
             chroot "$base" /usr/bin/python3 -c "
@@ -650,10 +716,17 @@ set_mode() {
             log "OS mode -> HARDENED (SELinux Enforcing, ADB off, strict DNS, inbound firewall active)."
             ;;
         dark)
+            # Dark's kill-switch would cut the Parrot chroot's Tor off; the two never run together.
+            as=$(anonsurf_status); as_rc=$?
+            if [ "$as_rc" = 0 ]; then
+                die "AnonSurf is running in the Parrot chroot. Stop it first (RyuHeart -> Parrot privacy, or: kaeru-mode parrot-tor stop)."
+            elif [ "$as_rc" = 2 ]; then
+                log "WARNING: could not determine AnonSurf state (iptables unavailable); entering Dark anyway."
+            fi
             radios_save
-            fw_clear_all
-            fw_hardened_in_apply
-            echo "hardened" > "$GUARD_FILE"
+            # DARK enforces the outbound Tor kill-switch: clearnet is dropped unless it goes via
+            # Tor (loopback SOCKS, Orbot/Tor Browser UIDs), a VPN tunnel, or DHCP.
+            fw_tor_guard on
             setenforce 1 2>/dev/null || true
             disable_adb_all
             clear_http_proxy
@@ -1187,6 +1260,8 @@ print_status() {
     is_mounted "$DARK_OVL/kali/merged" && ovl="$ovl kali"
     is_mounted "$DARK_OVL/blackarch/merged" && ovl="$ovl blackarch"
     is_mounted "$DARK_OVL/alpine/merged" && ovl="$ovl alpine"
+    is_mounted "$DARK_OVL/parrot/merged" && ovl="$ovl parrot"
+    anonsurf=$(anonsurf_status 2>/dev/null)
 
     ifaces=""
     for p in /sys/class/net/*; do
@@ -1200,6 +1275,7 @@ print_status() {
     echo "guard=$guard"
     echo "selinux=$(getenforce 2>/dev/null)"
     echo "tor_running=$tor_running"
+    echo "anonsurf=$anonsurf"
     echo "dark_tmp=$dark_tmp"
     echo "dark_overlays=$(echo "$ovl" | sed 's/^ //')"
     echo "adb_usb=$(settings get global adb_enabled 2>/dev/null)"
@@ -1237,6 +1313,8 @@ case "$cmd" in
     tor-stop)            tor_stop ;;
     tor-newnym)          tor_newnym ;;
     tor-guard)           fw_tor_guard "$@" ;;
+    anonsurf-status)     anonsurf_status ;;
+    parrot-tor)          parrot_tor "$@" ;;
     airgap)              fw_airgap "$@" ;;
     dark-overlay-mount)  dark_overlay_mount "$@" ;;
     dark-overlay-enter)  dark_overlay_enter "$@" ;;
@@ -1252,5 +1330,5 @@ case "$cmd" in
     usb-autoload)        usb_autoload "$@" ;;
     usb-autoload-set)    usb_autoload_set "$@" ;;
     usb-autoload-check)  usb_autoload_check "$@" ;;
-    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply|selinux-guard|usb-autoload|usb-autoload-set|usb-autoload-check)" ;;
+    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|anonsurf-status|parrot-tor|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply|selinux-guard|usb-autoload|usb-autoload-set|usb-autoload-check)" ;;
 esac

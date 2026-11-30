@@ -32,6 +32,13 @@ sh_binary {
 }
 
 sh_binary {
+    name: "frogger_parrot_create",
+    src: "parrot-create.sh",
+    filename: "parrot-create.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
     name: "frogger_ba_expand",
     src: "ba-expand.sh",
     filename: "ba-expand.sh",
@@ -93,6 +100,7 @@ sh_binary {
         "frogger_ba_create",
         "frogger_alpine_create",
         "frogger_kali_create",
+        "frogger_parrot_create",
         "frogger_ba_expand",
         "frogger_ba_mount",
         "frogger_ba_enter",
