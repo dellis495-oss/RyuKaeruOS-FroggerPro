@@ -43,7 +43,16 @@ fi
 # Submounts of the chroot, longest path first, so children go before parents.
 subs=$(awk -v m="$BA_MNT/" 'index($2, m) == 1 { print length($2), $2 }' /proc/mounts \
     | sort -rn | awk '{ print $2 }')
+# Unmounting a bind that is still a peer of the phone's /dev unmounts the phone's /dev/pts
+# too. Make every bind private first, and leave any we can't alone.
 for target in $subs; do
+    ba_make_private "$target" 2>/dev/null || true
+done
+for target in $subs; do
+    if ba_is_shared "$target"; then
+        ba_log "WARNING: $target is still shared with the phone; left mounted"
+        continue
+    fi
     umount "$target" 2>/dev/null || umount -l "$target" || ba_log "WARNING: could not unmount $target"
 done
 

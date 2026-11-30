@@ -29,13 +29,13 @@ fi
 mount_once() {
     target="$BA_MNT$1"; shift
     mkdir -p "$target"
-    ba_is_mounted "$target" && return 0
-    mount "$@" "$target" || ba_die "mount failed: $* -> $target"
-    # The host's /dev is a shared mount: a bind of it inherits that peer group, so any mount made
-    # inside the chroot (or a bind of /dev/pts) propagates back to the phone. That replaced the
-    # host's devpts with a tmpfs and broke /dev/ptmx for every terminal (RyuHeart: "Cannot open
-    # /dev/ptmx"). Keep chroot mounts private to the chroot.
-    mount --make-rprivate "$target" 2>/dev/null || ba_log "warn: could not make $target private"
+    if ! ba_is_mounted "$target"; then
+        mount "$@" "$target" || ba_die "mount failed: $* -> $target"
+    fi
+    # Also repairs binds left shared by older versions of this script (see ba_make_private).
+    # Fail closed: a shared /dev bind is what took the phone's /dev/pts away.
+    ba_make_private "$target" \
+        || ba_die "could not make $target private (no busybox?); not mounting more over the phone's /dev"
 }
 
 mount_once /proc     -t proc proc

@@ -59,6 +59,31 @@ ba_global_ns() {
     export BA_IN_GLOBAL_NS
 }
 
+# Make the mount at $1 and everything under it private, so mounts and unmounts inside the
+# chroot never propagate to the phone's own /dev, /dev/pts or /sys. A bind of the host's
+# /dev joins its shared peer group; mounting or unmounting the chroot's /dev/pts then does
+# the same to the phone's /dev/pts, which breaks /dev/ptmx for every terminal (RyuHeart:
+# "Cannot open /dev/ptmx"). Android's toybox mount has no propagation flags at all
+# ("--make-rprivate" and "-o rprivate" both fail with "bad /etc/fstab"), so use a busybox:
+# KernelSU's (present whenever we have root), Magisk's, or one on PATH.
+BA_BUSYBOX="${BA_BUSYBOX:-}"
+ba_make_private() {
+    if [ -z "$BA_BUSYBOX" ]; then
+        for b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox "$(command -v busybox 2>/dev/null)"; do
+            [ -n "$b" ] && [ -x "$b" ] && { BA_BUSYBOX=$b; break; }
+        done
+    fi
+    [ -n "$BA_BUSYBOX" ] || return 1
+    "$BA_BUSYBOX" mount --make-rprivate "$1" || return 1
+    ! ba_is_shared "$1"
+}
+
+# True if the mount at exactly $1 is still in a shared peer group.
+ba_is_shared() {
+    awk -v m="$1" '$5 == m { for (i = 7; $i != "-"; i++) if ($i ~ /^shared:/) s = 1 } END { exit !s }' \
+        /proc/self/mountinfo
+}
+
 # True if $1 is a mount point (exact match on the mount path).
 ba_is_mounted() {
     awk -v m="$1" '$2 == m { found = 1 } END { exit !found }' /proc/mounts
