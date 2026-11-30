@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart.red
 
-import java.net.InetAddress
 
 /** Strict target parsing. Anything outside a small safe alphabet is rejected before any parsing. */
 object TargetParse {
     private val SAFE = Regex("^[A-Za-z0-9.:/_\\-\\[\\]%?=&#~+]+$")
-    private val V6 = Regex("^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*$")
+    private val HEX = Regex("^[0-9A-Fa-f]{1,4}$")
+    private val ZONE = Regex("^[A-Za-z0-9_.\\-]{1,32}$")
     private val LABEL = Regex("^[A-Za-z0-9]([A-Za-z0-9_-]{0,61}[A-Za-z0-9])?$")
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.\\-]*)://(.*)$")
 
@@ -38,12 +38,49 @@ object TargetParse {
 
     internal fun isIpv4(s: String): Boolean {
         val p = s.split('.')
-        return p.size == 4 && p.all { it.length in 1..3 && it.all(Char::isDigit) && it.toInt() in 0..255 }
+        return p.size == 4 && p.all {
+            it.length in 1..3 && it.all(Char::isDigit) && (it.length == 1 || it[0] != '0') && it.toInt() in 0..255
+        }
     }
 
-    internal fun isIpv6(s: String): Boolean {
-        if (!V6.matches(s) || s.count { it == ':' } < 2) return false
-        return try { InetAddress.getByName(s) != null } catch (e: Exception) { false }
+    internal fun isIpv6(s: String): Boolean = ipv6Bytes(s) != null
+
+    /** Parses an IPv6 literal into 16 bytes by hand (never DNS). Optional trailing dotted IPv4 and %zone. */
+    internal fun ipv6Bytes(input: String): ByteArray? {
+        var s = input
+        val z = s.indexOf('%')
+        if (z >= 0) {
+            if (!ZONE.matches(s.substring(z + 1))) return null
+            s = s.substring(0, z)
+        }
+        if (!s.contains(':') || s.contains(":::")) return null
+        val lc = s.lastIndexOf(':')
+        val last = s.substring(lc + 1)
+        if (last.contains('.')) {
+            if (!isIpv4(last)) return null
+            val q = last.split('.').map { it.toInt() }
+            s = s.substring(0, lc + 1) + "%x:%x".format(q[0] * 256 + q[1], q[2] * 256 + q[3])
+        }
+        val halves = s.split("::")
+        if (halves.size > 2) return null
+        fun groups(h: String): List<Int>? {
+            if (h.isEmpty()) return emptyList()
+            val g = h.split(':')
+            if (!g.all { HEX.matches(it) }) return null
+            return g.map { it.toInt(16) }
+        }
+        val head = groups(halves[0]) ?: return null
+        val all: List<Int> = if (halves.size == 1) {
+            if (head.size != 8) return null
+            head
+        } else {
+            val tail = groups(halves[1]) ?: return null
+            if (head.size + tail.size > 7) return null
+            head + List(8 - head.size - tail.size) { 0 } + tail
+        }
+        val out = ByteArray(16)
+        all.forEachIndexed { i, v -> out[2 * i] = (v shr 8).toByte(); out[2 * i + 1] = v.toByte() }
+        return out
     }
 
     internal fun isIp(s: String) = isIpv4(s) || isIpv6(s)
@@ -138,10 +175,10 @@ object Scope {
         return false
     }
 
-    private fun bytes(ip: String): ByteArray? = try {
-        if (TargetParse.isIpv4(ip)) ip.split('.').map { it.toInt().toByte() }.toByteArray()
-        else InetAddress.getByName(ip).address
-    } catch (e: Exception) { null }
+    private fun bytes(ip: String): ByteArray? = when {
+        TargetParse.isIpv4(ip) -> ip.split('.').map { it.toInt().toByte() }.toByteArray()
+        else -> TargetParse.ipv6Bytes(ip)
+    }
 
     private fun sameIp(a: String, b: String): Boolean {
         val x = bytes(a) ?: return false
@@ -160,8 +197,11 @@ object Scope {
 
     /** True when every address of [inner] lies within [outer] (same family, longer-or-equal prefix, same network). */
     private fun cidrInside(inner: String, outer: String): Boolean {
-        val ib = bytes(inner.substringBefore('/')) ?: return false
-        val ob = bytes(outer.substringBefore('/')) ?: return false
+        val ia = inner.substringBefore('/')
+        val oa = outer.substringBefore('/')
+        if (TargetParse.isIpv4(ia) != TargetParse.isIpv4(oa)) return false
+        val ib = bytes(ia) ?: return false
+        val ob = bytes(oa) ?: return false
         val ip = inner.substringAfter('/').toIntOrNull() ?: return false
         val op = outer.substringAfter('/').toIntOrNull() ?: return false
         return ip >= op && prefixMatches(ib, ob, op)
