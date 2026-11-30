@@ -198,6 +198,8 @@ genrule {
         "-e 's|org\\.froggerpro\\.ryuheart\\.files|org.froggerpro.ryuheart.standalone.files|' " +
         "-e '/red-team-alias:begin/,/red-team-alias:end/d' " +
         "-e '/blue-team-alias:begin/,/blue-team-alias:end/d' " +
+        "-e '/darktor-alias:begin/,/darktor-alias:end/d' " +
+        "-e '/rf-alias:begin/,/rf-alias:end/d' " +
         "-e 's|@xml/shortcuts|@xml/shortcuts_standalone|' " +
         "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.ryuheart.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.ryuheart.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
         "$(in) > $(out)",
