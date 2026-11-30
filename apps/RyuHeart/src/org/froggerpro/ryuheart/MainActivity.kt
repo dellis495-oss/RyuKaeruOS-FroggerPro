@@ -405,6 +405,17 @@ fun App(
         }
     }
     model.shared.value?.let { ShareDialog(model, it) }
+    model.pendingScopeRun.value?.let { p ->
+        val eng = model.red.active()
+        val detail = p.vars.joinToString(", ") { "$it=${model.vars[it].orEmpty()}" }
+        AlertDialog(
+            onDismissRequest = { model.cancelScopeRun() },
+            title = { Text(stringResource(R.string.red_scope_run_title)) },
+            text = { Text(stringResource(R.string.red_scope_run_body, detail, eng?.name ?: "")) },
+            confirmButton = { TextButton(onClick = { model.confirmScopeRun() }) { Text(stringResource(R.string.red_oos_run)) } },
+            dismissButton = { TextButton(onClick = { model.cancelScopeRun() }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     model.pendingShell.value?.let { c ->
         AlertDialog(
             onDismissRequest = { model.pendingShell.value = null },

@@ -206,4 +206,21 @@ object Scope {
         val op = outer.substringAfter('/').toIntOrNull() ?: return false
         return ip >= op && prefixMatches(ib, ob, op)
     }
+
+    /**
+     * Of the engagement variables TARGET, URL, DOMAIN, ONION that [cmd] references
+     * (`$NAME` or `${NAME…`), the names whose value is non-blank and either unparseable or out of
+     * [scope]. ONION values are checked as a domain. Guards tools run from any role or mode.
+     */
+    fun varsOutOfScope(cmd: String, vars: Map<String, String>, scope: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        for (n in listOf("TARGET", "URL", "DOMAIN", "ONION")) {
+            if (!Regex("\\$\\{?$n\\b").containsMatchIn(cmd)) continue
+            val v = vars[n]?.trim().orEmpty()
+            if (v.isEmpty()) continue
+            val type = if (n == "ONION") TargetType.DOMAIN else TargetParse.detect(v)
+            if (type == null || !inScope(v, type, scope)) out += n
+        }
+        return out
+    }
 }

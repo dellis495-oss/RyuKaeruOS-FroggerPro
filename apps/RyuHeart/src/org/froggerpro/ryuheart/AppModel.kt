@@ -18,6 +18,9 @@ import java.lang.ref.WeakReference
 
 enum class Tab { QUICK, CHROOTS, TOOLS, RECON, PACKAGES, TERMINAL }
 
+/** A tool run held for confirmation because it references an out-of-scope engagement variable. */
+data class PendingRun(val c: Chroot, val title: String, val cmd: String, val gui: Boolean, val vars: List<String>)
+
 @Volatile
 private var activeAppModel: WeakReference<AppModel>? = null
 
@@ -125,6 +128,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Red-team board's view of No-Trace (keep engagement data in memory only). */
     internal val noTraceNow: Boolean get() = isNoTraceActive
+
+    /** A run awaiting confirmation because it targets outside the active engagement's scope. */
+    val pendingScopeRun = mutableStateOf<PendingRun?>(null)
+
+    /** Returns true (and stores a [pendingScopeRun]) when [cmd]'s vars fall outside the active scope. */
+    private fun gatedByScope(c: Chroot, title: String, cmd: String, gui: Boolean): Boolean {
+        val e = red.active() ?: return false
+        val out = org.froggerpro.ryuheart.red.Scope.varsOutOfScope(cmd, vars, e.scope)
+        if (out.isEmpty()) return false
+        pendingScopeRun.value = PendingRun(c, title, cmd, gui, out)
+        return true
+    }
+
+    fun confirmScopeRun() {
+        val p = pendingScopeRun.value ?: return
+        pendingScopeRun.value = null
+        if (p.gui) launchGui(p.c, p.title, p.cmd, scopeChecked = true) else run(p.c, p.title, p.cmd, scopeChecked = true)
+    }
+
+    fun cancelScopeRun() { pendingScopeRun.value = null }
 
     fun refreshOsMode() = viewModelScope.launch {
         if (rootOk.value != true) return@launch
@@ -296,7 +319,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Run a user command in a terminal tab, with the saved variables exported; adds it to Recent (unless No-Trace). */
-    fun run(c: Chroot, title: String, cmd: String) = viewModelScope.launch {
+    fun run(c: Chroot, title: String, cmd: String, scopeChecked: Boolean = false) = viewModelScope.launch {
+        if (!scopeChecked && gatedByScope(c, title, cmd, gui = false)) return@launch
         val noTrace = isNoTraceActive
         if (!noTrace) remember(c, cmd, gui = false)
         val prefix = if (noTrace) "export HISTFILE=/dev/null HISTSIZE=0; " else ""
@@ -469,7 +493,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         allowSetupPrompt: Boolean = true,
         ramOverlay: Boolean = false,
         requiredExe: String? = null,
+        scopeChecked: Boolean = false,
     ) = viewModelScope.launch {
+        if (!scopeChecked && gatedByScope(c, title, cmd, gui = true)) return@launch
         if (rootOk.value != true) {
             if (ramOverlay) {
                 message.value = "Amnesic RAM overlay GUI ($title) requires root (Ryū KaeruOS)."
@@ -599,6 +625,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * to the Chroots tab and ask the user to confirm first).
      */
     fun handleIntent(i: Intent) {
+        // The Red Team launcher alias opens straight into the board for this launch only
+        // (no persisted last-role, no OS-mode change).
+        if (i.component?.className?.endsWith(".RedTeamLauncher") == true) {
+            role.value = Role.RED
+            tab.value = Tab.QUICK
+            return
+        }
         when (i.action) {
             Launch.ACTION_SHELL -> {
                 val c = Store.chroot(i.getStringExtra(Launch.EXTRA_CHROOT)) ?: return
