@@ -123,6 +123,7 @@ object Blue {
 
     data class DeviceState(
         val selinux: String = "?",
+        val osMode: String = "",
         val adbUsb: Boolean = false,
         val adbWifi: Boolean = false,
         val adbTcpPort: String = "",
@@ -140,6 +141,7 @@ object Blue {
 
     private val STATE_SCRIPT = """
         echo "selinux=${'$'}(getenforce 2>/dev/null)"
+        echo "osmode=${'$'}(cat /data/local/kaeru/mode 2>/dev/null)"
         echo "adb_usb=${'$'}(settings get global adb_enabled 2>/dev/null)"
         echo "adb_wifi=${'$'}(settings get global adb_wifi_enabled 2>/dev/null)"
         echo "adb_tcp=${'$'}(getprop service.adb.tcp.port 2>/dev/null)"
@@ -160,6 +162,7 @@ object Blue {
         val awake = clean("awake").toIntOrNull() ?: 0
         return DeviceState(
             selinux = clean("selinux").ifBlank { "?" },
+            osMode = clean("osmode"),
             adbUsb = clean("adb_usb") == "1",
             adbWifi = clean("adb_wifi") == "1",
             adbTcpPort = clean("adb_tcp"),
@@ -325,7 +328,11 @@ fun BlueQuick(model: AppModel) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingSwitchRow(
                     title = "USB debugging (ADB)",
-                    subtitle = if (st.adbUsb) "On — turn off when untrusted USB hosts are nearby" else "Off",
+                    subtitle = when {
+                        st.adbUsb && st.osMode == "hardened" -> "On — overrides HARDENED lockdown (ADB was meant to be off)"
+                        st.adbUsb -> "On — turn off when untrusted USB hosts are nearby"
+                        else -> "Off"
+                    },
                     checked = st.adbUsb,
                     enabled = !busySetting,
                     onCheckedChange = { on -> applySetting({ Blue.setAdbUsb(on) }) },

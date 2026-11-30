@@ -8,9 +8,11 @@ android_library {
     manifest: "AndroidManifest.xml",
     static_libs: [
         "androidx.compose.foundation_foundation",
+        "androidx.compose.material_material-icons-extended",
         "androidx.compose.material3_material3",
         "androidx.compose.runtime_runtime",
         "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
     ],
     sdk_version: "current",
     min_sdk_version: "26",
