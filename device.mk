@@ -130,7 +130,7 @@ PRODUCT_PACKAGES += KaeruFiles
 
 # Mode apps (one per Ryū KaeruOS posture): OPS = red team, DARK = Tor-only status,
 # HARDENED = blue team, LAB = detonation workflow, RF = radios and OTG.
-PRODUCT_PACKAGES += KaeruDarkTor KaeruBlueTeam KaeruLab KaeruRF
+PRODUCT_PACKAGES += KaeruDarkTor KaeruLab KaeruRF
 
 # Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, and Offline Privacy Audit suite
 # (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruPrivacyAudit/, GPLv3).

@@ -641,6 +641,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             tab.value = Tab.QUICK
             return
         }
+        if (i.component?.className?.endsWith(".BlueTeamLauncher") == true) {
+            role.value = Role.BLUE
+            tab.value = Tab.QUICK
+            return
+        }
         when (i.action) {
             Launch.ACTION_SHELL -> {
                 val c = Store.chroot(i.getStringExtra(Launch.EXTRA_CHROOT)) ?: return
