@@ -21,3 +21,5 @@
 }
 -keep class org.froggerpro.ryuheart.ShareParse { *; }
 -keep class org.froggerpro.ryuheart.Vars { *; }
+# Red Team board pure logic, exercised by RyuHeartTests.
+-keep class org.froggerpro.ryuheart.red.** { *; }
