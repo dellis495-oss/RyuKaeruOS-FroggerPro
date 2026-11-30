@@ -33,6 +33,7 @@ object ProotRuntime {
             Chroot.ALPINE -> File(d, "sbin/apk").exists() || File(d, "bin/busybox").exists()
             Chroot.BLACKARCH -> File(d, "usr/bin/pacman").exists()
             Chroot.KALI -> File(d, "usr/bin/apt").exists() || File(d, "usr/bin/dpkg").exists()
+            Chroot.PARROT -> false // root-only; no rootless PRoot path
         }
     }
 
@@ -268,6 +269,7 @@ object ProotRuntime {
             val postInit: String
 
             when (c) {
+                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Parrot is root-only"))
                 Chroot.ALPINE -> {
                     val fname = "alpine-minirootfs-${StandaloneBootstrap.ALPINE_VER}-aarch64.tar.gz"
                     tarFile = File(stageDir, fname)

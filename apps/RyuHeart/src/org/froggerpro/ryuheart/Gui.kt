@@ -20,12 +20,12 @@ data class GuiApp(
     val alpine: Pair<String, String>? = null,
 ) {
     fun command(c: Chroot) = when (c) {
-        Chroot.KALI -> kali
+        Chroot.KALI, Chroot.PARROT -> kali // Parrot is Debian-like; same apt package/binary names as Kali
         Chroot.BLACKARCH -> blackarch
         Chroot.ALPINE -> alpine
     }?.first
     fun pkg(c: Chroot) = when (c) {
-        Chroot.KALI -> kali
+        Chroot.KALI, Chroot.PARROT -> kali
         Chroot.BLACKARCH -> blackarch
         Chroot.ALPINE -> alpine
     }?.second
@@ -67,6 +67,7 @@ object Gui {
         Chroot.BLACKARCH -> 1
         Chroot.KALI -> 2
         Chroot.ALPINE -> 3
+        Chroot.PARROT -> 4
     }
     fun port(c: Chroot) = 5900 + display(c)
 

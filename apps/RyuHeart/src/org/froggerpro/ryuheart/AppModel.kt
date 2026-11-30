@@ -339,6 +339,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         tab.value = Tab.TERMINAL
     }
 
+    /** Start/stop the Parrot chroot's own Tor routing ("our AnonSurf") via kaeru-mode. */
+    fun parrotTor(start: Boolean) = viewModelScope.launch {
+        if (rootOk.value != true) { message.value = "Parrot privacy needs root."; return@launch }
+        val r = KaeruMode.parrotTor(start)
+        message.value = if (r.ok) (if (start) "Parrot Tor started." else "Parrot Tor stopped.")
+                        else "Parrot Tor ${if (start) "start" else "stop"} failed: ${(r.err.ifBlank { r.out }).trim().take(200)}"
+        osModeStatus.value = KaeruMode.readStatus()
+    }
+
     private fun remember(c: Chroot, cmd: String, gui: Boolean) {
         val t = cmd.trim()
         if (t.isEmpty()) return

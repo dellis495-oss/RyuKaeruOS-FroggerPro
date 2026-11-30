@@ -6,10 +6,14 @@ import org.froggerpro.ryuheart.Root.q
 enum class Chroot(val id: String, val label: String) {
     BLACKARCH("blackarch", "BlackArch"),
     KALI("kali", "Kali"),
-    ALPINE("alpine", "Alpine");
+    ALPINE("alpine", "Alpine"),
+    PARROT("parrot", "Parrot");
 
     val usesPacman get() = this == BLACKARCH
     val usesApk get() = this == ALPINE
+
+    /** Parrot is root-only (no PRoot/standalone rootless path). */
+    val rootOnly get() = this == PARROT
 }
 
 data class ChrootStatus(
@@ -285,6 +289,17 @@ object Pkg {
         return when {
             c.usesPacman -> "if command -v ba-resolve >/dev/null 2>&1; then ba-resolve $qCat && ba-install; else pacman -S --needed -- $qCat; fi"
             else -> "apt install -- $qCat"
+        }
+    }
+
+    /** "Everything" bundle: install the chroot's full tool set in one go. */
+    fun everything(c: Chroot): String = when (c) {
+        Chroot.KALI -> "apt update && apt install -y -- kali-linux-everything"
+        Chroot.PARROT -> "apt update && apt install -y -- parrot-tools-full"
+        Chroot.BLACKARCH -> "if command -v ba-resolve >/dev/null 2>&1; then ba-resolve blackarch && ba-install; else pacman -S --needed -- blackarch; fi"
+        Chroot.ALPINE -> {
+            val all = ChrootTools.ALPINE_BUNDLES.values.joinToString(" ").split(' ').filter { it.isNotBlank() }.distinct().joinToString(" ")
+            "apk update && apk add -- $all"
         }
     }
 
