@@ -81,12 +81,14 @@ fun QuickScreen(model: AppModel) {
     var guiChroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
     var adding by remember { mutableStateOf(false) }
     var newVar by rememberSaveable { mutableStateOf("") }
+    // Red Teamer: the engine workspace (favorites/GUI/recent/variables) collapses under the board.
+    var wsExpanded by rememberSaveable { mutableStateOf(model.red.active() == null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         OsPostureCard(model)
         RolePicker(model)
         when (model.role.value) {
-            Role.RED -> {}                 // falls through to the favorites workspace below
+            Role.RED -> { RedBoard(model) } // then the collapsible Workspace below
             Role.BLUE -> { BlueQuick(model); return@Column }
             Role.DARK -> { DarkQuick(model); return@Column }
             Role.OSINT -> { OsintQuick(model); return@Column }
@@ -95,6 +97,13 @@ fun QuickScreen(model: AppModel) {
             Role.HARDWARE -> { HardwareQuick(model); return@Column }
             else -> { RoleQuick(model); return@Column }
         }
+        // -------------------------------------------------- collapsible workspace
+        Section(stringResource(R.string.red_workspace)) {
+            TextButton(onClick = { wsExpanded = !wsExpanded }) {
+                Text(stringResource(if (wsExpanded) R.string.hide else R.string.show))
+            }
+        }
+        if (wsExpanded) {
         // ------------------------------------------------------------ favorites
         Section("Favorites") { TextButton(onClick = { adding = true }) { Text(stringResource(R.string.add)) } }
         if (model.favorites.isEmpty()) {
@@ -232,6 +241,7 @@ fun QuickScreen(model: AppModel) {
             }) { Text(stringResource(R.string.add)) }
         }
         Spacer(Modifier.height(24.dp))
+        } // end collapsible workspace
     }
 
     if (adding) AddFavoriteDialog(onDismiss = { adding = false }) { c, title, cmd, gui ->
