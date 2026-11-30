@@ -31,7 +31,7 @@ object RedPaths {
     }
 
     fun forEngagement(e: Engagement, root: Boolean, noTrace: Boolean, prootRootfs: String): EngPaths {
-        val n = safeName(e.name)
+        val n = safeName(e.name) + "-" + safeName(e.id.take(8))
         return when {
             noTrace -> EngPaths("$EPHEMERAL_CHROOT/$n", null, root)
             root -> EngPaths("$ROOT_CHROOT/$n", "$ROOT_HOST/$n", true)
@@ -52,7 +52,7 @@ object RedCommand {
 
     fun build(c: Chroot, tool: Blue.Tool, target: Target, paths: EngPaths, ts: String): Built {
         val host = hostOf(target)
-        val url = if (target.type == TargetType.URL) target.value else "http://$host"
+        val url = if (target.type == TargetType.URL) target.value else "http://" + (if (host.contains(':') && !host.startsWith("[")) "[$host]" else host)
         val ws = "${paths.chrootDir}/${RedPaths.safeName(target.value)}"
         val exe = tool.exe.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "tool" }
         val txt = "$ws/$exe-$ts.txt"
