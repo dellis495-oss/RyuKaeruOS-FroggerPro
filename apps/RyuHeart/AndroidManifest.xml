@@ -192,6 +192,31 @@
                 android:value="Keeps root terminal sessions (package installs, tools) running" />
         </service>
 
+        <!-- red-team-alias:begin (stripped from the standalone APK by ryuheart_standalone_manifest) -->
+        <activity-alias
+            android:name=".RedTeamLauncher"
+            android:exported="true"
+            android:label="@string/red_team_launcher"
+            android:icon="@mipmap/ic_red_team"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- red-team-alias:end -->
+
+        <!-- Shares the saved red-team report (no-root) out to other apps. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="org.froggerpro.ryuheart.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/red_files" />
+        </provider>
+
         <!-- Shizuku binder receiver for non-root standalone mode. -->
         <provider
             android:name=".ShizukuReceiverProvider"
