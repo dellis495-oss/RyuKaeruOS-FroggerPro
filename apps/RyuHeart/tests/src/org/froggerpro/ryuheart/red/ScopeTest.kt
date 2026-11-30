@@ -65,4 +65,16 @@ class ScopeTest {
         assertTrue(Scope.inScope("2001:db8:1::/48", TargetType.CIDR, listOf("2001:db8::/32")))
         assertFalse(Scope.inScope("2001:db9::5", TargetType.IP, listOf("2001:db8::/32")))
     }
+
+    @Test fun varGuardFlagsOutOfScopeReferencedVars() =
+        assertEquals(listOf("TARGET"), Scope.varsOutOfScope("nmap \"\${TARGET:?}\"", mapOf("TARGET" to "10.9.9.9", "URL" to "http://evil.com"), listOf("192.168.1.0/24")))
+
+    @Test fun varGuardIgnoresUnreferencedAndBlank() =
+        assertTrue(Scope.varsOutOfScope("whatweb \"\$URL\"", mapOf("TARGET" to "10.9.9.9", "URL" to ""), listOf("192.168.1.0/24")).isEmpty())
+
+    @Test fun varGuardPassesInScope() =
+        assertTrue(Scope.varsOutOfScope("curl \"\$URL\"", mapOf("URL" to "https://api.example.com"), listOf("example.com")).isEmpty())
+
+    @Test fun varGuardChecksOnionAsDomain() =
+        assertEquals(listOf("ONION"), Scope.varsOutOfScope("curl \"\$ONION\"", mapOf("ONION" to "abc.onion"), listOf("example.com")))
 }

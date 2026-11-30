@@ -137,8 +137,8 @@ class RedController(private val model: AppModel) {
         val ts = stamp()
         val built = RedCommand.build(chroot.value, tool, target, paths, ts)
         val title = "${tool.title} · ${target.value}"
-        if (tool.gui) model.launchGui(chroot.value, title, built.command)
-        else model.run(chroot.value, title, built.command)
+        if (tool.gui) model.launchGui(chroot.value, title, built.command, scopeChecked = true)
+        else model.run(chroot.value, title, built.command, scopeChecked = true)
         if (!model.noTraceNow) {
             updateActive {
                 EngagementOps.addRun(
@@ -187,16 +187,22 @@ class RedController(private val model: AppModel) {
         val md = RedReport.render(e, System.currentTimeMillis())
         val name = "report-$ts.md"
         scope.launch {
+            var uri: Uri? = null
             withContext(Dispatchers.IO) {
                 if (root) {
                     Root.run(
                         "mkdir -p ${Root.q(paths.chrootDir)}; cat > ${Root.q("${paths.chrootDir}/$name")} <<'RED_EOF'\n$md\nRED_EOF",
                     )
                 } else {
-                    paths.hostDir?.let { File(it).mkdirs(); File(it, name).writeText(md) }
+                    paths.hostDir?.let {
+                        val f = File(it).apply { mkdirs() }.let { d -> File(d, name).apply { writeText(md) } }
+                        uri = runCatching {
+                            androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                        }.getOrNull()
+                    }
                 }
             }
-            onReady(null, "${paths.chrootDir}/$name")
+            onReady(uri, "${paths.chrootDir}/$name")
         }
     }
 
