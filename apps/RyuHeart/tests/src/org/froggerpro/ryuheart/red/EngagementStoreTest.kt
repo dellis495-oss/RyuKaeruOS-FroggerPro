@@ -33,6 +33,27 @@ class EngagementStoreTest {
         assertEquals(2, e.targets[0].services.size)
     }
 
+    @Test fun addSuggestionsNormalizesAndDedups() {
+        var e = EngagementOps.addTarget(EngagementOps.create("L", emptyList(), "", 0), "foo.example.com").first
+        e = EngagementOps.addTarget(e, "10.0.0.5").first
+        val id = e.targets[1].id
+        e = EngagementOps.addSuggestions(e, id, "h.txt",
+            listOf("Foo.example.com.", "bar.example.com", "bar.example.com.", "a;b"))
+        assertEquals(listOf("bar.example.com"), e.targets[1].suggested)
+    }
+
+    @Test fun servicesAndSuggestionsFromSameFileBothKept() {
+        var e = EngagementOps.addTarget(EngagementOps.create("L", emptyList(), "", 0), "10.0.0.5").first
+        val id = e.targets[0].id
+        e = EngagementOps.mergeServices(e, id, "nmap-1.xml", listOf(svc(80, "http")))
+        e = EngagementOps.addSuggestions(e, id, "nmap-1.xml", listOf("10.0.0.6"))
+        assertEquals(1, e.targets[0].services.size)
+        assertEquals(listOf("10.0.0.6"), e.targets[0].suggested)
+        val again = EngagementOps.addSuggestions(EngagementOps.mergeServices(e, id, "nmap-1.xml", listOf(svc(22, "ssh"))),
+            id, "nmap-1.xml", listOf("10.0.0.7"))
+        assertEquals(e, again)
+    }
+
     @Test fun webTargetsFromServices() {
         val t = Target("t", "10.0.0.5", TargetType.IP, services = listOf(svc(80, "http"), svc(443, "https")))
         assertEquals(listOf("http://10.0.0.5:80", "https://10.0.0.5:443"), EngagementOps.webTargetsFor(t))
