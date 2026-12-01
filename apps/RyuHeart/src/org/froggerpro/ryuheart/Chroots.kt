@@ -12,6 +12,9 @@ enum class Chroot(val id: String, val label: String) {
     val usesPacman get() = this == BLACKARCH
     val usesApk get() = this == ALPINE
 
+    /** APT tool-metapackage prefix: Kali's groups are kali-tools-*, Parrot's are parrot-tools-*. */
+    val aptToolPrefix get() = when (this) { KALI -> "kali-tools-"; PARROT -> "parrot-tools-"; else -> null }
+
     /** Parrot is root-only (no PRoot/standalone rootless path). */
     val rootOnly get() = this == PARROT
 }
@@ -149,13 +152,17 @@ object ChrootTools {
         pacman -Qeq | awk '{ print "E\t" ${'$'}1 "\t." }'
     """.trimIndent()
 
-    private val KALI_INDEX = """
-        for m in ${'$'}(apt-cache pkgnames kali-tools- 2>/dev/null | sort); do
-            c=${'$'}{m#kali-tools-}
+    // APT index for Kali / Parrot. Categories come from the distro's tool metapackages
+    // ([prefix]*, e.g. kali-tools-web / parrot-tools-web). `apt-mark showmanual` adds E records so
+    // hand-installed tools that are in no metapackage still show under "standard".
+    private fun aptIndex(prefix: String) = """
+        for m in ${'$'}(apt-cache pkgnames $prefix 2>/dev/null | sort); do
+            c=${'$'}{m#$prefix}
             apt-cache depends --installed --no-recommends --no-suggests "${'$'}m" 2>/dev/null \
                 | awk -v c="${'$'}c" '/Depends:/ && ${'$'}2 !~ /^</ { print "G\t" c "\t" ${'$'}2 }'
         done
         dpkg-query -W -f='D\t${'$'}{Package}\t${'$'}{binary:Summary}\n' 2>/dev/null
+        apt-mark showmanual 2>/dev/null | awk '{ print "E\t" ${'$'}1 "\t." }'
         grep -H -E '^/usr/s?bin/[^/]+${'$'}' /var/lib/dpkg/info/*.list 2>/dev/null \
             | sed -E 's#^/var/lib/dpkg/info/([^:/]+)(:[^:]*)?\.list:.*/([^/]+)${'$'}#B\t\1\t\3#'
     """.trimIndent()
@@ -173,7 +180,7 @@ object ChrootTools {
         val script = when {
             c.usesPacman -> BLACKARCH_INDEX
             c.usesApk -> ALPINE_INDEX
-            else -> KALI_INDEX
+            else -> aptIndex(c.aptToolPrefix ?: "kali-tools-")
         }
         val r = if (customExec != null) {
             customExec(script)
@@ -224,8 +231,9 @@ object ChrootTools {
     /** Category names for whole-category installs. */
     suspend fun installableCategories(c: Chroot, customExec: (suspend (String) -> Root.Result)? = null): List<String> {
         if (c.usesApk) return ALPINE_BUNDLES.keys.toList()
+        val aptPrefix = c.aptToolPrefix ?: "kali-tools-"
         val cmd = if (c.usesPacman) "pacman -Sg | awk '{print ${'$'}1}' | grep '^blackarch-' | sort -u"
-        else "apt-cache pkgnames kali-tools- | sort"
+        else "apt-cache pkgnames $aptPrefix | sort"
         val r = if (customExec != null) {
             customExec(cmd)
         } else {
