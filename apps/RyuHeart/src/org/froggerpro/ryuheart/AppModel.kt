@@ -754,8 +754,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     // Tool index cache: one tab-separated line per tool (pkg, description, categories, commands).
-    // v2: index gained the "standard" category; older caches are ignored so it gets rebuilt.
-    private fun cacheFile(c: Chroot) = File(getApplication<Application>().filesDir, "tools-v2-${c.id}.tsv")
+    // v2: index gained the "standard" category. v3: apt index is prefix-aware (Parrot gets
+    // parrot-tools-* categories) and emits E records; older caches are ignored so they rebuild.
+    private fun cacheFile(c: Chroot) = File(getApplication<Application>().filesDir, "tools-v3-${c.id}.tsv")
 
     private fun saveToolCache(c: Chroot, list: List<Tool>) = viewModelScope.launch(Dispatchers.IO) {
         cacheFile(c).writeText(list.joinToString("\n") { t ->
