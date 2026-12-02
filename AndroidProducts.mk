@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: Apache-2.0
 #
 # Copyright 2014 The Android Open-Source Project
 #

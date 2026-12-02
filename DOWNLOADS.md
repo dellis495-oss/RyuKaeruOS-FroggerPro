@@ -1,19 +1,19 @@
-# FroggerPro downloads
+# Ryū KaeruOS™ Official Downloads (`FroggerPro`)
 
-Project topics: `nothing-phone-custom-rom`, `e-os`
+Official signed **Ryū KaeruOS™** builds for the **Nothing Phone (4a) Pro** (`A069P` /
+`FroggerPro`) are hosted directly over HTTPS (with zero redirects) at **reapingonline.org**:
 
-| Option | Build | Signing |
-| --- | --- | --- |
-| e/OS test build | e-4.4-a17-20261018-UNOFFICIAL-FroggerPro.zip | Android test keys |
-| e/OS private release build | e-4.4-a17-20261018-private-release-UNOFFICIAL-FroggerPro.zip | October private release keys |
+- **Downloads & verification guide:** https://reapingonline.org/downloads
+- **Direct OTA feed (LineageOS 24 Updater):** https://ota.reapingonline.org/ryukaeruos/FroggerPro.json
+- **Public signing certificate:** https://reapingonline.org/keys/ryukaeruos-releasekey.x509.pem
 
-These are historical October builds. The November face enrollment fix is in
-the newer source and was tested on a later image. The October release keys are
-unavailable, so a future release uses a different signing identity.
+## Official Signing Identity
 
-Release assets are pending upload. If the ZIP is distributed in parts, download
-all parts and SHA256SUMS for one option into the same directory. Reassemble the
-parts in numeric order and verify the original ZIP checksum before use.
+Every official `RELEASE` build is signed with the **ReapinOnline** release key:
 
-Use the recovery and installation instructions that correspond to the exact
-build and signing identity you choose.
+```text
+Subject:    C=US, ST=Nassau, L=Eastern View, O=ReapinOnline, OU=GreadReaper, CN=Reaps, emailAddress=reaper@reapingonline.org
+SHA-256 FP: 72:E5:EA:5B:A5:B2:09:1A:0C:8C:DE:B4:16:2C:AC:41:EE:05:3A:EE:24:45:C0:34:75:A2:96:79:C3:45:8D:CE
+```
+
+Always verify downloads with `sha256sum -c SHA256SUMS` before flashing.

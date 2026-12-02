@@ -1,0 +1,4 @@
+# Keep public plugin bridge & DEX entry interfaces for dynamically loaded .kaeruplugin/.dolphyplugin DEX code.
+-keep class org.froggerpro.dolphy.KaeruPluginBridge { public *; }
+-keep interface org.froggerpro.dolphy.KaeruDexPlugin { public *; }
+-keep class org.froggerpro.dolphy.KaeruHceService { public *; }

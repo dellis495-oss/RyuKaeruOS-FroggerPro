@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: Apache-2.0
 // FroggerEsimMode: keeps the modem's slot-2 SIM type in eSIM mode, replacing what stock
 // Nothing OS does in nt-telephony-common (NtESimConfigUtilQc). Slot 2 is dual-mode

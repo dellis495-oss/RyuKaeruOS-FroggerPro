@@ -1,0 +1,38 @@
+# Ryū KaeruOS Licensing
+
+Copyright (C) 2026 ReapinOnline <reaper@reapingonline.org> (https://reapingonline.org)
+
+This repository contains both Android/LineageOS device-tree integration files and original
+Ryū KaeruOS applications and security tooling. Each file carries an `SPDX-License-Identifier`
+header specifying its governing license. Full license texts are provided in `LICENSES/`.
+
+## License Split
+
+1. **Device Tree & Android/LineageOS Integration — `Apache-2.0`**
+   - Top-level build makefiles (`BoardConfig.mk`, `device.mk`, `lineage_FroggerPro.mk`,
+     `AndroidProducts.mk`, `bootimg.mk`, `dt_image.mk`, `glyph.mk`, `kernel-modules.mk`,
+     `stock-props.mk`, `crdroid-settings.mk`, `Android.bp`, `Android.mk`),
+   - Overlays (`overlay/`), configuration files (`configs/`, `init/`, `vintf/`, `sepolicy/`,
+     `recovery/`, `bluetooth/`, `headers/`), and AOSP/LineageOS patches (`patches/`).
+   - Licensed under the Apache License, Version 2.0. See `LICENSES/Apache-2.0.txt`.
+
+2. **Ryū KaeruOS Applications & Security Tooling — `GPL-3.0-only`**
+   - `apps/KaeruCommon/`, `apps/KaeruDolphy/`, `apps/KaeruFiles/`, `apps/KaeruGlyph/`,
+     `apps/KaeruOSINT/`, `apps/KaeruPrivacyAudit/`, `apps/KaeruRecon/`, `apps/FroggerEsimMode/`,
+     `apps/RyuHeart/` (excluding `apps/RyuHeart/third_party/`, which retains its upstream licenses),
+   - `security-modes/` (`kaeru-mode`, `kaeru-bfu`, `kaeru-vault`, `kaeru-compartment`,
+     `kaeru-glyph`, `kaeru-exif-scrub`, `kaeru-button`, `kaeru-duress`),
+   - `selinux-switch/`,
+   - Companion build/release tooling in `frogger-build/`.
+   - Licensed under the GNU General Public License v3.0 only. See `LICENSES/GPL-3.0-only.txt`.
+
+## Upstream Components & Third-Party Software
+
+Upstream AOSP, LineageOS, GrapheneOS, Linux kernel, KernelSU-Next, Vanadium, Termux, and
+third-party FOSS applications retain their original copyrights and licenses. See `CREDITS.md`
+and `prebuilts/privacy/SOURCE.md` for attribution, license terms, and source locations.
+
+## Trademarks & Branding
+
+Open-source code licenses in this repository do **not** grant trademark rights to the
+**Ryū KaeruOS** name, logos, boot animations, or artwork. See `TRADEMARK.md`.

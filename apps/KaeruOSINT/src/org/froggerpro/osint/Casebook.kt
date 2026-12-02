@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Casebook storage: notes are encrypted with an AES-256-GCM key that lives in the Android
 // Keystore (hardware-backed where available, never exportable), so a copy of the app's

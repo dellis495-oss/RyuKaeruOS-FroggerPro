@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Wire-compatible Parcelable matching moe.shizuku.api.BinderContainer used by Shizuku server
 // to deliver IShizukuService binders via ContentProvider.call("sendBinder", ...).

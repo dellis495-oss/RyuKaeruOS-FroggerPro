@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Shared frame for the mode apps: a three-tab scaffold, a timestamped event log, and a helper
 // that starts another Ryū KaeruOS app by package name.

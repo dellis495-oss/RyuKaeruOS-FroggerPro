@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 # SPDX-License-Identifier: GPL-3.0-only
 # Ryū KaeruOS Qubes-style Android compartment manager (/system_ext/bin/kaeru-compartment).
 #

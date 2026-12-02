@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: Apache-2.0
 // Recovery must update Qualcomm GPT slot attributes, like the normal vendor
 // boot HAL. The generic misc-only HAL reports success without selecting the

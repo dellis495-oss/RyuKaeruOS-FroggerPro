@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Shared log tab for the mode apps: add a note, read the log, copy it, clear it.
 package org.froggerpro.common

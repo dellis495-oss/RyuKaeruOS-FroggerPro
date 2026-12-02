@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Self-provisioning & 1-tap minimal chroot bootstrap for Ryū KaeruOS and standalone
 // rooted Android devices: extracts bundled scripts when /system_ext/bin copies are

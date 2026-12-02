@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
@@ -12,8 +13,12 @@ enum class Chroot(val id: String, val label: String) {
     val usesPacman get() = this == BLACKARCH
     val usesApk get() = this == ALPINE
 
-    /** APT tool-metapackage prefix: Kali's groups are kali-tools-*, Parrot's are parrot-tools-*. */
-    val aptToolPrefix get() = when (this) { KALI -> "kali-tools-"; PARROT -> "parrot-tools-"; else -> null }
+    /** APT tool-metapackage prefixes: Kali uses kali-tools-*, Parrot uses parrot-tools-* plus crypto/privacy metas. */
+    val aptToolPrefixes: List<String> get() = when (this) {
+        KALI -> listOf("kali-tools-")
+        PARROT -> listOf("parrot-tools-", "parrot-meta-crypto", "parrot-meta-privacy")
+        else -> emptyList()
+    }
 
     /** Parrot is root-only (no PRoot/standalone rootless path). */
     val rootOnly get() = this == PARROT
@@ -139,8 +144,9 @@ object ChrootTools {
 
     /** Explicitly installed base-system packages that are not tools. */
     private val BASE_PACKAGES = setOf(
-        "archlinuxarm-keyring", "base", "blackarch-keyring", "blackarch-mirrorlist", "dhcpcd", "ex-vi-compat",
-        "nano", "net-tools", "netctl", "openssh", "which",
+        "archlinuxarm-keyring", "base", "blackarch-keyring", "blackarch-mirrorlist", "dconf-cli",
+        "dhcpcd", "ex-vi-compat", "logsave", "nano", "net-tools", "netctl", "openssh",
+        "pinentry-curses", "sqv", "which", "whiptail",
     )
 
     // Tool index, printed inside the chroot as tab-separated records:
@@ -153,19 +159,29 @@ object ChrootTools {
     """.trimIndent()
 
     // APT index for Kali / Parrot. Categories come from the distro's tool metapackages
-    // ([prefix]*, e.g. kali-tools-web / parrot-tools-web). `apt-mark showmanual` adds E records so
-    // hand-installed tools that are in no metapackage still show under "standard".
-    private fun aptIndex(prefix: String) = """
-        for m in ${'$'}(apt-cache pkgnames $prefix 2>/dev/null | sort); do
-            c=${'$'}{m#$prefix}
-            apt-cache depends --installed --no-recommends --no-suggests "${'$'}m" 2>/dev/null \
-                | awk -v c="${'$'}c" '/Depends:/ && ${'$'}2 !~ /^</ { print "G\t" c "\t" ${'$'}2 }'
+    // (kali-tools-* on Kali; parrot-tools-* plus parrot-meta-crypto/privacy on Parrot).
+    // Parrot metapackages declare tools via Recommends: rather than Depends:, so match both
+    // (including `|` alternatives) and drop nested metapackages. `apt-mark showmanual` filtered
+    // to non-essential, non-base-priority packages adds E records so hand-installed tools still
+    // show under "standard" without flooding it with debootstrap OS utilities.
+    private fun aptIndex(prefixes: List<String>): String {
+        val queries = prefixes.joinToString("; ") { "apt-cache pkgnames $it 2>/dev/null" }
+        return """
+        for m in ${'$'}({ $queries; } | sort -u); do
+            c=${'$'}{m#kali-tools-}
+            c=${'$'}{c#parrot-tools-}
+            c=${'$'}{c#parrot-meta-}
+            apt-cache depends --installed --no-suggests "${'$'}m" 2>/dev/null \
+                | awk -v c="${'$'}c" '${'$'}1 ~ /^\|?(Depends|Recommends):${'$'}/ && ${'$'}2 !~ /^<|^kali-tools-|^parrot-tools-|^parrot-meta-/ { print "G\t" c "\t" ${'$'}2 }'
         done
         dpkg-query -W -f='D\t${'$'}{Package}\t${'$'}{binary:Summary}\n' 2>/dev/null
-        apt-mark showmanual 2>/dev/null | awk '{ print "E\t" ${'$'}1 "\t." }'
-        grep -H -E '^/usr/s?bin/[^/]+${'$'}' /var/lib/dpkg/info/*.list 2>/dev/null \
+        { apt-mark showmanual 2>/dev/null | awk '{ print "M\t" ${'$'}1 }'; \
+          dpkg-query -W -f='P\t${'$'}{Package}\t${'$'}{Essential}\t${'$'}{Priority}\n' 2>/dev/null; } \
+            | awk -F'\t' '${'$'}1 == "M" { m[${'$'}2] = 1; next } (${'$'}2 in m) && ${'$'}3 != "yes" && ${'$'}4 !~ /^(required|important|standard)${'$'}/ { print "E\t" ${'$'}2 "\t." }'
+        grep -H -E '^(/usr)?/s?bin/[^/]+${'$'}' /var/lib/dpkg/info/*.list 2>/dev/null \
             | sed -E 's#^/var/lib/dpkg/info/([^:/]+)(:[^:]*)?\.list:.*/([^/]+)${'$'}#B\t\1\t\3#'
     """.trimIndent()
+    }
 
     private val ALPINE_INDEX = """
         for p in ${'$'}(apk info 2>/dev/null | sort); do
@@ -180,7 +196,7 @@ object ChrootTools {
         val script = when {
             c.usesPacman -> BLACKARCH_INDEX
             c.usesApk -> ALPINE_INDEX
-            else -> aptIndex(c.aptToolPrefix ?: "kali-tools-")
+            else -> aptIndex(c.aptToolPrefixes.ifEmpty { listOf("kali-tools-") })
         }
         val r = if (customExec != null) {
             customExec(script)
@@ -231,9 +247,9 @@ object ChrootTools {
     /** Category names for whole-category installs. */
     suspend fun installableCategories(c: Chroot, customExec: (suspend (String) -> Root.Result)? = null): List<String> {
         if (c.usesApk) return ALPINE_BUNDLES.keys.toList()
-        val aptPrefix = c.aptToolPrefix ?: "kali-tools-"
+        val prefixes = c.aptToolPrefixes.ifEmpty { listOf("kali-tools-") }
         val cmd = if (c.usesPacman) "pacman -Sg | awk '{print ${'$'}1}' | grep '^blackarch-' | sort -u"
-        else "apt-cache pkgnames $aptPrefix | sort"
+        else "{ ${prefixes.joinToString("; ") { "apt-cache pkgnames $it 2>/dev/null" }}; } | sort -u"
         val r = if (customExec != null) {
             customExec(cmd)
         } else {
@@ -514,6 +530,18 @@ pacman -Syy
             "echo; echo '== /root/ba-install-failed.txt'; cat /root/ba-install-failed.txt 2>/dev/null"
         c.usesApk -> "echo '== Alpine world & audit =='; apk info -vv | head -n 40; apk audit --system 2>/dev/null | head -n 30"
         else -> "echo 'Held/broken packages:'; apt-mark showhold; dpkg --audit"
+    }
+
+    /** Clean package/build caches inside [c] and fstrim freed blocks back to the sparse image. */
+    fun trimStorage(c: Chroot): String {
+        val trimTail = "rm -rf /root/.cache/pip /root/.cache/puccinialin /root/.cache/virtualenv /root/.cache/go-build; " +
+            "sync; if command -v fstrim >/dev/null 2>&1; then fstrim -v / || true; fi; " +
+            "echo 'Storage trim complete.'"
+        return when {
+            c.usesPacman -> "echo '== Cleaning pacman & build caches =='; pacman -Scc --noconfirm; $trimTail"
+            c.usesApk -> "echo '== Cleaning apk & build caches =='; apk cache clean; $trimTail"
+            else -> "echo '== Cleaning apt & build caches =='; apt-get clean && apt-get autoremove -y --purge; $trimTail"
+        }
     }
 }
 

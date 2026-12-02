@@ -10,6 +10,8 @@ System-wide OS security tooling installed via `PRODUCT_PACKAGES += kaeru_mode` i
 | `kaeru-bfu` | GrapheneOS-style **Auto-Reboot to BFU** (evicts FBE keys from RAM after `BFU_HOURS` continuously locked) and **Lock-Screen USB Data Lockdown** (charging-only while keyguard is locked). |
 | `kaeru-compartment` | Qubes-style Android multi-user compartments (`create-dark` ephemeral user, `create-lab` isolated APK detonation user with proxy, `switch`, `wipe`, `wipe-ephemeral`). |
 | `kaeru-glyph` | Drives Nothing Phone (4a) Pro's 13×13 Glyph Matrix (`/sys/class/leds/matrix-leds/`) for subtle physical hardware LED cues on security posture changes, warnings, and burn events. |
+| `kaeru-button` | Native daemon (`kaeru_button`) listening on the hardware side button (`ai_button`, `gpio-keys` `EV_KEY 250`): short press cycles modes (unlocked), double press activates Dark + Tor guard + Lock + USB lockdown, and 4 s hold (with 1 s haptic/Glyph countdown, release to cancel) or 5× rapid press triggers Hardware Panic / Burn. |
+| `kaeru-duress` | Provisions a salted PBKDF2-HMAC-SHA256 lock-screen Duress PIN/Password (`/data/system/kaeru_duress.hash`) verified in constant time by `LockSettingsService`. Entering the duress PIN triggers `kaeru-mode burn` + USB lockdown (and optional reboot to BFU) while rejecting the unlock silently. |
 
 ## Quick Examples (as root)
 

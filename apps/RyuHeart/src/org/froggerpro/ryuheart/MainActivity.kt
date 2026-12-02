@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
@@ -225,27 +226,31 @@ private fun BrandHeader(
                         )
                     }
                 }
+                val isRoot = model.rootOk.value == true
                 val osMode = model.osModeStatus.value.mode
+                val pillColor = if (isRoot) osMode.accentColor else MaterialTheme.colorScheme.primary
+                val pillLabel = if (isRoot) osMode.short else "PROOT"
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(osMode.accentColor.copy(alpha = 0.16f))
-                        .border(1.dp, osMode.accentColor.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .background(pillColor.copy(alpha = 0.16f))
+                        .border(1.dp, pillColor.copy(alpha = 0.6f), RoundedCornerShape(50))
                         .clickable { model.tab.value = Tab.QUICK }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(osMode.accentColor))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(pillColor))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        osMode.short,
+                        pillLabel,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        color = osMode.accentColor,
+                        color = pillColor,
                     )
                 }
                 for (c in Chroot.values()) {
+                    if (!isRoot && c.rootOnly) continue
                     val mounted = model.status[c]?.mounted == true
                     val dotColor = if (mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                     Row(

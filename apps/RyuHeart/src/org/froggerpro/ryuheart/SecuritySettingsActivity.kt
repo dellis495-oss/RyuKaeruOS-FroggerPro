@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Native Android Settings entry for Ryū KaeruOS Security: dynamically injected into
 // Settings -> Security and Settings -> Privacy via com.android.settings.action.IA_SETTINGS.
@@ -48,9 +49,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,6 +103,24 @@ private data class OsSecuritySnapshot(
     val ramExpansionMib: Long? = null,
     /** Writeback device mmd actually set up this boot (MiB; it may shrink it to keep /data free). */
     val ramExpansionActiveMib: Long = 0,
+    // Hardware side button (kaeru-button)
+    val buttonRunning: Boolean = false,
+    val buttonDevice: String = "",
+    val buttonEnabled: Boolean = true,
+    val buttonHoldMs: Int = 4000,
+    val buttonRapidBurn: Boolean = true,
+    val buttonBurnReboot: Boolean = false,
+    val buttonShortWhenLocked: Boolean = false,
+    // Lock-screen Duress PIN (kaeru-duress)
+    val duressConfigured: Boolean = false,
+    val duressReboot: Boolean = false,
+    val duressShredVaults: Boolean = false,
+    // Tier 2/3 Exploit protections (kaeru-mode exploit-prot)
+    val jitDisabled: Boolean = false,
+    val dclRestricted: Boolean = false,
+    val heapZeroInit: Boolean = true,
+    val nativeDebugEnabled: Boolean = false,
+    val exploitAppOverrides: List<String> = emptyList(),
 )
 
 private data class CompartmentInfo(val id: String, val name: String, val flags: String, val extra: String)
@@ -109,6 +130,12 @@ private object OsSecurityCtl {
 
     suspend fun runTool(name: String, args: String, timeoutSec: Long = 35): Root.Result =
         Root.run("${findBin(name)}sh \"\$B\" $args", timeoutSec)
+
+    suspend fun runBin(name: String, args: String, timeoutSec: Long = 35): Root.Result =
+        Root.run("${findBin(name)}\"\$B\" $args", timeoutSec)
+
+    suspend fun setDuressPin(pin: String): Root.Result =
+        Root.run("${findBin("kaeru-duress")}printf '%s\\n' ${Root.q(pin)} | \"\$B\" set", 20)
 
     suspend fun readSnapshot(): OsSecuritySnapshot {
         val rootOk = Root.available()
@@ -172,6 +199,12 @@ private object OsSecurityCtl {
         val sizeBytes = v("cfg_size").ifBlank { v("def_size") }.toLongOrNull() ?: (2L shl 30)
         val ramMib = if (!ramRes.ok) null else if (!enabled) 0L else sizeBytes shr 20
 
+        val btnKv = parseKv(runBin("kaeru-button", "status", 10).out)
+        val durKv = parseKv(runBin("kaeru-duress", "status", 10).out)
+        val epKv = parseKv(runTool("kaeru-mode", "exploit-prot status", 10).out)
+        val epOverrides = runTool("kaeru-mode", "exploit-prot apps", 10).out
+            .lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+
         return OsSecuritySnapshot(
             rootOk = true,
             ramExpansionMib = ramMib,
@@ -186,6 +219,24 @@ private object OsSecurityCtl {
             vaults = vaults,
             compartments = comps,
             kernelFlags = kFlags,
+            buttonRunning = btnKv["button_daemon_running"] == "1",
+            buttonDevice = listOfNotNull(
+                btnKv["button_device"]?.takeIf { it.isNotBlank() && it != "not_found" },
+                btnKv["button_device_name"]?.takeIf { it.isNotBlank() && it != "unknown" }?.let { "($it)" },
+            ).joinToString(" "),
+            buttonEnabled = btnKv["enabled"] != "0",
+            buttonHoldMs = btnKv["hold_ms"]?.toIntOrNull() ?: 4000,
+            buttonRapidBurn = btnKv["rapid_burn"] != "0",
+            buttonBurnReboot = btnKv["burn_reboot"] == "1",
+            buttonShortWhenLocked = btnKv["short_when_locked"] == "1",
+            duressConfigured = durKv["duress_configured"] == "1",
+            duressReboot = durKv["duress_reboot"] == "1",
+            duressShredVaults = durKv["duress_shred_vaults"] == "1",
+            jitDisabled = epKv["jit_disabled"] == "1",
+            dclRestricted = epKv["dcl_restricted"] == "1",
+            heapZeroInit = epKv["heap_zero_init"] != "0",
+            nativeDebugEnabled = epKv["native_debug"] == "1",
+            exploitAppOverrides = epOverrides,
         )
     }
 
@@ -224,6 +275,10 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     var note by remember { mutableStateOf<String?>(null) }
     var confirmBurn by remember { mutableStateOf(false) }
     var confirmWipeUser by remember { mutableStateOf<CompartmentInfo?>(null) }
+    var showDuressDialog by remember { mutableStateOf(false) }
+    var duressPin1 by remember { mutableStateOf("") }
+    var duressPin2 by remember { mutableStateOf("") }
+    var duressErr by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -375,6 +430,165 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                                 onClick = { runAction { OsSecurityCtl.runTool("kaeru-bfu", "set-hours $h") } },
                                 label = { Text(if (h == 0) "Off" else "${h}h") },
                             )
+                        }
+                    }
+                }
+            }
+
+            // 2b. Hardware Security Side Button (kaeru-button)
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Hardware Security Button (kaeru-button)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (s.buttonRunning) "Active on ${s.buttonDevice.ifBlank { "gpio-keys" }} • Short: cycle mode • Double: Dark+Tor+Lock • Hold/5×: Panic Burn"
+                        else "Daemon not running (${s.buttonDevice.ifBlank { "no keycode 250 device" }})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingSwitchRow(
+                        title = "Enable side button gestures",
+                        subtitle = "Double-press lockdown & panic gestures work even while screen is locked",
+                        checked = s.buttonEnabled,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set enabled ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Allow short-press while locked",
+                        subtitle = if (s.buttonShortWhenLocked) "Short-press cycles mode even locked" else "Pocket guard active — short-press requires unlock",
+                        checked = s.buttonShortWhenLocked,
+                        enabled = !busy && s.buttonEnabled,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set short-when-locked ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "5× rapid press Hardware Panic",
+                        subtitle = "Triggers immediate Burn / Wipe on 5 rapid presses",
+                        checked = s.buttonRapidBurn,
+                        enabled = !busy && s.buttonEnabled,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set rapid-burn ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Reboot to BFU after Hardware Panic",
+                        subtitle = "Evicts FBE keys from RAM after burn finishes",
+                        checked = s.buttonBurnReboot,
+                        enabled = !busy && s.buttonEnabled,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set burn-reboot ${if (on) "on" else "off"}") } },
+                    )
+                    Text("Long-hold panic countdown: ${s.buttonHoldMs / 1000}s (release early to cancel)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (ms in listOf(3000, 4000, 5000)) {
+                            FilterChip(
+                                selected = s.buttonHoldMs == ms,
+                                enabled = !busy && s.buttonEnabled,
+                                onClick = { runAction { OsSecurityCtl.runBin("kaeru-button", "set hold-ms $ms") } },
+                                label = { Text("${ms / 1000}s") },
+                            )
+                        }
+                        AssistChip(
+                            enabled = !busy,
+                            onClick = { runAction { OsSecurityCtl.runBin("kaeru-button", "test-haptic") } },
+                            label = { Text("Test Haptic") },
+                        )
+                    }
+                }
+            }
+
+            // 2c. Lock-Screen Duress PIN & Cryptographic Vault Shred (kaeru-duress)
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Lock-Screen Duress PIN (kaeru-duress)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (s.duressConfigured) "Armed (salted PBKDF2-SHA256) — entering the duress PIN on the lock screen silently triggers Burn."
+                        else "Not configured — set a secondary PIN/password distinct from your real unlock PIN.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !busy,
+                            onClick = {
+                                duressPin1 = ""; duressPin2 = ""; duressErr = null
+                                showDuressDialog = true
+                            },
+                        ) { Text(if (s.duressConfigured) "Change Duress PIN" else "Set Duress PIN") }
+                        if (s.duressConfigured) {
+                            OutlinedButton(
+                                enabled = !busy,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                onClick = { runAction { OsSecurityCtl.runBin("kaeru-duress", "clear") } },
+                            ) { Text("Clear PIN") }
+                        }
+                    }
+                    SettingSwitchRow(
+                        title = "Reboot to BFU after duress burn",
+                        subtitle = "Evicts FBE keys from RAM once duress wipe finishes",
+                        checked = s.duressReboot,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "reboot ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Instant LUKS2 vault header shred on burn",
+                        subtitle = "Overwrites first 16 MiB of every vault image in /data/local/kaeru/vaults/ (<100 ms cryptographic wipe)",
+                        checked = s.duressShredVaults,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "shred-vaults ${if (on) "on" else "off"}") } },
+                    )
+                }
+            }
+
+            // 2d. Exploit Protections (Tier 2 / 3)
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Exploit Protections (GrapheneOS Tier 2/3)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Applies to newly launched apps (per-app overrides can be set in KaeruPrivacyAudit).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingSwitchRow(
+                        title = "Disable ART JIT compiler globally",
+                        subtitle = "Removes RWX JIT code-gen surface for apps (slight startup/perf trade-off)",
+                        checked = s.jitDisabled,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot jit ${if (on) "off" else "on"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Strict Dynamic Code Loading (DCL)",
+                        subtitle = "Restricts untrusted apps to trusted OAT files (exempts Kaeru, Termux & NetHunter)",
+                        checked = s.dclRestricted,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot dcl ${if (on) "strict" else "normal"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Native heap zero-initialization",
+                        subtitle = "Zeroes freshly allocated native memory to block infoleaks (default on)",
+                        checked = s.heapZeroInit,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot zero-init ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Lock down native debugging (PR_SET_DUMPABLE=0)",
+                        subtitle = "Blocks unprivileged ptrace attachment across non-debuggable apps",
+                        checked = !s.nativeDebugEnabled,
+                        enabled = !busy,
+                        onCheckedChange = { locked -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot native-debug ${if (locked) "off" else "on"}") } },
+                    )
+                    if (s.exploitAppOverrides.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Per-app overrides (${s.exploitAppOverrides.size}):", style = MaterialTheme.typography.labelMedium)
+                        for (line in s.exploitAppOverrides.take(6)) {
+                            Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -570,6 +784,55 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 ) { Text(stringResource(R.string.burn_now)) }
             },
             dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (showDuressDialog) {
+        AlertDialog(
+            onDismissRequest = { showDuressDialog = false },
+            title = { Text("Configure Duress PIN / Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Must be 4–128 characters and different from your real unlock PIN. Entering it on the lock screen immediately triggers Burn.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = duressPin1,
+                        onValueChange = { duressPin1 = it; duressErr = null },
+                        label = { Text("Duress PIN / Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    OutlinedTextField(
+                        value = duressPin2,
+                        onValueChange = { duressPin2 = it; duressErr = null },
+                        label = { Text("Confirm Duress PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    duressErr?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        when {
+                            duressPin1.length < 4 -> duressErr = "Minimum 4 characters required."
+                            duressPin1 != duressPin2 -> duressErr = "Entries do not match."
+                            else -> {
+                                val pin = duressPin1
+                                duressPin1 = ""; duressPin2 = ""
+                                showDuressDialog = false
+                                runAction { OsSecurityCtl.setDuressPin(pin) }
+                            }
+                        }
+                    },
+                ) { Text("Save Duress PIN") }
+            },
+            dismissButton = { TextButton(onClick = { showDuressDialog = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 

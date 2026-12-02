@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Recon tab: OSINT and audit tools that run on Android itself (DNS, HTTP/TLS, EXIF, sockets,
 // port scan, device audit), with one-tap hand-off to chroot tools (whois, nmap, PhoneInfoga).
@@ -176,10 +177,15 @@ object Recon {
         }
     }
 
-    /** toybox netstat as root (all processes): Proto Recv-Q Send-Q Local Foreign [State] PID/Prog. */
+    /** toybox netstat as root (`-tunap`, with PID/program) or via Shizuku (`-tuna`, all sockets). */
     suspend fun sockets(): Result<List<Sock>> {
-        val r = Root.run("netstat -tunap 2>&1", 30)
-        if (!r.ok) return Result.failure(Exception((r.err + r.out).trim().ifEmpty { "netstat failed" }))
+        val isRoot = Root.isRootCached()
+        val r = when {
+            isRoot -> Root.run("netstat -tunap 2>&1", 30)
+            ShizukuBridge.currentBinder() != null -> ShizukuBridge.run("netstat -tuna 2>&1", 30)
+            else -> return Result.failure(Exception("Authorize Shizuku on the Chroots tab (or root) to inspect device sockets."))
+        }
+        if (!r.ok && r.out.isBlank()) return Result.failure(Exception((r.err + r.out).trim().ifEmpty { "netstat failed" }))
         val list = r.out.lines().mapNotNull { line ->
             val p = line.trim().split(Regex("\\s+"))
             if (p.size < 5 || !(p[0].startsWith("tcp") || p[0].startsWith("udp"))) return@mapNotNull null
@@ -227,44 +233,64 @@ object Recon {
     data class AuditItem(val label: String, val value: String, val warn: Boolean = false)
 
     suspend fun audit(ctx: Context, model: AppModel): List<AuditItem> {
-        val props = Root.run(
-            "getenforce; for p in ro.kaeru.name ro.kaeru.version ro.lineage.version " +
+        val props = Root.runReadOnly(
+            "getenforce 2>/dev/null; for p in ro.kaeru.name ro.kaeru.version ro.lineage.version " +
                 "ro.boot.verifiedbootstate ro.boot.flash.locked ro.boot.vbmeta.device_state " +
-                "ro.debuggable ro.adb.secure; do echo \"\$p=\$(getprop \$p)\"; done; " +
-                "echo \"adb_enabled=\$(settings get global adb_enabled)\"", 20
+                "ro.debuggable ro.adb.secure; do echo \"\$p=\$(getprop \$p 2>/dev/null)\"; done; " +
+                "echo \"adb_enabled=\$(settings get global adb_enabled 2>/dev/null)\"", 20,
         )
         val lines = props.out.lines()
         val p = lines.drop(1).mapNotNull { l -> l.split('=', limit = 2).takeIf { it.size == 2 } }
-            .associate { it[0] to it[1] }
+            .associate { it[0] to it[1].trim() }
         val root = model.rootOk.value == true
+        val shizuku = if (!root) ShizukuBridge.statusAsync(ctx) else null
         val selinux = lines.firstOrNull()?.trim().orEmpty().ifEmpty { "unknown" }
-        // Apps can't read adb_enabled directly any more; root's `settings` can.
-        val adb = p["adb_enabled"]?.trim()?.let { it == "1" }
-            ?: (Settings.Global.getInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1)
+        val adb = p["adb_enabled"]?.takeIf { it == "0" || it == "1" }?.let { it == "1" }
+            ?: runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1 }.getOrDefault(false)
         val listening = sockets().getOrNull()?.count { it.state == "LISTEN" || it.proto.startsWith("udp") }
+        val romLabel = when {
+            !p["ro.kaeru.name"].isNullOrBlank() -> "${p["ro.kaeru.name"]} ${p["ro.kaeru.version"].orEmpty()} (LineageOS ${p["ro.lineage.version"] ?: "?"})".trim()
+            !p["ro.lineage.version"].isNullOrBlank() -> "LineageOS ${p["ro.lineage.version"]}"
+            else -> "${Build.MANUFACTURER} ${Build.DISPLAY}"
+        }
+        val vbState = p["ro.boot.verifiedbootstate"].orEmpty().ifBlank { "?" }
+        val lockStr = when (p["ro.boot.flash.locked"]) {
+            "1" -> "locked"
+            "0" -> "unlocked"
+            else -> "unknown"
+        }
         return buildList {
-            add(AuditItem("ROM", "${p["ro.kaeru.name"] ?: "?"} ${p["ro.kaeru.version"] ?: ""} " +
-                "(LineageOS ${p["ro.lineage.version"] ?: "?"})"))
+            add(AuditItem("ROM / OS", romLabel))
             add(AuditItem("Android / patch", "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), " +
                 "security patch ${Build.VERSION.SECURITY_PATCH}"))
             add(AuditItem("Kernel", System.getProperty("os.version") ?: "?"))
-            add(AuditItem("Root (KernelSU-Next)", if (root) "granted to RyuHeart (uid 0)" else "not granted", !root))
-            add(AuditItem("SELinux", selinux, !selinux.equals("Enforcing", true)))
-            add(AuditItem("Verified boot", "${p["ro.boot.verifiedbootstate"] ?: "?"}, bootloader " +
-                (if (p["ro.boot.flash.locked"] == "1") "locked" else "unlocked"),
-                p["ro.boot.verifiedbootstate"] != "green"))
+            if (root) {
+                add(AuditItem("Privilege", "Root granted to RyuHeart (uid 0)", false))
+            } else {
+                val shizTxt = when (shizuku?.state) {
+                    ShizukuState.READY -> "Rootless PRoot + Shizuku (uid=${shizuku.uid})"
+                    ShizukuState.NEED_PERMISSION -> "Rootless PRoot (Shizuku needs authorization)"
+                    ShizukuState.STOPPED -> "Rootless PRoot (Shizuku stopped)"
+                    else -> "Rootless PRoot (no root required)"
+                }
+                add(AuditItem("Mode", shizTxt, false))
+            }
+            add(AuditItem("SELinux", selinux, !selinux.equals("Enforcing", true) && selinux != "unknown"))
+            add(AuditItem("Verified boot", "$vbState, bootloader $lockStr",
+                vbState != "green" && vbState != "?"))
             add(AuditItem("Debuggable build", if (p["ro.debuggable"] == "1") "yes (userdebug)" else "no",
                 p["ro.debuggable"] == "1"))
             add(AuditItem("USB debugging", if (adb) "on" else "off", adb))
-            add(AuditItem("Listening sockets", listening?.toString() ?: "unknown (needs root)"))
+            add(AuditItem("Listening sockets", listening?.toString() ?: "authorize Shizuku (or root) to inspect"))
             for (c in Chroot.values()) {
+                if (!root && c.rootOnly) continue
                 val s = model.status[c]
-                add(AuditItem("${c.label} chroot", when {
+                add(AuditItem("${c.label} ${if (root) "chroot" else "PRoot"}", when {
                     s == null -> "checking…"
-                    !s.exists -> "missing"
-                    else -> (if (s.mounted) "mounted" else "not mounted") +
+                    !s.exists -> "not bootstrapped"
+                    else -> (if (root) (if (s.mounted) "mounted" else "not mounted") else "ready") +
                         (if (s.packages >= 0) ", ${s.packages} packages" else "")
-                }, s?.exists != true))
+                }, false))
             }
             add(AuditItem("Device", "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), board ${Build.BOARD}"))
             add(AuditItem("Fingerprint", Build.FINGERPRINT))

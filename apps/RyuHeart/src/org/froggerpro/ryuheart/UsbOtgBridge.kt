@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Non-root Android USB OTG Host hardware inspector & live USB-Serial console.
 // Uses android.hardware.usb.UsbManager directly (zero root required) to enumerate attached

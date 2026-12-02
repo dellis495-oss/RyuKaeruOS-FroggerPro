@@ -1,104 +1,62 @@
-# FroggerPro bring-up
+# Ryū KaeruOS™ — Nothing Phone (4a) Pro (`FroggerPro`)
 
-Extract the matching dump from the Android source root:
+Copyright (C) 2026 ReapinOnline (`reaper@reapingonline.org`, https://reapingonline.org)
 
-```sh
-device/nothing/FroggerPro/extract-files.sh device/nothing/FroggerPro/froggerpro
-device/nothing/FroggerPro/setup-makefiles.sh
-```
+Official device tree, native Kaeru security applications, and system-wide hardening suite for
+**Ryū KaeruOS™** on the **Nothing Phone (4a) Pro** (`A069P` / `FroggerPro`, Qualcomm SM7750 /
+`kera`, Android 17 / LineageOS 24.0 base, Linux GKI 6.6).
 
-The shell entry points use the current Python extract-utils and generate
-`vendor/nothing/FroggerPro/FroggerPro-vendor.mk`. `proprietary-files.txt` is
-the active list; `proprietary-files1.txt` is a reference copy.
+## Highlights
 
-Six Thales configuration files are mapped from the dump's
-`odm/overlayfs_origin/vendor` directory to their vendor install paths.
-Use this matching dump for those mappings; extraction over adb does not
-necessarily expose the same files or regional variants.
+- **Tier 1 Memory & Kernel Hardening:** GrapheneOS `hardened_malloc` (tuned for ARM64 39-bit VA
+  with automatic Scudo fallback for vendor HALs and SurfaceFlinger), read-only page-aligned Bionic
+  stack canaries, randomized `kmalloc` caches, `ZERO_CALL_USED_REGS`, SHA-256 module signing,
+  TCP SYN cookies, and runtime 24-bit `mmap` ASLR.
+- **Tier 2 & 3 Exploit Protections:** Pthread guard pages & secondary stack randomization,
+  GrapheneOS Vanadium WebView, native heap zero-init, `PR_SET_DUMPABLE=0` ptrace lockdown,
+  global + per-app Zygote overrides for ART JIT disable and strict DCL, and persistent per-app
+  `iptables` network + `appops` sensor/clipboard sandboxing.
+- **Physical Security Controls:** Hardware side-button daemon (`kaeru-button`, `EV_KEY 250`)
+  for posture cycling, instant Dark + Tor + Lock + USB lockdown, and Hardware Panic / Burn;
+  lock-screen Duress PIN (`kaeru-duress`, PBKDF2-HMAC-SHA256) with optional instant 16 MiB
+  LUKS2 vault header shred; BFU auto-reboot and lock-screen USB data lockdown (`kaeru-bfu`).
+- **Native Kaeru Suite (Kotlin / Compose):** `RyuHeart` (security center + Kali, BlackArch,
+  Parrot, and Alpine chroot manager with Termux:X11/VNC), `KaeruPrivacyAudit`, `KaeruDolphy`,
+  `KaeruFiles`, `KaeruRecon`, `KaeruOSINT`, and `KaeruGlyph`.
 
-SenseTime `license.lic`, the Nothing face HAL, its init/VINTF configuration,
-`libstfaceunlockppl.so`, and the face evaluation init script are excluded.
-The face HAL links to that pipeline, which exposes license initialization.
-Stock face unlock is therefore disabled; no replacement is implemented.
-The raw dump and bundled vendor archives still contain unfiltered files:
-do not include them when publishing the device tree.
+## Related Repositories
 
-BoardConfig selects the kernel source at
-`device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750`
-with `gki_defconfig vendor/sun_perf.config vendor/FroggerPro.config`.
-Stock 6.6.127 module inputs are removed; modules must come from the source
-build. DTBO remains a stock prebuilt from the matching dump, with its
-50,331,648-byte partition size. Recovery fstab uses EROFS for the generated
-system, system_ext, product, vendor, and odm images.
+| Repository | Purpose | License |
+|---|---|---|
+| [`RyuKaeruOS-FroggerPro`](https://github.com/dellis495-oss/RyuKaeruOS-FroggerPro) | Device tree, Kaeru apps & security suite | Apache-2.0 & GPL-3.0-only |
+| [`android_kernel_msm-6.6_nothing_sm7750`](https://github.com/dellis495-oss/android_kernel_msm-6.6_nothing_sm7750) | Linux GKI 6.6 kernel + `FroggerPro.config` | GPL-2.0-only |
+| [`KernelSU-Next`](https://github.com/dellis495-oss/KernelSU-Next) | KernelSU-Next with releasekey manager | GPL-2.0-only / GPL-3.0-only |
+| [`rtl8812au`](https://github.com/dellis495-oss/rtl8812au) | External USB Wi-Fi driver | GPL-2.0-only |
+| [`FroggerPro-patches`](https://github.com/dellis495-oss/FroggerPro-patches) | Out-of-tree AOSP/LineageOS/GrapheneOS patches (`0001`–`0028`) | Apache-2.0 / MIT |
+| [`FroggerPro-build`](https://github.com/dellis495-oss/FroggerPro-build) | Build, flash, release, OTA & site tooling | GPL-3.0-only |
 
-Validated: all active proprietary entries exist after extraction; vendor
-makefile generation and Android build-variable parsing pass. This is not a
-verified bootable port. A full kernel/ROM build and device testing remain
-necessary, including DTB/vendor ramdisk assembly, complete external driver
-coverage, custom vendor service IDs, device SELinux policy, and AVB/partition
-geometry. Firmware OTA entries were removed because this tree has no
-firmware extraction list or radio-image registration rules.
+## Building from Source
 
-Proprietary-file audit (2026-10-10):
+1. Sync `lineage-24.0` (Android 17) and clone the repositories above into:
+   - `device/nothing/FroggerPro` (`ryukaeru-0.1`)
+   - `device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750` (`ryukaeru-0.1`)
+   - `external/hardened_malloc` (GrapheneOS `hardened_malloc`)
+   - `patches/` (`FroggerPro-patches`)
+2. Extract stock Nothing Phone (4a) Pro (`A069P`) vendor blobs via `extract-files.sh` and
+   `setup-makefiles.sh`.
+3. Apply out-of-tree patches: `./patches/apply-patches.sh`.
+4. Place your signing keys in `vendor/lineage-priv/keys/` (including `avb_rsa4096.pem` for
+   `user` builds with `KAERU_RELEASE_HARDEN=true`).
+5. Build an official `RELEASE` package:
+   ```sh
+   source build/envsetup.sh
+   lunch lineage_FroggerPro-cp2a-user
+   RELEASE_TYPE=RELEASE m -j12 bacon
+   ```
 
-- Restored the stock Bluetooth, AIDL boot-control, Qualcomm thermal, and
-  TEE/SPU/Thales KeyMint services together with their missing shared libraries
-  and init/VINTF files. Thales KeyMint configurations use the same ODM overlay
-  mapping as the other Thales configurations. The stock KeyMint utility library
-  keeps those prebuilts on their matching API V3 dependency chain, with a
-  separate module name and SONAME to avoid replacing the source V4 variant;
-  the Thales service and library have their DT_NEEDED references updated. SPU
-  KeyMint uses the matching stock SharedSecret V2 prebuilt for link checking
-  because source V2 is unfrozen in this branch. The prebuilt is non-installable;
-  the source SharedSecret V2 module supplies the single installed runtime.
-- Selected the source replacements for the omitted audio, Bluetooth audio,
-  display, mapper, sensors, health, USB, Wi-Fi and vibrator components in
-  device.mk. Wi-Fi service, supplicant and hostapd VINTF fragments are selected
-  explicitly because their binaries do not install those fragments themselves.
-- Restored the radio and sensor init scripts referenced by stock init services,
-  and mapped the FM script to vendor/bin to match init.qti.fm.rc.
-- Existing camera plugin symbol exceptions and camera/Wi-Fi dependencies are
-  now maintained by extract-files.py. The existing hal_proxy_daemon ELF-check
-  exception is recorded in proprietary-files.txt so regeneration preserves it.
+## Downloads, Licensing & Trademarks
 
-Original definitions are saved under metadata-repair-backup/proprietary-audit;
-backup Android build files have .backup suffixes to avoid build discovery.
-
-Static audit validation: 2,690 active entries; all dump inputs and extracted
-outputs exist; no duplicate destinations. Makefile regeneration is stable.
-Restored service binaries are AArch64 and their DT_NEEDED libraries appear in
-the generated dependency lists. Thales VINTF XML parsing passes.
-All six restored service init scripts pass host_init_verifier using the
-existing vendor account definitions.
-
-Init and recovery USB repairs (2026-10-10):
-
-- Recovery now imports the matched stock `init.recovery.qcom.rc`, including
-  ConfigFS selection, the bootloader-provided UDC name, peripheral mode, and
-  the bootdevice symlink. The generic recovery init script owns ADB/sideload
-  gadget binding and FunctionFS.
-- `kernel-modules.mk` packages 138 rebuilt boot drivers and their symbol
-  dependencies into vendor_boot and recovery. Its 126 load entries follow
-  matched stock boot order and add USB/storage platform roots. Stock kernel
-  binaries are not copied. `ipclite.ko` is absent from this source build.
-  The Sun vendor load list now contains 119 drivers rather than being empty.
-- Normal boot imports a device-owned init entry point for early/late mounts,
-  vendor module loading, and the USB gadget HAL's ConfigFS setup.
-  `fstab.qcom` preserves the matched stock data encryption and firmware mount
-  settings while selecting EROFS for all generated logical partitions.
-  The `default`, `emmc`, and `qcom` suffixes use this same corrected fstab in
-  both vendor and the first-stage ramdisk.
-- The matched stock DTB is included in vendor_boot alongside the existing
-  stock DTBO. The DTB is a hardware description; the kernel and modules remain
-  source-built. Source DTB generation is not yet configured.
-- Stock init scripts for excluded WFD HDCP and Wi-Fi QoS binaries are filtered
-  out. WLAN startup actions remain in the device init script.
-
-Validation: Android's combined host init verifier accepts all 220 normal-boot
-init scripts with the updated vendor scripts, and both recovery init scripts.
-The actual Lineage kernel packaging macro and depmod successfully package the
-138 early modules with no unknown symbols or missing packaged dependencies.
-Module lists must be re-audited when kernel configuration changes. On-device
-boot, USB enumeration, HAL behavior, and encrypted data mounts still need
-verification. Rebuild the ROM to incorporate vendor init/fstab changes; a
-recovery-only rebuild does not update normal-boot vendor configuration.
+- Official signed releases & verification: https://reapingonline.org/downloads (see [DOWNLOADS.md](DOWNLOADS.md))
+- Licensing (`Apache-2.0` device tree / `GPL-3.0-only` Kaeru apps & tools): [LICENSE](LICENSE)
+- Branding & trademark policy: [TRADEMARK.md](TRADEMARK.md)
+- Upstream credits & compliance: [CREDITS.md](CREDITS.md)

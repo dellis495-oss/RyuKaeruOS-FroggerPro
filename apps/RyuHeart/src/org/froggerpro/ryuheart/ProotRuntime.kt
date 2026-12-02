@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Rootless userspace Linux runtime backed by bundled arm64 libproot.so + libkaeru_xz.so
 // extracted into applicationInfo.nativeLibraryDir (executable on Android 10–17 with zero
@@ -22,6 +23,9 @@ object ProotRuntime {
     fun rootfsDir(ctx: Context, c: Chroot): File = File(File(ctx.filesDir, "proot"), c.id)
 
     fun tmpDir(ctx: Context): File = File(ctx.cacheDir, "proot-tmp").apply { mkdirs() }
+
+    /** App-private directory always bound at /mnt/shared inside every rootless PRoot (for pulled APKs, outputs). */
+    fun sharedDir(ctx: Context): File = File(ctx.filesDir, "shared").apply { mkdirs() }
 
     private fun libDir(ctx: Context): String = ctx.applicationInfo.nativeLibraryDir
 
@@ -138,6 +142,8 @@ object ProotRuntime {
         }
         File(d, "tmp").mkdirs()
         File(d, "root").mkdirs()
+        File(d, "mnt/shared").mkdirs()
+        File(d, "mnt/sdcard").mkdirs()
     }
 
     /** Build a /system/bin/sh command string that executes [inner] (or login shell) inside PRoot. */
@@ -147,6 +153,8 @@ object ProotRuntime {
         val proot = "$libs/libkaeru_proot.so"
         val loader = "$libs/libkaeru_loader.so"
         val tmp = tmpDir(ctx).absolutePath
+        val shared = sharedDir(ctx).absolutePath
+        val sdcard = File("/storage/emulated/0")
         val rootfs = rootfsDir(ctx, c).absolutePath
 
         val shellBin = if (c.usesApk) "/bin/sh" else "/bin/bash"
@@ -178,6 +186,8 @@ object ProotRuntime {
             append("-r ").append(q(rootfs)).append(' ')
             append("-b /dev -b /proc -b /sys ")
             append("-b ").append(q("$tmp:/dev/shm")).append(' ')
+            append("-b ").append(q("$shared:/mnt/shared")).append(' ')
+            if (sdcard.exists()) append("-b ").append(q("${sdcard.absolutePath}:/mnt/sdcard")).append(' ')
             append("-w /root ")
             append(execPart)
         }

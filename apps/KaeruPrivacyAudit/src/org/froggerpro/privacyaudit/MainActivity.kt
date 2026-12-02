@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Ryū KaeruOS Offline Privacy Auditor UI (zero INTERNET permission, FLAG_SECURE default).
 package org.froggerpro.privacyaudit
@@ -47,11 +48,13 @@ import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -62,7 +65,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -210,6 +215,7 @@ private fun PrivacyApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Uni
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppsAuditTab() {
     val ctx = LocalContext.current
@@ -220,6 +226,19 @@ private fun AppsAuditTab() {
     var query by remember { mutableStateOf("") }
     var apps by remember { mutableStateOf<List<PrivacyAuditEngine.AppAudit>>(emptyList()) }
     var busy by remember { mutableStateOf(true) }
+    var selectedApp by remember { mutableStateOf<PrivacyAuditEngine.AppAudit?>(null) }
+    var sandboxState by remember { mutableStateOf<PrivacyAuditEngine.AppSandboxState?>(null) }
+    var sandboxBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedApp) {
+        val target = selectedApp ?: run {
+            sandboxState = null
+            return@LaunchedEffect
+        }
+        sandboxBusy = true
+        sandboxState = PrivacyAuditEngine.readAppSandbox(target.pkg)
+        sandboxBusy = false
+    }
 
     LaunchedEffect(includeSystem, deepScan) {
         busy = true
@@ -290,13 +309,7 @@ private fun AppsAuditTab() {
                 border = BorderStroke(1.dp, if (a.trackers.isNotEmpty()) riskColor else MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        runCatching {
-                            ctx.startActivity(
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}"))
-                            )
-                        }
-                    },
+                    .clickable { selectedApp = a },
             ) {
                 Column(Modifier.padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -342,6 +355,112 @@ private fun AppsAuditTab() {
                 }
             }
         }
+    }
+
+    selectedApp?.let { target ->
+        val sb = sandboxState
+        AlertDialog(
+            onDismissRequest = { selectedApp = null },
+            title = {
+                Column {
+                    Text(target.label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(target.pkg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (sandboxBusy || sb == null) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else if (!sb.rootAvailable) {
+                        Text(
+                            "Grant root to KaeruPrivacyAudit in KernelSU-Next to toggle per-app firewall, sensor blocks, and Zygote exploit overrides.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Block Network (iptables)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Drops all IPv4/IPv6 egress for this UID (persists across reboot)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = sb.netBlocked,
+                                enabled = !sandboxBusy,
+                                onCheckedChange = { blk ->
+                                    scope.launch {
+                                        sandboxBusy = true
+                                        PrivacyAuditEngine.setAppNetBlock(target.pkg, blk)
+                                        sandboxState = PrivacyAuditEngine.readAppSandbox(target.pkg)
+                                        sandboxBusy = false
+                                    }
+                                },
+                            )
+                        }
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Block Sensors, Mic, Cam & Clipboard", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Denies camera, mic, body sensors, location & clipboard via appops", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = sb.sensorsBlocked,
+                                enabled = !sandboxBusy,
+                                onCheckedChange = { blk ->
+                                    scope.launch {
+                                        sandboxBusy = true
+                                        PrivacyAuditEngine.setAppSensorsBlock(target.pkg, blk)
+                                        sandboxState = PrivacyAuditEngine.readAppSandbox(target.pkg)
+                                        sandboxBusy = false
+                                    }
+                                },
+                            )
+                        }
+                        HorizontalDivider()
+                        Text(
+                            "Zygote Exploit Override: ${sb.exploitOverride.ifBlank { "Global default" }}",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((label, opt) in listOf(
+                                "JIT Off" to "jit-off",
+                                "JIT On" to "jit-on",
+                                "DCL Strict" to "dcl-strict",
+                                "DCL Normal" to "dcl-normal",
+                                "Reset" to "clear",
+                            )) {
+                                AssistChip(
+                                    enabled = !sandboxBusy,
+                                    onClick = {
+                                        scope.launch {
+                                            sandboxBusy = true
+                                            PrivacyAuditEngine.setAppExploitProt(target.pkg, opt)
+                                            sandboxState = PrivacyAuditEngine.readAppSandbox(target.pkg)
+                                            sandboxBusy = false
+                                        }
+                                    },
+                                    label = { Text(label, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedApp = null }) { Text("Done") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            ctx.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${target.pkg}"))
+                            )
+                        }
+                    },
+                ) { Text("App Info") }
+            },
+        )
     }
 }
 

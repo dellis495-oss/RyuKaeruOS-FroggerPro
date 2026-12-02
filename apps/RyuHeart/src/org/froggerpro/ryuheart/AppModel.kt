@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
@@ -198,12 +199,43 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun burnDarkSession() = viewModelScope.launch {
         osModeBusy.value = true
         wipeRyuHeartTraces(ctx, this@AppModel)
-        val r = KaeruMode.burn()
-        osModeStatus.value = KaeruMode.readStatus()
-        osModeBusy.value = false
-        for (c in Chroot.values()) refresh(c)
-        setRole(Role.BLUE)
-        message.value = (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+        // Clear clipboard & non-root PRoot session traces (pulled APKs, temp files, shell history).
+        runCatching {
+            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 28) cm?.clearPrimaryClip()
+            else cm?.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+        }
+        withContext(Dispatchers.IO) {
+            ProotRuntime.sharedDir(ctx).listFiles()?.forEach { it.deleteRecursively() }
+            ProotRuntime.tmpDir(ctx).listFiles()?.forEach { it.deleteRecursively() }
+            File(ctx.cacheDir, "proot-dl").deleteRecursively()
+            for (c in Chroot.values()) {
+                if (!ProotRuntime.isInstalled(ctx, c)) continue
+                val rootfs = ProotRuntime.rootfsDir(ctx, c)
+                for (hist in listOf("root/.bash_history", "root/.ash_history", "root/.zsh_history", "root/.python_history")) {
+                    File(rootfs, hist).delete()
+                }
+                File(rootfs, "tmp").listFiles()?.forEach { it.deleteRecursively() }
+            }
+        }
+        if (rootOk.value == true) {
+            val r = KaeruMode.burn()
+            osModeStatus.value = KaeruMode.readStatus()
+            osModeBusy.value = false
+            for (c in Chroot.values()) refresh(c)
+            setRole(Role.BLUE)
+            message.value = (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+        } else {
+            for (c in Chroot.values()) {
+                if (ProotRuntime.isInstalled(ctx, c)) {
+                    runCatching { ProotRuntime.runInProot(ctx, c, Gui.vncStopScript(c), 15) }
+                }
+            }
+            osModeBusy.value = false
+            for (c in Chroot.values()) refresh(c)
+            setRole(Role.BLUE)
+            message.value = "Session burned: terminals closed, engagements, history, variables, shared files, PRoot shell history & clipboard wiped."
+        }
     }
 
     fun refreshAll() = viewModelScope.launch {
@@ -214,6 +246,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             osModeStatus.value = KaeruMode.readStatus()
         } else {
             toolsDir.value = if (ProotRuntime.hasBinary(ctx)) "PRoot (rootless)" else null
+            if (Store.guiBackend(ctx) == null && guiBackend.value != GuiBackend.VNC) {
+                guiBackend.value = GuiBackend.VNC
+            }
         }
         for (c in Chroot.values()) refresh(c)
     }
@@ -348,6 +383,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         osModeStatus.value = KaeruMode.readStatus()
     }
 
+    /** Check Parrot AnonSurf status on the Android host via kaeru-mode. */
+    fun parrotTorStatus() = viewModelScope.launch {
+        if (rootOk.value != true) { message.value = "Parrot privacy needs root."; return@launch }
+        val r = KaeruMode.anonsurfStatus()
+        val state = PrivacyGate.parseStatus(r.out, r.code)
+        val detail = (r.out + "\n" + r.err).trim().take(200)
+        message.value = if (detail.isNotBlank()) "Parrot AnonSurf: ${state.name.lowercase()} ($detail)"
+                        else "Parrot AnonSurf: ${state.name.lowercase()}"
+    }
+
     private fun remember(c: Chroot, cmd: String, gui: Boolean) {
         val t = cmd.trim()
         if (t.isEmpty()) return
@@ -472,10 +517,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Start a full GUI desktop (XFCE if installed, else openbox + xterm) and auto-open Termux:X11. */
+    /** Start a full GUI desktop (XFCE if installed, else openbox + xterm) and auto-open Termux:X11 (root) or VNC (rootless). */
     fun startGuiX11(c: Chroot, allowSetupPrompt: Boolean = true) {
-        if (Gui.x11Installed(ctx) && guiBackend.value != GuiBackend.X11) {
-            setGuiBackend(GuiBackend.X11)
+        if (rootOk.value == true) {
+            if (Gui.x11Installed(ctx) && guiBackend.value != GuiBackend.X11) {
+                setGuiBackend(GuiBackend.X11)
+            }
+        } else if (guiBackend.value != GuiBackend.VNC) {
+            setGuiBackend(GuiBackend.VNC)
         }
         val desktopCmd =
             "if command -v startxfce4 >/dev/null 2>&1; then " +

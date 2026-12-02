@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: Apache-2.0
 # Stock FroggerPro Glyph Matrix geometry and brightness configuration.
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.glyph.row=13 \

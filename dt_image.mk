@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: Apache-2.0
 # Custom DTB image rule for FroggerPro (source kernel profile).
 # Builds base kera DTBs/DTBOs and the Qualcomm techpack *-devicetree DTBOs,
 # then merges them via Lineage's merge_dtbs.py.

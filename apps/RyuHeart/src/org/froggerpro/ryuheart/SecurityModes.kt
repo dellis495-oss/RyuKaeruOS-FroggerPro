@@ -1,10 +1,16 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Ryū KaeruOS system-wide OS security postures (Ops, Dark/Ghost, Hardened/Travel, Lab/Sandbox,
 // RF Silent) backed by /system_ext/bin/kaeru-mode, plus dedicated Quick UIs for Dark/Anonymity,
 // Wireless/RF, Hardware/USB Gadget, and enhanced quick-settings cards for Lab/Network/Web/Cracker.
 package org.froggerpro.ryuheart
 
+import android.net.ConnectivityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.Dispatchers
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -263,6 +269,106 @@ fun OsPostureCard(model: AppModel) {
         }
     }
 
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    if (model.rootOk.value == false) {
+        val shizRev = ShizukuBridge.revision.value
+        var shiz by remember { mutableStateOf(ShizukuBridge.cachedStatus(ctx)) }
+        LaunchedEffect(shizRev) { shiz = ShizukuBridge.statusAsync(ctx) }
+        val prootReady = ProotRuntime.hasBinary(ctx)
+        val installedCount = Chroot.values().count { !it.rootOnly && model.status[it]?.exists == true }
+        Card(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "ROOTLESS STANDALONE MODE",
+                            fontSize = 11.sp,
+                            letterSpacing = 1.1.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            "PRoot Linux ($installedCount ready), Recon, Red Board, Mobile APK tools & USB OTG active without root.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StatusPill(if (prootReady) "PRoot Ready" else "PRoot Missing", ok = prootReady, warn = !prootReady)
+                    StatusPill(
+                        when (shiz.state) {
+                            ShizukuState.READY -> "Shizuku UID ${shiz.uid}"
+                            ShizukuState.NEED_PERMISSION -> "Shizuku: Authorize"
+                            ShizukuState.STOPPED -> "Shizuku: Stopped"
+                            ShizukuState.NOT_INSTALLED -> "Shizuku: Optional"
+                        },
+                        ok = shiz.state == ShizukuState.READY,
+                    )
+                    if (model.darkNoTrace.value) StatusPill("No-Trace", ok = true, accent = OsMode.DARK.accentColor)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { model.tab.value = Tab.CHROOTS }, label = { Text("Chroots") })
+                    if (shiz.state == ShizukuState.NEED_PERMISSION) {
+                        AssistChip(
+                            onClick = { scope.launch(Dispatchers.IO) { ShizukuBridge.requestPermission() } },
+                            label = { Text("Authorize Shizuku") },
+                        )
+                    } else if (shiz.state != ShizukuState.READY) {
+                        AssistChip(
+                            onClick = { ShizukuBridge.openManager(ctx) },
+                            label = { Text(if (shiz.state == ShizukuState.STOPPED) "Open Shizuku" else "Get Shizuku") },
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.weight(1f),
+                        onClick = { confirmBurn = true },
+                    ) { Text(stringResource(R.string.burn_panic_session)) }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { model.wipeSessionTraces() },
+                    ) { Text(stringResource(R.string.wipe_history)) }
+                }
+            }
+        }
+        if (confirmBurn) {
+            AlertDialog(
+                onDismissRequest = { confirmBurn = false },
+                title = { Text(stringResource(R.string.burn_dark_session)) },
+                text = {
+                    Text(
+                        "Closes all terminal sessions, stops PRoot VNC displays, wipes Red Team engagements, " +
+                            "pulled APKs & shared files, PRoot shell histories, clipboard, recent history and target variables."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        onClick = { confirmBurn = false; model.burnDarkSession() },
+                    ) { Text(stringResource(R.string.burn_now)) }
+                },
+                dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text(stringResource(R.string.cancel)) } },
+            )
+        }
+        return
+    }
+
     val activeMode = st.mode
     val borderCol = activeMode.accentColor.copy(alpha = 0.55f)
 
@@ -344,22 +450,20 @@ fun OsPostureCard(model: AppModel) {
                 if (st.adbAnyOn) StatusPill("ADB ON", warn = true)
             }
 
-            if (st.mode == OsMode.DARK || st.torRunning || st.darkTmpMounted || st.darkOverlays.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !busy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                        modifier = Modifier.weight(1f),
-                        onClick = { confirmBurn = true },
-                    ) { Text(stringResource(R.string.burn_panic_session)) }
-                    OutlinedButton(
-                        enabled = !busy,
-                        onClick = { model.wipeSessionTraces() },
-                    ) { Text(stringResource(R.string.wipe_history)) }
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.weight(1f),
+                    onClick = { confirmBurn = true },
+                ) { Text(stringResource(R.string.burn_panic_session)) }
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = { model.wipeSessionTraces() },
+                ) { Text(stringResource(R.string.wipe_history)) }
             }
         }
     }
@@ -797,13 +901,69 @@ fun AirgapQuickCard(model: AppModel, chroot: Chroot) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NetworkQuickCard(model: AppModel) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var subnet by remember { mutableStateOf("") }
     var iface by remember { mutableStateOf("wlan0") }
+    var allIfaces by remember { mutableStateOf<List<String>>(emptyList()) }
     val st = model.osModeStatus.value
 
+    fun readLocalNet(): Triple<String, String, List<String>> {
+        var foundSub = ""
+        var foundIf = "wlan0"
+        val entries = mutableListOf<String>()
+        runCatching {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java)
+            val lp = cm?.getLinkProperties(cm.activeNetwork)
+            val activeIf = lp?.interfaceName.orEmpty()
+            for (la in lp?.linkAddresses.orEmpty()) {
+                val addr = la.address
+                if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                    val b = addr.address
+                    val p = la.prefixLength.coerceIn(0, 32)
+                    val mask = if (p == 0) 0 else (-1 shl (32 - p))
+                    val ipInt = ((b[0].toInt() and 0xFF) shl 24) or ((b[1].toInt() and 0xFF) shl 16) or
+                        ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
+                    val net = ipInt and mask
+                    val netStr = "${(net ushr 24) and 0xFF}.${(net ushr 16) and 0xFF}.${(net ushr 8) and 0xFF}.${net and 0xFF}/$p"
+                    if (foundSub.isBlank()) {
+                        foundSub = netStr
+                        if (activeIf.isNotBlank()) foundIf = activeIf
+                    }
+                }
+            }
+        }
+        runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val ni = ifaces.nextElement()
+                if (!ni.isUp) continue
+                for (ia in ni.interfaceAddresses) {
+                    val a = ia.address
+                    if (a is Inet4Address) {
+                        entries += "${ni.name}: ${a.hostAddress}/${ia.networkPrefixLength}"
+                        if (foundSub.isBlank() && !a.isLoopbackAddress && ni.name.startsWith("wlan")) {
+                            val b = a.address
+                            val p = ia.networkPrefixLength.toInt().coerceIn(0, 32)
+                            val mask = if (p == 0) 0 else (-1 shl (32 - p))
+                            val ipInt = ((b[0].toInt() and 0xFF) shl 24) or ((b[1].toInt() and 0xFF) shl 16) or
+                                ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
+                            val net = ipInt and mask
+                            foundSub = "${(net ushr 24) and 0xFF}.${(net ushr 16) and 0xFF}.${(net ushr 8) and 0xFF}.${net and 0xFF}/$p"
+                            foundIf = ni.name
+                        }
+                    }
+                }
+            }
+        }
+        return Triple(foundSub, foundIf, entries.distinct())
+    }
+
     LaunchedEffect(model.rootOk.value) {
-        if (model.rootOk.value == true) {
+        val (s, i, list) = readLocalNet()
+        if (s.isNotBlank()) { subnet = s; iface = i }
+        allIfaces = list
+        if (subnet.isBlank() && model.rootOk.value == true) {
             val r = Root.run("ip -4 -o route show scope link 2>/dev/null | grep -E 'wlan|usb|rndis|eth' | head -n 1 | awk '{print \$1 \"|\" \$3}'", 10)
             val parts = r.out.trim().split('|')
             if (parts.size == 2 && parts[0].isNotBlank()) {
@@ -822,7 +982,7 @@ fun NetworkQuickCard(model: AppModel) {
             Text(stringResource(R.string.local_network_context), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(
                 if (subnet.isNotBlank()) "Detected local subnet: $subnet on $iface"
-                else "Interfaces: ${st.ifaces.joinToString(", ").ifBlank { "none" }}",
+                else "Interfaces: ${(allIfaces.ifEmpty { st.ifaces }).joinToString(", ").ifBlank { "none" }}",
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -841,8 +1001,13 @@ fun NetworkQuickCard(model: AppModel) {
                 AssistChip(
                     onClick = {
                         scope.launch {
-                            val r = Root.run("ip -4 -o addr show 2>/dev/null | awk '{print \$2 \": \" \$4}'", 10)
-                            model.message.value = r.out.trim().ifBlank { "No IPv4 addresses." }
+                            val (_, _, nativeList) = readLocalNet()
+                            if (nativeList.isNotEmpty()) {
+                                model.message.value = nativeList.joinToString("\n")
+                            } else {
+                                val r = Root.runReadOnly("ip -4 -o addr show 2>/dev/null | awk '{print \$2 \": \" \$4}'", 10)
+                                model.message.value = r.out.trim().ifBlank { "No IPv4 addresses." }
+                            }
                         }
                     },
                     label = { Text(stringResource(R.string.show_all_ips)) },
