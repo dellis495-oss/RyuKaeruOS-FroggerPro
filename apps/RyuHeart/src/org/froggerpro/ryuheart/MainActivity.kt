@@ -16,7 +16,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -190,10 +192,16 @@ private fun BrandHeader(
     secureScreen: Boolean = true,
     onToggleSecure: ((Boolean) -> Unit)? = null,
 ) {
+    val isRoot = model.rootOk.value == true
+    val osMode = model.osModeStatus.value.mode
+    val pillColor = if (isRoot) osMode.accentColor else MaterialTheme.colorScheme.primary
+    val pillLabel = if (isRoot) osMode.short else "PROOT"
+
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -202,11 +210,18 @@ private fun BrandHeader(
                     letterSpacing = 1.6.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(stringResource(R.string.app_name),
+                Text(
+                    stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -226,56 +241,61 @@ private fun BrandHeader(
                         )
                     }
                 }
-                val isRoot = model.rootOk.value == true
-                val osMode = model.osModeStatus.value.mode
-                val pillColor = if (isRoot) osMode.accentColor else MaterialTheme.colorScheme.primary
-                val pillLabel = if (isRoot) osMode.short else "PROOT"
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .background(pillColor.copy(alpha = 0.16f))
                         .border(1.dp, pillColor.copy(alpha = 0.6f), RoundedCornerShape(50))
                         .clickable { model.tab.value = Tab.QUICK }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(pillColor))
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         pillLabel,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         color = pillColor,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
-                for (c in Chroot.values()) {
-                    if (!isRoot && c.rootOnly) continue
-                    val mounted = model.status[c]?.mounted == true
-                    val dotColor = if (mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(1.dp, if (mounted) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
-                            .clickable { model.tab.value = Tab.CHROOTS }
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            when (c) {
-                                Chroot.BLACKARCH -> "Arch"
-                                Chroot.ALPINE -> "Alp"
-                                else -> c.label
-                            },
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            color = if (mounted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (c in Chroot.values()) {
+                if (!isRoot && c.rootOnly) continue
+                val mounted = model.status[c]?.mounted == true
+                val dotColor = if (mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, if (mounted) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+                        .clickable { model.tab.value = Tab.CHROOTS }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        c.label,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = if (mounted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
