@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: GPL-3.0-only
 # Ryū KaeruOS security mode boot initializer.
 # Runs in KernelSU's ksu domain (same pattern as init.frogger-chroot.rc):
 # applies baseline kernel hardening sysctls and guarantees any leftover Dark-mode
@@ -68,3 +70,26 @@ service kaeru_compartment_wipe /system/bin/sh /system_ext/bin/kaeru-compartment 
     seclabel u:r:ksu:s0
     disabled
     oneshot
+
+# Dedicated hardware side-button (`ai_button`, gpio-keys EV_KEY 250) security trigger daemon:
+# short press = cycle modes, double press = Dark+Tor+Lock+USB lockdown,
+# long hold (4s w/ countdown) or 5x rapid press = Hardware Panic / Burn.
+service kaeru_button /system_ext/bin/kaeru-button daemon
+    user root
+    group root input
+    seclabel u:r:ksu:s0
+    disabled
+
+on property:sys.boot_completed=1
+    start kaeru_button
+
+# Lock-screen Duress PIN/Password burn worker triggered by LockSettingsService via sys.kaeru.duress_burn=1.
+service kaeru_duress_burn /system/bin/sh /system_ext/bin/kaeru-mode duress-exec
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
+on property:sys.kaeru.duress_burn=1
+    start kaeru_duress_burn

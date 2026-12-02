@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Cryptographic primitives, metadata scrubber, and LUKS2 vault bridge for KaeruFiles.
 package org.froggerpro.files

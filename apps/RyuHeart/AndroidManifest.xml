@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Non-root Shizuku API (ADB-level shell & userspace rootfs on unrooted phones). -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- Non-root Mobile Analyst & Blue Team audit: list user apps, inspect exports, pull base APKs. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <!-- Optional USB OTG Host hardware inspection & non-root USB-Serial console. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />

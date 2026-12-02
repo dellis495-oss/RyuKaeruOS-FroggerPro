@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Ryū KaeruOS system-wide security suite (/system_ext/bin):
 //   - kaeru-mode  : OS security postures (Ops, Dark, Hardened, Lab, RF), firewall guards, RAM overlays, Burn
@@ -40,6 +41,32 @@ sh_binary {
     system_ext_specific: true,
 }
 
+cc_binary {
+    name: "kaeru_button",
+    stem: "kaeru-button",
+    srcs: ["kaeru_button.cpp"],
+    shared_libs: ["liblog"],
+    system_ext_specific: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+cc_binary {
+    name: "kaeru_duress",
+    stem: "kaeru-duress",
+    srcs: ["kaeru_duress.cpp"],
+    shared_libs: ["libcrypto"],
+    system_ext_specific: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
 sh_binary {
     name: "kaeru_mode",
     src: "kaeru-mode.sh",
@@ -52,5 +79,7 @@ sh_binary {
         "kaeru_glyph",
         "kaeru_compartment",
         "kaeru_exif_scrub",
+        "kaeru_button",
+        "kaeru_duress",
     ],
 }

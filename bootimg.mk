@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: Apache-2.0
 # Custom boot/recovery image rules for FroggerPro.
 # Builds boot.img normally from source kernel and installs the prebuilt AERA
 # recovery image (re-signed with the tree's AVB key when AVB is enabled).

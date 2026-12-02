@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 # SPDX-License-Identifier: GPL-3.0-only
 # Ryū KaeruOS BFU Auto-Reboot & Lock-Screen USB Data Lockdown watchdog (/system_ext/bin/kaeru-bfu).
 #

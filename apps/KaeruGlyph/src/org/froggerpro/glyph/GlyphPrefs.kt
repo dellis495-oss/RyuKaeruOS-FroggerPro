@@ -1,4 +1,5 @@
 /*
+ * SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
  * SPDX-License-Identifier: GPL-3.0-only
  * Persistent preferences & 3 custom 13x13 pixel art slots for KaeruGlyph.
  */

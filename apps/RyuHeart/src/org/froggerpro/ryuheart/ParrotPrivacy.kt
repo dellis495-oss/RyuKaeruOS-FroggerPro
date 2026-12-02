@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
@@ -61,7 +62,7 @@ fun ParrotPrivacyCard(model: AppModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = reason == null, onClick = { model.parrotTor(true) }) { Text(stringResource(R.string.parrot_start)) }
                 OutlinedButton(onClick = { model.parrotTor(false) }) { Text(stringResource(R.string.parrot_stop)) }
-                OutlinedButton(onClick = { model.run(Chroot.PARROT, "AnonSurf status", "kaeru-mode anonsurf-status || true") }) { Text(stringResource(R.string.parrot_status)) }
+                OutlinedButton(onClick = { model.parrotTorStatus() }) { Text(stringResource(R.string.parrot_status)) }
                 OutlinedButton(onClick = {
                     model.run(Chroot.PARROT, "Check Tor IP", "curl -s --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip")
                 }) { Text(stringResource(R.string.parrot_check_tor)) }

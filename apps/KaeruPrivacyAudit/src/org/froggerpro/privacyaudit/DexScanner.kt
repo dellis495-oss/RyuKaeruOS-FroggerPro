@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Reads the class names an APK's code defines or references (classes*.dex type table) so tracker
 // SDKs are found even when they declare no manifest component, the way Exodus Privacy does.

@@ -31,4 +31,38 @@ class ParrotChrootTest {
         assertTrue(Pkg.everything(Chroot.PARROT).contains("parrot-tools-full"))
         assertTrue(Pkg.everything(Chroot.KALI).contains("kali-linux-everything"))
     }
+
+    @Test fun aptToolPrefixesMatchDistro() {
+        assertTrue(Chroot.PARROT.aptToolPrefixes.contains("parrot-tools-"))
+        assertEquals(listOf("kali-tools-"), Chroot.KALI.aptToolPrefixes)
+        assertTrue(Chroot.BLACKARCH.aptToolPrefixes.isEmpty())
+        assertTrue(Chroot.ALPINE.aptToolPrefixes.isEmpty())
+    }
+
+    @Test fun parrotIndexUsesParrotPrefixesAndRecommends() = kotlinx.coroutines.runBlocking {
+        var captured = ""
+        val res = ChrootTools.indexTools(Chroot.PARROT) { script ->
+            captured = script
+            Root.Result(0, "G\tweb\tffuf\nD\tffuf\tFast web fuzzer\nB\tffuf\tffuf\n", "")
+        }
+        assertTrue(captured.contains("parrot-tools-"))
+        assertFalse(captured.contains("--no-recommends"))
+        assertTrue(captured.contains("Recommends"))
+        val tools = res.getOrThrow()
+        assertEquals(1, tools.size)
+        assertEquals("ffuf", tools[0].pkg)
+        assertTrue("web" in tools[0].categories)
+    }
+
+    @Test fun trimStorageSyncsAndTrimsEveryChroot() {
+        for (c in Chroot.values()) {
+            val cmd = Pkg.trimStorage(c)
+            assertTrue(c.id, cmd.contains("sync"))
+            assertTrue(c.id, cmd.contains("fstrim -v /"))
+        }
+        assertTrue(Pkg.trimStorage(Chroot.PARROT).contains("apt-get clean"))
+        assertTrue(Pkg.trimStorage(Chroot.KALI).contains("apt-get clean"))
+        assertTrue(Pkg.trimStorage(Chroot.BLACKARCH).contains("pacman -Scc"))
+        assertTrue(Pkg.trimStorage(Chroot.ALPINE).contains("apk cache clean"))
+    }
 }

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Passive OSINT engine for Ryū KaeruOS: DoH DNS, RDAP/WHOIS, crt.sh Certificate Transparency,
 // HTTP/TLS security & cert inspection, email/username/phone/IOC/JWT analysis, URL unshortener,

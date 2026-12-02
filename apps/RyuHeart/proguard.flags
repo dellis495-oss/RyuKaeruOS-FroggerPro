@@ -21,5 +21,7 @@
 }
 -keep class org.froggerpro.ryuheart.ShareParse { *; }
 -keep class org.froggerpro.ryuheart.Vars { *; }
+-keep class org.froggerpro.ryuheart.Everything { *; }
+-keep class org.froggerpro.ryuheart.PrivacyGate { *; }
 # Red Team board pure logic, exercised by RyuHeartTests.
 -keep class org.froggerpro.ryuheart.red.** { *; }

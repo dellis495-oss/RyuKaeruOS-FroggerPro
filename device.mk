@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: Apache-2.0
 #
 # Copyright 2014 The Android Open-Source Project
 #
@@ -132,11 +134,12 @@ PRODUCT_PACKAGES += KaeruFiles
 # The standalone KaeruRedTeam/BlueTeam/DarkTor/RF/Lab apps are retired to
 # frogger-build/pending/retired-apps. See HANDOFF_mode-apps-fold.md.
 
-# Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, and Offline Privacy Audit suite
-# (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruPrivacyAudit/, GPLv3).
+# Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), and Offline
+# Privacy Audit suite (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruDolphy/, apps/KaeruPrivacyAudit/, GPLv3).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruRecon \
+    KaeruDolphy \
     KaeruPrivacyAudit
 
 # F-Droid client + Privileged Extension (prebuilts/fdroid/, official F-Droid-signed APKs):
@@ -150,6 +153,10 @@ PRODUCT_PACKAGES += FroggerTermuxX11
 # Optional prebuilt privacy, comms, media & recon apps staged by
 # frogger-build/fetch-privacy-apps.sh into prebuilts/privacy/. No-op until fetched.
 -include device/nothing/FroggerPro/prebuilts/privacy/privacy.mk
+
+# GrapheneOS Vanadium System WebView + Config (overrides stock AOSP WebView).
+# Updated and cert-pinned via frogger-build/fetch-vanadium.sh.
+-include device/nothing/FroggerPro/prebuilts/vanadium/vanadium.mk
 
 # Dynamic partition images are sized from their contents.
 PRODUCT_USE_DYNAMIC_PARTITIONS := true

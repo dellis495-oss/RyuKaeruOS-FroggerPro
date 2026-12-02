@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Non-Root Mode UI (Shizuku ADB-level bridge + USB OTG Host hardware inspector & Serial Console)
 // for standalone RyuHeart users on unrooted Android devices (and USB OTG on rooted devices).

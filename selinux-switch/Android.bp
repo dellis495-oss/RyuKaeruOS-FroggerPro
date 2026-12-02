@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: Apache-2.0
 // Password-gated SELinux enforcing/permissive switch. Run as root:
 // `su -c selinux-switch status|set-password|permissive|enforcing`.

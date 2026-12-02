@@ -90,4 +90,22 @@ class StepsReportTest {
         // outside the real steps() lists, so a renamed/removed role tool can't crash the board.
         for (type in TargetType.values()) for (s in Step.values()) RedSteps.tools(type, s)
     }
+
+    @Test fun allStepToolsOnlyRequireExportedVars() {
+        val exported = setOf("TARGET", "URL", "DOMAIN", "WORKSPACE")
+        val reqVar = Regex("""\$\{([A-Z_]+):\?""")
+        for (type in TargetType.values()) for (s in RedSteps.steps(type)) {
+            val list = RedSteps.tools(type, s)
+            assertTrue("$type/$s should have broad coverage (>=4 tools), got ${list.size}", list.size >= 4)
+            for (t in list) {
+                for (m in reqVar.findAll(t.cmd)) {
+                    val v = m.groupValues[1]
+                    assertTrue("${t.title} requires unexported var $v", v in exported)
+                }
+                if (t.exe == "nmap") {
+                    assertTrue("${t.title} nmap cmd must stay single-command for -oX", !t.cmd.contains('|') && !t.cmd.contains(';'))
+                }
+            }
+        }
+    }
 }

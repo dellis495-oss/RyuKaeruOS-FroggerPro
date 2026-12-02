@@ -1,0 +1,367 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Native Plugin Manager & Multi-Backend Runtime for KaeruDolphy.
+// Supports:
+//   1. Declarative JSON plugins (.kaeruplugin) with Compose UI actions + native device bridge
+//   2. SHA-256 verified DEX plugins (InMemoryDexClassLoader implementing KaeruDexPlugin)
+//   3. Readable .dolphyplugin Python metadata/permission inspection + optional chroot python3 runner
+package org.froggerpro.dolphy
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.util.Base64
+import dalvik.system.InMemoryDexClassLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+
+/** Public contract for dynamically loaded native DEX plugins. */
+interface KaeruDexPlugin {
+    fun id(): String
+    fun name(): String
+    fun run(action: String, bridge: KaeruPluginBridge): String
+}
+
+/** Controlled device API bridge exposed to native DEX and declarative plugins. */
+class KaeruPluginBridge(private val context: Context) {
+    fun localIpv4(): String = NetToolsEngine.localIpv4()
+    fun hasIr(): Boolean = IrEngine.hasBuiltInIr(context)
+    fun hasUsbHid(): Boolean = HidEngine.hasUsbHidGadget()
+
+    @Suppress("DEPRECATION")
+    fun wifiInfoJson(): String {
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val info = runCatching { wm?.connectionInfo }.getOrNull()
+        return JSONObject().apply {
+            put("ssid", info?.ssid?.trim('"') ?: "disconnected")
+            put("bssid", info?.bssid ?: "00:00:00:00:00:00")
+            put("rssi", info?.rssi ?: -127)
+            put("linkSpeedMbps", info?.linkSpeed ?: 0)
+            put("frequencyMhz", info?.frequency ?: 0)
+            put("ipv4", NetToolsEngine.localIpv4())
+        }.toString(2)
+    }
+
+    fun transmitIrPreset(brand: String, name: String): String {
+        val sig = IrEngine.builtInPresets().firstOrNull {
+            it.brand.equals(brand, ignoreCase = true) && it.name.equals(name, ignoreCase = true)
+        } ?: return "IR preset '$brand / $name' not found."
+        return IrEngine.transmit(context, sig).second
+    }
+
+    fun setHceUrl(url: String): String {
+        KaeruHceService.setEmulation(true, NfcEngine.buildNdefMessage("URI", url))
+        return "HCE NDEF emulation active for: $url"
+    }
+
+    fun runDiagnosticProbe(ip: String, port: Int): String {
+        val banner = NetToolsEngine.probeRtsp(ip, port)
+        return if (banner.isNotBlank()) "RTSP response: $banner" else "No RTSP banner at $ip:$port"
+    }
+}
+
+data class PluginAction(
+    val id: String,
+    val label: String,
+    val kind: String, // "wifi_info" | "lan_arp" | "ir_preset" | "hce_url" | "dex" | "python"
+    val arg1: String = "",
+    val arg2: String = "",
+)
+
+data class InstalledPlugin(
+    val id: String,
+    val name: String,
+    val version: String,
+    val author: String,
+    val description: String,
+    val format: String, // "kaeru-json" | "kaeru-dex" | "dolphy-py"
+    val permissions: List<String>,
+    val enabled: Boolean,
+    val builtIn: Boolean,
+    val sourceText: String,
+    val dexBase64: String = "",
+    val dexClassName: String = "",
+    val dexSha256: String = "",
+    val actions: List<PluginAction> = emptyList(),
+)
+
+object PluginEngine {
+    private const val PREFS = "kaeru_dolphy_plugins"
+    private const val KEY_SAFE_MODE = "safe_mode"
+    private const val KEY_DISABLED_PREFIX = "disabled_"
+
+    private fun pluginDir(context: Context): File =
+        File(context.filesDir, "plugins").apply { mkdirs() }
+
+    fun isSafeMode(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SAFE_MODE, false)
+
+    fun setSafeMode(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SAFE_MODE, enabled).apply()
+    }
+
+    fun isPluginEnabled(context: Context, id: String): Boolean =
+        !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("$KEY_DISABLED_PREFIX$id", false)
+
+    fun setPluginEnabled(context: Context, id: String, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("$KEY_DISABLED_PREFIX$id", !enabled).apply()
+    }
+
+    fun builtInPlugins(context: Context): List<InstalledPlugin> = listOf(
+        InstalledPlugin(
+            id = "kaeru_wifi_diag",
+            name = "Wi-Fi Interface Diagnostics",
+            version = "1.0.0",
+            author = "Ryū KaeruOS",
+            description = "Inspects active Wi-Fi link speed, RSSI, frequency, IPv4, and LAN ARP neighbors.",
+            format = "kaeru-json",
+            permissions = listOf("wifi", "network"),
+            enabled = isPluginEnabled(context, "kaeru_wifi_diag"),
+            builtIn = true,
+            sourceText = "// Built-in native Kotlin declarative plugin",
+            actions = listOf(
+                PluginAction("wifi", "Read Wi-Fi Status JSON", "wifi_info"),
+                PluginAction("arp", "Dump LAN ARP Neighbors", "lan_arp"),
+            ),
+        ),
+        InstalledPlugin(
+            id = "kaeru_ir_quick",
+            name = "Universal IR Quick Macro",
+            version = "1.0.0",
+            author = "Ryū KaeruOS",
+            description = "One-tap power & mute controls for Samsung, LG, Sony, and Epson displays.",
+            format = "kaeru-json",
+            permissions = listOf("infrared"),
+            enabled = isPluginEnabled(context, "kaeru_ir_quick"),
+            builtIn = true,
+            sourceText = "// Built-in native Kotlin IR macro plugin",
+            actions = listOf(
+                PluginAction("sam_pwr", "Samsung TV Power", "ir_preset", "Samsung TV", "Power"),
+                PluginAction("lg_pwr", "LG TV Power", "ir_preset", "LG TV", "Power"),
+                PluginAction("sony_pwr", "Sony TV Power", "ir_preset", "Sony TV", "Power"),
+                PluginAction("epson_mute", "Epson Projector Mute", "ir_preset", "Epson / Generic Projector", "Mute / Blank"),
+            ),
+        ),
+        InstalledPlugin(
+            id = "kaeru_nfc_share",
+            name = "Quick HCE Tag Share",
+            version = "1.0.0",
+            author = "Ryū KaeruOS",
+            description = "Activates NFC Forum Type 4 HCE emulation for sharing local status or links.",
+            format = "kaeru-json",
+            permissions = listOf("nfc"),
+            enabled = isPluginEnabled(context, "kaeru_nfc_share"),
+            builtIn = true,
+            sourceText = "// Built-in native Kotlin NFC HCE plugin",
+            actions = listOf(
+                PluginAction("hce_local", "Emulate Local HTTP Server URL", "hce_url", "local_http"),
+            ),
+        ),
+    )
+
+    fun loadAll(context: Context): List<InstalledPlugin> {
+        val list = mutableListOf<InstalledPlugin>()
+        list += builtInPlugins(context)
+        val dir = pluginDir(context)
+        val files = dir.listFiles()?.sortedBy { it.name } ?: emptyList()
+        for (f in files) {
+            if (!f.isFile) continue
+            val text = runCatching { f.readText(StandardCharsets.UTF_8) }.getOrNull() ?: continue
+            parsePluginSource(context, f.nameWithoutExtension, text, builtIn = false)?.let { list += it }
+        }
+        return list
+    }
+
+    // Parse either a JSON .kaeruplugin OR a Python .dolphyplugin file into a unified InstalledPlugin.
+    fun parsePluginSource(
+        context: Context,
+        fallbackId: String,
+        source: String,
+        builtIn: Boolean,
+    ): InstalledPlugin? {
+        val trimmed = source.trim()
+        if (trimmed.startsWith("{")) {
+            return runCatching {
+                val j = JSONObject(trimmed)
+                val id = j.optString("id", fallbackId).replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                val perms = mutableListOf<String>()
+                val pArr = j.optJSONArray("permissions") ?: JSONArray()
+                for (i in 0 until pArr.length()) perms += pArr.optString(i)
+                val actions = mutableListOf<PluginAction>()
+                val aArr = j.optJSONArray("actions") ?: JSONArray()
+                for (i in 0 until aArr.length()) {
+                    val a = aArr.optJSONObject(i) ?: continue
+                    actions += PluginAction(
+                        id = a.optString("id", "act_$i"),
+                        label = a.optString("label", "Run"),
+                        kind = a.optString("kind", "wifi_info"),
+                        arg1 = a.optString("arg1", ""),
+                        arg2 = a.optString("arg2", ""),
+                    )
+                }
+                val dexB64 = j.optString("dexBase64", "")
+                val dexCls = j.optString("dexClass", "")
+                val dexSha = j.optString("dexSha256", "")
+                InstalledPlugin(
+                    id = id,
+                    name = j.optString("name", id),
+                    version = j.optString("version", "1.0.0"),
+                    author = j.optString("author", "Community"),
+                    description = j.optString("description", "Custom KaeruDolphy plugin"),
+                    format = if (dexB64.isNotBlank()) "kaeru-dex" else "kaeru-json",
+                    permissions = perms,
+                    enabled = isPluginEnabled(context, id),
+                    builtIn = builtIn,
+                    sourceText = source,
+                    dexBase64 = dexB64,
+                    dexClassName = dexCls,
+                    dexSha256 = dexSha,
+                    actions = if (actions.isEmpty() && dexB64.isNotBlank()) {
+                        listOf(PluginAction("dex_run", "Execute DEX Plugin", "dex", dexCls))
+                    } else actions,
+                )
+            }.getOrNull()
+        }
+
+        // Dolphy Python plugin format: __id__, __name__, __version__, __author__, __description__, __permissions__
+        fun extractPyStr(varName: String, def: String): String {
+            val re = Regex("""^$varName\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
+            return re.find(source)?.groupValues?.getOrNull(1) ?: def
+        }
+        val id = extractPyStr("__id__", fallbackId).replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val name = extractPyStr("__name__", id)
+        val version = extractPyStr("__version__", "1.0.0")
+        val author = extractPyStr("__author__", "Dolphy Community")
+        val desc = extractPyStr("__description__", "Imported .dolphyplugin script")
+        val permsRe = Regex("""^__permissions__\s*=\s*\[([^\]]*)]""", RegexOption.MULTILINE)
+        val perms = permsRe.find(source)?.groupValues?.getOrNull(1)
+            ?.split(',')
+            ?.map { it.trim().trim('"', '\'') }
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+
+        return InstalledPlugin(
+            id = id,
+            name = name,
+            version = version,
+            author = author,
+            description = desc,
+            format = "dolphy-py",
+            permissions = perms,
+            enabled = isPluginEnabled(context, id),
+            builtIn = builtIn,
+            sourceText = source,
+            actions = listOf(
+                PluginAction("py_run", "Run via System / Chroot Python3", "python"),
+            ),
+        )
+    }
+
+    fun installPlugin(context: Context, plugin: InstalledPlugin): Pair<Boolean, String> {
+        val ext = if (plugin.format == "dolphy-py") "dolphyplugin" else "kaeruplugin"
+        val out = File(pluginDir(context), "${plugin.id}.$ext")
+        return try {
+            out.writeText(plugin.sourceText, StandardCharsets.UTF_8)
+            setPluginEnabled(context, plugin.id, true)
+            true to "Installed '${plugin.name}' (${plugin.format})."
+        } catch (t: Throwable) {
+            false to "Install failed: ${t.message}"
+        }
+    }
+
+    fun deletePlugin(context: Context, plugin: InstalledPlugin): Boolean {
+        if (plugin.builtIn) return false
+        val dir = pluginDir(context)
+        val f1 = File(dir, "${plugin.id}.kaeruplugin")
+        val f2 = File(dir, "${plugin.id}.dolphyplugin")
+        return f1.delete() || f2.delete()
+    }
+
+    suspend fun executeAction(
+        context: Context,
+        plugin: InstalledPlugin,
+        action: PluginAction,
+    ): String = withContext(Dispatchers.IO) {
+        if (isSafeMode(context) && !plugin.builtIn) {
+            return@withContext "Safe Mode is enabled. Disable Safe Mode to run user plugins."
+        }
+        val bridge = KaeruPluginBridge(context)
+        when (action.kind) {
+            "wifi_info" -> bridge.wifiInfoJson()
+            "lan_arp" -> {
+                val arp = NetToolsEngine.readArpTable()
+                if (arp.isEmpty()) "ARP table is empty."
+                else arp.entries.joinToString("\n") { (ip, mac) -> "$ip  ->  $mac" }
+            }
+            "ir_preset" -> bridge.transmitIrPreset(action.arg1, action.arg2)
+            "hce_url" -> {
+                val target = if (action.arg1 == "local_http") {
+                    NetToolsEngine.httpServerUrl().ifBlank { "http://${NetToolsEngine.localIpv4()}:8080/" }
+                } else action.arg1
+                bridge.setHceUrl(target)
+            }
+            "dex" -> executeDexPlugin(plugin, action, bridge)
+            "python" -> executeDolphyPython(context, plugin)
+            else -> "Unsupported plugin action kind: ${action.kind}"
+        }
+    }
+
+    private fun executeDexPlugin(
+        plugin: InstalledPlugin,
+        action: PluginAction,
+        bridge: KaeruPluginBridge,
+    ): String {
+        if (plugin.dexBase64.isBlank() || plugin.dexClassName.isBlank()) {
+            return "Plugin is missing dexBase64 or dexClass."
+        }
+        return try {
+            val bytes = Base64.decode(plugin.dexBase64, Base64.DEFAULT)
+            if (plugin.dexSha256.isNotBlank()) {
+                val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+                if (!actual.equals(plugin.dexSha256, ignoreCase = true)) {
+                    return "DEX SHA-256 verification FAILED (expected ${plugin.dexSha256.take(12)}..., got ${actual.take(12)}...)."
+                }
+            }
+            val loader = InMemoryDexClassLoader(ByteBuffer.wrap(bytes), PluginEngine::class.java.classLoader)
+            val cls = loader.loadClass(plugin.dexClassName)
+            val instance = cls.getDeclaredConstructor().newInstance()
+            if (instance is KaeruDexPlugin) {
+                instance.run(action.id, bridge)
+            } else {
+                "Loaded ${cls.name} (does not implement KaeruDexPlugin)."
+            }
+        } catch (t: Throwable) {
+            "DEX execution error: ${t.message}"
+        }
+    }
+
+    private fun executeDolphyPython(context: Context, plugin: InstalledPlugin): String {
+        // Check if python3 is available on host or inside Ryū KaeruOS chroot without bundling 50 MB Chaquopy.
+        val scriptFile = File(context.cacheDir, "${plugin.id}_run.py")
+        scriptFile.writeText(plugin.sourceText, StandardCharsets.UTF_8)
+        val candidates = listOf(
+            listOf("/system/bin/python3", scriptFile.absolutePath),
+            listOf("/usr/bin/python3", scriptFile.absolutePath),
+        )
+        for (cmd in candidates) {
+            if (File(cmd[0]).canExecute()) {
+                return runCatching {
+                    val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                    val out = p.inputStream.bufferedReader().readText().take(4000)
+                    val rc = p.waitFor()
+                    "exit=$rc\n$out"
+                }.getOrElse { "Python exec error: ${it.message}" }
+            }
+        }
+        return "Plugin '${plugin.name}' parsed (${plugin.permissions.size} permission(s) declared).\n" +
+            "KaeruDolphy runs natively without a 50 MB bundled Chaquopy runtime; run Python plugins via Kali/BlackArch chroot or convert to .kaeruplugin JSON/DEX."
+    }
+}

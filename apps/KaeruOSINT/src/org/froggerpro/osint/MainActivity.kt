@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Ryū KaeruOS OSINT Workbench UI: Domain/IP (DoH, RDAP, crt.sh, HTTP/TLS), Identity (Email,
 // Username, IOC/JWT), URL Unshortener & Codec, and Dorks/Casebook. Optional Tor SOCKS5 routing.

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
@@ -65,7 +66,10 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 private fun ChrootPicker(selected: Chroot, onSelect: (Chroot) -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         for (c in Chroot.values()) {
             FilterChip(selected = c == selected, onClick = { onSelect(c) }, label = { Text(c.label) })
         }
@@ -230,12 +234,14 @@ fun ChrootsScreen(model: AppModel) {
                     Spacer(Modifier.height(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (s != null && !s.exists && c == Chroot.PARROT) {
-                            Text(
-                                "Create from a terminal: parrot-create.sh /data/local/chroots/parrot-core-arm64.tar.gz",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (model.rootOk.value == true) {
+                                Text(
+                                    "Create from a terminal: parrot-create.sh /data/local/chroots/parrot-core-arm64.tar.gz",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         } else if (s != null && !s.exists) {
                             val btnLabel = when (c) {
                                 Chroot.ALPINE -> "Bootstrap Alpine (4 MB)"
@@ -265,6 +271,10 @@ fun ChrootsScreen(model: AppModel) {
                                 OutlinedButton(onClick = { model.mount(c) }) { Text(stringResource(R.string.mount)) }
                             }
                             OutlinedButton(onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) }) { Text(stringResource(R.string.update)) }
+                            OutlinedButton(
+                                enabled = busy == null,
+                                onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) },
+                            ) { Text("Trim storage") }
                             if (c == Chroot.BLACKARCH) {
                                 OutlinedButton(
                                     enabled = busy == null,
@@ -286,10 +296,18 @@ fun ChrootsScreen(model: AppModel) {
                             }
                         } else {
                             Button(enabled = busy == null, onClick = { model.shell(c) }) { Text(stringResource(R.string.shell)) }
+                            Button(
+                                enabled = busy == null,
+                                onClick = { model.startGuiX11(c) },
+                            ) { Text("GUI (VNC)") }
                             OutlinedButton(
                                 enabled = busy == null,
                                 onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) },
                             ) { Text(stringResource(R.string.update)) }
+                            OutlinedButton(
+                                enabled = busy == null,
+                                onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) },
+                            ) { Text("Trim storage") }
                             if (c == Chroot.BLACKARCH) {
                                 OutlinedButton(
                                     enabled = busy == null,
@@ -692,10 +710,11 @@ fun PackagesScreen(model: AppModel) {
 
             Text(stringResource(R.string.install_a_whole_category), style = MaterialTheme.typography.titleMedium)
             Text(
-                when {
-                    chroot.usesPacman -> "BlackArch groups: installs every tool that resolves on aarch64 (ba-resolve + ba-install), skipping the rest."
-                    chroot.usesApk -> "Curated Alpine Linux bundles (core, net, recon, privacy, dev, audit), installed via apk."
-                    else -> "Kali metapackages (kali-tools-*), installed with apt."
+                when (chroot) {
+                    Chroot.BLACKARCH -> "BlackArch groups: installs every tool that resolves on aarch64 (ba-resolve + ba-install), skipping the rest."
+                    Chroot.ALPINE -> "Curated Alpine Linux bundles (core, net, recon, privacy, dev, audit), installed via apk."
+                    Chroot.PARROT -> "Parrot metapackages (parrot-tools-*, parrot-meta-crypto/privacy), installed with apt."
+                    Chroot.KALI -> "Kali metapackages (kali-tools-*), installed with apt."
                 },
                 style = MaterialTheme.typography.bodySmall,
             )

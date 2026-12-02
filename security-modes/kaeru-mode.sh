@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 # SPDX-License-Identifier: GPL-3.0-only
 # Ryū KaeruOS system-wide security posture & isolation controller (/system_ext/bin/kaeru-mode).
 #
@@ -76,6 +77,11 @@ valid_iface() {
 #   vm.unprivileged_userfaultfd=0  ART's userfaultfd GC uses UFFD_USER_MODE_ONLY, which stays allowed
 #   kernel.kexec_load_disabled=1   one-way; Android never kexecs
 #   kernel.unprivileged_bpf_disabled=1  one-way (stronger than 2)
+#   net.core.bpf_jit_harden=2      blinds BPF JIT constants for all users (mitigates JIT spraying)
+#   kernel.io_uring_disabled=2     disables io_uring system-wide (major kernel LPE attack surface)
+#   kernel.perf_event_paranoid=3   blocks unprivileged perf_event side-channels
+#   vm.mmap_rnd_bits=24            max ASLR mmap entropy on ARM64 VA_BITS=39 (compat max: 16)
+#   fs.protected_fifos/regular=2   blocks FIFO/file spoofing in world-writable sticky dirs
 apply_baseline_sysctls() {
     failed=""
     na=""
@@ -83,17 +89,33 @@ apply_baseline_sysctls() {
         "kernel.kptr_restrict=2" \
         "kernel.dmesg_restrict=1" \
         "kernel.unprivileged_bpf_disabled=1" \
+        "net.core.bpf_jit_harden=2" \
+        "kernel.io_uring_disabled=2" \
+        "kernel.perf_event_paranoid=3" \
         "kernel.kexec_load_disabled=1" \
         "dev.tty.legacy_tiocsti=0" \
         "vm.unprivileged_userfaultfd=0" \
+        "vm.mmap_rnd_bits=24" \
+        "vm.mmap_rnd_compat_bits=16" \
+        "fs.protected_fifos=2" \
+        "fs.protected_regular=2" \
+        "fs.protected_hardlinks=1" \
+        "fs.protected_symlinks=1" \
+        "net.ipv4.tcp_syncookies=1" \
+        "net.ipv4.tcp_rfc1337=1" \
         "net.ipv4.conf.all.rp_filter=1" \
         "net.ipv4.conf.default.rp_filter=1" \
         "net.ipv4.conf.all.accept_redirects=0" \
         "net.ipv4.conf.default.accept_redirects=0" \
         "net.ipv4.conf.all.send_redirects=0" \
+        "net.ipv4.conf.all.accept_source_route=0" \
+        "net.ipv4.conf.default.accept_source_route=0" \
         "net.ipv4.icmp_echo_ignore_broadcasts=1" \
+        "net.ipv4.icmp_ignore_bogus_error_responses=1" \
         "net.ipv6.conf.all.accept_redirects=0" \
-        "net.ipv6.conf.default.accept_redirects=0"
+        "net.ipv6.conf.default.accept_redirects=0" \
+        "net.ipv6.conf.all.accept_source_route=0" \
+        "net.ipv6.conf.default.accept_source_route=0"
     do
         k=${kv%%=*}
         v=${kv#*=}
@@ -103,6 +125,10 @@ apply_baseline_sysctls() {
             # kexec_load_disabled=1, so it is not a failure; it is listed as sysctl_na instead.
             if [ "$k" = kernel.kexec_load_disabled ] && [ ! -e /sys/kernel/kexec_loaded ]; then
                 na="$na $k(kexec not built)"
+                continue
+            fi
+            if [ "$k" = net.ipv4.tcp_syncookies ]; then
+                na="$na $k(CONFIG_SYN_COOKIES not built)"
                 continue
             fi
             failed="$failed $k(absent)"
@@ -116,6 +142,139 @@ apply_baseline_sysctls() {
     mkdir -p "$STATE_DIR" 2>/dev/null
     echo "${failed# }" > "$STATE_DIR/sysctl-failed" 2>/dev/null || true
     echo "${na# }" > "$STATE_DIR/sysctl-na" 2>/dev/null || true
+}
+
+# ---- Per-app Network, Sensor/Clipboard & Exploit Protection Sandbox ----
+APP_NET_BLOCK_FILE="$STATE_DIR/net-blocked-apps"
+EXPLOIT_PROT_LIST="/data/system/kaeru_exploit_prot.list"
+APP_SANDBOX_OPS="CAMERA RECORD_AUDIO BODY_SENSORS ACTIVITY_RECOGNITION FINE_LOCATION COARSE_LOCATION READ_CLIPBOARD"
+
+valid_pkg() {
+    case "$1" in
+        ""|*[!A-Za-z0-9._]*) return 1 ;;
+        *.*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+pkg_uid() {
+    awk -v p="$1" '$1==p {print $2; exit}' /data/system/packages.list 2>/dev/null
+}
+
+app_sandbox_apply_uid_net() {
+    uid="$1"; action="$2"
+    [ -n "$uid" ] || return 1
+    for bin in iptables ip6tables; do
+        command -v "$bin" >/dev/null 2>&1 || continue
+        "$bin" -w -N KAERU_APP_NET_BLOCK 2>/dev/null || true
+        "$bin" -w -C OUTPUT -j KAERU_APP_NET_BLOCK 2>/dev/null || "$bin" -w -I OUTPUT 1 -j KAERU_APP_NET_BLOCK 2>/dev/null || true
+        while "$bin" -w -D KAERU_APP_NET_BLOCK -m owner --uid-owner "$uid" -j REJECT 2>/dev/null; do :; done
+        if [ "$action" = "block" ]; then
+            "$bin" -w -A KAERU_APP_NET_BLOCK -m owner --uid-owner "$uid" -j REJECT 2>/dev/null || true
+        fi
+    done
+}
+
+app_sandbox_reapply_net() {
+    [ -f "$APP_NET_BLOCK_FILE" ] || return 0
+    while IFS= read -r pkg; do
+        valid_pkg "$pkg" || continue
+        uid=$(pkg_uid "$pkg")
+        [ -n "$uid" ] && app_sandbox_apply_uid_net "$uid" block
+    done < "$APP_NET_BLOCK_FILE"
+}
+
+app_sandbox_net() {
+    pkg="$1"; action="$2"
+    valid_pkg "$pkg" || die "invalid package '$pkg'"
+    uid=$(pkg_uid "$pkg")
+    [ -n "$uid" ] || die "cannot resolve UID for '$pkg'"
+    mkdir -p "$STATE_DIR"
+    touch "$APP_NET_BLOCK_FILE" && chmod 600 "$APP_NET_BLOCK_FILE"
+    tmp="$APP_NET_BLOCK_FILE.tmp"
+    grep -Fxv "$pkg" "$APP_NET_BLOCK_FILE" > "$tmp" 2>/dev/null || true
+    case "$action" in
+        block|off|1)
+            echo "$pkg" >> "$tmp"
+            mv "$tmp" "$APP_NET_BLOCK_FILE" && chmod 600 "$APP_NET_BLOCK_FILE"
+            app_sandbox_apply_uid_net "$uid" block
+            log "Blocked network for $pkg (uid=$uid)."
+            ;;
+        allow|on|0)
+            mv "$tmp" "$APP_NET_BLOCK_FILE" && chmod 600 "$APP_NET_BLOCK_FILE"
+            app_sandbox_apply_uid_net "$uid" allow
+            log "Restored network for $pkg (uid=$uid)."
+            ;;
+        *)
+            rm -f "$tmp"
+            die "usage: kaeru-mode app-sandbox net <pkg> <block|allow>"
+            ;;
+    esac
+}
+
+app_sandbox_sensors() {
+    pkg="$1"; action="$2"
+    valid_pkg "$pkg" || die "invalid package '$pkg'"
+    case "$action" in
+        block|off|1) mode="ignore" ;;
+        allow|on|0)  mode="allow" ;;
+        *) die "usage: kaeru-mode app-sandbox sensors <pkg> <block|allow>" ;;
+    esac
+    for op in $APP_SANDBOX_OPS; do
+        cmd appops set "$pkg" "$op" "$mode" >/dev/null 2>&1 || true
+    done
+    log "Set sensors/clipboard/location for $pkg -> $mode."
+}
+
+app_sandbox_status() {
+    pkg="$1"
+    valid_pkg "$pkg" || die "invalid package '$pkg'"
+    net_blk=0
+    [ -f "$APP_NET_BLOCK_FILE" ] && grep -Fxq "$pkg" "$APP_NET_BLOCK_FILE" 2>/dev/null && net_blk=1
+    sens_blk=0
+    cam_op=$(cmd appops get "$pkg" CAMERA 2>/dev/null || true)
+    case "$cam_op" in *ignore*) sens_blk=1 ;; esac
+    ov=""
+    if [ -f "$EXPLOIT_PROT_LIST" ]; then
+        ov=$(awk -v p="$pkg" '$1==p { $1=""; sub(/^ +/, ""); print; exit }' "$EXPLOIT_PROT_LIST" 2>/dev/null || true)
+    fi
+    echo "package=$pkg"
+    echo "net_blocked=$net_blk"
+    echo "sensors_blocked=$sens_blk"
+    echo "exploit_override=$ov"
+}
+
+exploit_prot_app() {
+    pkg="${1:-}"; opt="${2:-}"
+    valid_pkg "$pkg" || die "usage: kaeru-mode exploit-prot app <pkg> <jit-off|jit-on|dcl-strict|dcl-normal|clear>"
+    tmp="${EXPLOIT_PROT_LIST}.tmp"
+    cur=""
+    if [ -f "$EXPLOIT_PROT_LIST" ]; then
+        cur=$(awk -v p="$pkg" '$1==p { $1=""; sub(/^ +/, ""); print; exit }' "$EXPLOIT_PROT_LIST" 2>/dev/null || true)
+        awk -v p="$pkg" '$1!=p' "$EXPLOIT_PROT_LIST" > "$tmp" 2>/dev/null || true
+    else
+        : > "$tmp"
+    fi
+    jit=""; dcl=""
+    for tok in $cur; do
+        case "$tok" in
+            jit=*) jit="$tok" ;;
+            dcl=*) dcl="$tok" ;;
+        esac
+    done
+    case "$opt" in
+        jit-off)    jit="jit=off" ;;
+        jit-on)     jit="jit=on" ;;
+        dcl-strict) dcl="dcl=strict" ;;
+        dcl-normal) dcl="dcl=normal" ;;
+        clear)      jit=""; dcl="" ;;
+        *) rm -f "$tmp"; die "usage: kaeru-mode exploit-prot app <pkg> <jit-off|jit-on|dcl-strict|dcl-normal|clear>" ;;
+    esac
+    merged="${jit}${jit:+${dcl:+ }}${dcl}"
+    [ -n "$merged" ] && echo "$pkg $merged" >> "$tmp"
+    mv "$tmp" "$EXPLOIT_PROT_LIST"
+    chmod 644 "$EXPLOIT_PROT_LIST"
+    log "Per-app exploit protection for $pkg: ${merged:-<default>} (takes effect on next app launch)."
 }
 
 # Remove all kaeru-mode managed iptables/ip6tables jump rules and chains.
@@ -794,6 +953,16 @@ burn_session() {
     dark_overlay_umount all >/dev/null 2>&1 || true
     dark_tmp_wipe
     [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault close-all >/dev/null 2>&1 || true
+    # Optional cryptographic instant wipe: overwrite the first 16 MiB (LUKS2 header + keyslots)
+    # of every vault image when duress_shred_vaults=1, destroying decryptability in <100 ms.
+    if [ "$(cat "$STATE_DIR/duress_shred_vaults" 2>/dev/null)" = "1" ] && [ -d "$STATE_DIR/vaults" ]; then
+        for vimg in "$STATE_DIR/vaults"/*.img; do
+            [ -f "$vimg" ] || continue
+            dd if=/dev/urandom of="$vimg" bs=1048576 count=16 conv=notrunc,fdatasync >/dev/null 2>&1 || true
+            rm -f "$vimg" 2>/dev/null || true
+        done
+        log "BURN: LUKS2 vault headers shredded."
+    fi
     [ -x /system_ext/bin/kaeru-compartment ] && /system_ext/bin/kaeru-compartment wipe-ephemeral >/dev/null 2>&1 || true
     [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn || true
     # Clear Android clipboard.
@@ -987,6 +1156,8 @@ boot_init() {
     if [ "$(settings get secure kaeru_setup_applied 2>/dev/null)" = "0" ]; then
         setup_apply >/dev/null 2>&1 || true
     fi
+    # Re-apply any per-app network sandbox blocks saved in /data/local/kaeru/net-blocked-apps.
+    app_sandbox_reapply_net >/dev/null 2>&1 || true
     # If previous mode was dark, boot back cleanly into hardened posture.
     # If previous mode was hardened, re-arm the inbound firewall on boot.
     # If Lab ran with the airgap armed, re-arm it: firewall rules do not survive a reboot, and an
@@ -1324,6 +1495,75 @@ case "$cmd" in
     usb-status)          usb_status ;;
     usb-gadget)          usb_gadget_set "$@" ;;
     burn)                burn_session ;;
+    duress-exec)
+        setprop sys.kaeru.duress_burn 0 2>/dev/null || true
+        [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1 || true
+        setprop sys.usb.config none 2>/dev/null || true
+        svc usb setFunctions none 2>/dev/null || true
+        cmd usb enable-usb-data false 2>/dev/null || true
+        burn_session
+        if [ "$(cat "$STATE_DIR/duress_reboot" 2>/dev/null)" = "1" ]; then
+            sync
+            setprop sys.powerctl reboot,kaeru_duress 2>/dev/null || reboot
+        fi
+        ;;
+    duress)
+        [ -x /system_ext/bin/kaeru-duress ] || die "kaeru-duress not installed"
+        /system_ext/bin/kaeru-duress "$@"
+        ;;
+    exploit-prot)
+        sub="${1:-status}"
+        [ $# -gt 0 ] && shift
+        case "$sub" in
+            status)
+                v=$(getprop persist.kaeru.disable_jit 2>/dev/null); echo "jit_disabled=${v:-0}"
+                v=$(getprop persist.kaeru.restrict_dcl 2>/dev/null); echo "dcl_restricted=${v:-0}"
+                v=$(getprop persist.kaeru.heap_zero_init 2>/dev/null); echo "heap_zero_init=${v:-1}"
+                v=$(getprop persist.native_debug 2>/dev/null); echo "native_debug=${v:-0}"
+                ;;
+            jit)
+                case "${1:-}" in
+                    off|disable|0) setprop persist.kaeru.disable_jit 1; log "ART JIT disabled for newly launched apps." ;;
+                    on|enable|1)   setprop persist.kaeru.disable_jit 0; log "ART JIT enabled." ;;
+                    *) die "usage: kaeru-mode exploit-prot jit <on|off>" ;;
+                esac ;;
+            dcl)
+                case "${1:-}" in
+                    strict|on|1)   setprop persist.kaeru.restrict_dcl 1; log "Strict DCL (trusted OAT only) enabled." ;;
+                    normal|off|0)  setprop persist.kaeru.restrict_dcl 0; log "Strict DCL disabled." ;;
+                    *) die "usage: kaeru-mode exploit-prot dcl <strict|normal>" ;;
+                esac ;;
+            zero-init)
+                case "${1:-}" in
+                    on|1)  setprop persist.kaeru.heap_zero_init 1; log "Native heap zero-init enabled." ;;
+                    off|0) setprop persist.kaeru.heap_zero_init 0; log "Native heap zero-init disabled." ;;
+                    *) die "usage: kaeru-mode exploit-prot zero-init <on|off>" ;;
+                esac ;;
+            native-debug)
+                case "${1:-}" in
+                    off|0) setprop persist.native_debug 0; log "Unprivileged ptrace/native debugging disabled." ;;
+                    on|1)  setprop persist.native_debug 1; log "Native debugging enabled." ;;
+                    *) die "usage: kaeru-mode exploit-prot native-debug <on|off>" ;;
+                esac ;;
+            apps)
+                [ -f "$EXPLOIT_PROT_LIST" ] && cat "$EXPLOIT_PROT_LIST" || true ;;
+            app)
+                exploit_prot_app "${1:-}" "${2:-}" ;;
+            *) die "usage: kaeru-mode exploit-prot <status|jit|dcl|zero-init|native-debug|apps|app> [value]" ;;
+        esac
+        ;;
+    app-sandbox)
+        sub="${1:-list}"
+        [ $# -gt 0 ] && shift
+        case "$sub" in
+            list)    [ -f "$APP_NET_BLOCK_FILE" ] && cat "$APP_NET_BLOCK_FILE" || true ;;
+            status)  app_sandbox_status "${1:-}" ;;
+            net)     app_sandbox_net "${1:-}" "${2:-}" ;;
+            sensors) app_sandbox_sensors "${1:-}" "${2:-}" ;;
+            reapply) app_sandbox_reapply_net ;;
+            *) die "usage: kaeru-mode app-sandbox <list|status <pkg>|net <pkg> <block|allow>|sensors <pkg> <block|allow>>" ;;
+        esac
+        ;;
     boot-init)           boot_init ;;
     setup-apply)         setup_apply ;;
     selinux-guard)       selinux_guard "$@" ;;

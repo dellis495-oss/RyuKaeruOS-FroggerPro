@@ -1,11 +1,18 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Blue team side of the Quick tab: live device hardening quick settings (SELinux, ADB USB/Wi-Fi/
 // TCP, Private DNS, HTTP proxy, ARP flush), a one-tap check of the phone itself, live monitors on
 // Android, inline variables, and defensive chroot tools that offer to install themselves.
 package org.froggerpro.ryuheart
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,11 +22,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -119,6 +131,15 @@ object Blue {
         "Top processes" to "top -d 2",
     )
 
+    /** Non-root / Shizuku (uid=2000) snapshots corresponding to [MONITORS]. */
+    val SHIZUKU_MONITORS = listOf(
+        "Security log" to ("logcat -d -v time -t 300 -b main,system,events,crash 2>/dev/null | grep -iE 'avc: *denied|PackageInstaller|" +
+            "install_package|pm_package|DevicePolicyManager|AccessibilityManager|enabled_accessibility' | tail -n 80"),
+        "Live connections" to "netstat -tuna 2>/dev/null | grep -v -e LISTEN -e '^udp.*0.0.0.0:\\*' | head -n 100",
+        "Listening sockets" to "netstat -tuna 2>/dev/null | grep -E '^(Proto|tcp.*LISTEN|udp)' | head -n 100",
+        "Top processes" to "top -n 1 -b -m 25 2>/dev/null || ps -A -o PID,USER,S,NAME | head -n 40",
+    )
+
     // ---------------------------------------------------------------- live device quick settings
 
     data class DeviceState(
@@ -153,31 +174,41 @@ object Blue {
         echo "vpn=${'$'}(settings get secure always_on_vpn_app 2>/dev/null)"
     """.trimIndent()
 
-    suspend fun readDeviceState(): DeviceState {
-        val r = Root.run(STATE_SCRIPT, 20)
+    suspend fun readDeviceState(ctx: Context? = null): DeviceState {
+        val r = Root.runReadOnly(STATE_SCRIPT, 20)
         val kv = r.out.lines().mapNotNull { l ->
             l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it) to l.substring(it + 1).trim() }
         }.toMap()
         fun clean(k: String) = kv[k].orEmpty().let { if (it == "null") "" else it }
-        val awake = clean("awake").toIntOrNull() ?: 0
+        fun gStr(key: String) = ctx?.let { runCatching { Settings.Global.getString(it.contentResolver, key) }.getOrNull() }.orEmpty()
+        fun sStr(key: String) = ctx?.let { runCatching { Settings.Secure.getString(it.contentResolver, key) }.getOrNull() }.orEmpty()
+        val adbUsbStr = clean("adb_usb").ifBlank { gStr(Settings.Global.ADB_ENABLED) }
+        val adbWifiStr = clean("adb_wifi").ifBlank { gStr("adb_wifi_enabled") }
+        val dnsMode = clean("dns_mode").ifBlank { gStr("private_dns_mode") }
+        val dnsHost = clean("dns_host").ifBlank { gStr("private_dns_specifier") }
+        val proxy = clean("proxy").ifBlank { gStr(Settings.Global.HTTP_PROXY) }.let { if (it == ":0") "" else it }
+        val awakeStr = clean("awake").ifBlank { gStr(Settings.Global.STAY_ON_WHILE_PLUGGED_IN) }
+        val verifyAdbStr = clean("verify_adb").ifBlank { gStr("verifier_verify_adb_installs") }
+        val vpn = clean("vpn").ifBlank { sStr("always_on_vpn_app") }
+        val awake = awakeStr.toIntOrNull() ?: 0
         return DeviceState(
             selinux = clean("selinux").ifBlank { "?" },
             osMode = clean("osmode"),
-            adbUsb = clean("adb_usb") == "1",
-            adbWifi = clean("adb_wifi") == "1",
+            adbUsb = adbUsbStr == "1",
+            adbWifi = adbWifiStr == "1",
             adbTcpPort = clean("adb_tcp"),
-            privateDnsMode = clean("dns_mode"),
-            privateDnsHost = clean("dns_host"),
-            httpProxy = clean("proxy").let { if (it == ":0") "" else it },
+            privateDnsMode = dnsMode,
+            privateDnsHost = dnsHost,
+            httpProxy = proxy,
             stayAwake = awake != 0,
-            verifyAdb = clean("verify_adb") != "0",
-            vpnApp = clean("vpn"),
+            verifyAdb = verifyAdbStr != "0",
+            vpnApp = vpn,
         )
     }
 
     suspend fun setSelinuxEnforcing() = Root.run("setenforce 1", 15)
-    suspend fun setAdbUsb(on: Boolean) = Root.run("settings put global adb_enabled ${if (on) 1 else 0}", 15)
-    suspend fun setAdbWifi(on: Boolean) = Root.run("settings put global adb_wifi_enabled ${if (on) 1 else 0}", 15)
+    suspend fun setAdbUsb(on: Boolean) = Root.runHost("settings put global adb_enabled ${if (on) 1 else 0}", 15)
+    suspend fun setAdbWifi(on: Boolean) = Root.runHost("settings put global adb_wifi_enabled ${if (on) 1 else 0}", 15)
     suspend fun setAdbTcp(port: Int): Root.Result =
         Root.run("setprop service.adb.tcp.port $port && stop adbd && start adbd", 20)
 
@@ -186,27 +217,27 @@ object Blue {
             append("settings put global private_dns_mode ").append(Root.q(mode))
             if (host != null) append(" && settings put global private_dns_specifier ").append(Root.q(host))
         }
-        return Root.run(cmd, 15)
+        return Root.runHost(cmd, 15)
     }
 
     private val PROXY_RE = Regex("^[A-Za-z0-9._:\\[\\]-]+:[0-9]{1,5}$")
 
     suspend fun setHttpProxy(proxy: String?): Root.Result {
         if (proxy.isNullOrBlank()) {
-            return Root.run("settings put global http_proxy :0 && settings delete global http_proxy", 15)
+            return Root.runHost("settings put global http_proxy :0 && settings delete global http_proxy", 15)
         }
         val p = proxy.trim()
         if (!PROXY_RE.matches(p)) return Root.Result(2, "", "Invalid proxy '$p' (expected host:port, e.g. 127.0.0.1:8080)")
-        return Root.run("settings put global http_proxy ${Root.q(p)}", 15)
+        return Root.runHost("settings put global http_proxy ${Root.q(p)}", 15)
     }
 
     suspend fun setStayAwake(on: Boolean) =
-        Root.run("settings put global stay_on_while_plugged_in ${if (on) 3 else 0}", 15)
+        Root.runHost("settings put global stay_on_while_plugged_in ${if (on) 3 else 0}", 15)
 
     suspend fun setVerifyAdb(on: Boolean) =
-        Root.run("settings put global verifier_verify_adb_installs ${if (on) 1 else 0}", 15)
+        Root.runHost("settings put global verifier_verify_adb_installs ${if (on) 1 else 0}", 15)
 
-    suspend fun flushArp() = Root.run("ip neigh flush all", 15)
+    suspend fun flushArp() = Root.runHost("ip neigh flush all", 15)
 
     // ---------------------------------------------------------------- phone check
 
@@ -233,9 +264,72 @@ object Blue {
           echo "HTTP proxy: ${'$'}(settings get global http_proxy)"
     """.trimIndent()
 
-    suspend fun phoneCheck(): List<Finding> {
-        val r = Root.run(CHECK, 60)
-        if (r.out.isBlank()) return listOf(Finding("Phone check failed", listOf((r.err).trim().ifEmpty { "no output (root?)" }), true))
+    /** Non-root Shizuku (uid=2000) check: uses netstat -tuna (no -p /proc scan) and skips root-only sulog/dmesg. */
+    private val CHECK_SHIZUKU = """
+        echo '##a11y'; settings get secure enabled_accessibility_services 2>/dev/null | tr ':' '\n'
+        echo '##notif'; settings get secure enabled_notification_listeners 2>/dev/null | tr ':' '\n'
+        echo '##admin'; dumpsys device_policy 2>/dev/null | sed -n '/Enabled Device Admins/,/^ *$/p' | grep -E '^ +[a-zA-Z0-9_.]+/[^ ]*:$' | sed 's/^ *//; s/:$//'
+        echo '##sideload'; pm list packages -3 -i 2>/dev/null | sed 's/^package://' |
+          grep -E 'installer=(null|com\.android\.shell|com\.android\.packageinstaller|com\.google\.android\.packageinstaller)$'
+        echo '##selinux'; getenforce 2>/dev/null
+        echo '##listen'; netstat -tuna 2>/dev/null | awk '/^tcp.*LISTEN/ { print ${'$'}1, ${'$'}4 } /^udp/ { print ${'$'}1, ${'$'}4 }'
+        echo '##adb'; echo "USB debugging: ${'$'}(settings get global adb_enabled 2>/dev/null)"; echo "Wireless debugging: ${'$'}(settings get global adb_wifi_enabled 2>/dev/null)"
+          echo "adb TCP port: ${'$'}(getprop service.adb.tcp.port 2>/dev/null)"
+        echo '##net'; echo "Always-on VPN: ${'$'}(settings get secure always_on_vpn_app 2>/dev/null)"
+          echo "Private DNS: ${'$'}(settings get global private_dns_mode 2>/dev/null) ${'$'}(settings get global private_dns_specifier 2>/dev/null)"
+          echo "HTTP proxy: ${'$'}(settings get global http_proxy 2>/dev/null)"
+    """.trimIndent()
+
+    suspend fun phoneCheck(ctx: Context? = null): List<Finding> {
+        val isRoot = Root.isRootCached()
+        val hasShizuku = !isRoot && ShizukuBridge.currentBinder() != null
+        val r = when {
+            isRoot -> Root.run(CHECK, 60)
+            hasShizuku -> ShizukuBridge.run(CHECK_SHIZUKU, 60)
+            else -> null
+        }
+        if (r == null || r.out.isBlank()) {
+            // Pure zero-root, zero-Shizuku native Android audit via PackageManager + Settings.
+            val st = readDeviceState(ctx)
+            val a11y = ctx?.let { runCatching { Settings.Secure.getString(it.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) }.getOrNull() }
+                ?.split(':')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            val sideloaded = ctx?.let {
+                runCatching {
+                    val pm = it.packageManager
+                    pm.getInstalledApplications(0)
+                        .filter { ai -> (ai.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+                        .mapNotNull { ai ->
+                            val installer = if (Build.VERSION.SDK_INT >= 30) {
+                                runCatching { pm.getInstallSourceInfo(ai.packageName).installingPackageName }.getOrNull()
+                            } else {
+                                @Suppress("DEPRECATION") runCatching { pm.getInstallerPackageName(ai.packageName) }.getOrNull()
+                            }
+                            if (installer == null || installer in setOf("com.android.shell", "com.android.packageinstaller", "com.google.android.packageinstaller")) {
+                                "${ai.packageName}  installer=${installer ?: "null"}"
+                            } else null
+                        }.sorted()
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+            val adbLines = listOf(
+                "USB debugging: ${if (st.adbUsb) 1 else 0}",
+                "Wireless debugging: ${if (st.adbWifi) 1 else 0}",
+            )
+            val netLines = listOf(
+                "Always-on VPN: ${st.vpnApp.ifBlank { "none" }}",
+                "Private DNS: ${st.privateDnsMode.ifBlank { "auto" }} ${st.privateDnsHost}".trim(),
+                "HTTP proxy: ${st.httpProxy.ifBlank { "none" }}",
+            )
+            return listOf(
+                Finding("Accessibility services", a11y, warn = a11y.isNotEmpty(),
+                    note = "Can read the screen and act for you. Keep only ones you trust."),
+                Finding("Sideloaded apps (not from a store)", sideloaded,
+                    note = "Installed via adb or APK file (checked natively via PackageManager)."),
+                Finding("SELinux", listOf(st.selinux), warn = !st.selinuxEnforcing && st.selinux != "?",
+                    note = "Authorize Shizuku on the Chroots tab to also inspect listening sockets, device admins and notification listeners."),
+                Finding("ADB", adbLines, warn = st.adbUsb || st.adbWifi),
+                Finding("VPN, DNS and proxy", netLines),
+            )
+        }
         val sec = linkedMapOf<String, MutableList<String>>()
         var cur = ""
         for (l in r.out.lines()) {
@@ -245,37 +339,44 @@ object Blue {
         fun s(k: String) = sec[k].orEmpty()
         val selinux = s("selinux")
         val adb = s("adb")
-        return listOf(
-            Finding("Apps that used root today", s("root"), note = "From KernelSU's su log. Revoke in KernelSU-Next → Superuser."),
-            Finding("Accessibility services", s("a11y"), warn = s("a11y").isNotEmpty(),
-                note = "Can read the screen and act for you. Keep only ones you trust."),
-            Finding("Device admins", s("admin"), warn = s("admin").isNotEmpty(), note = "Can lock or wipe the phone."),
-            Finding("Notification listeners", s("notif"), note = "Read every notification (2FA codes, messages)."),
-            Finding("Sideloaded apps (not from a store)", s("sideload"),
-                note = "Installed by adb or an APK file; installer=null also covers ROM-preinstalled updates."),
-            Finding("SELinux", selinux, warn = selinux.firstOrNull()?.equals("Enforcing", true) != true,
-                note = "Permissive usually means an app ran setenforce 0 (NetHunter does)."),
-            Finding("Listening sockets", s("listen"), note = "Protocol, address:port, PID/program. Details: Recon → Sockets."),
-            Finding("ADB", adb, warn = adb.any { it.endsWith(": 1") || (it.startsWith("adb TCP port") && it.substringAfter(": ").isNotBlank() && it.substringAfter(": ") != "-1") }),
-            Finding("VPN, DNS and proxy", s("net")),
-        )
+        return buildList {
+            if (isRoot) {
+                add(Finding("Apps that used root today", s("root"), note = "From KernelSU's su log. Revoke in KernelSU-Next → Superuser."))
+            }
+            add(Finding("Accessibility services", s("a11y"), warn = s("a11y").isNotEmpty(),
+                note = "Can read the screen and act for you. Keep only ones you trust."))
+            add(Finding("Device admins", s("admin"), warn = s("admin").isNotEmpty(), note = "Can lock or wipe the phone."))
+            add(Finding("Notification listeners", s("notif"), note = "Read every notification (2FA codes, messages)."))
+            add(Finding("Sideloaded apps (not from a store)", s("sideload"),
+                note = "Installed by adb or an APK file; installer=null also covers ROM-preinstalled updates."))
+            add(Finding("SELinux", selinux, warn = selinux.firstOrNull()?.equals("Enforcing", true) != true,
+                note = if (isRoot) "Permissive usually means an app ran setenforce 0 (NetHunter does)." else "Checked via Shizuku (uid=2000)."))
+            add(Finding("Listening sockets", s("listen"), note = "Protocol, address:port. Details: Recon → Sockets."))
+            add(Finding("ADB", adb, warn = adb.any { it.endsWith(": 1") || (it.startsWith("adb TCP port") && it.substringAfter(": ").isNotBlank() && it.substringAfter(": ") != "-1") }))
+            add(Finding("VPN, DNS and proxy", s("net")))
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BlueQuick(model: AppModel) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val shizukuRev = ShizukuBridge.revision.value
     var state by remember { mutableStateOf<Blue.DeviceState?>(null) }
     var busySetting by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<List<Blue.Finding>?>(null) }
     var checking by remember { mutableStateOf(false) }
     var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
+    var monitorOutput by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val isRoot = model.rootOk.value == true
+    val shizukuReady = !isRoot && ShizukuBridge.cachedStatus(ctx).state == ShizukuState.READY
 
     fun refreshState() {
         scope.launch {
             busySetting = true
-            state = Blue.readDeviceState()
+            state = Blue.readDeviceState(ctx)
             busySetting = false
         }
     }
@@ -284,15 +385,15 @@ fun BlueQuick(model: AppModel) {
         scope.launch {
             busySetting = true
             val r = action()
-            state = Blue.readDeviceState()
+            state = Blue.readDeviceState(ctx)
             busySetting = false
             if (!r.ok) model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Setting change failed (${r.code})" }
             else if (okMsg != null) model.message.value = okMsg
         }
     }
 
-    LaunchedEffect(model.rootOk.value) {
-        if (model.rootOk.value == true) refreshState()
+    LaunchedEffect(model.rootOk.value, shizukuRev) {
+        refreshState()
     }
 
     // ---------------------------------------------------------------- quick settings
@@ -319,11 +420,19 @@ fun BlueQuick(model: AppModel) {
                             color = if (st.selinuxEnforcing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         )
                     }
-                    if (!st.selinuxEnforcing) {
+                    if (!st.selinuxEnforcing && isRoot) {
                         Button(enabled = !busySetting, onClick = { applySetting({ Blue.setSelinuxEnforcing() }) }) {
                             Text(stringResource(R.string.enforce))
                         }
                     }
+                }
+                if (!isRoot) {
+                    Text(
+                        if (shizukuReady) "Shizuku active (uid=2000): settings toggles, phone check and snapshots enabled."
+                        else "Read-only without root. Authorize Shizuku on the Chroots tab to toggle settings & inspect sockets.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (shizukuReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingSwitchRow(
@@ -413,7 +522,7 @@ fun BlueQuick(model: AppModel) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(enabled = !checking, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = {
         checking = true
-        scope.launch { report = Blue.phoneCheck(); checking = false }
+        scope.launch { report = Blue.phoneCheck(ctx); checking = false }
     }) { Text(if (checking) "Checking…" else if (report == null) "Run phone check" else "Run again") }
     if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
     report?.let { list ->
@@ -441,20 +550,38 @@ fun BlueQuick(model: AppModel) {
 
     // ---------------------------------------------------------------- live monitors
     Text(stringResource(R.string.live_monitors), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((title, cmd) in Blue.MONITORS) OutlinedButton(onClick = {
-            Sessions.open(title, cmd); model.tab.value = Tab.TERMINAL
-        }) { Text(title) }
+    if (isRoot) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((title, cmd) in Blue.MONITORS) OutlinedButton(onClick = {
+                Sessions.open(title, cmd); model.tab.value = Tab.TERMINAL
+            }) { Text(title) }
+        }
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((title, cmd) in Blue.SHIZUKU_MONITORS) OutlinedButton(
+                enabled = !busySetting,
+                onClick = {
+                    if (!shizukuReady) {
+                        model.message.value = "Authorize Shizuku on the Chroots tab to run $title without root."
+                        return@OutlinedButton
+                    }
+                    scope.launch {
+                        busySetting = true
+                        val r = ShizukuBridge.run(cmd, 30)
+                        busySetting = false
+                        val txt = (r.out.ifBlank { r.err }).trim().ifBlank { "(no output)" }
+                        monitorOutput = title to txt
+                    }
+                },
+            ) { Text(title) }
+        }
     }
 
     // ---------------------------------------------------------------- inline variables + defensive tools
     RoleVarsCard(model, Blue.ROLE_VARS)
 
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        for (c in Chroot.values()) FilterChip(selected = c == chroot, onClick = { chroot = c }, label = { Text(c.label) },
-            modifier = Modifier.padding(start = 6.dp))
-    }
+    Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+    RoleChrootRow(chroot) { chroot = it }
     for (t in Blue.TOOLS) {
         val run = { if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t)) }
         Card(
@@ -481,4 +608,27 @@ fun BlueQuick(model: AppModel) {
         }
     }
     Spacer(Modifier.height(20.dp))
+
+    monitorOutput?.let { (title, txt) ->
+        AlertDialog(
+            onDismissRequest = { monitorOutput = null },
+            title = { Text(title) },
+            text = {
+                SelectionContainer {
+                    Text(
+                        txt,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 420.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(8.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(8.dp),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { monitorOutput = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
 }

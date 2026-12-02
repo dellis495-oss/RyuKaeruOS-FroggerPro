@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: Apache-2.0
 # Source-built stock boot drivers plus USB/storage roots, with their symbol dependencies.
 # This list contains no stock kernel binaries.
 BOOT_KERNEL_MODULES := \

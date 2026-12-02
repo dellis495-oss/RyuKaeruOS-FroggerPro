@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Offline Privacy Audit Engine (zero INTERNET permission):
 // Inspects installed packages for embedded tracker/ad SDK components, risky permissions,
@@ -378,5 +379,57 @@ object PrivacyAuditEngine {
         }
         val mixed = hasLatin && (hasCyrillic || hasGreek)
         return SanitizeResult(sb.toString(), removed, mixed)
+    }
+
+    // ----------------------------- Per-App Network, Sensor & Exploit Sandbox -----------------------------
+
+    data class AppSandboxState(
+        val rootAvailable: Boolean = false,
+        val netBlocked: Boolean = false,
+        val sensorsBlocked: Boolean = false,
+        val exploitOverride: String = "",
+    )
+
+    private val SAFE_PKG = Regex("^[A-Za-z0-9._]+$")
+
+    private fun runRoot(cmd: String): Pair<Boolean, String> = runCatching {
+        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        val rc = p.waitFor()
+        (rc == 0) to out
+    }.getOrDefault(false to "")
+
+    suspend fun readAppSandbox(pkg: String): AppSandboxState = withContext(Dispatchers.IO) {
+        if (!SAFE_PKG.matches(pkg)) return@withContext AppSandboxState()
+        val (ok, out) = runRoot("/system_ext/bin/kaeru-mode app-sandbox status $pkg")
+        if (!ok) return@withContext AppSandboxState(rootAvailable = false)
+        val kv = out.lines().mapNotNull { l ->
+            val i = l.indexOf('=')
+            if (i > 0) l.substring(0, i).trim() to l.substring(i + 1).trim() else null
+        }.toMap()
+        AppSandboxState(
+            rootAvailable = true,
+            netBlocked = kv["net_blocked"] == "1",
+            sensorsBlocked = kv["sensors_blocked"] == "1",
+            exploitOverride = kv["exploit_override"].orEmpty(),
+        )
+    }
+
+    suspend fun setAppNetBlock(pkg: String, block: Boolean): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
+        runRoot("/system_ext/bin/kaeru-mode app-sandbox net $pkg ${if (block) "block" else "allow"}")
+    }
+
+    suspend fun setAppSensorsBlock(pkg: String, block: Boolean): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
+        runRoot("/system_ext/bin/kaeru-mode app-sandbox sensors $pkg ${if (block) "block" else "allow"}")
+    }
+
+    suspend fun setAppExploitProt(pkg: String, opt: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
+        if (opt !in setOf("jit-off", "jit-on", "dcl-strict", "dcl-normal", "clear")) {
+            return@withContext false to "Invalid option"
+        }
+        runRoot("/system_ext/bin/kaeru-mode exploit-prot app $pkg $opt")
     }
 }

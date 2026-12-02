@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Quick tab organised by role, like Athena OS's "Choose your Role". Each role is a curated set
 // of quick settings and actions for authorised testing on this device/network: Red Teamer keeps
@@ -8,9 +9,23 @@
 // $USERNAME, $EMAIL, $PHONE, $HASHFILE, $FILE). Missing tools offer to install themselves.
 package org.froggerpro.ryuheart
 
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -335,7 +350,10 @@ fun RoleVarsCard(model: AppModel, names: List<String>) {
 
 @Composable
 fun RoleChrootRow(chroot: Chroot, onSelect: (Chroot) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(stringResource(R.string.run_in), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
         for (c in Chroot.values()) FilterChip(
             selected = c == chroot,
@@ -488,18 +506,23 @@ private val PKG_RE = Regex("^[A-Za-z0-9._]+$")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MobileQuick(model: AppModel) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val shizukuRev = ShizukuBridge.revision.value
     var state by remember { mutableStateOf<Blue.DeviceState?>(null) }
     var busySetting by remember { mutableStateOf(false) }
     var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
     var pickingPkg by remember { mutableStateOf(false) }
     var installedPkgs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pkgQuery by remember { mutableStateOf("") }
+    var inspectOutput by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val isRoot = model.rootOk.value == true
+    val shizukuReady = !isRoot && ShizukuBridge.cachedStatus(ctx).state == ShizukuState.READY
 
     fun refreshState() {
         scope.launch {
             busySetting = true
-            state = Blue.readDeviceState()
+            state = Blue.readDeviceState(ctx)
             busySetting = false
         }
     }
@@ -508,15 +531,15 @@ fun MobileQuick(model: AppModel) {
         scope.launch {
             busySetting = true
             val r = action()
-            state = Blue.readDeviceState()
+            state = Blue.readDeviceState(ctx)
             busySetting = false
             if (!r.ok) model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Setting change failed (${r.code})" }
             else if (okMsg != null) model.message.value = okMsg
         }
     }
 
-    LaunchedEffect(model.rootOk.value) {
-        if (model.rootOk.value == true) refreshState()
+    LaunchedEffect(model.rootOk.value, shizukuRev) {
+        refreshState()
     }
 
     val pkg = model.vars["PKG"].orEmpty().trim()
@@ -549,13 +572,15 @@ fun MobileQuick(model: AppModel) {
                     enabled = !busySetting,
                     onCheckedChange = { on -> applySetting({ Blue.setAdbUsb(on) }) },
                 )
-                SettingSwitchRow(
-                    title = "ADB over TCP (:5555)",
-                    subtitle = if (st.adbTcpActive) "Listening on port ${st.adbTcpPort} (127.0.0.1:${st.adbTcpPort})" else "Off (enable for chroot adb connect)",
-                    checked = st.adbTcpActive,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setAdbTcp(if (on) 5555 else -1) }) },
-                )
+                if (isRoot) {
+                    SettingSwitchRow(
+                        title = "ADB over TCP (:5555)",
+                        subtitle = if (st.adbTcpActive) "Listening on port ${st.adbTcpPort} (127.0.0.1:${st.adbTcpPort})" else "Off (enable for chroot adb connect)",
+                        checked = st.adbTcpActive,
+                        enabled = !busySetting,
+                        onCheckedChange = { on -> applySetting({ Blue.setAdbTcp(if (on) 5555 else -1) }) },
+                    )
+                }
                 SettingSwitchRow(
                     title = "Stay awake (charging)",
                     subtitle = if (st.stayAwake) "Screen stays on while plugged in" else "Normal sleep",
@@ -578,8 +603,19 @@ fun MobileQuick(model: AppModel) {
                     onClick = {
                         scope.launch {
                             busySetting = true
-                            val r = Root.run("pm list packages -3 2>/dev/null | sed 's/^package://' | sort", 20)
-                            installedPkgs = r.out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                            installedPkgs = withContext(Dispatchers.IO) {
+                                if (isRoot || shizukuReady) {
+                                    val r = Root.runHost("pm list packages -3 2>/dev/null | sed 's/^package://' | sort", 20)
+                                    val out = r.out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                                    if (out.isNotEmpty()) return@withContext out
+                                }
+                                runCatching {
+                                    ctx.packageManager.getInstalledApplications(0)
+                                        .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+                                        .map { it.packageName }
+                                        .sorted()
+                                }.getOrDefault(emptyList())
+                            }
                             busySetting = false
                             pkgQuery = ""
                             pickingPkg = true
@@ -596,21 +632,41 @@ fun MobileQuick(model: AppModel) {
                         }
                         scope.launch {
                             busySetting = true
-                            val r = Root.run(
-                                "p=\$(pm path ${Root.q(pkg)} 2>/dev/null | head -n 1 | sed 's/^package://'); " +
-                                    "[ -f \"\$p\" ] || { echo 'APK path not found for $pkg'; exit 1; }; " +
-                                    "mkdir -p /storage/emulated/0/Download && cp -f \"\$p\" \"/storage/emulated/0/Download/$pkg.apk\" && " +
-                                    "chmod 644 \"/storage/emulated/0/Download/$pkg.apk\" && echo \"OK:/mnt/sdcard/Download/$pkg.apk\"",
-                                30,
-                            )
-                            busySetting = false
-                            val okLine = r.out.lines().firstOrNull { it.startsWith("OK:") }
-                            if (r.ok && okLine != null) {
-                                val chrootPath = okLine.removePrefix("OK:")
-                                model.setVar("APK", chrootPath)
-                                model.message.value = "Pulled $pkg APK to $chrootPath and set \$APK."
+                            if (isRoot) {
+                                val r = Root.run(
+                                    "p=\$(pm path ${Root.q(pkg)} 2>/dev/null | head -n 1 | sed 's/^package://'); " +
+                                        "[ -f \"\$p\" ] || { echo 'APK path not found for $pkg'; exit 1; }; " +
+                                        "mkdir -p /storage/emulated/0/Download && cp -f \"\$p\" \"/storage/emulated/0/Download/$pkg.apk\" && " +
+                                        "chmod 644 \"/storage/emulated/0/Download/$pkg.apk\" && echo \"OK:/mnt/sdcard/Download/$pkg.apk\"",
+                                    30,
+                                )
+                                busySetting = false
+                                val okLine = r.out.lines().firstOrNull { it.startsWith("OK:") }
+                                if (r.ok && okLine != null) {
+                                    val chrootPath = okLine.removePrefix("OK:")
+                                    model.setVar("APK", chrootPath)
+                                    model.message.value = "Pulled $pkg APK to $chrootPath and set \$APK."
+                                } else {
+                                    model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Pull APK failed (${r.code})" }
+                                }
                             } else {
-                                model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Pull APK failed (${r.code})" }
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
+                                        val src = File(ai.sourceDir)
+                                        val dstDir = File(ProotRuntime.sharedDir(ctx), "apks").apply { mkdirs() }
+                                        val dst = File(dstDir, "$pkg.apk")
+                                        src.inputStream().use { inp -> dst.outputStream().use { out -> inp.copyTo(out) } }
+                                        "/mnt/shared/apks/$pkg.apk"
+                                    }
+                                }
+                                busySetting = false
+                                res.onSuccess { prootPath ->
+                                    model.setVar("APK", prootPath)
+                                    model.message.value = "Pulled $pkg APK to $prootPath (accessible in PRoot) and set \$APK."
+                                }.onFailure { err ->
+                                    model.message.value = "Pull APK failed: ${err.message}"
+                                }
                             }
                         }
                     },
@@ -622,13 +678,62 @@ fun MobileQuick(model: AppModel) {
                             model.message.value = "Set \$PKG first (or tap Pick installed app)."
                             return@AssistChip
                         }
-                        val cmd = "echo '=== Paths ==='; pm path ${Root.q(pkg)}; " +
-                            "echo; echo '=== Permissions & Exported Components ==='; " +
-                            "dumpsys package ${Root.q(pkg)} | grep -E 'userId=|versionName=|codePath=|dataDir=|requested permissions:|granted=true|Activity|Service|Receiver|Provider|exported=true' | head -n 160"
-                        Sessions.open("dumpsys $pkg", cmd)
-                        model.tab.value = Tab.TERMINAL
+                        if (isRoot) {
+                            val cmd = "echo '=== Paths ==='; pm path ${Root.q(pkg)}; " +
+                                "echo; echo '=== Permissions & Exported Components ==='; " +
+                                "dumpsys package ${Root.q(pkg)} | grep -E 'userId=|versionName=|codePath=|dataDir=|requested permissions:|granted=true|Activity|Service|Receiver|Provider|exported=true' | head -n 160"
+                            Sessions.open("dumpsys $pkg", cmd)
+                            model.tab.value = Tab.TERMINAL
+                        } else {
+                            scope.launch {
+                                busySetting = true
+                                val txt = withContext(Dispatchers.IO) {
+                                    if (shizukuReady) {
+                                        val cmd = "echo '=== Paths ==='; pm path ${Root.q(pkg)}; " +
+                                            "echo; echo '=== Permissions & Exported Components ==='; " +
+                                            "dumpsys package ${Root.q(pkg)} | grep -E 'userId=|versionName=|codePath=|dataDir=|requested permissions:|granted=true|Activity|Service|Receiver|Provider|exported=true' | head -n 160"
+                                        val r = ShizukuBridge.run(cmd, 25)
+                                        if (r.out.isNotBlank()) return@withContext r.out.trim()
+                                    }
+                                    runCatching {
+                                        val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or
+                                            PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS
+                                        @Suppress("DEPRECATION")
+                                        val pi = ctx.packageManager.getPackageInfo(pkg, flags)
+                                        val ai = pi.applicationInfo
+                                        buildString {
+                                            appendLine("Package: ${pi.packageName}")
+                                            appendLine("Version: ${pi.versionName ?: "?"} (code ${pi.longVersionCode})")
+                                            if (ai != null) {
+                                                appendLine("APK: ${ai.sourceDir}")
+                                                appendLine("Data: ${ai.dataDir}")
+                                                appendLine("Debuggable: ${(ai.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0}")
+                                                appendLine("AllowBackup: ${(ai.flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0}")
+                                            }
+                                            val expAct = pi.activities?.filter { it.exported }.orEmpty()
+                                            val expSrv = pi.services?.filter { it.exported }.orEmpty()
+                                            val expRcv = pi.receivers?.filter { it.exported }.orEmpty()
+                                            val expPrv = pi.providers?.filter { it.exported }.orEmpty()
+                                            appendLine("\n=== Exported Activities (${expAct.size}) ===")
+                                            expAct.forEach { appendLine("  ${it.name}") }
+                                            appendLine("\n=== Exported Services (${expSrv.size}) ===")
+                                            expSrv.forEach { appendLine("  ${it.name}") }
+                                            appendLine("\n=== Exported Receivers (${expRcv.size}) ===")
+                                            expRcv.forEach { appendLine("  ${it.name}") }
+                                            appendLine("\n=== Exported Providers (${expPrv.size}) ===")
+                                            expPrv.forEach { appendLine("  ${it.name} (${it.authority ?: ""})") }
+                                            val perms = pi.requestedPermissions?.toList().orEmpty()
+                                            appendLine("\n=== Requested Permissions (${perms.size}) ===")
+                                            perms.take(60).forEach { appendLine("  $it") }
+                                        }.trim()
+                                    }.getOrElse { "Inspect failed: ${it.message}" }
+                                }
+                                busySetting = false
+                                inspectOutput = "Inspect $pkg" to txt
+                            }
+                        }
                     },
-                    label = { Text("Dumpsys \$PKG") },
+                    label = { Text("Inspect \$PKG") },
                 )
                 AssistChip(
                     onClick = {
@@ -636,11 +741,25 @@ fun MobileQuick(model: AppModel) {
                             model.message.value = "Set \$PKG first (or tap Pick installed app)."
                             return@AssistChip
                         }
-                        val cmd = "p=\$(pidof ${Root.q(pkg)}); " +
-                            "if [ -n \"\$p\" ]; then echo \"Logcat for $pkg (pid \$p, Ctrl-C stops)\"; logcat -v time --pid=\"\$p\"; " +
-                            "else echo '$pkg is not running. Tap Launch \$PKG first, or filtering logcat by package name:'; logcat -v time | grep --line-buffered -F ${Root.q(pkg)}; fi"
-                        Sessions.open("logcat $pkg", cmd)
-                        model.tab.value = Tab.TERMINAL
+                        if (isRoot) {
+                            val cmd = "p=\$(pidof ${Root.q(pkg)}); " +
+                                "if [ -n \"\$p\" ]; then echo \"Logcat for $pkg (pid \$p, Ctrl-C stops)\"; logcat -v time --pid=\"\$p\"; " +
+                                "else echo '$pkg is not running. Tap Launch \$PKG first, or filtering logcat by package name:'; logcat -v time | grep --line-buffered -F ${Root.q(pkg)}; fi"
+                            Sessions.open("logcat $pkg", cmd)
+                            model.tab.value = Tab.TERMINAL
+                        } else if (shizukuReady) {
+                            scope.launch {
+                                busySetting = true
+                                val cmd = "p=\$(pidof ${Root.q(pkg)}); " +
+                                    "if [ -n \"\$p\" ]; then logcat -d -v time --pid=\"\$p\" | tail -n 150; " +
+                                    "else logcat -d -v time -t 500 | grep -F ${Root.q(pkg)} | tail -n 150; fi"
+                                val r = ShizukuBridge.run(cmd, 25)
+                                busySetting = false
+                                inspectOutput = "Logcat $pkg" to (r.out.ifBlank { r.err }.trim().ifBlank { "(no matching logcat lines)" })
+                            }
+                        } else {
+                            model.message.value = "Authorize Shizuku on the Chroots tab to read other apps' logcat without root."
+                        }
                     },
                     label = { Text("Logcat \$PKG") },
                 )
@@ -651,10 +770,19 @@ fun MobileQuick(model: AppModel) {
                             model.message.value = "Set \$PKG first (or tap Pick installed app)."
                             return@AssistChip
                         }
-                        applySetting(
-                            { Root.run("monkey -p ${Root.q(pkg)} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 15) },
-                            "Launched $pkg.",
-                        )
+                        val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
+                        if (launch != null) {
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { ctx.startActivity(launch); model.message.value = "Launched $pkg." }
+                                .onFailure { model.message.value = "Could not launch $pkg: ${it.message}" }
+                        } else if (isRoot || shizukuReady) {
+                            applySetting(
+                                { Root.runHost("monkey -p ${Root.q(pkg)} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 15) },
+                                "Launched $pkg.",
+                            )
+                        } else {
+                            model.message.value = "$pkg has no launchable activity."
+                        }
                     },
                     label = { Text("Launch \$PKG") },
                 )
@@ -707,6 +835,29 @@ fun MobileQuick(model: AppModel) {
                 }
             },
             confirmButton = { TextButton(onClick = { pickingPkg = false }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+
+    inspectOutput?.let { (title, txt) ->
+        AlertDialog(
+            onDismissRequest = { inspectOutput = null },
+            title = { Text(title) },
+            text = {
+                SelectionContainer {
+                    Text(
+                        txt,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 420.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(8.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(8.dp),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { inspectOutput = null }) { Text(stringResource(R.string.close)) } },
         )
     }
 }

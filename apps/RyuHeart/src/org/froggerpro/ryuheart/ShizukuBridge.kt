@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Direct Binder client for Shizuku v13 (moe.shizuku.server.IShizukuService) with zero
 // external AAR/Maven dependencies. Enables non-root ADB-level (uid=2000) shell commands

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
@@ -53,6 +54,36 @@ object Root {
             "for _p in \$_d; do [ -f \"\$_p/$name\" ] && { $varName=\"\$_p/$name\"; break; }; done; " +
             "[ -n \"\$$varName\" ] || { echo '$name not installed in /system_ext/bin'; exit 127; }; "
 
-    /** True if su works and gives uid 0. */
-    suspend fun available(): Boolean = run("id -u", 20).let { it.ok && it.out.trim() == "0" }
+    @Volatile private var cachedAvailable: Boolean? = null
+
+    /** True if su works and gives uid 0. Refreshes the cached availability flag. */
+    suspend fun available(): Boolean =
+        run("id -u", 20).let { it.ok && it.out.trim() == "0" }.also { cachedAvailable = it }
+
+    /** Fast cached root check (false until [available] succeeds). */
+    fun isRootCached(): Boolean = cachedAvailable == true
+
+    /**
+     * Run a privileged Android host shell command: uses root (`su`) when available, otherwise
+     * Shizuku (`uid=2000` ADB shell) when connected & authorized.
+     */
+    suspend fun runHost(cmd: String, timeoutSec: Long = 60): Result {
+        if (cachedAvailable == true) return run(cmd, timeoutSec)
+        if (ShizukuBridge.currentBinder() != null) return ShizukuBridge.run(cmd, timeoutSec)
+        if (cachedAvailable == null && available()) return run(cmd, timeoutSec)
+        return Result(126, "", "Requires Shizuku (authorize on Chroots tab) or root.")
+    }
+
+    /**
+     * Run a read-only host command: prefers root, then Shizuku, then unprivileged local `/system/bin/sh`
+     * (works for `getprop`, `getenforce`, `uname`, etc. on unrooted Android without Shizuku).
+     */
+    suspend fun runReadOnly(cmd: String, timeoutSec: Long = 30): Result {
+        if (cachedAvailable == true) return run(cmd, timeoutSec)
+        if (ShizukuBridge.currentBinder() != null) {
+            val r = ShizukuBridge.run(cmd, timeoutSec)
+            if (r.out.isNotBlank() || r.ok) return r
+        }
+        return ProotRuntime.runLocal(cmd, timeoutSec)
+    }
 }
