@@ -121,6 +121,12 @@ on boot
     chown cameraserver cameraserver /dev/cpuset/camera-daemon/tasks
     chmod 0660 /dev/cpuset/camera-daemon/tasks
 
+    # RAM expansion: mmd (user mmd, group system) sets the zram writeback budget before each
+    # writeback. AOSP init.rc only opens idle and writeback, so without this every writeback fails
+    # with EACCES and nothing ever reaches the backing device.
+    chown root system /sys/block/zram0/writeback_limit
+    chmod 0664 /sys/block/zram0/writeback_limit
+
 on property:ro.vendor.ril.mbn_copy_completed=1
     write /data/vendor/radio/copy_complete 1
 
@@ -139,7 +145,6 @@ on property:sys.boot_completed=1
     start kernel-boot
     start kernel-post-boot
     start memory-post-boot
-    start vendor.qcom-post-boot
 
 service gki.modprobe /vendor/bin/system_dlkm_modprobe.sh
     class main
@@ -215,13 +220,6 @@ service qcom-sh /vendor/bin/init.qcom.sh
     class late_start
     user root
     group root system radio
-    oneshot
-
-service vendor.qcom-post-boot /vendor/bin/init.qcom.post_boot.sh
-    class late_start
-    user root
-    group root system wakelock graphics
-    disabled
     oneshot
 
 service ssgqmigd /vendor/bin/ssgqmigd

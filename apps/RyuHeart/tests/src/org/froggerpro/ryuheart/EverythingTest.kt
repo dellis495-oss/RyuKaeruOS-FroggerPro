@@ -22,20 +22,11 @@ class EverythingTest {
         assertNull(Everything.parseBytes(Chroot.PARROT, "not a number"))
     }
 
-    @Test fun gateBlocksParrotWithoutRoot() {
-        assertEquals(R.string.parrot_needs_root, Everything.gate(Chroot.PARROT, ChrootStatus(exists = true, mounted = true), rootOk = false))
-        assertEquals(R.string.parrot_needs_root, Everything.gate(Chroot.PARROT, ChrootStatus(exists = true, mounted = true), rootOk = null))
-    }
-
-    @Test fun gateRequiresCreateThenMount() {
-        assertEquals(R.string.everything_need_create, Everything.gate(Chroot.KALI, null, rootOk = true))
-        assertEquals(R.string.everything_need_create, Everything.gate(Chroot.KALI, ChrootStatus(exists = false), rootOk = true))
-        assertEquals(R.string.everything_need_mount, Everything.gate(Chroot.KALI, ChrootStatus(exists = true, mounted = false), rootOk = true))
-    }
-
-    @Test fun gateAllowsWhenMounted() {
-        assertNull(Everything.gate(Chroot.KALI, ChrootStatus(exists = true, mounted = true), rootOk = true))
-        assertNull(Everything.gate(Chroot.PARROT, ChrootStatus(exists = true, mounted = true), rootOk = true))
+    @Test fun gateIsTheSameForEveryChroot() {
+        assertNull(Everything.gate(ChrootStatus(exists = true, mounted = true)))
+        assertEquals(R.string.everything_need_create, Everything.gate(null))
+        assertEquals(R.string.everything_need_create, Everything.gate(ChrootStatus(exists = false)))
+        assertEquals(R.string.everything_need_mount, Everything.gate(ChrootStatus(exists = true, mounted = false)))
     }
 
     @Test fun fallbackEstimatesExistForEveryChroot() {

@@ -32,7 +32,7 @@ Official device tree, native Kaeru security applications, and system-wide harden
 | [`android_kernel_msm-6.6_nothing_sm7750`](https://github.com/dellis495-oss/android_kernel_msm-6.6_nothing_sm7750) | Linux GKI 6.6 kernel + `FroggerPro.config` | GPL-2.0-only |
 | [`KernelSU-Next`](https://github.com/dellis495-oss/KernelSU-Next) | KernelSU-Next with releasekey manager | GPL-2.0-only / GPL-3.0-only |
 | [`rtl8812au`](https://github.com/dellis495-oss/rtl8812au) | External USB Wi-Fi driver | GPL-2.0-only |
-| [`FroggerPro-patches`](https://github.com/dellis495-oss/FroggerPro-patches) | Out-of-tree AOSP/LineageOS/GrapheneOS patches (`0001`–`0028`) | Apache-2.0 / MIT |
+| [`FroggerPro-patches`](https://github.com/dellis495-oss/FroggerPro-patches) | Out-of-tree AOSP/LineageOS/GrapheneOS patches (26 patches, numbered `0001`–`0028`; `0003` & `0012` retired) | Apache-2.0 / MIT |
 | [`FroggerPro-build`](https://github.com/dellis495-oss/FroggerPro-build) | Build, flash, release, OTA & site tooling | GPL-3.0-only |
 
 ## Building from Source

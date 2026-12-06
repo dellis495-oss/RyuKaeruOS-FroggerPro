@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!-- Ryū KaeruOS per-carrier overrides, read by CarrierConfig after the carrier's own assets file.
+     Replaces AOSP's empty res/xml/vendor.xml. Every block must filter on a carrier. -->
+<carrier_config_list>
+    <!-- Spectrum Mobile (carrier id 2126): a Verizon MVNO on Verizon's IMS core with no
+         circuit-switched voice, so calls and SMS need VoLTE. AOSP's carrierid_2126 file sets no
+         IMS keys and replaces Verizon's mccmnc config; stock Nothing OS gets these from Google's
+         carrier database. Availability mirrors Verizon (carrierid_1839), but provisioning is
+         marked done: Verizon's OMA-DM provisioning never reaches a custom ROM on an MVNO. -->
+    <carrier_config cid="2126" name="spectrum_mobile">
+        <boolean name="carrier_volte_available_bool" value="true" />
+        <boolean name="carrier_vt_available_bool" value="true" />
+        <boolean name="carrier_wfc_ims_available_bool" value="true" />
+        <boolean name="carrier_volte_provisioning_required_bool" value="false" />
+        <boolean name="carrier_volte_provisioned_bool" value="true" />
+        <!-- No CS fallback: turning IMS off would leave the phone unable to call or text. -->
+        <boolean name="carrier_allow_turnoff_ims_bool" value="false" />
+        <boolean name="editable_enhanced_4g_lte_bool" value="false" />
+        <!-- Wi-Fi calling as on Verizon: cellular preferred, also while roaming. -->
+        <int name="carrier_default_wfc_ims_mode_int" value="1" />
+        <boolean name="carrier_default_wfc_ims_roaming_enabled_bool" value="true" />
+    </carrier_config>
+</carrier_config_list>

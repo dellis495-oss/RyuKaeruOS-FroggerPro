@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 /** Runs root shell commands through su (KernelSU), always in init's mount namespace. */
@@ -23,23 +24,59 @@ object Root {
      */
     fun global(cmd: String): String = "nsenter -t 1 -m -- /system/bin/sh -c " + q(cmd)
 
-    suspend fun run(cmd: String, timeoutSec: Long = 900): Result = withContext(Dispatchers.IO) {
+    /**
+     * Run [cmd] as root. [stdin], if given, is written to the command's standard input, so secrets
+     * (PINs, passwords) never appear in the su command line, which /proc exposes.
+     */
+    suspend fun run(cmd: String, timeoutSec: Long = 900, stdin: String? = null): Result = withContext(Dispatchers.IO) {
         try {
             val p = ProcessBuilder("su", "-c", global(cmd)).start()
-            p.outputStream.close()
+            try {
+                if (stdin != null) p.outputStream.write(stdin.toByteArray())
+            } finally {
+                p.outputStream.close()
+            }
             coroutineScope {
-                val out = async { p.inputStream.bufferedReader().readText() }
-                val err = async { p.errorStream.bufferedReader().readText() }
-                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                    p.destroyForcibly()
-                    Result(124, out.await(), err.await() + "\n(timed out)")
-                } else {
-                    Result(p.exitValue(), out.await(), err.await())
+                val out = async { readAll(p.inputStream) }
+                val err = async { readAll(p.errorStream) }
+                val finished = p.waitFor(timeoutSec, TimeUnit.SECONDS)
+                if (!finished) p.destroyForcibly()
+                // A background child that inherited stdout/stderr keeps the pipes open after su
+                // exits; don't wait for it forever. Closing the streams ends the readers.
+                val o = withTimeoutOrNull(PIPE_GRACE_MS) { out.await() }
+                val e = withTimeoutOrNull(PIPE_GRACE_MS) { err.await() }
+                if (o == null || e == null) {
+                    runCatching { p.inputStream.close() }
+                    runCatching { p.errorStream.close() }
                 }
+                val outText = o ?: out.await()
+                val errText = e ?: err.await()
+                if (!finished) Result(124, outText, errText + "\n(timed out)")
+                else Result(p.exitValue(), outText, errText)
             }
         } catch (e: Exception) {
             Result(127, "", e.message ?: e.toString())
         }
+    }
+
+    private const val PIPE_GRACE_MS = 3000L
+
+    /** Read a stream to the end, returning what was read if the stream is closed under us. */
+    private fun readAll(s: java.io.InputStream): String {
+        val buf = StringBuilder()
+        try {
+            s.bufferedReader().use { r ->
+                val chunk = CharArray(8192)
+                while (true) {
+                    val n = r.read(chunk)
+                    if (n < 0) break
+                    synchronized(buf) { buf.append(chunk, 0, n) }
+                }
+            }
+        } catch (_: java.io.IOException) {
+            // Closed after the grace period: keep the partial output.
+        }
+        return synchronized(buf) { buf.toString() }
     }
 
     /**

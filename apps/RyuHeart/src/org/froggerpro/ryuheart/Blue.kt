@@ -111,12 +111,72 @@ object Blue {
             "lynis", "lynis", "lynis", "lynis audit system --quick"),
     )
 
-    /** Shell that offers to install the tool when it is missing, then runs [Tool.cmd]. */
-    fun wrapped(c: Chroot, t: Tool): String {
-        val pkg = if (c.usesPacman) t.archPkg else t.kaliPkg
-        return "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(pkg)}; " +
-            "read a; case \"\$a\" in y|Y) ${Pkg.install(c, pkg)} || exit 1 ;; *) exit 127 ;; esac; }; ${t.cmd}"
+    /**
+     * Alpine (3.21 main + community) package specs, keyed by the tool's executable, for every tool
+     * whose Kali name is wrong on Alpine. Tools not listed use [Tool.kaliPkg], which Alpine shares
+     * (tcpdump, nmap, sslscan, aircrack-ng, dnsrecon, john, nikto, ffuf, radare2, ...).
+     * "" marks tools Alpine cannot run (glibc-only wheels, no package and no arm64 release).
+     */
+    private val ALPINE = mapOf(
+        "exiftool" to "exiftool",
+        "hcitool" to "bluez bluez-deprecated",
+        "rtl_433" to "rtl_433",
+        "dig" to "bind-tools",
+        "adb" to "android-tools",
+        "clamscan" to "clamav clamav-scanner freshclam",
+        "esptool" to "pipx:esptool",
+        "arjun" to "pipx:arjun",
+        "sherlock" to "pipx:sherlock-project",
+        "hashid" to "pipx:hashid",
+        "mat2" to "recipe:mat2",
+        "theHarvester" to "recipe:theharvester",
+        "binwalk" to "recipe:binwalk",
+        "subfinder" to "recipe:subfinder",
+        "amass" to "recipe:amass",
+        "nuclei" to "recipe:nuclei",
+        "httpx-toolkit" to "recipe:httpx",
+        "gitleaks" to "recipe:gitleaks",
+        "trivy" to "recipe:trivy",
+        "whatweb" to "recipe:whatweb",
+        "lynis" to "recipe:lynis",
+        "apktool" to "recipe:apktool",
+        "jadx" to "recipe:jadx",
+        "jadx-gui" to "recipe:jadx",
+        "frida-ps" to "",
+        "aapt" to "",
+        "kismet" to "",
+        "proxmark3" to "",
+        "hashcat" to "",
+        "netdiscover" to "",
+        "foremost" to "",
+        "rkhunter" to "",
+        "burpsuite" to "",
+        "zaproxy" to "",
+        "ghidra" to "",
+    )
+
+    /**
+     * Package spec for [t] in [c]: distro names, `pipx:<name>`, `recipe:<name>`, or "" when the
+     * tool is not available there (see [Pkg.installSpec]).
+     */
+    fun pkgSpec(c: Chroot, t: Tool) = when {
+        c.usesPacman -> t.archPkg
+        c.usesApk -> ALPINE[t.exe] ?: t.kaliPkg
+        else -> t.kaliPkg
     }
+
+    /** Shell prefix that offers to install [t] when its executable is missing (exits 127 if declined). */
+    fun installCheck(c: Chroot, t: Tool): String {
+        val spec = pkgSpec(c, t)
+        val alias = Pkg.linkAlias(t.exe).let { if (it.isEmpty()) "" else "$it; " }
+        if (spec.isBlank()) return alias + "command -v ${t.exe} >/dev/null || { ${Pkg.installSpec(c, spec, t.exe)}; }; "
+        val shown = spec.removePrefix("pipx:").removePrefix("recipe:")
+        return alias + "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(shown)}; " +
+            "read a; case \"\$a\" in y|Y) ${Pkg.installSpec(c, spec, t.exe)} || exit 1 ;; *) exit 127 ;; esac; }; "
+    }
+
+    /** Shell that offers to install the tool when it is missing, then runs [Tool.cmd]. */
+    fun wrapped(c: Chroot, t: Tool): String = installCheck(c, t) + t.cmd
 
     /** Live monitors that run on Android itself (root, init namespace), in a terminal tab. */
     val MONITORS = listOf(

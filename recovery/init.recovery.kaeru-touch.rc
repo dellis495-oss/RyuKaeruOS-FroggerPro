@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: Apache-2.0
+# Load FroggerPro touchscreen kernel modules before `on boot` starts the recovery
+# service. Recovery UI (gui_init -> ev_init) scans /dev/input once at startup;
+# waiting for runatboot.sh misses the scan and leaves touch dead.
+
+on early-boot
+    insmod /lib/modules/qts.ko
+    insmod /lib/modules/ft3683g.ko

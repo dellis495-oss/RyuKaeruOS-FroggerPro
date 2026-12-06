@@ -14,8 +14,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+/** A non-2xx HTTP answer. The query string (which may hold a signed CDN token) is dropped. */
+class HttpStatusException(val code: Int, url: String) :
+    IllegalStateException("HTTP $code fetching ${url.substringBefore('?')}")
+
 object StandaloneBootstrap {
-    private val CHROOT_ASSETS = listOf(
+    val CHROOT_ASSETS = listOf(
         "ba-common.sh",
         "ba-mount.sh",
         "ba-enter.sh",
@@ -23,10 +27,19 @@ object StandaloneBootstrap {
         "ba-create.sh",
         "alpine-create.sh",
         "kali-create.sh",
+        "parrot-create.sh",
+        "oci-apply-layers.sh",
         "ba-expand.sh",
         "ba-resolve.sh",
         "ba-install.sh",
     )
+
+    /** Where the pulled Parrot layers are staged (root-owned) for parrot-create.sh. */
+    const val PARROT_OCI_DIR = "/data/local/chroots/parrot-oci"
+
+    /** Text only a parrot-create.sh that accepts a layer directory contains. */
+    const val PARROT_CREATE_MARKER = "oci-apply-layers.sh"
+    private const val LOCAL_PARROT_CREATE = "/data/local/chroots/parrot-create.sh"
 
     private val KAERU_ASSETS = listOf(
         "kaeru-mode",
@@ -57,6 +70,7 @@ object StandaloneBootstrap {
         val hasAllRomScripts = Root.run(
             "[ -f /system_ext/bin/ba-common.sh ] && [ -f /system_ext/bin/kali-create.sh ] && " +
                 "[ -f /system_ext/bin/alpine-create.sh ] && [ -f /system_ext/bin/ba-expand.sh ] && " +
+                "[ -f /system_ext/bin/oci-apply-layers.sh ] && " +
                 "[ -f /system_ext/bin/kaeru-mode ] && grep -qs 'tx11-' /system_ext/bin/ba-umount.sh",
             10,
         ).ok
@@ -112,7 +126,71 @@ object StandaloneBootstrap {
         Chroot.ALPINE -> downloadAlpineAndPrepareCmd(ctx, dir, onProgress)
         Chroot.KALI -> downloadKaliAndPrepareCmd(ctx, dir, onProgress)
         Chroot.BLACKARCH -> downloadBlackArchAndPrepareCmd(ctx, dir, onProgress)
-        Chroot.PARROT -> Result.failure(IllegalStateException("Parrot is root-only"))
+        Chroot.PARROT -> downloadParrotAndPrepareCmd(ctx, dir, onProgress)
+    }
+
+    /**
+     * The create script to use: [romPath] if it supports layer dirs, else the copy RyuHeart
+     * installed in /data/local/chroots if that one does, else null (too old everywhere).
+     */
+    fun chooseParrotCreate(romPath: String, romHasMarker: Boolean, localHasMarker: Boolean): String? = when {
+        romHasMarker -> romPath
+        localHasMarker -> LOCAL_PARROT_CREATE
+        else -> null
+    }
+
+    /**
+     * Root command: build parrot.img (32G sparse) from the staged layers, always drop the
+     * staged layers (~190 MB), then on success install the same starter set as Kali.
+     */
+    fun parrotCreateCmd(createScript: String, dir: String): String = buildString {
+        append("sh ${Root.q(createScript)} ${Root.q(PARROT_OCI_DIR)} 32G; rc=\$?; ")
+        append("rm -rf ${Root.q(PARROT_OCI_DIR)}; [ \$rc -eq 0 ] && ")
+        append("CHROOT=parrot sh $dir/ba-enter.sh /bin/bash -lc ")
+        append(
+            Root.q(
+                "export DEBIAN_FRONTEND=noninteractive; apt-get update && " +
+                    "apt-get install -y --no-install-recommends curl git nmap tcpdump netcat-openbsd python3 ca-certificates openbox xterm fonts-dejavu-core xkb-data && " +
+                    "{\n" + Basics.installScript(Chroot.PARROT) + "\n} && " +
+                    "echo && echo 'Parrot core (32G sparse, with GUI display support) ready!' && exec /bin/bash -l"
+            )
+        )
+    }
+
+    /** Pull the pinned Parrot core arm64 image from Docker Hub (~190 MB, every layer SHA-256 verified). */
+    suspend fun downloadParrotAndPrepareCmd(
+        ctx: Context,
+        dir: String,
+        onProgress: (String) -> Unit,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cache = File(ctx.cacheDir, "parrot-oci")
+        try {
+            // Pick the create script first, so nothing is downloaded when it would fail anyway.
+            val romPath = scriptPath(dir, "parrot-create.sh")
+            suspend fun hasMarker(p: String) = Root.run("grep -qs ${Root.q(PARROT_CREATE_MARKER)} ${Root.q(p)}", 5).ok
+            val script = chooseParrotCreate(romPath, hasMarker(romPath), hasMarker(LOCAL_PARROT_CREATE))
+                ?: return@withContext Result.failure(
+                    IllegalStateException(
+                        "parrot-create.sh on this device is too old for one-tap Parrot. " +
+                            "Reopen RyuHeart with root so it can install its own copy."
+                    )
+                )
+            OciPull.pullLayers(OciPull.PARROT_REPO, OciPull.PARROT_MANIFEST_DIGEST, cache, "Downloading Parrot core", onProgress)
+            onProgress("Staging Parrot layers into /data/local/chroots/…")
+            val src = Root.q(cache.absolutePath)
+            val dst = Root.q(PARROT_OCI_DIR)
+            val res = Root.run(
+                "mkdir -p /data/local/chroots && chmod 0700 /data/local/chroots && rm -rf $dst && " +
+                    "(mv $src $dst || (cp -r $src $dst && rm -rf $src)) && chown -R 0:0 $dst && chmod -R go-rwx $dst",
+                180,
+            )
+            if (!res.ok) throw IllegalStateException(res.err.ifBlank { "Staging to $PARROT_OCI_DIR failed" })
+            Result.success(parrotCreateCmd(script, dir))
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            cache.deleteRecursively()
+        }
     }
 
     /** Download & SHA-256 verify official Alpine Linux 3.21.3 aarch64 minirootfs (~4 MB). */
@@ -155,7 +233,8 @@ object StandaloneBootstrap {
                 append(
                     Root.q(
                         "apk update && apk add bash curl git openssh-client python3 nmap tcpdump tmux jq socat " +
-                            "bind-tools iproute2 ca-certificates proxychains-ng openbox xterm font-dejavu xkeyboard-config && echo && " +
+                            "bind-tools iproute2 ca-certificates proxychains-ng openbox xterm font-dejavu xkeyboard-config && " +
+                            "{\n" + Basics.installScript(Chroot.ALPINE) + "\n} && echo && " +
                             "echo 'Alpine Linux ready (with GUI display support)! Starting shell…' && exec /bin/bash -l"
                     )
                 )
@@ -212,6 +291,7 @@ object StandaloneBootstrap {
                     Root.q(
                         "export DEBIAN_FRONTEND=noninteractive; apt-get update && " +
                             "apt-get install -y --no-install-recommends curl git nmap tcpdump netcat-openbsd python3 ca-certificates openbox xterm fonts-dejavu-core xkb-data && " +
+                            "{\n" + Basics.installScript(Chroot.KALI) + "\n} && " +
                             "echo && echo 'Kali Linux minimal (16G sparse, with GUI display support) ready! Use Expand -> 64G on the Chroots tab before installing full metapackages.' && " +
                             "exec /bin/bash -l"
                     )
@@ -271,6 +351,7 @@ object StandaloneBootstrap {
                     "echo '[blackarch] Adding BlackArch repository (PGP-verified keyring)…';\n" +
                     Pkg.setupBlackArchRepoScript() + "\n" +
                     "pacman -Sy --noconfirm; " +
+                    "set +e\n" + Basics.installScript(Chroot.BLACKARCH) + "\n" +
                     "echo && echo 'BlackArch Linux ready! Install categories from the Packages tab or run pacman -S <tool>.' && " +
                     "exec /bin/bash -l"
 
@@ -335,8 +416,12 @@ object StandaloneBootstrap {
 
     internal fun formatProgress(label: String, got: Long, total: Long): String = formatDl(label, got, total)
 
-    internal fun downloadPublic(urlStr: String, dest: File, onBytes: ((Long, Long) -> Unit)? = null) =
-        downloadUrl(urlStr, dest, onBytes)
+    internal fun downloadPublic(
+        urlStr: String,
+        dest: File,
+        headers: Map<String, String> = emptyMap(),
+        onBytes: ((Long, Long) -> Unit)? = null,
+    ) = downloadUrl(urlStr, dest, headers = headers, onBytes = onBytes)
 
     internal fun digestPublic(file: File, algo: String): String = digestFile(file, algo)
 
@@ -354,6 +439,7 @@ object StandaloneBootstrap {
     private fun downloadUrl(
         urlStr: String,
         dest: File,
+        headers: Map<String, String> = emptyMap(),
         onBytes: ((Long, Long) -> Unit)? = null,
     ) {
         val initial = URL(urlStr)
@@ -363,11 +449,15 @@ object StandaloneBootstrap {
         var currentUrl = initial.toString()
         var redirects = 0
         while (true) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val hop = URL(currentUrl)
+            val conn = (hop.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 25_000
                 readTimeout = 90_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "RyuHeart/0.1")
+                setRequestProperty("User-Agent", "RyuHeart/1.0")
+                // Custom headers (e.g. a registry token) only go to the host we were asked for,
+                // never to a CDN a redirect points at.
+                for ((k, v) in OciPull.headersForHop(initial.host, hop, headers)) setRequestProperty(k, v)
             }
             try {
                 val code = conn.responseCode
@@ -383,7 +473,7 @@ object StandaloneBootstrap {
                     continue
                 }
                 if (code !in 200..299) {
-                    throw IllegalStateException("HTTP $code fetching $currentUrl")
+                    throw HttpStatusException(code, currentUrl)
                 }
                 val total = conn.contentLengthLong
                 var downloaded = 0L

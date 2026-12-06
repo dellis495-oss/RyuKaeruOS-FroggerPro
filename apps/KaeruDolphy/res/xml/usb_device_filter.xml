@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org> -->
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <!-- Flipper Zero USB-C CDC-ACM Virtual COM Port (0x0483:0x5740) -->
+    <usb-device vendor-id="1155" product-id="22336" />
+    <!-- Silicon Labs CP210x USB-UART (0x10C4:0xEA60) -->
+    <usb-device vendor-id="4292" product-id="60000" />
+    <!-- WCH CH340 / CH341 USB-UART (0x1A86:0x7523 / 0x5523) -->
+    <usb-device vendor-id="6790" product-id="29987" />
+    <usb-device vendor-id="6790" product-id="21795" />
+    <!-- Prolific PL2303 USB-UART (0x067B:0x2303) -->
+    <usb-device vendor-id="1659" product-id="8963" />
+    <!-- FTDI FT232R USB-UART (0x0403:0x6001) -->
+    <usb-device vendor-id="1027" product-id="24577" />
+</resources>

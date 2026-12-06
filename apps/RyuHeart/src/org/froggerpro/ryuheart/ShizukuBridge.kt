@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.shizuku.api.BinderContainer
 import java.io.File
 import java.io.FileInputStream
@@ -243,8 +244,16 @@ object ShizukuBridge {
                     transactVoid(procBinder, TX_PROC_DESTROY, PROCESS_DESC)
                     124
                 }
-                val errText = errJob.await() + if (!finished) "\n(timed out)" else ""
-                Root.Result(code, outJob.await(), errText)
+                // A background child holding the pipes would block the readers forever.
+                val o = withTimeoutOrNull(3000L) { outJob.await() }
+                val e = withTimeoutOrNull(3000L) { errJob.await() }
+                if (o == null || e == null) {
+                    runCatching { stdoutPfd?.close() }
+                    runCatching { stderrPfd?.close() }
+                }
+                val outText = o ?: runCatching { outJob.await() }.getOrDefault("")
+                val errText = (e ?: runCatching { errJob.await() }.getOrDefault("")) + if (!finished) "\n(timed out)" else ""
+                Root.Result(code, outText, errText)
             }
         } catch (t: Throwable) {
             Root.Result(127, "", t.message ?: t.toString())
@@ -299,7 +308,7 @@ object ShizukuBridge {
             val hashAlgo: String
 
             when (chroot) {
-                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Parrot is root-only"))
+                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Install Parrot from the Chroots tab via one-tap PRoot OCI pull (no Shizuku required)"))
                 Chroot.ALPINE -> {
                     fname = "alpine-minirootfs-${StandaloneBootstrap.ALPINE_VER}-aarch64.tar.gz"
                     url = StandaloneBootstrap.ALPINE_URL

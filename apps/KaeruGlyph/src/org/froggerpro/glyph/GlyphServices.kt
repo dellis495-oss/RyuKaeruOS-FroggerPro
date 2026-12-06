@@ -210,10 +210,12 @@ class GlyphCueReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_CUE -> {
+                GlyphBackgroundService.ensureRunning(context)
                 val cue = intent.getStringExtra("cue") ?: "frog"
                 GlyphEngine.playOneShotCue(context, cue)
             }
             ACTION_SHOW_PRESET -> {
+                GlyphBackgroundService.ensureRunning(context)
                 val id = intent.getStringExtra("preset") ?: GlyphPreset.FROG.id
                 val preset = GlyphPreset.entries.find { it.id == id } ?: GlyphPreset.FROG
                 val duration = intent.getLongExtra("duration_ms", 0L).coerceAtLeast(0L)
@@ -249,9 +251,10 @@ class GlyphQsTile : TileService() {
     private fun updateTile() {
         val tile = qsTile ?: return
         val aod = GlyphPrefs.getAlwaysOnPresetId(this)
+        val aodTitle = GlyphPreset.entries.find { it.id == aod }?.title ?: "Always-On"
         tile.state = if (aod.isNotEmpty()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "Kaeru Glyph"
-        tile.subtitle = if (aod.isNotEmpty()) "Pixel Frog ON" else "Standby"
+        tile.subtitle = if (aod.isNotEmpty()) "$aodTitle ON" else "Standby"
         tile.updateTile()
     }
 }

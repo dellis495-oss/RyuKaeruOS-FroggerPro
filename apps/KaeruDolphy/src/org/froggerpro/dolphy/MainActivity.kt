@@ -7,6 +7,7 @@ import android.Manifest
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.ScanCallback
 import android.content.Intent
+import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.net.nsd.NsdManager
 import android.nfc.NfcAdapter
@@ -41,10 +42,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -78,18 +81,24 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.SectionCard
 import org.froggerpro.common.copyText
 import java.nio.charset.StandardCharsets
 
+private val nextBleChatMsgId = java.util.concurrent.atomic.AtomicLong(0L)
+
 private enum class DolphyTab(val label: String) {
-    BLE("BLE"),
-    IR("IR"),
+    HOME("Home"),
+    FLIPPER("Flipper"),
     NFC("NFC"),
+    IR("IR"),
     HID("HID"),
+    BLE("BLE"),
     NET("Net/QR"),
     PLUGINS("Plugins"),
 }
@@ -97,6 +106,7 @@ private enum class DolphyTab(val label: String) {
 class MainActivity : ComponentActivity() {
     private val latestNfcTag = mutableStateOf<Tag?>(null)
     private val pendingImportUri = mutableStateOf<Uri?>(null)
+    private val pendingOpenFlipper = mutableStateOf(false)
     private var nfcAdapter: NfcAdapter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,6 +127,8 @@ class MainActivity : ComponentActivity() {
                         onClearTag = { latestNfcTag.value = null },
                         pendingImportUri = pendingImportUri.value,
                         onConsumeImportUri = { pendingImportUri.value = null },
+                        pendingOpenFlipper = pendingOpenFlipper.value,
+                        onConsumeOpenFlipper = { pendingOpenFlipper.value = false },
                     )
                 }
             }
@@ -129,13 +141,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            intent.data?.let { pendingImportUri.value = it }
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data?.let { pendingImportUri.value = it }
+            UsbManager.ACTION_USB_DEVICE_ATTACHED -> pendingOpenFlipper.value = true
         }
     }
 
     override fun onResume() {
         super.onResume()
+        // Reader mode suppresses Android Host Card Emulation (HCE); skip it while HCE is active.
+        if (KaeruHceService.isEnabled()) {
+            runCatching { nfcAdapter?.disableReaderMode(this) }
+            return
+        }
         val flags = NfcAdapter.FLAG_READER_NFC_A or
             NfcAdapter.FLAG_READER_NFC_B or
             NfcAdapter.FLAG_READER_NFC_F or
@@ -157,14 +175,37 @@ private fun KaeruDolphyApp(
     onClearTag: () -> Unit,
     pendingImportUri: Uri?,
     onConsumeImportUri: () -> Unit,
+    pendingOpenFlipper: Boolean,
+    onConsumeOpenFlipper: () -> Unit,
 ) {
-    var tab by remember { mutableStateOf(DolphyTab.BLE) }
+    var tab by remember { mutableStateOf(DolphyTab.HOME) }
     val ctx = LocalContext.current
+
+    // Shared persistent Flipper Vault & cross-tab handoff state
+    var vaultRevision by remember { mutableStateOf(0) }
+    var flipperSubMode by remember { mutableStateOf("OVERVIEW") }
+    var pendingNfcHceText by remember { mutableStateOf<String?>(null) }
+    var pendingBadUsbScript by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     // Shared imported IR signals & pending plugin import dialog.
     val customIrSignals = remember { mutableStateListOf<IrSignal>() }
     var pendingPlugin by remember { mutableStateOf<InstalledPlugin?>(null) }
     var globalBanner by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        FlipperVault.seedDefaultsIfEmpty(ctx)
+        customIrSignals.clear()
+        customIrSignals.addAll(FlipperVault.loadAllSavedIrSignals(ctx))
+        vaultRevision++
+    }
+
+    LaunchedEffect(pendingOpenFlipper) {
+        if (pendingOpenFlipper) {
+            onConsumeOpenFlipper()
+            flipperSubMode = "OVERVIEW"
+            tab = DolphyTab.FLIPPER
+        }
+    }
 
     // Handle VIEW intents for .ir / .dolphyplugin / .kaeruplugin
     LaunchedEffect(pendingImportUri) {
@@ -176,9 +217,11 @@ private fun KaeruDolphyApp(
         if (raw.isNullOrBlank()) return@LaunchedEffect
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "imported"
         if (name.endsWith(".ir", ignoreCase = true)) {
+            FlipperVault.save(ctx, VaultCategory.IR, name, raw)
+            vaultRevision++
             val parsed = IrEngine.parseFlipperIr(raw, name.removeSuffix(".ir"))
             customIrSignals.addAll(parsed)
-            globalBanner = "Imported ${parsed.size} IR signal(s) from $name."
+            globalBanner = "Imported & saved ${parsed.size} IR signal(s) from $name."
             tab = DolphyTab.IR
         } else {
             val plugin = PluginEngine.parsePluginSource(ctx, name.substringBeforeLast('.'), raw, builtIn = false)
@@ -206,6 +249,15 @@ private fun KaeruDolphyApp(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.secondary,
                     )
+                    if (p.format == "kaeru-dex") {
+                        Text(
+                            "This plugin contains executable code (DEX). It runs inside KaeruDolphy with all of " +
+                                "its permissions (network, Bluetooth, location, NFC, IR). The permissions listed " +
+                                "above are only what the author declares; they are not enforced.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Text("Only install plugins from sources you trust.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -230,17 +282,30 @@ private fun KaeruDolphyApp(
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Text(
-                    "KaeruDolphy",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    "Native Wireless, IR, NFC/HCE, HID, LAN & Plugin Suite",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "KaeruDolphy",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            "Flipper Zero Deck · BLE · IR · NFC · BadUSB · UART · LAN",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (tab == DolphyTab.NET || tab == DolphyTab.PLUGINS) {
+                        TextButton(onClick = { tab = DolphyTab.HOME }) {
+                            Text("← Home", fontSize = 12.sp)
+                        }
+                    }
+                }
                 if (globalBanner.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(globalBanner, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
@@ -250,19 +315,26 @@ private fun KaeruDolphyApp(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 val icons = mapOf(
-                    DolphyTab.BLE to Icons.Filled.Bluetooth,
-                    DolphyTab.IR to Icons.Filled.SettingsRemote,
+                    DolphyTab.HOME to Icons.Filled.Home,
+                    DolphyTab.FLIPPER to Icons.Filled.Usb,
                     DolphyTab.NFC to Icons.Filled.Nfc,
+                    DolphyTab.IR to Icons.Filled.SettingsRemote,
                     DolphyTab.HID to Icons.Filled.Keyboard,
-                    DolphyTab.NET to Icons.Filled.Lan,
-                    DolphyTab.PLUGINS to Icons.Filled.Extension,
+                    DolphyTab.BLE to Icons.Filled.Bluetooth,
                 )
-                DolphyTab.entries.forEach { item ->
+                listOf(
+                    DolphyTab.HOME,
+                    DolphyTab.FLIPPER,
+                    DolphyTab.NFC,
+                    DolphyTab.IR,
+                    DolphyTab.HID,
+                    DolphyTab.BLE,
+                ).forEach { item ->
                     NavigationBarItem(
                         selected = tab == item,
                         onClick = { tab = item },
                         icon = { Icon(icons[item]!!, contentDescription = item.label) },
-                        label = { Text(item.label, fontSize = 10.sp) },
+                        label = { Text(item.label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
                     )
                 }
             }
@@ -270,10 +342,66 @@ private fun KaeruDolphyApp(
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
+                DolphyTab.HOME -> FlipperDashboardScreen(
+                    vaultRevision = vaultRevision,
+                    onOpenFlipperMode = { sub ->
+                        flipperSubMode = sub
+                        tab = DolphyTab.FLIPPER
+                    },
+                    onOpenTab = { target ->
+                        tab = when (target) {
+                            "NFC" -> DolphyTab.NFC
+                            "IR" -> DolphyTab.IR
+                            "HID" -> DolphyTab.HID
+                            "BLE" -> DolphyTab.BLE
+                            "NET" -> DolphyTab.NET
+                            "PLUGINS" -> DolphyTab.PLUGINS
+                            else -> DolphyTab.FLIPPER
+                        }
+                    },
+                    onRunBadUsb = { name, body ->
+                        pendingBadUsbScript = name to body
+                        tab = DolphyTab.HID
+                    },
+                    onLoadIr = { parsed, name ->
+                        customIrSignals.addAll(parsed)
+                        globalBanner = "Loaded ${parsed.size} IR signal(s) from Vault ($name)."
+                        tab = DolphyTab.IR
+                    },
+                    onLoadNfcHce = { payload ->
+                        pendingNfcHceText = payload
+                        tab = DolphyTab.NFC
+                    },
+                    onVaultChanged = { vaultRevision++ },
+                )
+                DolphyTab.FLIPPER -> FlipperTabScreen(
+                    initialSubMode = flipperSubMode,
+                    onConsumeInitialSubMode = { flipperSubMode = "OVERVIEW" },
+                    vaultRevision = vaultRevision,
+                    onVaultChanged = { vaultRevision++ },
+                    onImportIrSignals = { parsed, name ->
+                        customIrSignals.addAll(parsed)
+                        globalBanner = "Imported ${parsed.size} IR signal(s) from Flipper ($name)."
+                        tab = DolphyTab.IR
+                    },
+                )
                 DolphyTab.BLE -> BleTabScreen()
-                DolphyTab.IR -> IrTabScreen(customIrSignals)
-                DolphyTab.NFC -> NfcTabScreen(latestTag, onClearTag)
-                DolphyTab.HID -> HidTabScreen()
+                DolphyTab.IR -> IrTabScreen(customIrSignals) {
+                    vaultRevision++
+                }
+                DolphyTab.NFC -> NfcTabScreen(
+                    latestTag = latestTag,
+                    onClearTag = onClearTag,
+                    pendingHceText = pendingNfcHceText,
+                    onConsumeHceText = { pendingNfcHceText = null },
+                    onVaultChanged = { vaultRevision++ },
+                )
+                DolphyTab.HID -> HidTabScreen(
+                    vaultRevision = vaultRevision,
+                    pendingScript = pendingBadUsbScript,
+                    onConsumePendingScript = { pendingBadUsbScript = null },
+                    onVaultChanged = { vaultRevision++ },
+                )
                 DolphyTab.NET -> NetQrTabScreen()
                 DolphyTab.PLUGINS -> PluginsTabScreen(onPreviewPlugin = { pendingPlugin = it })
             }
@@ -493,11 +621,13 @@ private fun BleTabScreen() {
                                         val msgText = chatInput.trim()
                                         chatInput = ""
                                         BleEngine.broadcastChatFrame(ctx, chatHandle, msgText) { ok, info ->
-                                            status = info
-                                            if (ok) {
-                                                chatMessages.add(
-                                                    BleChatMessage(System.currentTimeMillis(), chatHandle, msgText, true, System.currentTimeMillis())
-                                                )
+                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                status = info
+                                                if (ok) {
+                                                    chatMessages.add(
+                                                        BleChatMessage(nextBleChatMsgId.incrementAndGet(), chatHandle, msgText, true, System.currentTimeMillis())
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -520,9 +650,11 @@ private fun BleTabScreen() {
                                                     val decoded = BleEngine.decodeChatFrame(res) ?: return
                                                     val key = "${decoded.first}:${decoded.second}"
                                                     if (seen.add(key)) {
-                                                        chatMessages.add(
-                                                            BleChatMessage(System.currentTimeMillis(), decoded.first, decoded.second, false, System.currentTimeMillis())
-                                                        )
+                                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                            chatMessages.add(
+                                                                BleChatMessage(nextBleChatMsgId.incrementAndGet(), decoded.first, decoded.second, false, System.currentTimeMillis())
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -547,8 +679,12 @@ private fun BleTabScreen() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IrTabScreen(customSignals: MutableList<IrSignal>) {
+private fun IrTabScreen(
+    customSignals: MutableList<IrSignal>,
+    onVaultChanged: () -> Unit = {},
+) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val hasIr = remember { IrEngine.hasBuiltInIr(ctx) }
     val usbDevs = remember { IrEngine.connectedUsbDevices(ctx) }
     val builtIn = remember { IrEngine.builtInPresets() }
@@ -562,9 +698,11 @@ private fun IrTabScreen(customSignals: MutableList<IrSignal>) {
         }.getOrNull()
         if (raw != null) {
             val name = uri.lastPathSegment?.substringAfterLast('/')?.removeSuffix(".ir") ?: "Imported"
+            FlipperVault.save(ctx, VaultCategory.IR, name, raw)
+            onVaultChanged()
             val parsed = IrEngine.parseFlipperIr(raw, name)
             customSignals.addAll(parsed)
-            status = "Imported ${parsed.size} IR signal(s) from $name."
+            status = "Imported & saved ${parsed.size} IR signal(s) from $name."
         } else {
             status = "Failed to read .ir file."
         }
@@ -609,7 +747,10 @@ private fun IrTabScreen(customSignals: MutableList<IrSignal>) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("${sig.protocol} • ${sig.frequencyHz} Hz • ${sig.patternUs.size} edges", fontSize = 12.sp)
-                    Button(onClick = { status = IrEngine.transmit(ctx, sig).second }) {
+                    Button(onClick = {
+                        // A Flipper fallback does blocking USB I/O for up to a few seconds.
+                        scope.launch { status = withContext(Dispatchers.IO) { IrEngine.transmit(ctx, sig) }.second }
+                    }) {
                         Text("Send")
                     }
                 }
@@ -620,7 +761,13 @@ private fun IrTabScreen(customSignals: MutableList<IrSignal>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NfcTabScreen(latestTag: Tag?, onClearTag: () -> Unit) {
+private fun NfcTabScreen(
+    latestTag: Tag?,
+    onClearTag: () -> Unit,
+    pendingHceText: String? = null,
+    onConsumeHceText: () -> Unit = {},
+    onVaultChanged: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     var mode by remember { mutableStateOf("READ") } // READ | WRITE | HCE
     var writeKind by remember { mutableStateOf("URI") }
@@ -631,6 +778,15 @@ private fun NfcTabScreen(latestTag: Tag?, onClearTag: () -> Unit) {
     var hceValue by remember { mutableStateOf("https://kaeruos.local") }
     var status by remember { mutableStateOf("Hold an NFC tag to the back of the phone.") }
     val history = remember { mutableStateListOf<NfcTagReport>() }
+
+    LaunchedEffect(pendingHceText) {
+        if (!pendingHceText.isNullOrBlank()) {
+            hceKind = if (pendingHceText.startsWith("http", ignoreCase = true)) "URI" else "TEXT"
+            hceValue = pendingHceText
+            mode = "HCE"
+            onConsumeHceText()
+        }
+    }
 
     LaunchedEffect(latestTag) {
         val tag = latestTag ?: return@LaunchedEffect
@@ -688,7 +844,19 @@ private fun NfcTabScreen(latestTag: Tag?, onClearTag: () -> Unit) {
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        OutlinedButton(onClick = { copyText(ctx, "NFC UID", r.uidHex) }) { Text("Copy UID") }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { copyText(ctx, "NFC UID", r.uidHex) }) { Text("Copy UID") }
+                            OutlinedButton(onClick = {
+                                val file = FlipperVault.save(
+                                    ctx,
+                                    VaultCategory.NFC,
+                                    "nfc_${r.uidHex.replace(":", "")}",
+                                    FlipperVault.exportNfcReportToFlipper(r),
+                                )
+                                onVaultChanged()
+                                status = "Saved ${file.name} to Flipper NFC Vault."
+                            }) { Text("Save .nfc to Vault") }
+                        }
                     }
                 }
             }
@@ -739,6 +907,12 @@ private fun NfcTabScreen(latestTag: Tag?, onClearTag: () -> Unit) {
                                 onClick = {
                                     val next = !hceActive
                                     KaeruHceService.setEmulation(next, NfcEngine.buildNdefMessage(hceKind, hceValue))
+                                    (ctx as? ComponentActivity)?.let { act ->
+                                        val adapter = NfcAdapter.getDefaultAdapter(act)
+                                        if (next) {
+                                            runCatching { adapter?.disableReaderMode(act) }
+                                        }
+                                    }
                                     hceActive = next
                                     status = if (next) "HCE active: emulating '$hceValue'." else "HCE stopped."
                                 },
@@ -754,16 +928,32 @@ private fun NfcTabScreen(latestTag: Tag?, onClearTag: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HidTabScreen() {
+private fun HidTabScreen(
+    vaultRevision: Int = 0,
+    pendingScript: Pair<String, String>? = null,
+    onConsumePendingScript: () -> Unit = {},
+    onVaultChanged: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var useUsb by remember { mutableStateOf(HidEngine.hasUsbHidGadget()) }
     var status by remember { mutableStateOf("Ready. Register BT HID or enable USB gadget (`kaeru-mode usb-gadget hid`).") }
     var liveText by remember { mutableStateOf("") }
+    var scriptName by remember { mutableStateOf("custom_badusb") }
     var scriptText by remember { mutableStateOf(HidEngine.SAMPLE_MACROS.first().second) }
     var running by remember { mutableStateOf(false) }
 
+    val savedScripts = remember(vaultRevision) { FlipperVault.list(ctx, VaultCategory.BADUSB) }
     val bonded = remember(status) { HidEngine.bondedDevices(ctx) }
+
+    LaunchedEffect(pendingScript) {
+        if (pendingScript != null) {
+            scriptName = pendingScript.first.removeSuffix(".txt")
+            scriptText = pendingScript.second
+            onConsumePendingScript()
+            status = "Loaded BadUSB script '${pendingScript.first}'."
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(12.dp),
@@ -786,10 +976,11 @@ private fun HidTabScreen() {
                         if (bonded.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 bonded.take(6).forEach { dev ->
+                                    val devLabel = runCatching { dev.name ?: dev.address }.getOrNull() ?: "BT Device"
                                     OutlinedButton(onClick = {
                                         val ok = HidEngine.connectBtHost(dev)
-                                        status = if (ok) "Connecting to ${dev.name ?: dev.address}..." else "Register BT HID first."
-                                    }) { Text(dev.name ?: dev.address, fontSize = 11.sp) }
+                                        status = if (ok) "Connecting to $devLabel..." else "Register BT HID first."
+                                    }) { Text(devLabel, fontSize = 11.sp) }
                                 }
                             }
                         }
@@ -831,13 +1022,31 @@ private fun HidTabScreen() {
             }
         }
         item {
-            SectionCard("Automation Macro Runner") {
+            SectionCard("Automation Macro Runner (BadUSB / DuckyScript)") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HidEngine.SAMPLE_MACROS.forEach { (title, body) ->
                             OutlinedButton(onClick = { scriptText = body }) { Text(title, fontSize = 11.sp) }
                         }
+                        savedScripts.forEach { item ->
+                            FilterChip(
+                                selected = scriptName == item.name.removeSuffix(".txt"),
+                                onClick = {
+                                    scriptName = item.name.removeSuffix(".txt")
+                                    scriptText = FlipperVault.read(ctx, VaultCategory.BADUSB, item.name)
+                                    status = "Loaded ${item.name} from BadUSB Vault."
+                                },
+                                label = { Text(item.name, fontSize = 11.sp) },
+                            )
+                        }
                     }
+                    OutlinedTextField(
+                        value = scriptName,
+                        onValueChange = { scriptName = it },
+                        label = { Text("Vault script name (.txt)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     OutlinedTextField(
                         value = scriptText,
                         onValueChange = { scriptText = it },
@@ -845,17 +1054,24 @@ private fun HidTabScreen() {
                         minLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
-                        enabled = !running,
-                        onClick = {
-                            running = true
-                            scope.launch {
-                                HidEngine.runMacroScript(scriptText, useUsb) { status = it }
-                                running = false
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (running) "Running..." else "Run Macro") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            enabled = !running,
+                            onClick = {
+                                running = true
+                                scope.launch {
+                                    HidEngine.runMacroScript(scriptText, useUsb) { status = it }
+                                    running = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(if (running) "Running..." else "Run Macro") }
+                        OutlinedButton(onClick = {
+                            val file = FlipperVault.save(ctx, VaultCategory.BADUSB, scriptName, scriptText)
+                            onVaultChanged()
+                            status = "Saved ${file.name} to BadUSB Vault."
+                        }) { Text("Save to Vault") }
+                    }
                 }
             }
         }

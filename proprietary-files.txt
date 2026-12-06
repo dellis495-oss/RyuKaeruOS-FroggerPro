@@ -1076,7 +1076,7 @@ system_ext/lib64/vendor.qti.hardware.dpmservice@1.1.so
 #vendor/etc/init/android.hardware.drm-service.clearkey.rc
 #vendor/etc/init/android.hardware.drm@1.1-service.wfdhdcp.rc
 #vendor/etc/vintf/manifest/android.hardware.drm-service.clearkey.xml
-vendor/etc/vintf/manifest/android.hardware.drm-service.xml
+#vendor/etc/vintf/manifest/android.hardware.drm-service.xml
 #vendor/lib64/mediacas/libclearkeycasplugin.so
 #vendor/lib64/mediadrm/libdrmclearkeyplugin.so
 vendor/lib64/libcpion.so

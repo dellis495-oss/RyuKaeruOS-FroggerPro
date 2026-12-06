@@ -140,11 +140,14 @@ ba_detach_loops() {
 }
 
 # PIDs whose root directory is inside the chroot.
+# PIDs whose root directory is $1 or below it. One `ls` for all processes: a readlink per
+# process forks ~850 times on this phone and took about 30 s, four chroots at once even longer.
+ba_pids_rooted_under() {
+    ls -l /proc/[0-9]*/root 2>/dev/null | awk -v m="$1" '
+        { t = $NF; l = $(NF - 2) }
+        t == m || index(t, m "/") == 1 { sub("^/proc/", "", l); sub("/root$", "", l); print l }'
+}
+
 ba_chroot_pids() {
-    for p in /proc/[0-9]*; do
-        r=$(readlink "$p/root" 2>/dev/null) || continue
-        case "$r" in
-            "$BA_MNT" | "$BA_MNT"/*) echo "${p#/proc/}" ;;
-        esac
-    done
+    ba_pids_rooted_under "$BA_MNT"
 }

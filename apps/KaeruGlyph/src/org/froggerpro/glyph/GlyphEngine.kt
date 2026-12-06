@@ -170,7 +170,7 @@ object GlyphEngine {
         val safeDuration = durationMs.coerceAtLeast(0L)
         if (!GlyphPrefs.isMasterEnabled(appCtx) && preset != GlyphPreset.TORCH) return
         activeJob?.cancel()
-        val customSlots = GlyphPrefs.loadAllCustomSlots(appCtx)
+        var customSlots = GlyphPrefs.loadAllCustomSlots(appCtx)
         _state.update {
             it.copy(
                 activePreset = preset,
@@ -211,8 +211,9 @@ object GlyphEngine {
                     lastFrame = frame; lastBrightness = brightness; lastRed = redLed; lastSentAt = now
                 }
                 if (staticHold) {
-                    // Sleep until brightness changes (refresh()) or the heartbeat / battery poll is due.
-                    withTimeoutOrNull(BATTERY_POLL_MS) { refreshSignal.receive() }
+                    // Sleep until brightness/slot changes (refresh()) or the heartbeat / battery poll is due.
+                    val refreshed = withTimeoutOrNull(BATTERY_POLL_MS) { refreshSignal.receive() } != null
+                    if (refreshed) customSlots = GlyphPrefs.loadAllCustomSlots(appCtx)
                 } else {
                     delay(FRAME_MS)
                 }
@@ -235,15 +236,19 @@ object GlyphEngine {
     }
 
     private fun playOneShotCueLocked(appCtx: Context, cue: String) {
-        if (cue == "clear" || cue == "off") {
+        val c = cue.lowercase()
+        if (c == "clear" || c == "off") {
             clearAllLocked()
             return
         }
         if (!GlyphPrefs.isMasterEnabled(appCtx)) return
-        if (cue != "notif" && cue != "call" && cue != "charge" && !GlyphPrefs.isSecurityCues(appCtx)) {
+        // Only OS security-posture cues are gated by isSecurityCues(); Flip-to-Glyph/boot ("frog"),
+        // notifications, calls, and charging have their own independent toggles.
+        val isSecurityCue = c in setOf("ops", "hardened", "dark", "lab", "rf", "tor", "vault", "warn", "burn", "alert")
+        if (isSecurityCue && !GlyphPrefs.isSecurityCues(appCtx)) {
             return
         }
-        when (cue.lowercase()) {
+        when (c) {
             "frog" -> startPresetLoopLocked(appCtx, GlyphPreset.FROG, 3200L)
             "ops" -> startPresetLoopLocked(appCtx, GlyphPreset.DRAGON_RING, 2600L)
             "hardened" -> startPresetLoopLocked(appCtx, GlyphPreset.SHIELD, 2600L)
@@ -261,7 +266,8 @@ object GlyphEngine {
             "call" -> {
                 val id = GlyphPrefs.getCallPresetId(appCtx)
                 val p = GlyphPreset.entries.find { it.id == id } ?: GlyphPreset.CALL_WAVE
-                startPresetLoopLocked(appCtx, p, 0L)
+                // Safety timeout (90 s) in case TelephonyManager IDLE state is missed.
+                startPresetLoopLocked(appCtx, p, 90_000L)
             }
             else -> startPresetLoopLocked(appCtx, GlyphPreset.FROG, 2400L)
         }

@@ -33,7 +33,7 @@ on property:sys.kaeru.setup_apply=1
     start kaeru_setup_apply
 
 # Re-enforces SELinux whenever something switches it to Permissive without selinux-switch.
-service kaeru_selinux_guard /system/bin/sh /system_ext/bin/kaeru-mode selinux-guard 5
+service kaeru_selinux_guard /system/bin/sh /system_ext/bin/kaeru-mode selinux-guard 30
     user root
     group root
     seclabel u:r:ksu:s0
@@ -43,7 +43,7 @@ on property:sys.boot_completed=1
     start kaeru_selinux_guard
 
 # Loads the driver for a plugged-in USB adapter (Wi-Fi, Bluetooth, serial, Ethernet); see kaeru-mode.
-service kaeru_usb_autoload /system/bin/sh /system_ext/bin/kaeru-mode usb-autoload 3
+service kaeru_usb_autoload /system/bin/sh /system_ext/bin/kaeru-mode usb-autoload 10
     user root
     group root
     seclabel u:r:ksu:s0

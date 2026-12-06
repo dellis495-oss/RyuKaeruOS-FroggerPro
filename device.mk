@@ -39,7 +39,8 @@ endif
 
 # Default runtime permission grants for RyuHeart (must not depend on KAERU_INCLUDE_EUICC).
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.ryuheart.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.ryuheart.xml
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.ryuheart.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.ryuheart.xml \
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.glyph.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.glyph.xml
 
 # Privileged permission allowlists must share the APKs' system_ext partition.
 PRODUCT_COPY_FILES += \
@@ -117,6 +118,11 @@ PRODUCT_PACKAGES += selinux-switch
 
 # System-wide Ryū KaeruOS security posture & isolation controller (security-modes/).
 PRODUCT_PACKAGES += kaeru_mode
+
+# Ryū KaeruOS AERA recovery plugins (aera-plugins/): shipped in /system_ext/etc/aera-plugins and
+# copied into /sdcard/AERA/plugins at boot, so they survive a clean flash. Rebuild and stage them
+# with `frogger-build/aera-plugins.sh build`.
+PRODUCT_PACKAGES += kaeru_aera_plugins_sync
 
 # Image-based BlackArch chroot tooling + first-boot setup (chroots/). Pulls in the
 # ba-*.sh tools via `required`; SELinux type in sepolicy/system_ext/private/frogger_chroot.te.
@@ -410,11 +416,16 @@ PRODUCT_PACKAGES += \
 # Generated from the stock C5.0-261021-1625 diff by frogger-build/gen-stock-props.sh.
 $(call inherit-product, device/nothing/FroggerPro/stock-props.mk)
 
-# IMS / VoLTE. Telephony binds Qualcomm's ImsService (FroggerTelephonyOverlay). AOSP's carrier
-# config for Spectrum Mobile (carrierid 2126, a Verizon MVNO with no CS voice) does not enable
-# VoLTE, while stock Nothing OS gets it from Google's carrier database, so force availability;
-# the network and IMS registration still decide whether calls work.
-PRODUCT_PACKAGES += FroggerTelephonyOverlay
+# IMS / VoLTE, in three parts:
+#  - FroggerTelephonyOverlay points Telephony at Qualcomm's ImsService (org.codeaurora.ims);
+#    AOSP leaves config_ims_mmtel_package empty, so no ImsService was ever bound.
+#  - FroggerFrameworkOverlay declares the device capable of VoLTE / VT / Wi-Fi calling.
+#  - FroggerCarrierConfigOverlay (res/xml/vendor.xml) enables them per carrier. AOSP's carrier
+#    config for Spectrum Mobile (carrierid 2126, a Verizon MVNO with no CS voice) sets no IMS
+#    keys, while stock Nothing OS gets them from Google's carrier database.
+# Other carriers get AOSP's carrier config unchanged (no global persist.dbg.*_avail_ovr forcing).
+# The network and IMS registration still decide whether calls work.
+PRODUCT_PACKAGES += FroggerTelephonyOverlay FroggerCarrierConfigOverlay
 
 # Captive-portal / connectivity checks off Google (NetworkStack overlay).
 PRODUCT_PACKAGES += FroggerNetworkStackOverlay
@@ -423,10 +434,6 @@ PRODUCT_PACKAGES += FroggerNetworkStackOverlay
 # AOSP's module, not a copied blob: a PRODUCT_COPY_FILES copy collides with the
 # android.hardware.hardware_keystore.xml module's install path (that one says 500).
 PRODUCT_PACKAGES += android.hardware.hardware_keystore_V3.xml
-PRODUCT_SYSTEM_PROPERTIES += \
-    persist.dbg.volte_avail_ovr=1 \
-    persist.dbg.vt_avail_ovr=1 \
-    persist.dbg.wfc_avail_ovr=1
 
 # Active stock AIDL radio declarations; nested qspa fragments are not a substitute.
 # Stock standard AIDL radio VINTF fragments
@@ -449,9 +456,23 @@ PRODUCT_PACKAGES += kaeru_cryptsetup
 # 12 GiB by default; RyuHeart's Security Center picks Off/2/4/8/12 GB through
 # `device_config put mmd_native zram.writeback.device_size` (persist.device_config.mmd_native.*,
 # which mmd reads before these), applied at the next boot. mmd still keeps >= 1.5 GB of /data free.
+#
+# mmd must own zram: mmd_setup does nothing unless mmd.zram.enabled=true, and the mmd daemon only
+# writes back to a device mmd_setup created (it reads mmd.status.zram.writeback.device_size).
+# Nothing's vendor nt_zramwriteback.rc would otherwise swap on its own fixed 2 GB device at
+# boot_completed (first_zramwriteback.fstab, /data/per_boot/zram_swap) that mmd never uses, so
+# its first-boot path is marked done below. zram itself stays at the vendor's 75% of RAM and
+# swap priority. The writeback_limit permission mmd needs is in init.qcom.rc.
 PRODUCT_VENDOR_PROPERTIES += \
+    mmd.zram.enabled=true \
+    mmd.zram.size=75% \
+    mmd.zram.device_priority=32758 \
     mmd.zram.writeback.enabled=true \
     mmd.zram.writeback.device_size=12884901888
+
+# Tells nt_zramwriteback.rc the first-boot setup already ran (sets ro.vendor.sys_zram_init), so it
+# does not swap on its 2 GB device. persist.sys.* is a system property: set from system_ext.
+PRODUCT_SYSTEM_EXT_PROPERTIES += persist.sys.zramwriteback_first_boot=0
 
 # Stock classic Bluetooth profiles; absent properties default to disabled.
 PRODUCT_VENDOR_PROPERTIES += \

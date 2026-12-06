@@ -41,7 +41,6 @@ PRODUCT_SYSTEM_PROPERTIES += \
     persist.timed.enable=true \
     persist.vendor.camera.privapp.list=org.codeaurora.snapcam,com.nothing.camera \
     persist.vendor.cne.feature=1 \
-    persist.vendor.data.mode=concurrent \
     persist.vendor.radio.atfwd.start=true \
     ril.subscription.types=NV,RUIM \
     ro.camera.default_app_social_media_parity_enabled=true \

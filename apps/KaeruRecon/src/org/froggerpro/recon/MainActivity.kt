@@ -244,7 +244,9 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
         Button(onClick = {
             if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(true)
         }) { Text(stringResource(R.string.scan_wi_fi)) }
-        OutlinedButton(onClick = { refresh(false) }) { Text(stringResource(R.string.read_cache)) }
+        OutlinedButton(onClick = {
+            if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(false)
+        }) { Text(stringResource(R.string.read_cache)) }
         Spacer(Modifier.weight(1f))
         Text("${aps.size} APs", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
     }
@@ -349,9 +351,11 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
             }
 
             override fun onScanFailed(errorCode: Int) {
-                statusMsg = "BLE scan failed (code $errorCode)"
-                scanning = false
-                userWantedScan = false
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    statusMsg = "BLE scan failed (code $errorCode)"
+                    scanning = false
+                    userWantedScan = false
+                }
             }
         }
     }
@@ -642,7 +646,7 @@ private fun LanTab() {
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val (ifs, pfx) = ReconEngine.listInterfaces()
+        val (ifs, pfx) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ReconEngine.listInterfaces() }
         ifaces = ifs
         prefix = pfx
         arp = ReconEngine.readArpTable()
@@ -680,9 +684,11 @@ private fun LanTab() {
             },
         ) { Text("Discover ${prefix ?: "LAN"}.0/24") }
         OutlinedButton(onClick = {
-            val (ifs, pfx) = ReconEngine.listInterfaces()
-            ifaces = ifs; prefix = pfx
-            scope.launch { arp = ReconEngine.readArpTable() }
+            scope.launch {
+                val (ifs, pfx) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ReconEngine.listInterfaces() }
+                ifaces = ifs; prefix = pfx
+                arp = ReconEngine.readArpTable()
+            }
         }) { Text(stringResource(R.string.refresh)) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))

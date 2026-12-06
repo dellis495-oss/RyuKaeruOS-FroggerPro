@@ -12,6 +12,7 @@ enum class Chroot(val id: String, val label: String) {
 
     val usesPacman get() = this == BLACKARCH
     val usesApk get() = this == ALPINE
+    val usesApt get() = this == KALI || this == PARROT
 
     /** APT tool-metapackage prefixes: Kali uses kali-tools-*, Parrot uses parrot-tools-* plus crypto/privacy metas. */
     val aptToolPrefixes: List<String> get() = when (this) {
@@ -19,9 +20,6 @@ enum class Chroot(val id: String, val label: String) {
         PARROT -> listOf("parrot-tools-", "parrot-meta-crypto", "parrot-meta-privacy")
         else -> emptyList()
     }
-
-    /** Parrot is root-only (no PRoot/standalone rootless path). */
-    val rootOnly get() = this == PARROT
 }
 
 data class ChrootStatus(
@@ -234,14 +232,19 @@ object ChrootTools {
         return Result.success(tools)
     }
 
-    /** Curated Alpine Linux security/network/dev tool bundles. */
+    /**
+     * Curated Alpine Linux security/network/dev tool bundles. Every name must exist in Alpine's
+     * main/community repos: apk add aborts the whole transaction on one unknown name, which is
+     * what broke Alpine's Everything (openbsd-netcat, openssh-client, binwalk, whatweb, sqlmap).
+     * sqlmap has no Alpine package; [Pkg.everything] adds it through pipx.
+     */
     val ALPINE_BUNDLES: Map<String, String> = linkedMapOf(
         "alpine-core" to "bash curl wget git tmux vim jq htop ca-certificates coreutils",
-        "alpine-net" to "nmap tcpdump socat bind-tools iproute2 mtr whois openbsd-netcat iperf3 ngrep",
-        "alpine-recon" to "nmap masscan sslscan nikto whatweb arp-scan dnsmasq wireshark-common tshark",
-        "alpine-privacy" to "tor proxychains-ng wireguard-tools openvpn openssh-client gnupg age",
+        "alpine-net" to "nmap tcpdump socat bind-tools iproute2 mtr whois netcat-openbsd iperf3 ngrep",
+        "alpine-recon" to "nmap masscan sslscan nikto arp-scan dnsmasq wireshark-common tshark",
+        "alpine-privacy" to "tor proxychains-ng wireguard-tools openvpn openssh-client-default gnupg age",
         "alpine-dev" to "build-base cmake pkgconf python3 py3-pip go rust cargo gdb strace ltrace",
-        "alpine-audit" to "radare2 binwalk yara openssl-dev libpcap-dev sqlmap",
+        "alpine-audit" to "radare2 yara openssl-dev libpcap-dev pipx",
     )
 
     /** Category names for whole-category installs. */
@@ -265,8 +268,18 @@ object Pkg {
     private val PKG_TOKEN = Regex("^[A-Za-z0-9][A-Za-z0-9.+_:@=-]{0,127}$")
     private const val INVALID_PKG_CMD = "echo 'ERROR: Invalid package or category name.'; exit 2"
 
-    /** Official BlackArch signing master key fingerprint (noptrix@blackarch.org). */
-    private const val BLACKARCH_PGP_FPR = "4345771566D76038C7FEB43863EC0ADBEA87E4E3"
+    /**
+     * Keys allowed to sign the blackarch-keyring package: KEYRING_SIGNERS in the official
+     * https://blackarch.org/strap.sh ("keep in sync with blackarch-trusted"). The repo copy is
+     * signed by whichever of them built it; 20251011-2 is signed by F9A6E68A…, not 4345771…,
+     * so pinning a single key broke the bootstrap ("Can't check signature: No public key").
+     */
+    private val BLACKARCH_KEYRING_SIGNERS = listOf(
+        "8F9A9793CB8591147C2EC70566E0CDBD1E01F333",
+        "A0917C4147A37007CB54C1CFD295AA940EFDDF62",
+        "4345771566D76038C7FEB43863EC0ADBEA87E4E3",
+        "F9A6E68A711354D84A9B91637533BAFE69A25079",
+    )
 
     fun validToken(token: String): Boolean = PKG_TOKEN.matches(token.trim())
 
@@ -290,6 +303,163 @@ object Pkg {
             c.usesApk -> "apk add -- $quoted"
             else -> "apt install -- $quoted"
         }
+    }
+
+    /** The distro package that provides pipx. */
+    fun pipxPkg(c: Chroot) = when {
+        c.usesPacman -> "python-pipx"
+        else -> "pipx"
+    }
+
+    /**
+     * A tool installed by a fixed script instead of a distro package: a verified upstream release,
+     * a git checkout or a build. [deps] are installed first: `curl jq unzip tar` (same name on
+     * every distro) plus [extra] (Alpine names) or [pacman] (Arch names) for the recipes that are
+     * only offered there. [body] runs as root inside the chroot.
+     */
+    class Recipe(private val extra: String = "", val body: String, private val pacman: String = "") {
+        fun deps(c: Chroot) = ("curl jq unzip tar " + when {
+            c.usesApk -> extra
+            c.usesPacman -> pacman
+            else -> ""
+        }).trim()
+    }
+
+    /**
+     * Installs the binary [3] from the latest GitHub release of [1] as /usr/local/bin/[4]. The
+     * asset is the first whose name matches the jq regex [2]; it is checked against the sha256
+     * GitHub publishes for it, or the release's checksums.txt, and refused when neither exists.
+     */
+    private const val GH_FETCH = "gh_fetch() { t=\$(mktemp -d) || return 1; rc=1; " +
+        "if curl -fsSL \"https://api.github.com/repos/\$1/releases/latest\" -o \"\$t/r.json\" " +
+        "&& n=\$(jq -r --arg re \"\$2\" '[.assets[]|select(.name|test(\$re))][0].name // empty' \"\$t/r.json\") && [ -n \"\$n\" ] " +
+        "&& u=\$(jq -r --arg n \"\$n\" '.assets[]|select(.name==\$n)|.browser_download_url' \"\$t/r.json\") " +
+        "&& s=\$(jq -r --arg n \"\$n\" '.assets[]|select(.name==\$n)|.digest // empty' \"\$t/r.json\" | sed 's/^sha256://') " +
+        "&& { [ -n \"\$s\" ] || { c=\$(jq -r '[.assets[]|select(.name|test(\"checksums.txt\$\"))][0].browser_download_url // empty' \"\$t/r.json\") " +
+        "&& [ -n \"\$c\" ] && s=\$(curl -fsSL \"\$c\" | awk -v n=\"\$n\" '\$2==n||\$2==\"*\"n{print \$1;exit}') && [ -n \"\$s\" ]; }; } " +
+        "&& curl -fsSL \"\$u\" -o \"\$t/a\" && echo \"\$s  \$t/a\" | sha256sum -c - >/dev/null " +
+        "&& mkdir \"\$t/x\" && case \"\$n\" in *.zip) unzip -q \"\$t/a\" -d \"\$t/x\" ;; *) tar -xzf \"\$t/a\" -C \"\$t/x\" ;; esac " +
+        "&& f=\$(find \"\$t/x\" -type f -name \"\$3\" | head -n 1) && [ -n \"\$f\" ] " +
+        "&& mkdir -p /usr/local/bin && install -m 0755 \"\$f\" \"/usr/local/bin/\$4\"; then rc=0; echo \"Installed \$4 (\$n)\"; " +
+        "else echo \"\$4: download or checksum check failed\" >&2; fi; rm -rf \"\$t\"; return \$rc; }; "
+
+    /** Downloads [1] to [3] only if its sha256 is [2] (pinned releases of jar tools). */
+    private const val PIN_FETCH = "pin_fetch() { mkdir -p \"\$(dirname \"\$3\")\" && curl -fsSL \"\$1\" -o \"\$3.part\" " +
+        "&& echo \"\$2  \$3.part\" | sha256sum -c - >/dev/null && mv \"\$3.part\" \"\$3\" " +
+        "|| { rm -f \"\$3.part\"; echo \"\$1: download or checksum check failed\" >&2; return 1; }; }; "
+
+    private const val PIPX_ENV = "PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin"
+
+    private fun ghRecipe(repo: String, asset: String, bin: String, dest: String = bin) =
+        Recipe(body = GH_FETCH + "gh_fetch ${q(repo)} ${q(asset)} ${q(bin)} ${q(dest)}")
+
+    private fun wrapper(name: String, line: String) =
+        "mkdir -p /usr/local/bin && printf '#!/bin/sh\\n%s\\n' ${q(line)} > /usr/local/bin/$name && chmod 0755 /usr/local/bin/$name"
+
+    /** Tools no distro repo carries for some chroot (mostly Alpine), keyed by `recipe:<name>`. */
+    val RECIPES: Map<String, Recipe> = mapOf(
+        "nuclei" to ghRecipe("projectdiscovery/nuclei", "_linux_arm64\\.zip$", "nuclei"),
+        "subfinder" to ghRecipe("projectdiscovery/subfinder", "_linux_arm64\\.zip$", "subfinder"),
+        "httpx" to ghRecipe("projectdiscovery/httpx", "_linux_arm64\\.zip$", "httpx", "httpx-toolkit"),
+        "gitleaks" to ghRecipe("gitleaks/gitleaks", "_linux_arm64\\.tar\\.gz$", "gitleaks"),
+        "trivy" to ghRecipe("aquasecurity/trivy", "_Linux-ARM64\\.tar\\.gz$", "trivy"),
+        "amass" to ghRecipe("owasp-amass/amass", "^amass_linux_arm64\\.tar\\.gz$", "amass"),
+        "phoneinfoga" to ghRecipe("sundowndev/phoneinfoga", "_Linux_arm64\\.tar\\.gz$", "phoneinfoga"),
+        "apktool" to Recipe("openjdk17-jre", PIN_FETCH +
+            "pin_fetch https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar " +
+            "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423 /usr/local/lib/apktool/apktool.jar && " +
+            wrapper("apktool", "exec java -jar /usr/local/lib/apktool/apktool.jar \"\$@\"")),
+        "jadx" to Recipe("openjdk17-jre", PIN_FETCH +
+            "pin_fetch https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip " +
+            "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3 /tmp/jadx-1.5.7.zip && " +
+            "rm -rf /usr/local/lib/jadx && unzip -q /tmp/jadx-1.5.7.zip -d /usr/local/lib/jadx && rm -f /tmp/jadx-1.5.7.zip && " +
+            "chmod 0755 /usr/local/lib/jadx/bin/* && mkdir -p /usr/local/bin && " +
+            "ln -sf /usr/local/lib/jadx/bin/jadx /usr/local/bin/jadx && ln -sf /usr/local/lib/jadx/bin/jadx-gui /usr/local/bin/jadx-gui"),
+        // Lynis looks for its include/ and db/ under /usr/local/lynis, so it runs from the checkout.
+        "lynis" to Recipe("git", "rm -rf /usr/local/lynis && git clone -q --depth 1 https://github.com/CISOfy/lynis /usr/local/lynis && " +
+            wrapper("lynis", "cd /usr/local/lynis && exec ./lynis \"\$@\"")),
+        "whatweb" to Recipe("git ruby", "rm -rf /usr/local/whatweb && git clone -q --depth 1 https://github.com/urbanadventurer/WhatWeb /usr/local/whatweb && " +
+            "gem install --no-document addressable && " + wrapper("whatweb", "exec ruby /usr/local/whatweb/whatweb \"\$@\"")),
+        // mat2 needs the distro's GObject/Poppler/GdkPixbuf bindings, which pip cannot build.
+        "mat2" to Recipe("pipx py3-gobject3 poppler-glib gdk-pixbuf librsvg py3-cairo py3-mutagen",
+            "$PIPX_ENV pipx install --system-site-packages -- mat2"),
+        "theharvester" to Recipe("git pipx build-base python3-dev libffi-dev libxml2-dev libxslt-dev",
+            "$PIPX_ENV pipx install -- 'git+https://github.com/laramies/theHarvester'"),
+        // binwalk v3 is Rust and ships no arm64 binary: built from crates.io (slow on a phone).
+        "binwalk" to Recipe("cargo build-base fontconfig-dev freetype-dev xz-dev bzip2-dev zlib-dev",
+            "cargo install --locked --root /usr/local binwalk && rm -rf \"\${CARGO_HOME:-\$HOME/.cargo}/registry\""),
+        // Shelly (BlackArch package manager GUI) is in the AUR only, with x86_64 binaries. Its
+        // PKGBUILD supports aarch64 but needs Zig >= 0.17.1, newer than Arch ARM's, so the official
+        // Zig build is fetched (pinned) and makepkg runs as an unprivileged user (it refuses root).
+        // The AUR commit is pinned; the PKGBUILD checks its own sources by sha256.
+        // Zig picks the host CPU model from MIDR_EL1 (Cortex-A720/A520 here), whose feature set
+        // includes SVE/SME, but this kernel has SVE off: every `zig build` helper it compiles for
+        // the host dies with SIGILL (addvl). The one `mrs xN, MIDR_EL1` in the zig binary is
+        // turned into `mov xN, xzr`, so Zig sees an unknown CPU and uses the kernel's ID registers
+        // (correct features, no SVE). Only this build-only copy of Zig is patched; Shelly itself
+        // is built with -Dcpu=baseline.
+        "shelly" to Recipe(pacman = "base-devel git pkgconf gtk4 glib2 libarchive sqlite gnupg gettext flatpak " +
+            "go-md2man polkit dconf dbus hicolor-icon-theme sudo zstd xz python", body = PIN_FETCH +
+            "pin_fetch https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz " +
+            "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795 /tmp/zig-0.17.1.tar.xz && " +
+            "rm -rf /opt/zig-0.17.1 && mkdir -p /opt/zig-0.17.1 && " +
+            "tar -xJf /tmp/zig-0.17.1.tar.xz -C /opt/zig-0.17.1 --strip-components=1 && rm -f /tmp/zig-0.17.1.tar.xz && " +
+            "python3 -I -c \"import re,sys;p=sys.argv[1];b=bytearray(open(p,'rb').read());" +
+            "h=[m.start() for m in re.finditer(rb'[\\x00-\\x1f]\\x00\\x38\\xd5',b) if m.start()%4==0];" +
+            "[b.__setitem__(slice(i,i+4),(0xAA1F03E0|b[i]).to_bytes(4,'little')) for i in h];" +
+            "open(p,'wb').write(b);print('zig: patched',len(h),'MIDR read(s)')\" /opt/zig-0.17.1/zig && " +
+            "{ id ryubuild >/dev/null 2>&1 || useradd -m -s /bin/bash ryubuild; } && " +
+            "rm -rf /tmp/shelly-aur && git clone -q https://aur.archlinux.org/shelly.git /tmp/shelly-aur && " +
+            "git -C /tmp/shelly-aur checkout -q ce1e4c509d2d03d58f3f5071364c98104cb9d7e2 && chown -R ryubuild /tmp/shelly-aur && " +
+            "su ryubuild -s /bin/bash -c 'cd /tmp/shelly-aur && PATH=/opt/zig-0.17.1:\$PATH makepkg -d --nocheck --noconfirm' && " +
+            "pacman -U --noconfirm /tmp/shelly-aur/shelly-[0-9]*.pkg.tar.* && rm -rf /tmp/shelly-aur && echo 'Shelly installed: shelly-ui'"),
+        // GNOME Software + apk plugin (Alpine's package manager GUI). apk-polkit-rs is a D-Bus
+        // system service, and a chroot has no system bus until one is started.
+        "gnome-software" to Recipe("gnome-software gnome-software-plugin-apk apk-polkit-rs polkit dbus",
+            wrapper("ryu-software", "[ -S /run/dbus/system_bus_socket ] || { mkdir -p /run/dbus; " +
+                "dbus-daemon --system --fork; }; exec gnome-software \"\$@\"")),
+    )
+
+    /**
+     * Executables a distro installs under another name or off PATH, linked into /usr/local/bin
+     * under the name RyuHeart runs. An entry is a command name or an absolute path glob (newest last).
+     */
+    private val ALIASES = mapOf(
+        "httpx-toolkit" to listOf("httpx-pd"),
+        "theHarvester" to listOf("theharvester"),
+        "nikto" to listOf("nikto.pl"),
+        "aapt" to listOf("/opt/android-sdk/build-tools/*/aapt"),
+    )
+
+    /** Shell that links [exe] to its distro name if only that is installed; always succeeds. "" if [exe] has none. */
+    fun linkAlias(exe: String): String {
+        val alts = ALIASES[exe] ?: return ""
+        return "{ command -v ${q(exe)} >/dev/null 2>&1 || for a in ${alts.joinToString(" ") { q(it) }}; do " +
+            "case \"\$a\" in /*) p=\$(ls -d \$a 2>/dev/null | tail -n 1) ;; *) p=\$(command -v \"\$a\" 2>/dev/null) ;; esac; " +
+            "[ -n \"\$p\" ] && [ -x \"\$p\" ] && { mkdir -p /usr/local/bin; ln -sf \"\$p\" /usr/local/bin/${q(exe)}; break; }; done; true; }"
+    }
+
+    /**
+     * Install command for a tool's package spec: plain distro package names, `pipx:<name>` for
+     * Python tools no distro packages (installed into /usr/local/bin, which is on the chroot PATH),
+     * `recipe:<name>` for one of [RECIPES], or "" when the tool is not available for this distro.
+     */
+    fun installSpec(c: Chroot, spec: String, exe: String): String {
+        val s = spec.trim()
+        if (s.isEmpty())
+            return "echo ${q("$exe is not packaged for ${c.label}. Use a chroot that has it (see the Chroots tab).")}; exit 127"
+        if (s.startsWith("pipx:")) {
+            val name = s.removePrefix("pipx:")
+            if (!validToken(name)) return INVALID_PKG_CMD
+            return "{ command -v pipx >/dev/null || ${install(c, pipxPkg(c))}; } && " +
+                "$PIPX_ENV pipx install -- ${q(name)}"
+        }
+        if (s.startsWith("recipe:")) {
+            val r = RECIPES[s.removePrefix("recipe:")] ?: return INVALID_PKG_CMD
+            return "${install(c, r.deps(c))} && ( ${r.body} )"
+        }
+        val alias = linkAlias(exe)
+        return install(c, s) + if (alias.isEmpty()) "" else " && $alias"
     }
 
     fun remove(c: Chroot, names: String): String {
@@ -323,27 +493,26 @@ object Pkg {
         Chroot.BLACKARCH -> "if command -v ba-resolve >/dev/null 2>&1; then ba-resolve blackarch && ba-install; else pacman -S --needed -- blackarch; fi"
         Chroot.ALPINE -> {
             val all = ChrootTools.ALPINE_BUNDLES.values.joinToString(" ").split(' ').filter { it.isNotBlank() }.distinct().joinToString(" ")
-            "apk update && apk add -- $all"
+            "apk update && apk add -- $all && " +
+                "PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install -- sqlmap"
         }
     }
 
     /**
-     * Configure the [blackarch] repository without executing an unverified remote strap.sh:
-     * pins BlackArch's official PGP key fingerprint, downloads blackarch-keyring + detached .sig
-     * over HTTPS-only, verifies the PGP signature via pacman-key -v before installing, and writes
-     * an HTTPS-only blackarch-mirrorlist.
+     * Configure the [blackarch] repository without executing an unverified remote strap.sh,
+     * following strap.sh's own verification: downloads blackarch-keyring + detached .sig over
+     * HTTPS-only, verifies the signature in a throwaway GnuPG home, accepts it only if the
+     * primary-key fingerprint (VALIDSIG) is one of [BLACKARCH_KEYRING_SIGNERS], populates the
+     * new keys before pacman -U (which checks the same .sig), and writes an HTTPS-only
+     * blackarch-mirrorlist.
      */
     fun setupBlackArchRepoScript(): String = """
 (
 set -e
-BA_FPR=$BLACKARCH_PGP_FPR
-echo '[blackarch] Importing and signing official BlackArch PGP key ('"${'$'}BA_FPR"')...'
-pacman-key --recv-keys "${'$'}BA_FPR" 2>/dev/null \
-    || pacman-key --keyserver hkps://keyserver.ubuntu.com --recv-keys "${'$'}BA_FPR" 2>/dev/null \
-    || pacman-key --keyserver hkps://keys.openpgp.org --recv-keys "${'$'}BA_FPR"
-pacman-key --lsign-key "${'$'}BA_FPR"
+BA_SIGNERS='${BLACKARCH_KEYRING_SIGNERS.joinToString(" ")}'
 WORK=${'$'}(mktemp -d)
-trap 'rm -rf "${'$'}WORK"' EXIT
+# Stop the throwaway home's dirmngr/gpg-agent too, or they keep the chroot busy at umount.
+trap 'GNUPGHOME="${'$'}WORK/gnupg" gpgconf --kill all >/dev/null 2>&1; rm -rf "${'$'}WORK"' EXIT
 cd "${'$'}WORK"
 REPO=""
 for base in \
@@ -369,9 +538,38 @@ esac
 echo "[blackarch] Downloading & PGP-verifying ${'$'}KEYRING_PKG..."
 curl -fsSL --proto '=https' --tlsv1.2 -o "${'$'}KEYRING_PKG" "${'$'}REPO/${'$'}KEYRING_PKG"
 curl -fsSL --proto '=https' --tlsv1.2 -o "${'$'}KEYRING_PKG.sig" "${'$'}REPO/${'$'}KEYRING_PKG.sig"
-pacman-key -v "${'$'}KEYRING_PKG.sig"
-pacman -U --noconfirm "${'$'}KEYRING_PKG"
+export GNUPGHOME="${'$'}WORK/gnupg"
+mkdir -m 700 "${'$'}GNUPGHOME"
+for fpr in ${'$'}BA_SIGNERS; do
+    for ks in hkps://keyserver.ubuntu.com hkps://pgp.mit.edu hkps://keys.openpgp.org; do
+        gpg --batch --keyserver "${'$'}ks" --recv-keys "${'$'}fpr" >/dev/null 2>&1 && break
+    done
+done
+STATUS=${'$'}(gpg --batch --status-fd 1 --verify "${'$'}KEYRING_PKG.sig" "${'$'}KEYRING_PKG" 2>/dev/null || true)
+gpgconf --kill all >/dev/null 2>&1 || true
+unset GNUPGHOME
+# Last field of VALIDSIG is the primary key fingerprint (also right for subkey signatures).
+SIGNER=${'$'}(printf '%s\n' "${'$'}STATUS" | awk '${'$'}2 == "VALIDSIG" { print ${'$'}NF; exit }')
+if [ -z "${'$'}SIGNER" ]; then
+    case "${'$'}STATUS" in
+        *NO_PUBKEY*)
+            KEYID=${'$'}(printf '%s\n' "${'$'}STATUS" | awk '${'$'}2 == "NO_PUBKEY" { print ${'$'}3; exit }')
+            echo "ERROR: blackarch-keyring is signed by key ${'$'}KEYID: not one of the BlackArch signers RyuHeart trusts (see KEYRING_SIGNERS in https://blackarch.org/strap.sh), or no keyserver was reachable." ;;
+        *) echo 'ERROR: Invalid blackarch-keyring signature.' ;;
+    esac
+    exit 1
+fi
+case " ${'$'}BA_SIGNERS " in
+    *" ${'$'}SIGNER "*) echo "[blackarch] Keyring signed by trusted BlackArch key ${'$'}SIGNER" ;;
+    *) echo "ERROR: blackarch-keyring signed by untrusted key ${'$'}SIGNER"; exit 1 ;;
+esac
+# pacman -U verifies the .sig next to the package with pacman's own keyring, so the signer
+# must be populated first (same order as strap.sh).
+mkdir pkg
+bsdtar -xf "${'$'}KEYRING_PKG" -C pkg usr/share/pacman/keyrings
+cp pkg/usr/share/pacman/keyrings/* /usr/share/pacman/keyrings/
 pacman-key --populate blackarch
+pacman -U --noconfirm --overwrite '/usr/share/pacman/keyrings/blackarch*' "${'$'}KEYRING_PKG"
 cat > /etc/pacman.d/blackarch-mirrorlist <<'BA_MIRRORS'
 # HTTPS-only BlackArch mirrors configured by RyuHeart
 Server = https://mirror.team-cymru.com/blackarch/${'$'}repo/os/${'$'}arch

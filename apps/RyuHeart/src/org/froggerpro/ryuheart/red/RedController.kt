@@ -16,7 +16,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.froggerpro.ryuheart.AppModel
@@ -189,21 +188,41 @@ class RedController(private val model: AppModel) {
         val name = "report-$ts.md"
         scope.launch {
             var uri: Uri? = null
+            var savedPath = "${paths.chrootDir}/$name"
             withContext(Dispatchers.IO) {
                 if (root) {
-                    Root.run(
-                        "mkdir -p ${Root.q(paths.chrootDir)}; cat > ${Root.q("${paths.chrootDir}/$name")} <<'RED_EOF'\n$md\nRED_EOF",
-                    )
+                    val hostTarget = paths.hostDir
+                    if (hostTarget != null) {
+                        // Report on stdin: it contains target-controlled scan output, so a heredoc
+                        // terminator line inside it would end the heredoc and run the rest as root.
+                        val res = Root.run(
+                            "mkdir -p ${Root.q(hostTarget)} && cat > ${Root.q("$hostTarget/$name")}",
+                            stdin = md,
+                        )
+                        if (!res.ok) {
+                            savedPath = "FAILED (${res.err.ifBlank { "exit ${res.code}" }})"
+                        } else {
+                            savedPath = "$hostTarget/$name"
+                        }
+                    } else {
+                        // No-Trace mode: keep report out of shared storage; stage in app cache only.
+                        val f = File(ctx.cacheDir, "red-report/$name").apply {
+                            parentFile?.mkdirs()
+                            writeText(md)
+                        }
+                        savedPath = f.absolutePath
+                    }
                 } else {
                     paths.hostDir?.let {
                         val f = File(it).apply { mkdirs() }.let { d -> File(d, name).apply { writeText(md) } }
+                        savedPath = f.absolutePath
                         uri = runCatching {
                             androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
                         }.getOrNull()
                     }
                 }
             }
-            onReady(uri, "${paths.chrootDir}/$name")
+            onReady(uri, savedPath)
         }
     }
 
@@ -232,16 +251,14 @@ class RedController(private val model: AppModel) {
             .format(Date())
 
     companion object {
-        /** Burn/Panic: delete all engagement records and every chroot's engagement folder. Blocking. */
-        fun wipeAll(ctx: Context) {
+        /** Burn/Panic: delete all engagement records and every chroot's engagement folder off the Main thread. */
+        suspend fun wipeAll(ctx: Context) = withContext(Dispatchers.IO) {
             EngagementStore.wipe(ctx)
             for (c in Chroot.values()) {
                 File(ProotRuntime.rootfsDir(ctx, c), "root/engagements").deleteRecursively()
             }
-            runBlocking {
-                withTimeoutOrNull(30_000) {
-                    withContext(Dispatchers.IO) { Root.run("rm -rf " + Root.q(RedPaths.ROOT_HOST)) }
-                }
+            withTimeoutOrNull(30_000) {
+                Root.run("rm -rf " + Root.q(RedPaths.ROOT_HOST))
             }
         }
     }

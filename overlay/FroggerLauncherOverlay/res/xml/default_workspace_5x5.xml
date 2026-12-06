@@ -169,8 +169,8 @@
             packageName="io.github.muntashirakon.AppManager"
             className="io.github.muntashirakon.AppManager.main.SplashActivity" />
         <favorite
-            packageName="com.froggerpro.privacy"
-            className="com.froggerpro.privacy.PrivacySettingsActivity" />
+            packageName="org.froggerpro.ryuheart"
+            className="org.froggerpro.ryuheart.SecuritySettingsActivity" />
     </folder>
 
     <folder

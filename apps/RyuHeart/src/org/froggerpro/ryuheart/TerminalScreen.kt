@@ -15,6 +15,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -125,6 +127,7 @@ private class ViewClient(
     override fun logStackTrace(tag: String?, e: Exception?) {}
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TerminalScreen(model: AppModel) {
     val ctx = LocalContext.current
@@ -172,12 +175,17 @@ fun TerminalScreen(model: AppModel) {
                     Icon(Icons.Default.Add, contentDescription = "New shell", tint = MaterialTheme.colorScheme.primary)
                 }
                 DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.sc_kali)) }, onClick = { newMenu = false; model.shell(Chroot.KALI) })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.sc_blackarch)) }, onClick = { newMenu = false; model.shell(Chroot.BLACKARCH) })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.alpine_shell)) }, onClick = { newMenu = false; model.shell(Chroot.ALPINE) })
+                    // Built from Chroot so every label names the chroot it opens (Parrot was missing).
+                    for (c in Chroot.values()) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.chroot_shell, c.label)) }, onClick = { newMenu = false; model.shell(c) })
+                    }
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.android_root_shell)) },
-                        onClick = { newMenu = false; Sessions.open("Android root", "exec /system/bin/sh") },
+                        text = { Text(if (model.rootOk.value == true) stringResource(R.string.android_root_shell) else "Android shell") },
+                        onClick = {
+                            newMenu = false
+                            if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
+                            else Sessions.openLocal("Android shell", "exec /system/bin/sh")
+                        },
                     )
                 }
             }
@@ -201,11 +209,13 @@ fun TerminalScreen(model: AppModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { model.shell(Chroot.KALI) }) { Text(stringResource(R.string.kali)) }
-                            Button(onClick = { model.shell(Chroot.BLACKARCH) }) { Text(stringResource(R.string.arch)) }
-                            Button(onClick = { model.shell(Chroot.ALPINE) }) { Text(stringResource(R.string.alpine)) }
-                            OutlinedButton(onClick = { Sessions.open("Android root", "exec /system/bin/sh") }) { Text(stringResource(R.string.host)) }
+                        // "Arch" opened BlackArch and Parrot had no button; label each with its chroot.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                            for (c in Chroot.values()) Button(onClick = { model.shell(c) }) { Text(c.label) }
+                            OutlinedButton(onClick = {
+                                if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
+                                else Sessions.openLocal("Android shell", "exec /system/bin/sh")
+                            }) { Text(stringResource(R.string.host)) }
                         }
                     }
                 }

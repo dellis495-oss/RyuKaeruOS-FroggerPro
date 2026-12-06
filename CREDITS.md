@@ -3,6 +3,8 @@
 **Ryū KaeruOS™** is created and maintained by **ReapinOnline** (`reaper@reapingonline.org`,
 https://reapingonline.org).
 
+*In memory of **RIP VAN**, who was going to build this with me. Rest in peace, brother.*
+
 Ryū KaeruOS builds on the work of the free and open-source software communities below.
 All upstream projects retain their original copyrights and licenses.
 
@@ -21,6 +23,9 @@ All upstream projects retain their original copyrights and licenses.
 
 - **Termux terminal emulator** (`apps/RyuHeart/third_party/termux/`): GPL-3.0-only —
   https://github.com/termux/termux-app
+- **EFF Large Wordlist for Passphrases** (`apps/KaeruPrivacyAudit/assets/wordlist.txt`, used by
+  the Diceware generator): Electronic Frontier Foundation, CC BY 3.0 US —
+  https://www.eff.org/dice
 - **GrapheneOS Vanadium WebView & Config** (`prebuilts/vanadium/`): BSD / Chromium licenses —
   pinned to official GrapheneOS signing certificate (`c6adb8b83c6d4c17d292afde56fd488a51d316ff8f2c11c5410223bff8a7dbb3`).
 - **Prebuilt Privacy, Comms & Diagnostics APKs** (`prebuilts/privacy/`): See

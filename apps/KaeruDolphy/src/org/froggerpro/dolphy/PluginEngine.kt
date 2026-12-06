@@ -321,14 +321,17 @@ object PluginEngine {
         if (plugin.dexBase64.isBlank() || plugin.dexClassName.isBlank()) {
             return "Plugin is missing dexBase64 or dexClass."
         }
+        // The hash travels in the same file as the DEX, so it proves integrity (no corruption or
+        // partial edit), not authorship. It is still required: a DEX with no hash is refused.
+        if (!Regex("^[0-9a-fA-F]{64}$").matches(plugin.dexSha256)) {
+            return "Refused: DEX plugins must declare dexSha256 (64 hex characters)."
+        }
         return try {
             val bytes = Base64.decode(plugin.dexBase64, Base64.DEFAULT)
-            if (plugin.dexSha256.isNotBlank()) {
-                val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
-                    .joinToString("") { "%02x".format(it) }
-                if (!actual.equals(plugin.dexSha256, ignoreCase = true)) {
-                    return "DEX SHA-256 verification FAILED (expected ${plugin.dexSha256.take(12)}..., got ${actual.take(12)}...)."
-                }
+            val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            if (!actual.equals(plugin.dexSha256, ignoreCase = true)) {
+                return "DEX SHA-256 verification FAILED (expected ${plugin.dexSha256.take(12)}..., got ${actual.take(12)}...)."
             }
             val loader = InMemoryDexClassLoader(ByteBuffer.wrap(bytes), PluginEngine::class.java.classLoader)
             val cls = loader.loadClass(plugin.dexClassName)

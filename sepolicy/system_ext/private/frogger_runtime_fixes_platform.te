@@ -7,3 +7,6 @@
 # Noise only: vold walks /mnt/product. (PermissionController's QSPM HAL lookup can't be
 # silenced here: system_ext policy is compiled without vendor types.)
 dontaudit vold mnt_product_file:dir search;
+
+# LockSettingsService (system_server) triggers the duress burn worker via sys.kaeru.duress_burn.
+set_prop(system_server, kaeru_duress_prop)

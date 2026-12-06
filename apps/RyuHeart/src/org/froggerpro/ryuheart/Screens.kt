@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -198,14 +199,14 @@ fun ChrootsScreen(model: AppModel) {
                                     Chroot.ALPINE -> "Starts minimal (8G sparse) · official Alpine 3.21.3 (~4 MB, SHA-256 verified) + core tools."
                                     Chroot.KALI -> "Starts minimal (16G sparse) · official Kali NetHunter Minimal (~120 MB, SHA-256 verified). Expand to 64G anytime."
                                     Chroot.BLACKARCH -> "Starts minimal (16G sparse) · Arch Linux ARM (~790 MB, MD5 verified) + BlackArch repo. Expand to 64G/96G anytime."
-                                    Chroot.PARROT -> "Root-only (32G sparse) · push the pinned Parrot core arm64 rootfs (fetch-parrot-rootfs.sh --push) then run parrot-create.sh."
+                                    Chroot.PARROT -> "Starts at 32G sparse · official Parrot core arm64 image from Docker Hub (~190 MB, pinned digest, SHA-256 verified)."
                                 }
                             } else {
                                 when (c) {
                                     Chroot.ALPINE -> "Rootless PRoot · official Alpine 3.21.3 (~4 MB, SHA-256 verified) + core tools · auto-sized to free storage."
                                     Chroot.KALI -> "Rootless PRoot · official Kali NetHunter Minimal (~120 MB, SHA-256 verified) · runs with zero root."
                                     Chroot.BLACKARCH -> "Rootless PRoot · Arch Linux ARM (~790 MB, MD5 verified) + BlackArch repo · runs with zero root."
-                                    Chroot.PARROT -> "Parrot is root-only; it is not available in rootless PRoot mode."
+                                    Chroot.PARROT -> "Rootless PRoot · official Parrot core arm64 image (~190 MB, pinned digest, SHA-256 verified) · runs with zero root."
                                 }
                             }
                             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,21 +234,12 @@ fun ChrootsScreen(model: AppModel) {
                     }
                     Spacer(Modifier.height(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (s != null && !s.exists && c == Chroot.PARROT) {
-                            if (model.rootOk.value == true) {
-                                Text(
-                                    "Create from a terminal: parrot-create.sh /data/local/chroots/parrot-core-arm64.tar.gz",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else if (s != null && !s.exists) {
+                        if (s != null && !s.exists) {
                             val btnLabel = when (c) {
                                 Chroot.ALPINE -> "Bootstrap Alpine (4 MB)"
                                 Chroot.KALI -> "Bootstrap Kali Minimal (120 MB)"
                                 Chroot.BLACKARCH -> "Bootstrap BlackArch (790 MB)"
-                                Chroot.PARROT -> "" // handled above
+                                Chroot.PARROT -> "Bootstrap Parrot (190 MB)"
                             }
                             Button(
                                 enabled = busy == null,
@@ -275,6 +267,10 @@ fun ChrootsScreen(model: AppModel) {
                                 enabled = busy == null,
                                 onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) },
                             ) { Text("Trim storage") }
+                            OutlinedButton(
+                                enabled = busy == null,
+                                onClick = { model.terminal(c, "${c.label} basics", Basics.installCmd(c)) },
+                            ) { Text(stringResource(R.string.install_basics)) }
                             if (c == Chroot.BLACKARCH) {
                                 OutlinedButton(
                                     enabled = busy == null,
@@ -308,6 +304,10 @@ fun ChrootsScreen(model: AppModel) {
                                 enabled = busy == null,
                                 onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) },
                             ) { Text("Trim storage") }
+                            OutlinedButton(
+                                enabled = busy == null,
+                                onClick = { model.terminal(c, "${c.label} basics", Basics.installCmd(c)) },
+                            ) { Text(stringResource(R.string.install_basics)) }
                             if (c == Chroot.BLACKARCH) {
                                 OutlinedButton(
                                     enabled = busy == null,
@@ -318,10 +318,27 @@ fun ChrootsScreen(model: AppModel) {
                                     onClick = { model.terminal(c, "Fix Keys", Pkg.fixPacmanKeys()) },
                                 ) { Text(stringResource(R.string.fix_keys)) }
                             }
+                            var confirmRemove by remember(c) { mutableStateOf(false) }
                             OutlinedButton(
                                 enabled = busy == null,
-                                onClick = { model.deleteProotChroot(c) },
+                                onClick = { confirmRemove = true },
                             ) { Text(stringResource(R.string.remove)) }
+                            if (confirmRemove) {
+                                AlertDialog(
+                                    onDismissRequest = { confirmRemove = false },
+                                    title = { Text("Remove ${c.label}?") },
+                                    text = { Text("Deletes the rootless ${c.label} rootfs directory and all tools installed inside it.") },
+                                    confirmButton = {
+                                        Button(
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                            onClick = { confirmRemove = false; model.deleteProotChroot(c) },
+                                        ) { Text(stringResource(R.string.remove)) }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.cancel)) }
+                                    },
+                                )
+                            }
                         }
                         TextButton(onClick = { model.refresh(c) }) { Text(stringResource(R.string.refresh)) }
                     }
@@ -332,6 +349,14 @@ fun ChrootsScreen(model: AppModel) {
                     if (c == Chroot.PARROT && s != null && s.exists && model.rootOk.value == true) {
                         Spacer(Modifier.height(6.dp))
                         ParrotPrivacyCard(model)
+                    }
+                    if (c == Chroot.PARROT && s != null && s.exists && model.rootOk.value != true) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.parrot_tor_needs_root),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

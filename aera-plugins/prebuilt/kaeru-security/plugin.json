@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "kaeru-security",
+  "name": "Ry\u016b Security",
+  "version": "1.0.0",
+  "description": "Offline boot/vbmeta SHA-256 integrity verification, LUKS2 vault status, and recovery-side lockdown.",
+  "type": "ui-runtime",
+  "entry": "main",
+  "min_host_api": 2,
+  "protocol_version": 2,
+  "executable": "usr/bin/aera-plugin",
+  "icon": "settings",
+  "payload": "runtime.xz",
+  "payload_size": 124948,
+  "payload_sha256": "6e13182f13135af840441c93c653b41e00ea94a58accef6c32886afe5f035fa0",
+  "expanded_size": 403564,
+  "expanded_sha256": "deccb2d102c17581a3811f7b956ad0c494ead199597d0146efeb2d2ee2ea1acb",
+  "member_count": 1,
+  "permissions": [
+    "display",
+    "touch-input"
+  ]
+}

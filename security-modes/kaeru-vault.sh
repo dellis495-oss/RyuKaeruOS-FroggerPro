@@ -14,11 +14,15 @@
 #   kaeru-vault close <name>
 #   kaeru-vault close-all
 #   kaeru-vault shred <name>
+#   kaeru-vault shred-all
 #   kaeru-vault --stdin create <name> <size_mb>   (passphrase: first line of stdin, for apps)
 #   kaeru-vault --stdin open <name>
 
 VAULT_DIR="/data/local/kaeru/vaults"
+VAULT_EXT="luks"
 MNT_BASE="/data/local/kaeru/mnt"
+PATH="/system_ext/bin:/system/bin:/vendor/bin:${PATH:-/system/bin}"
+export PATH
 
 log() { echo "[kaeru-vault] $*"; }
 die() { echo "[kaeru-vault] ERROR: $*" >&2; exit 1; }
@@ -56,10 +60,17 @@ run_cryptsetup() {
         return $?
     fi
     for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch; do
-        if [ -x "$base/usr/sbin/cryptsetup" ] || [ -x "$base/sbin/cryptsetup" ]; then
+        if [ -x "$base/usr/sbin/cryptsetup" ] || [ -x "$base/usr/bin/cryptsetup" ] || [ -x "$base/sbin/cryptsetup" ]; then
             cs="/usr/sbin/cryptsetup"
+            [ -x "$base$cs" ] || cs="/usr/bin/cryptsetup"
             [ -x "$base$cs" ] || cs="/sbin/cryptsetup"
-            mkdir -p "$base/mnt/kaeru-vaults"
+            mkdir -p "$base/dev" "$base/mnt/kaeru-vaults"
+            # Remember a /dev bind this script made (a chroot session may already have its own),
+            # so close_vault removes only ours.
+            if ! is_mounted "$base/dev"; then
+                mount -o bind /dev "$base/dev" || die "cannot bind /dev"
+                : > "$VAULT_DIR/.devbind$(printf '%s' "$base" | tr / _)"
+            fi
             is_mounted "$base/mnt/kaeru-vaults" || mount -o bind "$VAULT_DIR" "$base/mnt/kaeru-vaults" || die "cannot bind $VAULT_DIR"
             # Translate host $VAULT_DIR paths to /mnt/kaeru-vaults inside chroot.
             chroot "$base" "$cs" "$@"
@@ -74,9 +85,9 @@ run_cryptsetup() {
 vault_img_arg() {
     name="$1"
     if command -v cryptsetup >/dev/null 2>&1; then
-        echo "$VAULT_DIR/$name.luks"
+        echo "$VAULT_DIR/$name.$VAULT_EXT"
     else
-        echo "/mnt/kaeru-vaults/$name.luks"
+        echo "/mnt/kaeru-vaults/$name.$VAULT_EXT"
     fi
 }
 
@@ -84,15 +95,15 @@ list_vaults() {
     mkdir -p "$VAULT_DIR" "$MNT_BASE"
     chmod 700 "$VAULT_DIR" "$MNT_BASE"
     found=0
-    for f in "$VAULT_DIR"/*.luks; do
+    for f in "$VAULT_DIR"/*."$VAULT_EXT"; do
         [ -f "$f" ] || continue
         found=1
-        name=$(basename "$f" .luks)
+        name=$(basename "$f" ".$VAULT_EXT")
         sz=$(du -h "$f" | awk '{print $1}')
         state="LOCKED"
         if is_mounted "$MNT_BASE/$name"; then
             state="OPEN ($MNT_BASE/$name)"
-        elif [ -e "/dev/mapper/kaeru_vault_$name" ]; then
+        elif [ -e "/dev/mapper/kaeru_vault_$name" ] || [ -e "/dev/block/mapper/kaeru_vault_$name" ]; then
             state="MAPPED (unmounted)"
         fi
         printf "%-20s %8s  %s\n" "$name" "$sz" "$state"
@@ -121,7 +132,7 @@ create_vault() {
 
     mkdir -p "$VAULT_DIR" "$MNT_BASE"
     chmod 700 "$VAULT_DIR" "$MNT_BASE"
-    img="$VAULT_DIR/$name.luks"
+    img="$VAULT_DIR/$name.$VAULT_EXT"
     [ ! -e "$img" ] || die "vault '$name' already exists at $img"
 
     log "Allocating ${size_mb} MiB encrypted container at $img..."
@@ -150,11 +161,17 @@ create_vault() {
 
     mapper="kaeru_vault_$name"
     log "Opening vault to create ext4 filesystem..."
-    run_cryptsetup_key open "$cs_img" "$mapper" || die "could not open newly created vault"
+    run_cryptsetup_key open "$cs_img" "$mapper" || {
+        rm -f "$img"
+        die "could not open newly created vault"
+    }
     dev="/dev/mapper/$mapper"
     [ -e "$dev" ] || dev="/dev/block/mapper/$mapper"
-    mke2fs -t ext4 -L "vault_$name" "$dev" || {
+    # ext4 volume labels are capped at 16 bytes ("vault_" + up to 10 chars).
+    fs_label=$(printf 'vault_%s' "$name" | cut -c1-16)
+    mke2fs -t ext4 -L "$fs_label" "$dev" || {
         run_cryptsetup close "$mapper" 2>/dev/null || true
+        rm -f "$img"
         die "mke2fs failed on $dev"
     }
     run_cryptsetup close "$mapper" 2>/dev/null || true
@@ -164,7 +181,7 @@ create_vault() {
 open_vault() {
     name="$1"
     valid_name "$name" || die "invalid vault name '$name'"
-    img="$VAULT_DIR/$name.luks"
+    img="$VAULT_DIR/$name.$VAULT_EXT"
     [ -f "$img" ] || die "vault '$name' not found at $img"
     mnt="$MNT_BASE/$name"
     mapper="kaeru_vault_$name"
@@ -205,7 +222,7 @@ close_vault() {
             for bf in /sys/block/loop*/loop/backing_file; do
                 [ -r "$bf" ] || continue
                 case "$(cat "$bf" 2>/dev/null)" in
-                    "$VAULT_DIR/$name.luks"|"/mnt/kaeru-vaults/$name.luks")
+                    "$VAULT_DIR/$name.$VAULT_EXT"|"/mnt/kaeru-vaults/$name.$VAULT_EXT")
                         ldev="${bf#/sys/block/}"; ldev="${ldev%%/*}"
                         losetup -d "/dev/block/$ldev" 2>/dev/null || losetup -d "/dev/$ldev" 2>/dev/null || true
                         ;;
@@ -221,6 +238,11 @@ close_vault() {
     if [ "$any_open" = 0 ]; then
         for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch; do
             is_mounted "$base/mnt/kaeru-vaults" && umount "$base/mnt/kaeru-vaults" 2>/dev/null || true
+            mark="$VAULT_DIR/.devbind$(printf '%s' "$base" | tr / _)"
+            if [ -f "$mark" ]; then
+                { ! is_mounted "$base/dev" || umount "$base/dev" 2>/dev/null || umount -l "$base/dev" 2>/dev/null; } \
+                    && rm -f "$mark"
+            fi
         done
     fi
     log "Vault '$name' locked."
@@ -243,18 +265,171 @@ close_all() {
 shred_vault() {
     name="$1"
     valid_name "$name" || die "invalid vault name '$name'"
-    img="$VAULT_DIR/$name.luks"
+    img="$VAULT_DIR/$name.$VAULT_EXT"
     [ -f "$img" ] || die "vault '$name' not found"
     close_vault "$name"
     # Best-effort cryptographic erasure: overwrite first 16 MiB (LUKS2 header + keyslots),
-    # remove the container, and trigger fstrim. Note: F2FS/UFS wear-leveling writes out of place,
-    # so key-material erasure relies on Android's FBE + UFS TRIM/GC in addition to this overwrite.
-    dd if=/dev/urandom of="$img" bs=1M count=16 conv=notrunc 2>/dev/null || true
+    # flush before unlink, remove the container, and trigger fstrim. Note: F2FS/UFS
+    # wear-leveling writes out of place, so key-material erasure relies on Android's FBE +
+    # UFS TRIM/GC in addition to this overwrite.
+    dd if=/dev/urandom of="$img" bs=1048576 count=16 conv=notrunc 2>/dev/null || \
+        die "failed to overwrite LUKS header for '$name' ($img)"
     sync
-    rm -f "$img"
+    rm -f "$img" || die "overwrote LUKS header for '$name' but failed to delete $img"
     rmdir "$MNT_BASE/$name" 2>/dev/null || true
     sm fstrim >/dev/null 2>&1 || true
     log "Vault '$name' LUKS header overwritten, container deleted, and TRIM requested."
+}
+
+shred_all() {
+    close_all
+    if [ ! -d "$VAULT_DIR" ]; then
+        log "No vault directory at $VAULT_DIR; nothing to shred."
+        return 0
+    fi
+    shredded=0
+    failed=0
+    for img in "$VAULT_DIR"/*."$VAULT_EXT"; do
+        [ -f "$img" ] || continue
+        name=$(basename "$img" ".$VAULT_EXT")
+        if dd if=/dev/urandom of="$img" bs=1048576 count=16 conv=notrunc 2>/dev/null; then
+            sync
+            if rm -f "$img" 2>/dev/null; then
+                rmdir "$MNT_BASE/$name" 2>/dev/null || true
+                shredded=$((shredded + 1))
+            else
+                log "ERROR: overwrote LUKS header for '$name' but failed to delete $img."
+                shredded=$((shredded + 1))
+                failed=$((failed + 1))
+            fi
+        else
+            log "ERROR: failed to overwrite LUKS header for '$name' ($img)."
+            failed=$((failed + 1))
+        fi
+    done
+    if [ "$shredded" -gt 0 ]; then
+        sm fstrim >/dev/null 2>&1 || true
+        log "Shredded $shredded LUKS2 vault header(s), deleted container(s), and requested TRIM."
+    elif [ "$failed" -eq 0 ]; then
+        log "No vaults found in $VAULT_DIR to shred."
+    fi
+    [ "$failed" -eq 0 ]
+}
+
+# Validate a vault-relative path (no leading '/', no '..' component, no control chars).
+vault_resolve_path() {
+    vname="$1"; rel="${2:-}"
+    valid_name "$vname" || die "invalid vault name '$vname'"
+    mnt="$MNT_BASE/$vname"
+    is_mounted "$mnt" || die "vault '$vname' is not open"
+    case "$rel" in
+        /*|*../*|*/..|..|*"	"*|*"
+"*)
+            die "invalid vault path '$rel'"
+            ;;
+    esac
+    if [ -z "$rel" ] || [ "$rel" = "." ]; then
+        printf '%s' "$mnt"
+        return 0
+    fi
+    # The leaf may be a symlink (ls/rm act on the link itself), but every directory on the way
+    # must stay inside the vault: a symlinked parent would point root at files outside it.
+    path="$mnt/${rel%/}"
+    parent=$(readlink -f -- "${path%/*}" 2>/dev/null) || die "invalid vault path '$rel'"
+    case "$parent" in
+        "$mnt"|"$mnt"/*) ;;
+        *) die "vault path '$rel' leaves the vault" ;;
+    esac
+    printf '%s' "$path"
+}
+
+vault_ls() {
+    vname="$1"; rel="${2:-}"
+    dir=$(vault_resolve_path "$vname" "$rel")
+    [ -d "$dir" ] && [ ! -L "$dir" ] || die "not a directory: $rel"
+    for item in "$dir"/* "$dir"/.*; do
+        [ -e "$item" ] || [ -L "$item" ] || continue
+        base=$(basename "$item")
+        [ "$base" = "." ] || [ "$base" = ".." ] || [ "$base" = "lost+found" ] && continue
+        if [ -d "$item" ]; then
+            t="D"
+            sz="0"
+        else
+            t="F"
+            sz=$(stat -c '%s' "$item" 2>/dev/null || wc -c < "$item" 2>/dev/null || echo 0)
+        fi
+        mt=$(stat -c '%Y' "$item" 2>/dev/null || echo 0)
+        printf '%s\t%s\t%s\t%s\n' "$t" "$sz" "$mt" "$base"
+    done
+}
+
+vault_mkdir() {
+    vname="$1"; rel="$2"
+    [ -n "$rel" ] || die "missing folder path"
+    target=$(vault_resolve_path "$vname" "$rel")
+    mkdir -p "$target" || die "mkdir failed"
+    chmod 700 "$target" 2>/dev/null || true
+    log "Created folder '$rel' in vault '$vname'."
+}
+
+vault_import() {
+    vname="$1"; src="$2"; rel_dir="${3:-}"
+    [ -e "$src" ] || die "source not found: $src"
+    dest_dir=$(vault_resolve_path "$vname" "$rel_dir")
+    [ -d "$dest_dir" ] && [ ! -L "$dest_dir" ] || die "destination folder not found in vault: $rel_dir"
+    base=$(basename "$src")
+    dest="$dest_dir/$base"
+    # cp onto an existing symlink would write through it, possibly outside the vault.
+    [ ! -e "$dest" ] && [ ! -L "$dest" ] || die "'$base' already exists in the vault"
+    cp -a "$src" "$dest" || die "import failed"
+    chmod -R go-rwx "$dest" 2>/dev/null || true
+    sync
+    log "Imported '$base' into vault '$vname'."
+}
+
+vault_export() {
+    vname="$1"; rel="$2"; dest_dir="$3"
+    [ -n "$rel" ] || die "missing vault path"
+    [ -d "$dest_dir" ] || mkdir -p "$dest_dir" || die "cannot create destination: $dest_dir"
+    src=$(vault_resolve_path "$vname" "$rel")
+    [ -e "$src" ] || die "vault item not found: $rel"
+    base=$(basename "$src")
+    dest="$dest_dir/$base"
+    cp -a "$src" "$dest" || die "export failed"
+    # Match Android shared storage ownership/perms so KaeruFiles and user apps can read it.
+    if chown -R media_rw:media_rw "$dest" 2>/dev/null; then
+        :
+    else
+        chown -R 1023:1023 "$dest" 2>/dev/null || true
+    fi
+    if [ -d "$dest" ]; then
+        find "$dest" -type d -exec chmod 770 {} + 2>/dev/null || true
+        find "$dest" -type f -exec chmod 660 {} + 2>/dev/null || true
+    else
+        chmod 660 "$dest" 2>/dev/null || true
+    fi
+    sync
+    log "Exported '$base' to $dest"
+}
+
+vault_rm() {
+    vname="$1"; rel="$2"
+    [ -n "$rel" ] || die "missing vault path"
+    target=$(vault_resolve_path "$vname" "$rel")
+    [ -e "$target" ] || [ -L "$target" ] || die "vault item not found: $rel"
+    [ "$target" != "$MNT_BASE/$vname" ] || die "refusing to delete vault root"
+    # Overwrite only a regular file in the vault: dd follows symlinks, and a link's target may
+    # be outside the vault.
+    if [ -f "$target" ] && [ ! -L "$target" ]; then
+        sz=$(stat -c '%s' "$target" 2>/dev/null || echo 0)
+        if [ "$sz" -gt 0 ] && [ "$sz" -le 67108864 ]; then
+            dd if=/dev/urandom of="$target" bs=65536 count=$(( (sz + 65535) / 65536 )) conv=notrunc 2>/dev/null || true
+            sync
+        fi
+    fi
+    rm -rf "$target" || die "remove failed"
+    sync
+    log "Removed '$rel' from vault '$vname'."
 }
 
 require_root
@@ -275,11 +450,17 @@ if [ "$PASS_STDIN" = 1 ]; then
     fi
 fi
 case "$cmd" in
-    list|status) list_vaults ;;
-    create)      create_vault "$@" ;;
-    open|mount)  open_vault "$@" ;;
-    close|lock)  close_vault "$@" ;;
-    close-all)   close_all ;;
-    shred|wipe)  shred_vault "$@" ;;
-    *)           die "usage: kaeru-vault <list|create <name> <mb>|open <name>|close <name>|close-all|shred <name>>" ;;
+    list|status)        list_vaults ;;
+    create)             create_vault "$@" ;;
+    open|mount)         open_vault "$@" ;;
+    close|lock)         close_vault "$@" ;;
+    close-all)          close_all ;;
+    shred|wipe)         shred_vault "$@" ;;
+    shred-all|wipe-all) shred_all ;;
+    ls)                 vault_ls "$@" ;;
+    mkdir)              vault_mkdir "$@" ;;
+    import)             vault_import "$@" ;;
+    export)             vault_export "$@" ;;
+    rm)                 vault_rm "$@" ;;
+    *)                  die "usage: kaeru-vault <list|create <name> <mb>|open <name>|close <name>|close-all|shred <name>|shred-all|ls|mkdir|import|export|rm>" ;;
 esac

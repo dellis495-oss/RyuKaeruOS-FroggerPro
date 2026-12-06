@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: GPL-3.0-only
+# Copy the Ryū KaeruOS AERA recovery plugins from /system_ext/etc/aera-plugins into
+# /sdcard/AERA/plugins once user 0's storage is unlocked (every boot; it only writes when a
+# plugin is missing or the ROM ships a newer build).
+service kaeru_aera_plugins_sync /system/bin/sh /system_ext/bin/kaeru-aera-plugins-sync
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
+on property:sys.user.0.ce_available=true
+    start kaeru_aera_plugins_sync

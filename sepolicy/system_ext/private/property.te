@@ -1,0 +1,3 @@
+# Duress burn trigger property: writable only by system_server (LockSettingsService),
+# never by generic system_app processes.
+system_internal_prop(kaeru_duress_prop)

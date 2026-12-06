@@ -1,3 +1,6 @@
 # Ryū KaeruOS version properties (readable by Settings and platform apps,
 # matching ro.lineage.* in device/lineage/sepolicy/common/private/property_contexts).
 ro.kaeru.                              u:object_r:custom_version_prop:s0
+
+# Lock-screen duress burn trigger: only system_server (LockSettingsService) may set.
+sys.kaeru.duress_burn                  u:object_r:kaeru_duress_prop:s0 exact int

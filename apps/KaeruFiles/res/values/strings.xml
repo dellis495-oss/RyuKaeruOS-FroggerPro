@@ -58,4 +58,5 @@
     <string name="vault_pass_hint_1_s">Passphrase (at least %1$s characters)</string>
     <string name="vault_pass_confirm">Confirm passphrase</string>
     <string name="vault_no_recovery">There is no recovery: without this passphrase the vault cannot be opened.</string>
+    <string name="cloud_tab">Cloud</string>
 </resources>

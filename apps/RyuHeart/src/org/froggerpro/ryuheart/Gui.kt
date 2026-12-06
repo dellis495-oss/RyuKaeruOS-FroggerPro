@@ -55,12 +55,14 @@ object Gui {
     val APPS = listOf(
         GuiApp("Burp Suite", "burpsuite" to "burpsuite", "burpsuite" to "burpsuite"),
         GuiApp("Wireshark", "wireshark" to "wireshark", "wireshark" to "wireshark-qt", "wireshark" to "wireshark"),
-        GuiApp("Zenmap", "zenmap" to "zenmap-kbx", "zenmap" to "zenmap"),
+        GuiApp("Zenmap", "zenmap" to "zenmap", "zenmap" to "zenmap"),
         GuiApp("ZAP", "zaproxy" to "zaproxy", "zaproxy" to "zaproxy"),
-        GuiApp("Ghidra", "ghidra" to "ghidra", "ghidra" to "ghidra"),
+        GuiApp("Ghidra", "ghidra" to "ghidra", null), // not built for aarch64 Arch/BlackArch
         GuiApp("Armitage", "armitage" to "armitage", "armitage" to "armitage"),
         GuiApp("Firefox", "firefox-esr" to "firefox-esr", "firefox" to "firefox", "firefox" to "firefox"),
         GuiApp("Terminal (xterm)", "xterm" to "xterm", "xterm" to "xterm", "xterm" to "xterm"),
+        // Package manager GUIs: Synaptic (apt), Shelly (pacman, built from the AUR), GNOME Software (apk).
+        GuiApp("Package manager", "synaptic" to "synaptic", "shelly-ui" to "recipe:shelly", "ryu-software" to "recipe:gnome-software"),
     )
 
     /** One display per chroot (all share the phone's network): BlackArch :1, Kali :2, Alpine :3. */
@@ -130,12 +132,13 @@ object Gui {
         return null
     }
 
-    /** Window manager, xterm, a font and keyboard data (Termux:X11 reads XKB from the chroot). */
+    /** XFCE desktop, window manager, xterm, a font, keyboard data (Termux:X11 reads XKB from the chroot) and, on apt, Synaptic. */
     fun setupPackages(c: Chroot, b: GuiBackend): String {
+        // XFCE is the desktop startGuiX11 opens; openbox + xterm stay as the fallback for single apps.
         val base = when {
-            c.usesPacman -> "openbox xterm ttf-dejavu xkeyboard-config"
-            c.usesApk -> "openbox xterm font-dejavu xkeyboard-config"
-            else -> "openbox xterm fonts-dejavu-core xkb-data"
+            c.usesPacman -> "openbox xterm ttf-dejavu xkeyboard-config xfce4 dbus"
+            c.usesApk -> "openbox xterm font-dejavu xkeyboard-config xfce4 xfce4-terminal dbus dbus-x11"
+            else -> "openbox xterm fonts-dejavu-core xkb-data xfce4 dbus-x11 synaptic"
         }
         val vnc = when {
             c.usesPacman || c.usesApk -> " tigervnc"
@@ -147,7 +150,8 @@ object Gui {
     fun setupCommand(c: Chroot, b: GuiBackend): String {
         val pkgs = setupPackages(c, b)
         val install = when {
-            c.usesPacman -> "pacman -Sy --noconfirm --needed $pkgs"
+            // -Syu, not -Sy: a refresh without upgrading is a partial upgrade, unsupported on Arch.
+            c.usesPacman -> "pacman -Syu --noconfirm --needed $pkgs"
             c.usesApk -> "apk update && apk add $pkgs"
             else -> "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get install -y $pkgs"
         }
@@ -210,7 +214,9 @@ object Gui {
                 /data/*|/mnt/expand/*) cp_apk="${'$'}apk" ;;
                 *)
                     cp_apk="${'$'}BA_DIR/termux-x11.apk"
-                    if [ ! -s "${'$'}cp_apk" ] || [ "${'$'}apk" -nt "${'$'}cp_apk" ]; then
+                    # Compare content, not mtime: system_ext files carry the fixed build timestamp,
+                    # so -nt misses an OTA and the server keeps loading the old copy.
+                    if [ ! -s "${'$'}cp_apk" ] || ! cmp -s "${'$'}apk" "${'$'}cp_apk"; then
                         cp -f "${'$'}apk" "${'$'}cp_apk" && chmod 644 "${'$'}cp_apk"
                     fi
                     ;;
@@ -259,6 +265,10 @@ object Gui {
             # so port 7892 and Termux:X11's fullscreen MainActivity bind cleanly to this chroot.
             old_pids=${'$'}(tx11_pids tx11-)
             [ -n "${'$'}old_pids" ] && kill -9 ${'$'}old_pids 2>/dev/null || true
+            # Restart the viewer too: its SurfaceView surface stays bound to the killed server, so
+            # the new one gets "eglCreateWindowSurface: Cannot allocate resources" and the screen
+            # stays black (or frozen on the old desktop). A fresh activity hands over a fresh surface.
+            am force-stop $X11_PKG >/dev/null 2>&1 || true
             rm -f "${'$'}sock" "${'$'}BA_MNT/tmp/.X$n-lock"
             TMPDIR="${'$'}BA_MNT/tmp" XKB_CONFIG_ROOT="${'$'}xkb" CLASSPATH="${'$'}cp_apk" \
                 setsid /system/bin/app_process / --nice-name=$name com.termux.x11.CmdEntryPoint :$n \
@@ -373,14 +383,14 @@ object Gui {
         val wantsFullDesktop = "startxfce4" in cmd || "xfce4-session" in cmd
         val wmBlock = if (wantsFullDesktop) {
             """
-            if ! command -v startxfce4 >/dev/null 2>&1 && command -v openbox >/dev/null && ! kill -0 "${'$'}(cat /root/.vnc/openbox$n.pid 2>/dev/null)" 2>/dev/null; then
+            if ! command -v startxfce4 >/dev/null 2>&1 && command -v openbox >/dev/null && ! wm_alive; then
                 setsid openbox </dev/null >/root/.vnc/openbox$n.log 2>&1 &
                 echo ${'$'}! > /root/.vnc/openbox$n.pid
             fi
             """.trimIndent()
         } else {
             """
-            if command -v openbox >/dev/null && ! kill -0 "${'$'}(cat /root/.vnc/openbox$n.pid 2>/dev/null)" 2>/dev/null; then
+            if command -v openbox >/dev/null && ! wm_alive; then
                 setsid openbox </dev/null >/root/.vnc/openbox$n.log 2>&1 &
                 echo ${'$'}! > /root/.vnc/openbox$n.pid
             fi
@@ -390,6 +400,11 @@ object Gui {
             export DISPLAY=:$n HOME=/root USER=root XDG_RUNTIME_DIR=/tmp/runtime-root
             mkdir -p "${'$'}XDG_RUNTIME_DIR" /root/.vnc && chmod 700 "${'$'}XDG_RUNTIME_DIR" /root/.vnc
             [ -S /tmp/.X11-unix/X$n ] || { echo NO_DISPLAY; exit 7; }
+            # The pid file outlives a killed X server and the pid gets reused, so check the name too.
+            wm_alive() {
+                p=${'$'}(cat /root/.vnc/openbox$n.pid 2>/dev/null)
+                [ -n "${'$'}p" ] && [ "${'$'}(cat /proc/${'$'}p/comm 2>/dev/null)" = openbox ]
+            }
             $wmBlock
         """.trimIndent() + "\n" + check + run + "echo STARTED\n"
     }

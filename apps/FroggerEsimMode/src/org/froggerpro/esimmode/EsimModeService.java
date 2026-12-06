@@ -40,6 +40,7 @@ public class EsimModeService extends Service {
     private static final long RETRY_DELAY_MS = 10_000;
     private static final int MAX_ATTEMPTS = 12;          // ~2 minutes for QtiTelephony/modem
     private static final long RESPONSE_TIMEOUT_MS = 15_000;
+    private static final long CONNECT_TIMEOUT_MS = 45_000;
     private static final long VERIFY_DELAY_MS = 5_000;
 
     private HandlerThread mThread;
@@ -47,21 +48,33 @@ public class EsimModeService extends Service {
     private ExtTelephonyManager mExt;
     private Client mClient;
     private boolean mRunning;
+    private boolean mCleanedUp;
     private boolean mWaitingForResponse;
     private int mAttempt;
     private int mWanted;
+
+    private final Runnable mCheckRunnable = this::check;
+
+    private final Runnable mConnectTimeout = () -> {
+        Log.e(TAG, "timed out waiting for ExtTelephonyService connection");
+        finish();
+    };
 
     private final ServiceCallback mServiceCallback = new ServiceCallback() {
         @Override
         public void onConnected() {
             Log.i(TAG, "ExtTelephony connected");
-            mHandler.post(EsimModeService.this::check);
+            mHandler.post(() -> {
+                mHandler.removeCallbacks(mConnectTimeout);
+                mHandler.removeCallbacks(mCheckRunnable);
+                check();
+            });
         }
 
         @Override
         public void onDisconnected() {
             Log.w(TAG, "ExtTelephony disconnected");
-            mClient = null;
+            mHandler.post(() -> mClient = null);
         }
     };
 
@@ -114,9 +127,10 @@ public class EsimModeService extends Service {
         mHandler = new Handler(mThread.getLooper());
         mExt = ExtTelephonyManager.getInstance(this);
         Log.i(TAG, "wanted slot-2 type " + typeName(mWanted) + ", connecting to ExtTelephony");
+        mHandler.postDelayed(mConnectTimeout, CONNECT_TIMEOUT_MS);
         if (!mExt.connectService(mServiceCallback)) {
             Log.e(TAG, "bindService to com.qti.phone/.ExtTelephonyService failed");
-            finish();
+            mHandler.post(this::finish);
         }
         return START_NOT_STICKY;
     }
@@ -163,8 +177,10 @@ public class EsimModeService extends Service {
         QtiSimType[] supported = mExt.getSupportedSimTypes();
         Log.i(TAG, "slot 2 is " + typeName(now) + ", forcing " + typeName(mWanted)
                 + " (supported " + Arrays.toString(supported) + ")");
+        int slot1Type = (current[0] != null && current[0].get() != QtiSimType.SIM_TYPE_INVALID)
+                ? current[0].get() : QtiSimType.SIM_TYPE_PHYSICAL;
         QtiSimType[] request = {
-                new QtiSimType(QtiSimType.SIM_TYPE_PHYSICAL),
+                new QtiSimType(slot1Type),
                 new QtiSimType(mWanted)};
         Token token;
         try {
@@ -187,10 +203,10 @@ public class EsimModeService extends Service {
                 ? current[SLOT_2].get() : QtiSimType.SIM_TYPE_INVALID;
         if (now == mWanted) {
             Log.i(TAG, "slot 2 is now " + typeName(now));
+            finish();
         } else {
-            Log.e(TAG, "slot 2 is still " + typeName(now) + " after setSimType");
+            retry("slot 2 is still " + typeName(now) + " after setSimType");
         }
-        finish();
     }
 
     private void retry(String why) {
@@ -201,23 +217,37 @@ public class EsimModeService extends Service {
             return;
         }
         Log.w(TAG, why + "; retry " + mAttempt + "/" + MAX_ATTEMPTS);
-        mHandler.postDelayed(this::check, RETRY_DELAY_MS);
+        mHandler.removeCallbacks(mCheckRunnable);
+        mHandler.postDelayed(mCheckRunnable, RETRY_DELAY_MS);
     }
 
-    private void finish() {
+    private void cleanup() {
+        if (mCleanedUp) return;
+        mCleanedUp = true;
+        if (mHandler != null) mHandler.removeCallbacksAndMessages(null);
         if (mExt != null) {
             try {
                 if (mClient != null) mExt.unregisterCallback(mListener);
             } catch (RuntimeException e) {
                 // already gone
             }
-            mExt.disconnectService(mServiceCallback);
+            mClient = null;
+            try {
+                mExt.disconnectService(mServiceCallback);
+            } catch (RuntimeException e) {
+                // already unbound
+            }
         }
+    }
+
+    private void finish() {
+        cleanup();
         stopSelf();
     }
 
     @Override
     public void onDestroy() {
+        cleanup();
         if (mThread != null) mThread.quitSafely();
         super.onDestroy();
     }

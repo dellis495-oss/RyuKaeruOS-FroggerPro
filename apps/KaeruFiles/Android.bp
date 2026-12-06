@@ -4,11 +4,10 @@
 // Zero INTERNET permission, FLAG_SECURE screen protection, AES-256-GCM file encryption,
 // cryptographic shredder, EXIF/GPS metadata scrubber, SHA-256/512 verifier, and LUKS2 vault browser.
 
-android_app {
-    name: "KaeruFiles",
+java_defaults {
+    name: "kaeru_files_defaults",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
-    manifest: "AndroidManifest.xml",
     static_libs: [
         "kaeru-common",
         "androidx.activity_activity-compose",
@@ -28,4 +27,28 @@ android_app {
         shrink_resources: true,
         proguard_flags_files: ["proguard.flags"],
     },
+}
+
+android_app {
+    name: "KaeruFiles",
+    defaults: ["kaeru_files_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+android_app {
+    name: "KaeruFilesStandalone",
+    defaults: ["kaeru_files_defaults"],
+    manifest: ":kaeru_files_standalone_manifest",
+    package_name: "org.froggerpro.files.standalone",
+}
+
+genrule {
+    name: "kaeru_files_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaerufiles.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e 's|org\\.froggerpro\\.files\\.provider|org.froggerpro.files.standalone.provider|g' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.files.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.files.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.files.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.files.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.files.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
 }

@@ -6,13 +6,12 @@
 // audits device privacy posture (Private DNS, VPN/Tor, ADB, clipboard wipe); includes an
 // offline CSPRNG password/passphrase generator and invisible-Unicode/URL tracker sanitizer.
 
-android_app {
-    name: "KaeruPrivacyAudit",
+java_defaults {
+    name: "kaeru_privacy_audit_defaults",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
     // Optional assets/wordlist.txt (EFF large diceware list): frogger-build/fetch-eff-wordlist.sh.
     asset_dirs: ["assets"],
-    manifest: "AndroidManifest.xml",
     static_libs: [
         "kaeru-common",
         "androidx.activity_activity-compose",
@@ -32,4 +31,27 @@ android_app {
         shrink_resources: true,
         proguard_flags_files: ["proguard.flags"],
     },
+}
+
+android_app {
+    name: "KaeruPrivacyAudit",
+    defaults: ["kaeru_privacy_audit_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+android_app {
+    name: "KaeruPrivacyAuditStandalone",
+    defaults: ["kaeru_privacy_audit_defaults"],
+    manifest: ":kaeru_privacy_audit_standalone_manifest",
+    package_name: "org.froggerpro.privacyaudit.standalone",
+}
+
+genrule {
+    name: "kaeru_privacy_audit_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaeruprivacyaudit.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.privacyaudit.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.privacyaudit.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.privacyaudit.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.privacyaudit.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.privacyaudit.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
 }

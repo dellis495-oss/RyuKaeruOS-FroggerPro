@@ -8,12 +8,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
@@ -56,12 +58,20 @@ object Sessions {
             SessionService.update(app)
         }
         override fun onCopyTextToClipboard(session: TerminalSession, text: String?) {
-            val cm = app.getSystemService(ClipboardManager::class.java)
-            cm?.setPrimaryClip(ClipData.newPlainText("terminal", text ?: ""))
+            val cm = app.getSystemService(ClipboardManager::class.java) ?: return
+            val clip = ClipData.newPlainText("terminal", text ?: "")
+            if (Build.VERSION.SDK_INT >= 33) {
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            cm.setPrimaryClip(clip)
         }
         override fun onPasteTextFromClipboard(session: TerminalSession?) {
             val cm = app.getSystemService(ClipboardManager::class.java) ?: return
-            val text = cm.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString() ?: return
+            val clip = cm.primaryClip ?: return
+            if (clip.itemCount == 0) return
+            val text = clip.getItemAt(0)?.coerceToText(app)?.toString() ?: return
             session?.emulator?.paste(text)
         }
         override fun onBell(session: TerminalSession) {}
@@ -189,8 +199,17 @@ class SessionService : Service() {
 
         fun update(context: Context) {
             val i = Intent(context, SessionService::class.java)
-            if (Sessions.sessions.isEmpty()) context.stopService(i)
-            else context.startForegroundService(i)
+            if (Sessions.sessions.isEmpty()) {
+                runCatching { context.stopService(i) }
+            } else {
+                runCatching { context.startForegroundService(i) }.onFailure { e ->
+                    Log.w("RyuHeart", "SessionService.startForegroundService deferred: ${e.message}")
+                    runCatching {
+                        context.getSystemService(NotificationManager::class.java)
+                            ?.notify(NOTIF_ID, notification(context))
+                    }
+                }
+            }
         }
 
         private fun notification(context: Context): Notification {

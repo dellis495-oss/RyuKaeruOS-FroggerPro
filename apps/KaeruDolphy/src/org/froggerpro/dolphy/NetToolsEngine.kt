@@ -290,55 +290,75 @@ object NetToolsEngine {
     @Volatile
     private var activePort: Int = 0
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val httpPool = java.util.concurrent.Executors.newFixedThreadPool(4)
+
+    private fun escapeHtml(s: String): String = buildString(s.length) {
+        for (ch in s) when (ch) {
+            '&' -> append("&amp;")
+            '<' -> append("&lt;")
+            '>' -> append("&gt;")
+            '"' -> append("&quot;")
+            '\'' -> append("&#39;")
+            else -> append(ch)
+        }
+    }
+
     fun isHttpServerRunning(): Boolean = serverRunning.get()
     fun httpServerUrl(): String = if (serverRunning.get() && activePort > 0) "http://${localIpv4()}:$activePort/" else ""
 
-    fun defaultHtml(title: String, body: String): String =
-        "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-            "<title>$title</title><style>body{background:#070B0F;color:#EAEFF4;font-family:sans-serif;padding:24px}" +
+    fun defaultHtml(title: String, body: String): String {
+        val safeTitle = escapeHtml(title)
+        val safeBody = escapeHtml(body)
+        return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+            "<title>$safeTitle</title><style>body{background:#070B0F;color:#EAEFF4;font-family:sans-serif;padding:24px}" +
             "h1{color:#3DDC84}pre{background:#0F151D;padding:12px;border-radius:8px}</style></head>" +
-            "<body><h1>$title</h1><p>$body</p></body></html>"
+            "<body><h1>$safeTitle</h1><p>$safeBody</p></body></html>"
+    }
 
     fun startHttpServer(htmlContent: String, onStatus: (String) -> Unit) {
         servedHtml = htmlContent
         if (serverRunning.get()) {
-            onStatus("Updated page on ${httpServerUrl()}")
+            mainHandler.post { onStatus("Updated page on ${httpServerUrl()}") }
             return
         }
-        var bound: ServerSocket? = null
-        for (port in 8080..8110) {
-            try {
-                bound = ServerSocket(port)
-                activePort = port
-                break
-            } catch (_: Throwable) {
-            }
-        }
-        if (bound == null) {
-            onStatus("Could not bind ports 8080-8110.")
-            return
-        }
-        serverSocket = bound
-        serverRunning.set(true)
-        onStatus("Serving on ${httpServerUrl()}")
         Thread {
+            var bound: ServerSocket? = null
+            for (port in 8080..8110) {
+                try {
+                    bound = ServerSocket(port)
+                    activePort = port
+                    break
+                } catch (_: Throwable) {
+                }
+            }
+            if (bound == null) {
+                mainHandler.post { onStatus("Could not bind ports 8080-8110.") }
+                return@Thread
+            }
+            serverSocket = bound
+            serverRunning.set(true)
+            val url = httpServerUrl()
+            mainHandler.post { onStatus("Serving on $url") }
             while (serverRunning.get()) {
                 try {
                     val client = bound.accept()
-                    Thread {
-                        client.use { s ->
-                            s.soTimeout = 3000
-                            s.getInputStream().bufferedReader().readLine()
-                            val bytes = servedHtml.toByteArray(StandardCharsets.UTF_8)
-                            val hdr = "HTTP/1.1 200 OK\r\n" +
-                                "Content-Type: text/html; charset=utf-8\r\n" +
-                                "Content-Length: ${bytes.size}\r\n" +
-                                "Connection: close\r\n\r\n"
-                            s.getOutputStream().write(hdr.toByteArray(StandardCharsets.US_ASCII))
-                            s.getOutputStream().write(bytes)
-                            s.getOutputStream().flush()
+                    httpPool.execute {
+                        runCatching {
+                            client.use { s ->
+                                s.soTimeout = 3000
+                                s.getInputStream().bufferedReader().readLine()
+                                val bytes = servedHtml.toByteArray(StandardCharsets.UTF_8)
+                                val hdr = "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: text/html; charset=utf-8\r\n" +
+                                    "Content-Length: ${bytes.size}\r\n" +
+                                    "Connection: close\r\n\r\n"
+                                s.getOutputStream().write(hdr.toByteArray(StandardCharsets.US_ASCII))
+                                s.getOutputStream().write(bytes)
+                                s.getOutputStream().flush()
+                            }
                         }
-                    }.start()
+                    }
                 } catch (_: Throwable) {
                     if (!serverRunning.get()) break
                 }

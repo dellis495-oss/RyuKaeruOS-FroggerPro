@@ -254,7 +254,10 @@ private fun AppsAuditTab() {
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         FilterChip(
             selected = includeSystem,
             onClick = { includeSystem = !includeSystem },
@@ -270,12 +273,14 @@ private fun AppsAuditTab() {
             onClick = { onlyTrackers = !onlyTrackers },
             label = { Text(stringResource(R.string.with_trackers), fontSize = 11.sp) },
         )
-        Spacer(Modifier.weight(1f))
         OutlinedButton(onClick = {
             scope.launch {
                 busy = true
-                apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem, deepScan)
-                busy = false
+                try {
+                    apps = PrivacyAuditEngine.scanInstalledApps(ctx, includeSystem, deepScan)
+                } finally {
+                    busy = false
+                }
             }
         }) { Text(stringResource(R.string.rescan), fontSize = 11.sp) }
     }
@@ -373,7 +378,7 @@ private fun AppsAuditTab() {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else if (!sb.rootAvailable) {
                         Text(
-                            "Grant root to KaeruPrivacyAudit in KernelSU-Next to toggle per-app firewall, sensor blocks, and Zygote exploit overrides.",
+                            "Grant root to Kaeru Privacy in KernelSU-Next to toggle per-app firewall, sensor blocks, and Zygote exploit overrides.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -389,9 +394,16 @@ private fun AppsAuditTab() {
                                 onCheckedChange = { blk ->
                                     scope.launch {
                                         sandboxBusy = true
-                                        PrivacyAuditEngine.setAppNetBlock(target.pkg, blk)
-                                        sandboxState = PrivacyAuditEngine.readAppSandbox(target.pkg)
-                                        sandboxBusy = false
+                                        try {
+                                            val (ok, err) = PrivacyAuditEngine.setAppNetBlock(target.pkg, blk)
+                                            if (!ok) {
+                                                android.widget.Toast.makeText(ctx, err.ifBlank { "Network rule update failed" }, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                            val refreshed = PrivacyAuditEngine.readAppSandbox(target.pkg)
+                                            if (selectedApp?.pkg == target.pkg) sandboxState = refreshed
+                                        } finally {
+                                            sandboxBusy = false
+                                        }
                                     }
                                 },
                             )
@@ -408,9 +420,16 @@ private fun AppsAuditTab() {
                                 onCheckedChange = { blk ->
                                     scope.launch {
                                         sandboxBusy = true
-                                        PrivacyAuditEngine.setAppSensorsBlock(target.pkg, blk)
-                                        sandboxState = PrivacyAuditEngine.readAppSandbox(target.pkg)
-                                        sandboxBusy = false
+                                        try {
+                                            val (ok, err) = PrivacyAuditEngine.setAppSensorsBlock(target.pkg, blk)
+                                            if (!ok) {
+                                                android.widget.Toast.makeText(ctx, err.ifBlank { "Sensor block update failed" }, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                            val refreshed = PrivacyAuditEngine.readAppSandbox(target.pkg)
+                                            if (selectedApp?.pkg == target.pkg) sandboxState = refreshed
+                                        } finally {
+                                            sandboxBusy = false
+                                        }
                                     }
                                 },
                             )
@@ -434,9 +453,16 @@ private fun AppsAuditTab() {
                                     onClick = {
                                         scope.launch {
                                             sandboxBusy = true
-                                            PrivacyAuditEngine.setAppExploitProt(target.pkg, opt)
-                                            sandboxState = PrivacyAuditEngine.readAppSandbox(target.pkg)
-                                            sandboxBusy = false
+                                            try {
+                                                val (ok, err) = PrivacyAuditEngine.setAppExploitProt(target.pkg, opt)
+                                                if (!ok) {
+                                                    android.widget.Toast.makeText(ctx, err.ifBlank { "Exploit override failed" }, android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                                val refreshed = PrivacyAuditEngine.readAppSandbox(target.pkg)
+                                                if (selectedApp?.pkg == target.pkg) sandboxState = refreshed
+                                            } finally {
+                                                sandboxBusy = false
+                                            }
                                         }
                                     },
                                     label = { Text(label, fontSize = 11.sp) },

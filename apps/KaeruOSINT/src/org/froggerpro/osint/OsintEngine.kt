@@ -48,21 +48,54 @@ object OsintEngine {
         }.getOrDefault(false)
     }
 
-    private fun openConn(urlStr: String, useTor: Boolean, timeoutMs: Int = 10000): HttpURLConnection {
-        val url = URL(urlStr)
-        val conn = if (useTor) {
-            // Android's HTTP stack passes the target hostname to a SOCKS proxy unresolved
-            // (SOCKS5 domain request), so the target is never looked up by local DNS.
-            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(TOR_HOST, TOR_SOCKS_PORT))
-            url.openConnection(proxy) as HttpURLConnection
-        } else {
-            url.openConnection() as HttpURLConnection
+    private fun fetchHttp(
+        urlStr: String,
+        useTor: Boolean,
+        method: String = "GET",
+        extraHeaders: Map<String, String> = emptyMap(),
+        timeoutMs: Int = 10000,
+        maxBodyBytes: Int = 256 * 1024,
+        followRedirects: Boolean = false,
+    ): SimpleHttpResponse {
+        if (useTor) {
+            // Raw RFC 1928 SOCKS5h (ATYP=0x03) client: guarantees hostnames are resolved only
+            // by Tor, never by Android's local DNS resolver.
+            return Socks5hHttp.request(
+                urlStr = urlStr,
+                method = method,
+                extraHeaders = extraHeaders,
+                timeoutMs = timeoutMs,
+                maxBodyBytes = maxBodyBytes,
+                followRedirects = followRedirects,
+            )
         }
-        conn.connectTimeout = timeoutMs
-        conn.readTimeout = timeoutMs
-        conn.setRequestProperty("User-Agent", UA)
-        conn.setRequestProperty("Accept-Language", "en-US,en;q=0.5")
-        return conn
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL(urlStr)
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                requestMethod = method
+                instanceFollowRedirects = followRedirects
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Accept-Language", "en-US,en;q=0.5")
+                for ((k, v) in extraHeaders) setRequestProperty(k, v)
+            }
+            val code = conn.responseCode
+            val msg = conn.responseMessage ?: ""
+            val headers = conn.headerFields
+                .filterKeys { it != null }
+                .flatMap { (k, vals) -> vals.map { k!! to it } }
+                .sortedBy { it.first.lowercase(Locale.US) }
+            val body = if (method.equals("HEAD", ignoreCase = true)) "" else readBody(conn, maxBodyBytes)
+            val cipher = if (conn is HttpsURLConnection) conn.cipherSuite else null
+            val certs = if (conn is HttpsURLConnection) {
+                runCatching { conn.serverCertificates.filterIsInstance<X509Certificate>() }.getOrDefault(emptyList())
+            } else emptyList()
+            return SimpleHttpResponse(code, msg, headers, body, cipher, certs)
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     private fun isHttpUrl(url: URL): Boolean {
@@ -168,14 +201,17 @@ object OsintEngine {
     private fun queryDohSingle(name: String, type: String, useTor: Boolean): List<DnsRecord> {
         val enc = URLEncoder.encode(name, "UTF-8")
         val url = "https://dns.quad9.net:5053/dns-query?name=$enc&type=$type"
-        var conn: HttpURLConnection? = null
         return try {
-            conn = openConn(url, useTor, 8000).apply {
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/dns-json")
-            }
-            if (conn.responseCode != 200) return emptyList()
-            val json = JSONObject(readBody(conn, 128 * 1024))
+            val resp = fetchHttp(
+                urlStr = url,
+                useTor = useTor,
+                method = "GET",
+                extraHeaders = mapOf("Accept" to "application/dns-json"),
+                timeoutMs = 8000,
+                maxBodyBytes = 128 * 1024,
+            )
+            if (resp.code != 200) return emptyList()
+            val json = JSONObject(resp.body)
             val ans = json.optJSONArray("Answer") ?: return emptyList()
             buildList {
                 for (i in 0 until ans.length()) {
@@ -192,8 +228,6 @@ object OsintEngine {
             }
         } catch (_: Exception) {
             emptyList()
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -240,15 +274,18 @@ object OsintEngine {
         } else {
             "https://rdap.org/domain/${URLEncoder.encode(host, "UTF-8")}"
         }
-        var conn: HttpURLConnection? = null
         try {
-            conn = openConn(endpoint, useTor, 12000).apply {
-                requestMethod = "GET"
-                instanceFollowRedirects = true
-                setRequestProperty("Accept", "application/rdap+json, application/json")
-            }
-            val code = conn.responseCode
-            val body = readBody(conn, 256 * 1024)
+            val resp = fetchHttp(
+                urlStr = endpoint,
+                useTor = useTor,
+                method = "GET",
+                extraHeaders = mapOf("Accept" to "application/rdap+json, application/json"),
+                timeoutMs = 12000,
+                maxBodyBytes = 256 * 1024,
+                followRedirects = true,
+            )
+            val code = resp.code
+            val body = resp.body
             if (code !in 200..299) {
                 return@withContext RdapReport(host, emptyList(), "RDAP HTTP $code")
             }
@@ -302,8 +339,6 @@ object OsintEngine {
             RdapReport(host, fields)
         } catch (e: Exception) {
             RdapReport(host, emptyList(), e.message ?: e.toString())
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -316,17 +351,20 @@ object OsintEngine {
         if (host.isBlank() || isIpAddress(host)) {
             return@withContext CrtReport(host, emptyList(), "Enter a domain name for crt.sh")
         }
-        var conn: HttpURLConnection? = null
         try {
             val q = URLEncoder.encode("%.$host", "UTF-8")
-            conn = openConn("https://crt.sh/?q=$q&output=json", useTor, 18000).apply {
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/json")
+            val resp = fetchHttp(
+                urlStr = "https://crt.sh/?q=$q&output=json",
+                useTor = useTor,
+                method = "GET",
+                extraHeaders = mapOf("Accept" to "application/json"),
+                timeoutMs = 18000,
+                maxBodyBytes = 1024 * 1024,
+            )
+            if (resp.code != 200) {
+                return@withContext CrtReport(host, emptyList(), "crt.sh HTTP ${resp.code}")
             }
-            if (conn.responseCode != 200) {
-                return@withContext CrtReport(host, emptyList(), "crt.sh HTTP ${conn.responseCode}")
-            }
-            val body = readBody(conn, 1024 * 1024)
+            val body = resp.body
             val arr = JSONArray(body)
             val set = sortedSetOf<String>()
             for (i in 0 until arr.length()) {
@@ -341,8 +379,6 @@ object OsintEngine {
             CrtReport(host, set.toList())
         } catch (e: Exception) {
             CrtReport(host, emptyList(), e.message ?: e.toString())
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -377,38 +413,29 @@ object OsintEngine {
             "https://$t"
         }
         var current = url
-        var conn: HttpURLConnection? = null
         try {
+            checkRedirectTargetSafe(URL(current), useTor)
             var hops = 0
             while (true) {
-                val c = openConn(current, useTor, 10000).apply {
-                    requestMethod = "HEAD"
-                    instanceFollowRedirects = false
-                }
-                conn = c
-                val code = c.responseCode
-                val loc = c.getHeaderField("Location")
+                val resp = fetchHttp(current, useTor, method = "HEAD", timeoutMs = 10000, followRedirects = false)
+                val code = resp.code
+                val loc = resp.header("Location")
                 if (code in 300..399 && !loc.isNullOrBlank()) {
                     if (hops >= 10) throw IllegalStateException("Too many redirects")
                     val nextUrl = URL(URL(current), loc)
                     checkRedirectTargetSafe(nextUrl, useTor)
-                    c.disconnect()
-                    conn = null
                     current = nextUrl.toString()
                     hops++
                     continue
                 }
-                val msg = c.responseMessage ?: ""
-                val headers = c.headerFields
-                    .filterKeys { it != null }
-                    .flatMap { (k, vals) -> vals.map { k!! to it } }
-                    .sortedBy { it.first.lowercase(Locale.US) }
+                val msg = resp.message
+                val headers = resp.headers
                 val lowerNames = headers.map { it.first.lowercase(Locale.US) }.toSet()
                 val secAudit = SEC_HEADERS.map { h -> h to (h in lowerNames) }
                 val tls = mutableListOf<Pair<String, String>>()
-                if (c is HttpsURLConnection) {
-                    tls += "Cipher" to (c.cipherSuite ?: "?")
-                    c.serverCertificates.filterIsInstance<X509Certificate>().forEachIndexed { idx, cert ->
+                if (resp.cipherSuite != null || resp.serverCerts.isNotEmpty()) {
+                    tls += "Cipher" to (resp.cipherSuite ?: "?")
+                    resp.serverCerts.forEachIndexed { idx, cert ->
                         val tag = if (idx == 0) "Leaf" else "Chain $idx"
                         tls += "$tag Subject" to cert.subjectX500Principal.name
                         tls += "$tag Issuer" to cert.issuerX500Principal.name
@@ -423,14 +450,12 @@ object OsintEngine {
                         }
                     }
                 }
-                return@withContext HttpAudit(c.url.toString(), code, msg, secAudit, headers, tls)
+                return@withContext HttpAudit(current, code, msg, secAudit, headers, tls)
             }
             @Suppress("UNREACHABLE_CODE")
             HttpAudit(current, -1, "", emptyList(), emptyList(), emptyList(), "Unexpected redirect loop exit")
         } catch (e: Exception) {
             HttpAudit(current, -1, "", emptyList(), emptyList(), emptyList(), "${e.javaClass.simpleName}: ${e.message}")
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -496,28 +521,18 @@ object OsintEngine {
         var err: String? = null
         try {
             val startUrl = URL(current)
-            if (!isHttpUrl(startUrl)) {
-                throw SecurityException("Blocked non-HTTP(S) URL scheme: ${startUrl.protocol}")
-            }
+            checkRedirectTargetSafe(startUrl, useTor)
             for (step in 0 until 12) {
-                var conn: HttpURLConnection? = null
-                try {
-                    conn = openConn(current, useTor, 8000).apply {
-                        requestMethod = "HEAD"
-                        instanceFollowRedirects = false
-                    }
-                    val code = conn.responseCode
-                    val loc = conn.getHeaderField("Location")
-                    hops += RedirectHop(code, current, loc)
-                    if (code in 300..399 && !loc.isNullOrBlank()) {
-                        val nextUrl = URL(URL(current), loc)
-                        checkRedirectTargetSafe(nextUrl, useTor)
-                        current = nextUrl.toString()
-                    } else {
-                        break
-                    }
-                } finally {
-                    conn?.disconnect()
+                val resp = fetchHttp(current, useTor, method = "HEAD", timeoutMs = 8000, followRedirects = false)
+                val code = resp.code
+                val loc = resp.header("Location")
+                hops += RedirectHop(code, current, loc)
+                if (code in 300..399 && !loc.isNullOrBlank()) {
+                    val nextUrl = URL(URL(current), loc)
+                    checkRedirectTargetSafe(nextUrl, useTor)
+                    current = nextUrl.toString()
+                } else {
+                    break
                 }
             }
         } catch (e: Exception) {
@@ -610,21 +625,20 @@ object OsintEngine {
                 async {
                     gate.withPermit {
                         val profile = pf.profileUrl.format(enc)
-                        var conn: HttpURLConnection? = null
                         try {
-                            conn = openConn(pf.apiUrl.format(enc), useTor, 8000).apply {
-                                requestMethod = "GET"
-                                instanceFollowRedirects = true
-                                setRequestProperty("Accept", "application/json, text/html;q=0.8")
-                            }
-                            val code = conn.responseCode
-                            val body = if (pf.rule == Rule.STATUS) "" else readBody(conn, 16 * 1024)
-                            val (found, status) = judge(pf.rule, code, body)
+                            val resp = fetchHttp(
+                                urlStr = pf.apiUrl.format(enc),
+                                useTor = useTor,
+                                method = "GET",
+                                extraHeaders = mapOf("Accept" to "application/json, text/html;q=0.8"),
+                                timeoutMs = 8000,
+                                maxBodyBytes = if (pf.rule == Rule.STATUS) 0 else 16 * 1024,
+                                followRedirects = true,
+                            )
+                            val (found, status) = judge(pf.rule, resp.code, resp.body)
                             ProfileHit(pf.name, profile, found == true, status, unknown = found == null)
                         } catch (e: Exception) {
                             ProfileHit(pf.name, profile, false, e.javaClass.simpleName, unknown = true)
-                        } finally {
-                            conn?.disconnect()
                         }
                     }
                 }
@@ -662,16 +676,10 @@ object OsintEngine {
         val txt = queryDohSingle(domain, "TXT", useTor).map { it.data }
         val spf = txt.filter { it.contains("v=spf1", ignoreCase = true) }
         val dmarc = queryDohSingle("_dmarc.$domain", "TXT", useTor).map { it.data }
-        var gravConn: HttpURLConnection? = null
         val gravatar = try {
-            gravConn = openConn("https://gravatar.com/avatar/$hash?d=404", useTor, 6000).apply {
-                requestMethod = "HEAD"
-            }
-            gravConn.responseCode == 200
+            fetchHttp("https://gravatar.com/avatar/$hash?d=404", useTor, method = "HEAD", timeoutMs = 6000).code == 200
         } catch (_: Exception) {
             false
-        } finally {
-            gravConn?.disconnect()
         }
         EmailIntel(
             email = email,
@@ -781,7 +789,7 @@ object OsintEngine {
             val scope = when {
                 s.startsWith("10.") || s.startsWith("192.168.") || s.startsWith("127.") ||
                     Regex("^172\\.(1[6-9]|2\\d|3[0-1])\\.").containsMatchIn(s) -> "Private / Loopback (RFC1918)"
-                s.startsWith("100.") -> "CGNAT (RFC6598)"
+                Regex("^100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.").containsMatchIn(s) -> "CGNAT (RFC6598)"
                 else -> "Public / Routable"
             }
             out += "Scope" to scope
@@ -794,7 +802,7 @@ object OsintEngine {
             if (cc != null) out += "Region" to "+${cc.first} (${cc.second})"
             out += "Length" to "${digits.length} digits"
         }
-        if (Regex("""^\d{10,13}$""").matches(s)) {
+        if (Regex("""^\d{10}$|^\d{13}$""").matches(s)) {
             val ms = if (s.length == 10) s.toLong() * 1000L else s.toLong()
             val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
