@@ -17,9 +17,11 @@ class ParrotChrootTest {
         assertFalse(Chroot.PARROT.usesApk)
     }
 
-    @Test fun onlyParrotIsRootOnly() {
-        assertTrue(Chroot.PARROT.rootOnly)
-        for (c in listOf(Chroot.KALI, Chroot.BLACKARCH, Chroot.ALPINE)) assertFalse(c.rootOnly)
+    @Test fun aptChrootsAreKaliAndParrot() {
+        assertTrue(Chroot.KALI.usesApt)
+        assertTrue(Chroot.PARROT.usesApt)
+        assertFalse(Chroot.BLACKARCH.usesApt)
+        assertFalse(Chroot.ALPINE.usesApt)
     }
 
     @Test fun storeResolvesParrotId() {

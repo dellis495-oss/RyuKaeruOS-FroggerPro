@@ -66,6 +66,8 @@
         <activity
             android:name=".SecuritySettingsActivity"
             android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
             android:label="@string/kaeru_security_title"
             android:icon="@drawable/ic_tile_lockdown">
             <intent-filter>

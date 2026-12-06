@@ -12,11 +12,15 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -84,6 +89,10 @@ private val TextMuted = Color(0xFF8C9BAE)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
         GlyphBackgroundService.ensureRunning(this)
@@ -118,6 +127,7 @@ private fun KaeruGlyphApp() {
             .fillMaxSize()
             .background(ObsidianBg)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Header
@@ -201,7 +211,7 @@ private fun KaeruGlyphApp() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun LiveControlTab(uiState: GlyphUiState) {
     val ctx = LocalContext.current
@@ -274,8 +284,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                     }
                     OutlinedButton(
                         onClick = {
-                            GlyphPrefs.setAlwaysOnPresetId(ctx, "")
-                            GlyphEngine.clearAll(ctx)
+                            GlyphEngine.toggleAlwaysOn(ctx, null)
                         },
                     ) {
                         Text(stringResource(R.string.off), color = Crimson, fontSize = 12.sp)
@@ -376,9 +385,14 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                             },
                             RoundedCornerShape(14.dp),
                         )
-                        .clickable {
-                            GlyphEngine.startPresetLoop(ctx, preset, 0L)
-                        }
+                        .combinedClickable(
+                            onClick = {
+                                GlyphEngine.startPresetLoop(ctx, preset, 0L)
+                            },
+                            onLongClick = {
+                                GlyphEngine.toggleAlwaysOn(ctx, if (isAod) null else preset)
+                            },
+                        )
                         .padding(horizontal = 12.dp, vertical = 9.dp)
                 ) {
                     Column {
@@ -621,7 +635,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
     ) {
         TriggerSwitchCard(
             title = "Flip to Glyph",
-            summary = "Place face-down for silent Frog confirmation & Matrix-only alerts" +
+            summary = "Place face-down to play a Frog confirmation cue on the Glyph Matrix" +
                 if (uiState.flipFaceDown) " (FACE DOWN)" else "",
             checked = flipToGlyph,
         ) {

@@ -241,7 +241,8 @@ object PrivacyAuditEngine {
         val cr = ctx.contentResolver
         val items = mutableListOf<PostureItem>()
 
-        val dnsMode = runCatching { Settings.Global.getString(cr, "private_dns_mode") }.getOrNull() ?: "unknown"
+        val dnsMode = runCatching { Settings.Global.getString(cr, "private_dns_mode") }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "opportunistic (default)"
         val dnsHost = runCatching { Settings.Global.getString(cr, "private_dns_specifier") }.getOrNull().orEmpty()
         items += PostureItem(
             "Private DNS",
@@ -251,7 +252,10 @@ object PrivacyAuditEngine {
 
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val activeCaps = cm?.getNetworkCapabilities(cm.activeNetwork)
-        val vpnActive = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val vpnActive = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true ||
+            cm?.allNetworks?.any { n ->
+                cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            } == true
         val tunIfaces = runCatching {
             NetworkInterface.getNetworkInterfaces().toList()
                 .filter { it.isUp && (it.name.startsWith("tun") || it.name.startsWith("wg")) }
@@ -392,11 +396,30 @@ object PrivacyAuditEngine {
 
     private val SAFE_PKG = Regex("^[A-Za-z0-9._]+$")
 
-    private fun runRoot(cmd: String): Pair<Boolean, String> = runCatching {
+    private fun runRoot(cmd: String, timeoutSec: Long = 15): Pair<Boolean, String> = runCatching {
         val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        val rc = p.waitFor()
-        (rc == 0) to out
+        runCatching { p.outputStream.close() }
+        val buf = StringBuilder()
+        val reader = Thread {
+            runCatching {
+                p.inputStream.bufferedReader().use { r ->
+                    val chunk = CharArray(4096)
+                    while (buf.length < 262_144) {
+                        val n = r.read(chunk)
+                        if (n <= 0) break
+                        buf.append(chunk, 0, n)
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val finished = p.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS)
+        if (!finished) {
+            p.destroyForcibly()
+            reader.join(500)
+            return@runCatching false to (buf.toString().ifBlank { "Root command timed out" })
+        }
+        reader.join(1000)
+        (p.exitValue() == 0) to buf.toString()
     }.getOrDefault(false to "")
 
     suspend fun readAppSandbox(pkg: String): AppSandboxState = withContext(Dispatchers.IO) {

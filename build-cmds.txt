@@ -1,0 +1,35 @@
+1. Build full ROM + OrangeFox recovery ready to sideload NikGapps-full:
+    export USE_CCACHE=1
+    export CCACHE_EXEC=/usr/bin/ccache
+    export RELEASE_TYPE=RELEASE
+    export FROGGER_RECOVERY=orangefox
+    export FROGGER_GAPPS=sideload
+    # Use release dex2oat for dexpreopt. The default debug dex2oatd aborts in
+    # TimingLogger::Verify when CLOCK_MONOTONIC steps backwards across cores,
+    # which this host (Core Ultra 9 285K) does by up to ~73us.
+    export USE_DEX2OAT_DEBUG=false
+    source build/envsetup.sh
+    brunch FroggerPro user
+
+  2. Build only recovery.img (OrangeFox or AERA):
+
+    source build/envsetup.sh
+    lunch lineage_FroggerPro-cp2a-user
+    FROGGER_RECOVERY=orangefox m recoveryimage   # default
+    # or switch back to AERA:
+    FROGGER_RECOVERY=aera m recoveryimage
+
+  3. Build vanilla hardened ROM (EROFS + full AVB) or baked-in GMS:
+
+    FROGGER_RECOVERY=orangefox FROGGER_GAPPS=none brunch FroggerPro user   #
+    default vanilla
+    FROGGER_RECOVERY=orangefox FROGGER_GAPPS=gms  brunch FroggerPro user   #
+    requires vendor/partner_gms
+
+  4. Flashing & sideloading NikGapps after a FROGGER_GAPPS=sideload build:
+
+  • Flash the rebuilt ROM (making sure vbmeta with --flags 3, recovery, and the
+  ext4 system/system_ext/product / super images are updated, or sideload the built
+  OTA zip in OrangeFox).
+  • Then in OrangeFox: ADB Sideload → adb sideload '/home/reaps/Downloads/NikGapps-
+  full-arm64-17-20261119-signed(1).zip'.

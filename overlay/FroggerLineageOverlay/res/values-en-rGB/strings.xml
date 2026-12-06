@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ryū KaeruOS branding (Settings > About phone & System). The API level stays
+         "LineageOS API level": it is the base platform's API, not Ryū KaeruOS's. -->
+    <string name="lineage_version">Ryū KaeruOS version</string>
+    <string name="lineageos_system_label">Ryū KaeruOS System</string>
+    <string name="lineage_updates">Ryū KaeruOS updates</string>
+</resources>

@@ -28,7 +28,9 @@ val KaeruColors = darkColorScheme(
     primaryContainer = Color(0xFF143524),
     onPrimaryContainer = Color(0xFFA7F7C8),
     secondary = Color(0xFF8AB4F8),
+    onSecondary = Color(0xFF061B33),
     tertiary = Color(0xFFE83B30),
+    onTertiary = Color.White,
     background = Color(0xFF070B0F),
     onBackground = Color(0xFFEAEFF4),
     surface = Color(0xFF070B0F),
@@ -39,6 +41,7 @@ val KaeruColors = darkColorScheme(
     onSurfaceVariant = Color(0xFF8C9BAE),
     outlineVariant = Color(0xFF243242),
     error = Color(0xFFE83B30),
+    onError = Color.White,
     errorContainer = Color(0xFF3A1416),
     onErrorContainer = Color(0xFFFFDAD6),
 )

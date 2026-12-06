@@ -82,8 +82,17 @@ fun ModeScaffold(title: String, tabs: List<ModeTab>) {
     }
 }
 
-/** Copies text to the clipboard so a report or scope can be pasted elsewhere. */
+/**
+ * Copies text to the clipboard so a report or scope can be pasted elsewhere. The clip is marked
+ * sensitive (Android 13+), so the system clipboard preview and keyboard suggestions do not show
+ * it: these reports hold targets, logs and device data.
+ */
 fun copyText(ctx: Context, label: String, text: String) {
-    ctx.getSystemService(android.content.ClipboardManager::class.java)
-        ?.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+    val clip = android.content.ClipData.newPlainText(label, text)
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
 }

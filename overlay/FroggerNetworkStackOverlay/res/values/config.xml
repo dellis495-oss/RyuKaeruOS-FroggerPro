@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ryu KaeruOS: connectivity / captive-portal checks go to GrapheneOS's public endpoints instead
-     of Google (connectivitycheck.gstatic.com, www.google.com/gen_204). Only an empty 204
-     response is requested; no identifiers are sent. -->
+<!-- Ryu KaeruOS: connectivity / captive-portal checks go to ReapinOnline's self-hosted
+     Cloudflare Worker (zero logs/identifiers, empty 204 response), with GrapheneOS's public
+     endpoint retained only as a secondary fallback. -->
 <resources>
-    <string name="config_captive_portal_https_url" translatable="false">https://connectivitycheck.grapheneos.network/generate_204</string>
-    <string name="config_captive_portal_http_url" translatable="false">http://connectivitycheck.grapheneos.network/generate_204</string>
+    <string name="config_captive_portal_https_url" translatable="false">https://connectivitycheck.reapingonline.org/generate_204</string>
+    <string name="config_captive_portal_http_url" translatable="false">http://connectivitycheck.reapingonline.org/generate_204</string>
     <string-array name="config_captive_portal_fallback_urls" translatable="false">
-        <item>http://grapheneos.online/gen_204</item>
+        <item>http://connectivitycheck.reapingonline.org/gen_204</item>
         <item>http://grapheneos.online/generate_204</item>
     </string-array>
 </resources>

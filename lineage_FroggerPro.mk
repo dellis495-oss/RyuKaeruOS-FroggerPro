@@ -19,6 +19,13 @@ endif
 # 24.0-<date>-UNOFFICIAL-RyuKaeruOS-FroggerPro
 TARGET_UNOFFICIAL_BUILD_ID := RyuKaeruOS
 
+# GApps build selector (shared with BoardConfig.mk): none | sideload | gms.
+# Must run before common_full_phone.mk so vendor/lineage/config/partner_gms.mk sees WITH_GMS.
+FROGGER_GAPPS ?= none
+ifeq ($(FROGGER_GAPPS),gms)
+WITH_GMS := true
+endif
+
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
@@ -44,7 +51,7 @@ PRODUCT_BUILD_PVMFW_IMAGE := true
 # Ryū KaeruOS version and package name: RyuKaeruOS-<version>-<date>-FroggerPro.zip
 # (patches/0014-lineage-bacon-rom-package-name.patch). Recursive "=" so the build date
 # from vendor/lineage/config/version.mk is filled in when the package is named.
-KAERU_VERSION := 0.1
+KAERU_VERSION := 1.0
 TARGET_ROM_PACKAGE_NAME = RyuKaeruOS-$(KAERU_VERSION)-$(LINEAGE_BUILD_DATE)-$(LINEAGE_BUILD)
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.kaeru.name=RyuKaeruOS \

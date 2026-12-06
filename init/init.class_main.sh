@@ -46,13 +46,17 @@ case "$baseband" in
     "msm" | "csfb" | "svlte2a" | "mdm" | "mdm2" | "sglte" | "sglte2" | "dsda2" | "unknown" | "dsda3" | "sdm" | "sdx" | "sm6")
     case "$datamode" in
         "tethered")
-            start vendor.dataqti
+            if [ -e /dev/rmnet_ctrl ] || [ -d /sys/module/usb_f_gsi ]; then
+              start vendor.dataqti
+            fi
             if [ "$low_ram" != "true" ]; then
               start vendor.dataadpl
             fi
             ;;
         "concurrent")
-            start vendor.dataqti
+            if [ -e /dev/rmnet_ctrl ] || [ -d /sys/module/usb_f_gsi ]; then
+              start vendor.dataqti
+            fi
             if [ "$low_ram" != "true" ]; then
               start vendor.dataadpl
             fi

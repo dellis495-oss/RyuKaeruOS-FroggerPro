@@ -121,7 +121,7 @@ object Recon {
             c = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "HEAD"; connectTimeout = 6000; readTimeout = 6000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Android; Ryu KaeruOS Recon)")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
             }
             val code = c.responseCode
             val headers = c.headerFields.filterKeys { it != null }
@@ -283,7 +283,6 @@ object Recon {
             add(AuditItem("USB debugging", if (adb) "on" else "off", adb))
             add(AuditItem("Listening sockets", listening?.toString() ?: "authorize Shizuku (or root) to inspect"))
             for (c in Chroot.values()) {
-                if (!root && c.rootOnly) continue
                 val s = model.status[c]
                 add(AuditItem("${c.label} ${if (root) "chroot" else "PRoot"}", when {
                     s == null -> "checking…"

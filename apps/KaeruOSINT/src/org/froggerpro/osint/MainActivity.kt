@@ -70,9 +70,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -142,7 +144,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun copyText(ctx: Context, label: String, text: String, sensitive: Boolean = false) {
+private fun copyText(ctx: Context, label: String, text: String, sensitive: Boolean = true) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = ClipData.newPlainText(label, text)
     if (sensitive && Build.VERSION.SDK_INT >= 33) {
@@ -609,12 +611,25 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
         notes = withContext(Dispatchers.IO) { Casebook.load(ctx) }
         loaded = true
     }
+    val scope = rememberCoroutineScope()
+    val latestNotes by rememberUpdatedState(notes)
+    val latestLoaded by rememberUpdatedState(loaded)
     // Debounced, off the UI thread: save 600 ms after the last keystroke.
     LaunchedEffect(notes, loaded) {
         if (!loaded) return@LaunchedEffect
         delay(600)
         val text = notes
         withContext(Dispatchers.IO) { runCatching { Casebook.save(ctx, text) } }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (latestLoaded) {
+                val text = latestNotes
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { Casebook.save(ctx, text) }
+                }
+            }
+        }
     }
     val dorks = remember(target) { OsintEngine.buildDorks(target) }
 
@@ -648,7 +663,7 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                     AssistChip(
                         onClick = {
                             notes = ""
-                            Casebook.wipe(ctx)
+                            scope.launch(Dispatchers.IO) { Casebook.wipe(ctx) }
                             Toast.makeText(ctx, "Casebook wiped", Toast.LENGTH_SHORT).show()
                         },
                         label = { Text(stringResource(R.string.wipe)) },

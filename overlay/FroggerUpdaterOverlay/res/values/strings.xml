@@ -12,5 +12,13 @@
          or frogger-build/release.sh. Local zip installs also verify against this ROM's
          releasekey certificate. -->
     <string name="updater_server_url" translatable="false">https://ota.reapingonline.org/ryukaeruos/{device}.json</string>
-    <string name="header_build_version" translatable="false">Ryū KaeruOS (based on LineageOS <xliff:g id="version" example="24.0">%1$s</xliff:g>)</string>
+    <string name="brand_name" translatable="false">Ryū KaeruOS</string>
+    <string name="export_path" translatable="false">Ryū KaeruOS updates/</string>
+    <string name="header_download_url" translatable="false">reapingonline.org</string>
+    <string name="header_build_version" translatable="false">Ryū KaeruOS 1.0 (based on LineageOS <xliff:g id="version" example="24.0">%1$s</xliff:g>)</string>
+    <string name="list_build_version" translatable="false">Ryū KaeruOS <xliff:g id="version" example="1.0">%1$s</xliff:g></string>
+    <string name="list_build_version_date" translatable="false">Ryū KaeruOS <xliff:g id="version" example="1.0">%1$s</xliff:g> - <xliff:g id="date" example="December 6, 2026">%2$s</xliff:g></string>
+    <string name="menu_changelog_url" translatable="false">https://reapingonline.org/downloads</string>
+    <string name="report_issue_url" translatable="false">https://reapingonline.org/</string>
+    <string name="blocked_update_info_url" translatable="false">https://reapingonline.org/downloads</string>
 </resources>

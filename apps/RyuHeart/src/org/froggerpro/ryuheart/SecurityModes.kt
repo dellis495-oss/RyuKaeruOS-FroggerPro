@@ -196,7 +196,10 @@ object KaeruMode {
     suspend fun parrotTor(start: Boolean) = exec("parrot-tor ${if (start) "start" else "stop"}", 60)
     suspend fun anonsurfStatus() = exec("anonsurf-status", 15)
     suspend fun airgap(on: Boolean) = exec("airgap ${if (on) "on" else "off"}", 25)
-    suspend fun darkOverlayUmount(target: String = "all") = exec("dark-overlay-umount $target", 30)
+    suspend fun darkOverlayUmount(target: String = "all"): Root.Result {
+        if (target != "all" && Chroot.values().none { it.id == target }) return Root.Result(2, "", "unknown chroot '$target'")
+        return exec("dark-overlay-umount ${Root.q(target)}", 30)
+    }
     suspend fun rfMonitor(iface: String, on: Boolean) = exec("rf-monitor ${Root.q(iface)} ${if (on) "on" else "off"}", 25)
     suspend fun rfMac(iface: String) = exec("rf-mac ${Root.q(iface)}", 25)
     /** USB adapter driver auto-load: "auto" (by posture), "on" or "off". */
@@ -204,7 +207,8 @@ object KaeruMode {
         exec("usb-autoload-set ${if (value in listOf("on", "off")) value else "auto"}", 15)
     suspend fun usbGadget(profile: String, iso: String = "") =
         exec("usb-gadget ${Root.q(profile)}" + if (iso.isNotBlank()) " ${Root.q(iso)}" else "", 25)
-    suspend fun burn() = exec("burn", 45)
+    // kaeru-mode finishes a burn even if this times out (it runs it in its own session).
+    suspend fun burn() = exec("burn", 180)
 
     private val FIND_COMP = Root.findTool("KC", "kaeru-compartment")
 
@@ -276,7 +280,7 @@ fun OsPostureCard(model: AppModel) {
         var shiz by remember { mutableStateOf(ShizukuBridge.cachedStatus(ctx)) }
         LaunchedEffect(shizRev) { shiz = ShizukuBridge.statusAsync(ctx) }
         val prootReady = ProotRuntime.hasBinary(ctx)
-        val installedCount = Chroot.values().count { !it.rootOnly && model.status[it]?.exists == true }
+        val installedCount = Chroot.values().count { model.status[it]?.exists == true }
         Card(
             Modifier.fillMaxWidth().padding(bottom = 10.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -539,9 +543,7 @@ private fun StatusPill(
 // ---------------------------------------------------------------- Dark / Anonymity role screen
 
 private fun darkWrapped(c: Chroot, t: Blue.Tool, forceTor: Boolean): String {
-    val pkg = if (c.usesPacman) t.archPkg else t.kaliPkg
-    val toolCheck = "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(pkg)}; " +
-        "read a; case \"\$a\" in y|Y) ${Pkg.install(c, pkg)} || exit 1 ;; *) exit 127 ;; esac; }; "
+    val toolCheck = Blue.installCheck(c, t)
     val noHist = "export HISTFILE=/dev/null HISTSIZE=0; "
     val pcPkg = if (c.usesPacman || c.usesApk) "proxychains-ng" else "proxychains4"
     val torWrap = if (!forceTor) t.cmd else {

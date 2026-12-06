@@ -3,11 +3,10 @@
 // Ryū KaeruOS Native Wireless, IR, NFC/HCE, HID/BadUSB, LAN/IPP/QR & Plugin Toolkit (KaeruDolphy).
 // Pure Kotlin + Jetpack Compose + KaeruCommon (zero Chaquopy/Python APK bloat, 100% English UI).
 
-android_app {
-    name: "KaeruDolphy",
+java_defaults {
+    name: "kaeru_dolphy_defaults",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
-    manifest: "AndroidManifest.xml",
     static_libs: [
         "kaeru-common",
         "androidx.activity_activity-compose",
@@ -27,4 +26,27 @@ android_app {
         shrink_resources: true,
         proguard_flags_files: ["proguard.flags"],
     },
+}
+
+android_app {
+    name: "KaeruDolphy",
+    defaults: ["kaeru_dolphy_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+android_app {
+    name: "KaeruDolphyStandalone",
+    defaults: ["kaeru_dolphy_defaults"],
+    manifest: ":kaeru_dolphy_standalone_manifest",
+    package_name: "org.froggerpro.dolphy.standalone",
+}
+
+genrule {
+    name: "kaeru_dolphy_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaerudolphy.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.dolphy.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.dolphy.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.dolphy.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.dolphy.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.dolphy.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
 }

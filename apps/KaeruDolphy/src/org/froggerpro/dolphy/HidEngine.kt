@@ -44,6 +44,16 @@ object HidEngine {
     private var hidProfile: BluetoothHidDevice? = null
     private var connectedHost: BluetoothDevice? = null
     private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun postStatus(onStatus: (String) -> Unit, msg: String) {
+        mainHandler.post { onStatus(msg) }
+    }
+
+    private fun hasBtConnect(context: Context): Boolean =
+        android.os.Build.VERSION.SDK_INT < 31 ||
+            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
 
     fun isBtConnected(): Boolean = hidProfile != null && connectedHost != null
     fun connectedHostName(): String = runCatching { connectedHost?.name ?: connectedHost?.address }.getOrNull() ?: "None"
@@ -51,63 +61,77 @@ object HidEngine {
 
     @SuppressLint("MissingPermission")
     fun bondedDevices(context: Context): List<BluetoothDevice> {
+        if (!hasBtConnect(context)) return emptyList()
         val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        return mgr?.adapter?.bondedDevices?.toList() ?: emptyList()
+        return runCatching { mgr?.adapter?.bondedDevices?.toList() }.getOrNull() ?: emptyList()
     }
 
     @SuppressLint("MissingPermission")
     fun registerBtHid(context: Context, onStatus: (String) -> Unit) {
+        if (!hasBtConnect(context)) {
+            postStatus(onStatus, "Bluetooth Connect permission required. Grant Bluetooth permissions first.")
+            return
+        }
         val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = mgr?.adapter
         if (adapter == null || !adapter.isEnabled) {
-            onStatus("Bluetooth is disabled.")
+            postStatus(onStatus, "Bluetooth is disabled.")
             return
         }
-        adapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                if (profile != BluetoothProfile.HID_DEVICE) return
-                val hid = proxy as BluetoothHidDevice
-                hidProfile = hid
-                val sdp = BluetoothHidDeviceAppSdpSettings(
-                    "KaeruDolphy HID",
-                    "Ryū KaeruOS Wireless Keyboard & Mouse",
-                    "Ryū KaeruOS",
-                    BluetoothHidDevice.SUBCLASS1_COMBO,
-                    HID_DESCRIPTOR,
-                )
-                hid.registerApp(sdp, null, null, executor, object : BluetoothHidDevice.Callback() {
-                    override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
-                        onStatus(if (registered) "BT HID profile registered. Select a paired host to connect." else "BT HID unregistered.")
-                    }
-
-                    override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
-                        when (state) {
-                            BluetoothProfile.STATE_CONNECTED -> {
-                                connectedHost = device
-                                onStatus("Connected to ${device.name ?: device.address}.")
+        runCatching {
+            adapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                    if (profile != BluetoothProfile.HID_DEVICE) return
+                    val hid = proxy as BluetoothHidDevice
+                    hidProfile = hid
+                    val sdp = BluetoothHidDeviceAppSdpSettings(
+                        "KaeruDolphy HID",
+                        "Ryū KaeruOS Wireless Keyboard & Mouse",
+                        "Ryū KaeruOS",
+                        BluetoothHidDevice.SUBCLASS1_COMBO,
+                        HID_DESCRIPTOR,
+                    )
+                    runCatching {
+                        hid.registerApp(sdp, null, null, executor, object : BluetoothHidDevice.Callback() {
+                            override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
+                                postStatus(onStatus, if (registered) "BT HID profile registered. Select a paired host to connect." else "BT HID unregistered.")
                             }
-                            BluetoothProfile.STATE_DISCONNECTED -> {
-                                if (connectedHost?.address == device.address) connectedHost = null
-                                onStatus("Disconnected from ${device.name ?: device.address}.")
-                            }
-                        }
-                    }
-                })
-            }
 
-            override fun onServiceDisconnected(profile: Int) {
-                if (profile == BluetoothProfile.HID_DEVICE) {
-                    hidProfile = null
-                    connectedHost = null
-                    onStatus("BT HID service disconnected.")
+                            override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
+                                val label = runCatching { device.name ?: device.address }.getOrNull() ?: "host"
+                                when (state) {
+                                    BluetoothProfile.STATE_CONNECTED -> {
+                                        connectedHost = device
+                                        postStatus(onStatus, "Connected to $label.")
+                                    }
+                                    BluetoothProfile.STATE_DISCONNECTED -> {
+                                        if (connectedHost?.address == device.address) connectedHost = null
+                                        postStatus(onStatus, "Disconnected from $label.")
+                                    }
+                                }
+                            }
+                        })
+                    }.onFailure { e ->
+                        postStatus(onStatus, "BT HID registration failed: ${e.message}")
+                    }
                 }
-            }
-        }, BluetoothProfile.HID_DEVICE)
+
+                override fun onServiceDisconnected(profile: Int) {
+                    if (profile == BluetoothProfile.HID_DEVICE) {
+                        hidProfile = null
+                        connectedHost = null
+                        postStatus(onStatus, "BT HID service disconnected.")
+                    }
+                }
+            }, BluetoothProfile.HID_DEVICE)
+        }.onFailure { e ->
+            postStatus(onStatus, "BT HID unavailable: ${e.message}")
+        }
     }
 
     @SuppressLint("MissingPermission")
     fun connectBtHost(device: BluetoothDevice): Boolean {
-        return hidProfile?.connect(device) == true
+        return runCatching { hidProfile?.connect(device) == true }.getOrDefault(false)
     }
 
     @SuppressLint("MissingPermission")
@@ -127,7 +151,7 @@ object HidEngine {
             dy.coerceIn(-127, 127).toByte(),
             wheel.coerceIn(-127, 127).toByte(),
         )
-        return hid.sendReport(host, REPORT_ID_MOUSE, report)
+        return runCatching { hid.sendReport(host, REPORT_ID_MOUSE, report) }.getOrDefault(false)
     }
 
     @SuppressLint("MissingPermission")
@@ -138,7 +162,7 @@ object HidEngine {
         } else {
             val hid = hidProfile ?: return false
             val host = connectedHost ?: return false
-            hid.sendReport(host, REPORT_ID_KEYBOARD, report)
+            runCatching { hid.sendReport(host, REPORT_ID_KEYBOARD, report) }.getOrDefault(false)
         }
     }
 
@@ -153,9 +177,19 @@ object HidEngine {
     }
 
     suspend fun tapKey(modifier: Int, keycode: Int, useUsbGadget: Boolean, holdMs: Long = 22) {
-        sendKeyReport(modifier, keycode, useUsbGadget)
-        delay(holdMs)
-        sendKeyReport(0, 0, useUsbGadget)
+        if (useUsbGadget) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                sendKeyReport(modifier, keycode, true)
+            }
+            delay(holdMs)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                sendKeyReport(0, 0, true)
+            }
+        } else {
+            sendKeyReport(modifier, keycode, false)
+            delay(holdMs)
+            sendKeyReport(0, 0, false)
+        }
         delay(18)
     }
 
@@ -206,8 +240,16 @@ object HidEngine {
                 upper.startsWith("REPEAT ") -> {
                     val count = line.substringAfter(' ').trim().toIntOrNull()?.coerceIn(1, 50) ?: 1
                     if (lastLine.isNotEmpty()) {
+                        val lastUpper = lastLine.uppercase()
                         repeat(count) {
-                            executeComboLine(lastLine, useUsbGadget, onLine)
+                            when {
+                                lastUpper.startsWith("STRINGLN ") -> {
+                                    typeText(lastLine.substring(9), useUsbGadget)
+                                    tapKey(0, 0x28, useUsbGadget)
+                                }
+                                lastUpper.startsWith("STRING ") -> typeText(lastLine.substring(7), useUsbGadget)
+                                else -> executeComboLine(lastLine, useUsbGadget, onLine)
+                            }
                             if (defaultDelay > 0) delay(defaultDelay)
                         }
                     }

@@ -96,7 +96,8 @@ object ReconEngine {
         WifiScanResult.CHANNEL_WIDTH_40MHZ -> 40
         WifiScanResult.CHANNEL_WIDTH_80MHZ -> 80
         WifiScanResult.CHANNEL_WIDTH_160MHZ, WifiScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ -> 160
-        else -> 320
+        5 -> 320 // CHANNEL_WIDTH_320MHZ (API 33+)
+        else -> 0
     }
 
     /**
@@ -301,8 +302,8 @@ object ReconEngine {
                             cellId = id.nci.takeIf { it != Long.MAX_VALUE }?.toString() ?: "?",
                             tacLac = id.tac.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
                             pciPsc = id.pci.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
-                            arfcn = "NRARFCN ${id.nrarfcn}",
-                            dbm = ss?.dbm ?: -999,
+                            arfcn = "NRARFCN ${id.nrarfcn.takeIf { it != Int.MAX_VALUE } ?: "?"}",
+                            dbm = ss?.dbm?.takeIf { it != Int.MAX_VALUE } ?: -999,
                             warning = null,
                         )
                     }
@@ -315,8 +316,8 @@ object ReconEngine {
                             cellId = id.ci.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
                             tacLac = id.tac.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
                             pciPsc = id.pci.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
-                            arfcn = "EARFCN ${id.earfcn}",
-                            dbm = ci.cellSignalStrength.dbm,
+                            arfcn = "EARFCN ${id.earfcn.takeIf { it != Int.MAX_VALUE } ?: "?"}",
+                            dbm = ci.cellSignalStrength.dbm.takeIf { it != Int.MAX_VALUE } ?: -999,
                             warning = null,
                         )
                     }
@@ -329,8 +330,8 @@ object ReconEngine {
                             cellId = id.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
                             tacLac = id.lac.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
                             pciPsc = id.psc.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
-                            arfcn = "UARFCN ${id.uarfcn}",
-                            dbm = ci.cellSignalStrength.dbm,
+                            arfcn = "UARFCN ${id.uarfcn.takeIf { it != Int.MAX_VALUE } ?: "?"}",
+                            dbm = ci.cellSignalStrength.dbm.takeIf { it != Int.MAX_VALUE } ?: -999,
                             warning = if (ci.isRegistered) "Legacy 3G fallback" else null,
                         )
                     }
@@ -343,8 +344,8 @@ object ReconEngine {
                             cellId = id.cid.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
                             tacLac = id.lac.takeIf { it != Int.MAX_VALUE }?.toString() ?: "?",
                             pciPsc = "-",
-                            arfcn = "ARFCN ${id.arfcn}",
-                            dbm = ci.cellSignalStrength.dbm,
+                            arfcn = "ARFCN ${id.arfcn.takeIf { it != Int.MAX_VALUE } ?: "?"}",
+                            dbm = ci.cellSignalStrength.dbm.takeIf { it != Int.MAX_VALUE } ?: -999,
                             warning = if (ci.isRegistered) "2G DOWNGRADE ALERT (weak/no ciphering, IMSI-catcher risk)" else "2G neighbor visible",
                         )
                     }

@@ -39,6 +39,13 @@ sh_binary {
 }
 
 sh_binary {
+    name: "frogger_oci_apply_layers",
+    src: "oci-apply-layers.sh",
+    filename: "oci-apply-layers.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
     name: "frogger_ba_expand",
     src: "ba-expand.sh",
     filename: "ba-expand.sh",
@@ -101,6 +108,7 @@ sh_binary {
         "frogger_alpine_create",
         "frogger_kali_create",
         "frogger_parrot_create",
+        "frogger_oci_apply_layers",
         "frogger_ba_expand",
         "frogger_ba_mount",
         "frogger_ba_enter",

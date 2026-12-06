@@ -6,11 +6,10 @@
 // hop-by-hop URL unshortener & tracker stripper, dork builder, and private local casebook.
 // Supports optional Tor SOCKS5 proxy routing (127.0.0.1:9050) for Orbot / Kaeru Dark mode.
 
-android_app {
-    name: "KaeruOSINT",
+java_defaults {
+    name: "kaeru_osint_defaults",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
-    manifest: "AndroidManifest.xml",
     static_libs: [
         "kaeru-common",
         "androidx.activity_activity-compose",
@@ -30,4 +29,27 @@ android_app {
         shrink_resources: true,
         proguard_flags_files: ["proguard.flags"],
     },
+}
+
+android_app {
+    name: "KaeruOSINT",
+    defaults: ["kaeru_osint_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+android_app {
+    name: "KaeruOSINTStandalone",
+    defaults: ["kaeru_osint_defaults"],
+    manifest: ":kaeru_osint_standalone_manifest",
+    package_name: "org.froggerpro.osint.standalone",
+}
+
+genrule {
+    name: "kaeru_osint_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaeruosint.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.osint.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.osint.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.osint.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.osint.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.osint.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
 }

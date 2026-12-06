@@ -40,8 +40,7 @@ object Everything {
     }
 
     /** A reason string-resource id to disable the Everything button, or null when it is allowed. */
-    fun gate(c: Chroot, status: ChrootStatus?, rootOk: Boolean?): Int? = when {
-        c.rootOnly && rootOk != true -> R.string.parrot_needs_root
+    fun gate(status: ChrootStatus?): Int? = when {
         status == null || !status.exists -> R.string.everything_need_create
         !status.mounted -> R.string.everything_need_mount
         else -> null
@@ -52,7 +51,7 @@ object Everything {
 fun EverythingButton(model: AppModel, c: Chroot) {
     val ctx = LocalContext.current
     val status = model.status[c]
-    val reason = Everything.gate(c, status, model.rootOk.value)
+    val reason = Everything.gate(status)
     var step by remember { mutableStateOf(0) } // 0 none, 1 first confirm, 2 second confirm
 
     val gb = Everything.FALLBACK_GB[c] ?: 10

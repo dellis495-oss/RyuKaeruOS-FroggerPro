@@ -171,13 +171,11 @@
     <string name="trigger_burn_panic_lockdown">Trigger Burn / Panic Lockdown?</string>
     <string name="stops_tor_x11_wipes_ram_overlays_dark_co">Stops Tor &amp; X11, wipes RAM overlays &amp; Dark compartments, closes all LUKS2 vaults, clears clipboard, switches to Hardened mode and locks the device.</string>
     <string name="switches_back_to_user_0_clears_clipboard">Switches back to User 0, clears clipboard &amp; Dark overlays, and permanently deletes this compartment and all apps/data inside it. User 0 (Personal) is untouched.</string>
-    <string name="alpine_shell">Alpine shell</string>
+    <string name="chroot_shell">%1$s shell</string>
+    <string name="install_basics">Install basics</string>
     <string name="android_root_shell">Android root shell</string>
     <string name="no_terminal_session_open">No terminal session open</string>
     <string name="launch_a_root_shell_directly_or_run_any">Launch a root shell directly or run any tool from Quick, Tools, or Recon.</string>
-    <string name="kali">Kali</string>
-    <string name="arch">Arch</string>
-    <string name="alpine">Alpine</string>
     <string name="host">Host</string>
     <string name="c">^C</string>
     <string name="a">A-</string>
@@ -276,13 +274,13 @@
     <string name="everything_install">Install %1$s everything</string>
     <string name="everything_need_create">Create the chroot first.</string>
     <string name="everything_need_mount">Mount the chroot first.</string>
-    <string name="parrot_needs_root">Parrot needs root.</string>
+    <string name="parrot_tor_needs_root">Tor privacy (AnonSurf) needs root.</string>
     <string name="everything_detail">About %1$d GB of downloads and up to %2$d minutes. This installs the full tool set.</string>
     <string name="everything_sure1">Install the complete tool set?</string>
     <string name="everything_continue">Continue</string>
     <string name="everything_sure2">Really install everything?</string>
     <string name="everything_yes">Yes, install everything</string>
-    <string name="everything_toast">OK, backdooring your system now…</string>
+    <string name="everything_toast">Starting full toolset installation in terminal…</string>
 
     <!-- Parrot: privacy / our own AnonSurf -->
     <string name="parrot_privacy">Parrot privacy (AnonSurf)</string>
@@ -293,5 +291,6 @@
     <string name="parrot_check_tor">Check Tor IP</string>
     <string name="parrot_dark_blocked">Dark mode\'s kill-switch only lets Tor apps (Orbot, Tor Browser) and VPNs out, so AnonSurf can\'t run. Leave Dark mode first.</string>
     <string name="parrot_mode_unknown">OS mode is unknown; AnonSurf is unavailable.</string>
+    <string name="parrot_tor_state">Tor: %1$s</string>
     <string name="parrot_state_unknown">AnonSurf state is unknown (iptables unavailable).</string>
 </resources>

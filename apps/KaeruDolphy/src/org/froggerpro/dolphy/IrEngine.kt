@@ -35,7 +35,10 @@ object IrEngine {
     fun transmit(context: Context, signal: IrSignal): Pair<Boolean, String> {
         val mgr = context.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
         if (mgr == null || !mgr.hasIrEmitter()) {
-            return false to "No built-in IR blaster detected on this device. Connect a supported USB IR adapter."
+            if (FlipperEngine.isUsbConnected()) {
+                return FlipperEngine.transmitIr(signal)
+            }
+            return false to "No built-in IR blaster detected. Connect Flipper Zero over USB-C OTG in the Flipper tab to transmit IR."
         }
         return try {
             mgr.transmit(signal.frequencyHz, signal.patternUs)

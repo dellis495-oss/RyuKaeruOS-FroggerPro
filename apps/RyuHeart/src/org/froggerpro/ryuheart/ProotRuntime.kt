@@ -37,7 +37,7 @@ object ProotRuntime {
             Chroot.ALPINE -> File(d, "sbin/apk").exists() || File(d, "bin/busybox").exists()
             Chroot.BLACKARCH -> File(d, "usr/bin/pacman").exists()
             Chroot.KALI -> File(d, "usr/bin/apt").exists() || File(d, "usr/bin/dpkg").exists()
-            Chroot.PARROT -> false // root-only; no rootless PRoot path
+            Chroot.PARROT -> File(d, "usr/bin/apt").exists()
         }
     }
 
@@ -97,7 +97,7 @@ object ProotRuntime {
                 }
             }
         }
-        if (c == Chroot.KALI) {
+        if (c.usesApt) {
             val aptConfDir = File(etc, "apt/apt.conf.d").apply { mkdirs() }
             val prootConf = File(aptConfDir, "99kaeru-proot")
             if (!prootConf.exists()) {
@@ -266,7 +266,7 @@ object ProotRuntime {
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             if (!hasBinary(ctx)) {
-                return@withContext Result.failure(IllegalStateException("Bundled libproot.so not found in ${libDir(ctx)}"))
+                return@withContext Result.failure(IllegalStateException("Bundled libkaeru_proot.so not found in ${libDir(ctx)}"))
             }
             val stageDir = File(ctx.cacheDir, "proot-dl").apply { mkdirs() }
             val libs = libDir(ctx)
@@ -279,7 +279,20 @@ object ProotRuntime {
             val postInit: String
 
             when (c) {
-                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Parrot is root-only"))
+                Chroot.PARROT -> {
+                    val ociDir = File(stageDir, "parrot-oci")
+                    tarFile = ociDir
+                    val layers = OciPull.pullLayers(
+                        OciPull.PARROT_REPO, OciPull.PARROT_MANIFEST_DIGEST, ociDir,
+                        "Downloading Parrot core (rootless)", onProgress,
+                    )
+                    val helper = File(File(ctx.filesDir, "scripts").apply { mkdirs() }, "oci-apply-layers.sh")
+                    ctx.assets.open("scripts/oci-apply-layers.sh").use { inp ->
+                        helper.outputStream().use { inp.copyTo(it) }
+                    }
+                    extractCmd = parrotExtractCmd(helper.absolutePath, ociDir, layers, dstDir)
+                    postInit = aptPostInit(Chroot.PARROT, "Rootless Parrot PRoot ready!")
+                }
                 Chroot.ALPINE -> {
                     val fname = "alpine-minirootfs-${StandaloneBootstrap.ALPINE_VER}-aarch64.tar.gz"
                     tarFile = File(stageDir, fname)
@@ -306,6 +319,7 @@ object ProotRuntime {
                             "[ -x ${q(File(dstDir, "sbin/apk").absolutePath)} ]"
                     postInit =
                         "apk update && apk add bash curl git openssh-client python3 nmap tmux jq socat bind-tools ca-certificates && " +
+                            "{\n" + Basics.installScript(Chroot.ALPINE) + "\n} && " +
                             "echo && echo 'Rootless Alpine PRoot ready!' && exec /bin/bash -l"
                 }
 
@@ -338,11 +352,7 @@ object ProotRuntime {
                             "if [ -d ${q(unpacked)} ]; then mv ${q(unpacked)} ${q(dstDir.absolutePath)}; fi && " +
                             "rm -f ${q(tarFile.absolutePath)} && " +
                             "[ -x ${q(File(dstDir, "usr/bin/apt").absolutePath)} ]"
-                    postInit =
-                        "mkdir -p /etc/apt/apt.conf.d && printf 'APT::Sandbox::User \"root\";\\n' > /etc/apt/apt.conf.d/99kaeru-proot; " +
-                            "export DEBIAN_FRONTEND=noninteractive; apt-get -o APT::Sandbox::User=root update && " +
-                            "apt-get -o APT::Sandbox::User=root install -y --no-install-recommends curl git nmap netcat-openbsd python3 ca-certificates && " +
-                            "echo && echo 'Rootless Kali Minimal PRoot ready!' && exec /bin/bash -l"
+                    postInit = aptPostInit(Chroot.KALI, "Rootless Kali Minimal PRoot ready!")
                 }
 
                 Chroot.BLACKARCH -> {
@@ -381,6 +391,7 @@ object ProotRuntime {
                             "pacman -Syu --noconfirm curl && " +
                             Pkg.setupBlackArchRepoScript() + " && " +
                             "pacman -Sy --noconfirm && " +
+                            "{\n" + Basics.installScript(Chroot.BLACKARCH) + "\n} && " +
                             "echo && echo 'Rootless BlackArch PRoot ready!' && exec /bin/bash -l"
                 }
             }
@@ -399,6 +410,30 @@ object ProotRuntime {
         } catch (t: Throwable) {
             Result.failure(t)
         }
+    }
+
+    /** First-boot script for an apt rootfs under PRoot (Kali, Parrot): apt sandbox off, base tools, then a shell. */
+    private fun aptPostInit(c: Chroot, readyText: String): String =
+        "mkdir -p /etc/apt/apt.conf.d && printf 'APT::Sandbox::User \"root\";\\n' > /etc/apt/apt.conf.d/99kaeru-proot; " +
+            "export DEBIAN_FRONTEND=noninteractive; apt-get -o APT::Sandbox::User=root update && " +
+            "apt-get -o APT::Sandbox::User=root install -y --no-install-recommends curl git nmap netcat-openbsd python3 ca-certificates && " +
+            "{\n" + Basics.installScript(c) + "\n} && " +
+            "echo && echo ${q(readyText)} && exec /bin/bash -l"
+
+    /**
+     * Apply the verified Parrot layers into <dst>.partial with the bundled OCI helper, always
+     * drop the downloaded layers, and rename to <dst> only once apt is present: a failed run
+     * never leaves a half-built rootfs that isInstalled() would accept.
+     */
+    fun parrotExtractCmd(helper: String, ociDir: File, layerFiles: List<File>, dstDir: File): String {
+        val dst = dstDir.absolutePath
+        val partial = "$dst.partial"
+        val layerArgs = layerFiles.joinToString(" ") { q(it.absolutePath) }
+        return "( rm -rf ${q(dst)} ${q(partial)} && mkdir -p ${q(partial)} && " +
+            "echo '[rootless] Applying Parrot image layers…' && " +
+            "sh ${q(helper)} ${q(partial)} $layerArgs; rc=\$?; " +
+            "rm -rf ${q(ociDir.absolutePath)}; " +
+            "[ \$rc -eq 0 ] && [ -x ${q("$partial/usr/bin/apt")} ] && mv ${q(partial)} ${q(dst)} )"
     }
 
     private fun digest(file: File, algo: String): String {

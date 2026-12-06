@@ -31,7 +31,7 @@ private var activeAppModel: WeakReference<AppModel>? = null
  * session, wipes persisted Recent history and all saved variables (default + custom), and
  * resets in-memory target/image/dialog state.
  */
-fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.get()) {
+suspend fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.get()) {
     Sessions.closeAll()
     org.froggerpro.ryuheart.red.RedController.wipeAll(ctx)
     Store.wipeTraces(ctx)
@@ -60,6 +60,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val webSaveOutput = mutableStateOf(false)
     /** System-wide Ryū KaeruOS security posture state (backed by /system_ext/bin/kaeru-mode). */
     val osModeStatus = mutableStateOf(OsModeStatus())
+    /** Parrot "our own AnonSurf" Tor state, refreshed by the Parrot privacy card. */
+    val anonState = mutableStateOf(AnonState.UNKNOWN)
     val osModeBusy = mutableStateOf(false)
     val reconTarget = mutableStateOf("")
     val reconImage = mutableStateOf<android.net.Uri?>(null)
@@ -377,10 +379,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Start/stop the Parrot chroot's own Tor routing ("our AnonSurf") via kaeru-mode. */
     fun parrotTor(start: Boolean) = viewModelScope.launch {
         if (rootOk.value != true) { message.value = "Parrot privacy needs root."; return@launch }
+        if (start && PrivacyGate.startBlockedReason(osModeStatus.value.mode, anonState.value) != null) {
+            message.value = "Parrot Tor can't start in the current mode."; return@launch
+        }
         val r = KaeruMode.parrotTor(start)
-        message.value = if (r.ok) (if (start) "Parrot Tor started." else "Parrot Tor stopped.")
+        message.value = if (r.ok) (if (start) "Parrot Tor started. Use Check Tor IP once it bootstraps." else "Parrot Tor stopped.")
                         else "Parrot Tor ${if (start) "start" else "stop"} failed: ${(r.err.ifBlank { r.out }).trim().take(200)}"
         osModeStatus.value = KaeruMode.readStatus()
+        refreshAnonState()
+    }
+
+    /** Re-read the Parrot Tor state without showing a message. */
+    suspend fun refreshAnonState() {
+        if (rootOk.value != true) { anonState.value = AnonState.UNKNOWN; return }
+        val r = KaeruMode.anonsurfStatus()
+        anonState.value = PrivacyGate.parseStatus(r.out, r.code)
     }
 
     /** Check Parrot AnonSurf status on the Android host via kaeru-mode. */
@@ -388,6 +401,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (rootOk.value != true) { message.value = "Parrot privacy needs root."; return@launch }
         val r = KaeruMode.anonsurfStatus()
         val state = PrivacyGate.parseStatus(r.out, r.code)
+        anonState.value = state
         val detail = (r.out + "\n" + r.err).trim().take(200)
         message.value = if (detail.isNotBlank()) "Parrot AnonSurf: ${state.name.lowercase()} ($detail)"
                         else "Parrot AnonSurf: ${state.name.lowercase()}"
@@ -465,6 +479,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val cmd: String,
         val ramOverlay: Boolean = false,
         val requiredExe: String? = null,
+        val desktop: Boolean = false,
     )
 
     private var pendingGui: PendingGui? = null
@@ -489,7 +504,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 if (session.exitCode.value == 0) {
                     val p = pendingGui?.takeIf { it.chroot == c }
                     pendingGui = null
-                    if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe)
+                    if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe, desktop = p.desktop)
                     else startGuiX11(c, allowSetupPrompt = false)
                 }
             }
@@ -511,7 +526,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (session.exitCode.value == 0) {
                 val p = pendingGui?.takeIf { it.chroot == c }
                 pendingGui = null
-                if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe)
+                if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe, desktop = p.desktop)
                 else startGuiX11(c, allowSetupPrompt = false)
             }
         }
@@ -528,11 +543,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         val desktopCmd =
             "if command -v startxfce4 >/dev/null 2>&1; then " +
-                "pgrep -f xfce4-session >/dev/null 2>&1 || " +
+                // -x (process name), not -f: this whole command runs as `sh -c '...xfce4-session...'`,
+                // so -f always matched the launching shell itself and the desktop never started.
+                "pgrep -x xfce4-session >/dev/null 2>&1 || " +
                 "if command -v dbus-run-session >/dev/null 2>&1; then exec dbus-run-session -- startxfce4; else exec startxfce4; fi; " +
                 "elif command -v xterm >/dev/null 2>&1; then " +
                 "exec xterm; fi"
-        launchGui(c, "${c.label} GUI", desktopCmd, allowSetupPrompt)
+        launchGui(c, "${c.label} GUI", desktopCmd, allowSetupPrompt, desktop = true)
     }
 
     private fun tail(r: Root.Result, fallback: String) = (r.out + "\n" + r.err).lines().map { it.trim() }
@@ -552,7 +569,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         ramOverlay: Boolean = false,
         requiredExe: String? = null,
         scopeChecked: Boolean = false,
+        desktop: Boolean = false,
     ) = viewModelScope.launch {
+        // A desktop request on a chroot without XFCE offers setup once; after setup (or if the
+        // user skips it) it falls back to openbox + xterm instead of prompting forever.
+        val desktopCheck = if (desktop && allowSetupPrompt)
+            "command -v startxfce4 >/dev/null 2>&1 || { echo NEED_SETUP; exit 4; }\n" else ""
         if (!scopeChecked && gatedByScope(c, title, cmd, gui = true)) return@launch
         if (rootOk.value != true) {
             if (ramOverlay) {
@@ -572,12 +594,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             busy[c] = if (cmd.isBlank()) "Starting VNC display" else "Starting $title"
             try {
                 val server = Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n"
-                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + Gui.clientScript(c, cmd), 90)
+                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + desktopCheck + Gui.clientScript(c, cmd), 90)
                 val out = r.out.lines().map { it.trim() }
                 when {
                     "STARTED" in out -> showDisplay(c)
                     "NEED_SETUP" in out || "NEED_PASSWORD" in out -> {
-                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
                         else message.value = "${c.label} display packages still missing after setup; check the terminal tab."
                     }
                     "NEED_TOOL" in out -> guiMissing.value = c to (requiredExe ?: cmd.trim().substringBefore(' '))
@@ -608,14 +630,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                         return@launch
                     }
                     "NEED_SETUP" in so -> {
-                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
                         else message.value = "${c.label} XKB/WM files not found after setup; check the terminal tab."
                         return@launch
                     }
                     "STARTED" !in so && "RUNNING" !in so -> { message.value = tail(s, "Termux:X11 failed to start (${s.code})."); return@launch }
                 }
             }
-            val exeCheck = when (requiredExe) {
+            val exeCheck = desktopCheck + when (requiredExe) {
                 null -> ""
                 "firefox-esr" -> "command -v firefox-esr >/dev/null || command -v firefox >/dev/null || { echo NEED_TOOL; exit 6; }\n"
                 else -> "command -v ${Root.q(requiredExe)} >/dev/null || { echo NEED_TOOL; exit 6; }\n"
@@ -625,7 +647,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     val vncRes = Root.run(ChrootTools.enter(d, c, Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second)), 60)
                     val vo = vncRes.out.lines().map { it.trim() }
                     if ("NEED_SETUP" in vo || "NEED_PASSWORD" in vo) {
-                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
                         else message.value = "${c.label} display setup incomplete; check the terminal tab."
                         return@launch
                     } else if (!vncRes.ok) {
@@ -642,7 +664,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             when {
                 "STARTED" in out -> showDisplay(c)
                 "NEED_SETUP" in out || "NEED_PASSWORD" in out -> {
-                    if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe); guiSetup.value = c }
+                    if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
                     else message.value = "${c.label} display setup incomplete; check the terminal tab."
                 }
                 "NEED_TOOL" in out -> guiMissing.value = c to (requiredExe ?: cmd.trim().substringBefore(' '))

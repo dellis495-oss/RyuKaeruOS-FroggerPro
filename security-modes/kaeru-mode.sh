@@ -435,15 +435,21 @@ fw_airgap() {
 PARROT_MNT="/data/local/chroots/parrot"
 PARROT_TOR_STATE="$STATE_DIR/parrot-tor.on"
 
+# tor's command line is "tor -f /tmp/kaeru-parrot-torrc" (the DataDirectory is only in the file).
+# Anchored: an unanchored pattern also matches any sh -c whose script text contains it.
+PARROT_TOR_MATCH="^tor -f /tmp/kaeru-parrot-torrc"
+
 parrot_tor_running() {
-    pgrep -f "DataDirectory /tmp/kaeru-parrot-tor" >/dev/null 2>&1
+    pgrep -f "$PARROT_TOR_MATCH" >/dev/null 2>&1
 }
 
 # active (exit 0) | inactive (exit 1) | unknown (exit 2, iptables unavailable/errors)
+# Active means our Tor process is actually running; a leftover state file or marker chain from a
+# crashed Tor is not "active" (it would otherwise block Dark mode forever).
 anonsurf_status() {
     command -v iptables >/dev/null 2>&1 || { echo unknown; return 2; }
     iptables -w -S >/dev/null 2>&1 || { echo unknown; return 2; }
-    if { [ -f "$PARROT_TOR_STATE" ] && parrot_tor_running; } || iptables -w -S KAERU_PARROT_OUT >/dev/null 2>&1; then
+    if parrot_tor_running; then
         echo active; return 0
     fi
     echo inactive; return 1
@@ -456,8 +462,10 @@ parrot_tor() {
             [ -x "$PARROT_MNT/usr/bin/apt" ] || die "Parrot chroot not created (run parrot-create.sh)"
             is_mounted "$PARROT_MNT" || CHROOT=parrot sh "$scripts/ba-mount.sh" >/dev/null 2>&1 \
                 || die "could not mount the Parrot chroot"
-            # torrc on the chroot's tmpfs; loopback only.
-            CHROOT=parrot sh "$scripts/ba-enter.sh" -c '
+            # torrc on the chroot's tmpfs; loopback only. ba-enter.sh runs its arguments as a
+            # command, so the script needs an explicit shell (it has no -c option of its own).
+            CHROOT=parrot sh "$scripts/ba-enter.sh" /bin/sh -c '
+                command -v tor >/dev/null 2>&1 || exit 3
                 mkdir -p /tmp/kaeru-parrot-tor && chmod 0700 /tmp/kaeru-parrot-tor
                 cat > /tmp/kaeru-parrot-torrc <<EOF
 DataDirectory /tmp/kaeru-parrot-tor
@@ -466,10 +474,23 @@ DNSPort 127.0.0.1:5353
 TransPort 127.0.0.1:9040
 Log notice file /tmp/kaeru-parrot-tor/tor.log
 EOF
-                command -v tor >/dev/null 2>&1 || { echo NO_TOR; exit 3; }
-                pgrep -f "DataDirectory /tmp/kaeru-parrot-tor" >/dev/null 2>&1 || \
-                    setsid tor -f /tmp/kaeru-parrot-torrc >/dev/null 2>&1 &
-                exit 0' || die "Parrot has no tor installed (apt-get install -y tor inside the chroot)"
+                pgrep -f "^tor -f /tmp/kaeru-parrot-torrc" >/dev/null 2>&1 && exit 0
+                : > /tmp/kaeru-parrot-tor/tor.log
+                setsid tor -f /tmp/kaeru-parrot-torrc </dev/null >/dev/null 2>&1 &
+                exit 0'
+            rc=$?
+            [ "$rc" -eq 3 ] && die "Parrot has no tor installed (apt-get install -y tor inside the chroot)"
+            [ "$rc" -eq 0 ] || die "could not start Tor in the Parrot chroot (ba-enter exit $rc)"
+            # Make sure Tor actually came up (a bad torrc or a busy port makes it exit at once).
+            i=0
+            while [ $i -lt 10 ]; do
+                parrot_tor_running && grep -q "Opened Socks listener" "$PARROT_MNT/tmp/kaeru-parrot-tor/tor.log" 2>/dev/null && break
+                sleep 1; i=$((i + 1))
+            done
+            if ! parrot_tor_running; then
+                tail -n 5 "$PARROT_MNT/tmp/kaeru-parrot-tor/tor.log" 2>/dev/null >&2
+                die "Tor exited right after starting in the Parrot chroot (log: $PARROT_MNT/tmp/kaeru-parrot-tor/tor.log)"
+            fi
             # Empty marker chain (detection; never touches netd).
             command -v iptables >/dev/null 2>&1 && { iptables -w -N KAERU_PARROT_OUT 2>/dev/null || true; }
             mkdir -p "${PARROT_TOR_STATE%/*}" 2>/dev/null || true
@@ -477,7 +498,7 @@ EOF
             log "Parrot Tor ON (SOCKS 127.0.0.1:9050, DNS :5353 inside the chroot). Verify with Check Tor IP."
             ;;
         stop)
-            pkill -f "DataDirectory /tmp/kaeru-parrot-tor" 2>/dev/null || true
+            pkill -f "$PARROT_TOR_MATCH" 2>/dev/null || true
             command -v iptables >/dev/null 2>&1 && { iptables -w -F KAERU_PARROT_OUT 2>/dev/null || true; iptables -w -X KAERU_PARROT_OUT 2>/dev/null || true; }
             rm -f "$PARROT_TOR_STATE" 2>/dev/null || true
             log "Parrot Tor OFF."
@@ -594,6 +615,14 @@ dark_overlay_mount() {
     log "amnesic overlay ready: $merged (RAM-only, no sdcard)"
 }
 
+# PIDs whose root directory is $1 or below it. One `ls` for all processes: a readlink per
+# process forks ~850 times on this phone and takes about 30 s.
+pids_rooted_under() {
+    ls -l /proc/[0-9]*/root 2>/dev/null | awk -v m="$1" '
+        { t = $NF; l = $(NF - 2) }
+        t == m || index(t, m "/") == 1 { sub("^/proc/", "", l); sub("/root$", "", l); print l }'
+}
+
 dark_overlay_umount_one() {
     c="$1"
     root_dir="$DARK_OVL/$c"
@@ -602,19 +631,15 @@ dark_overlay_umount_one() {
     [ -d "$root_dir" ] || return 0
 
     # Terminate any processes rooted inside this overlay.
-    for p in /proc/[0-9]*; do
-        r=$(readlink "$p/root" 2>/dev/null) || continue
-        case "$r" in
-            "$merged"|"$merged"/*) kill -TERM "${p#/proc/}" 2>/dev/null || true ;;
-        esac
-    done
-    sleep 0.3
-    for p in /proc/[0-9]*; do
-        r=$(readlink "$p/root" 2>/dev/null) || continue
-        case "$r" in
-            "$merged"|"$merged"/*) kill -KILL "${p#/proc/}" 2>/dev/null || true ;;
-        esac
-    done
+    pids=$(pids_rooted_under "$merged")
+    if [ -n "$pids" ]; then
+        # shellcheck disable=SC2086
+        kill -TERM $pids 2>/dev/null || true
+        sleep 0.3
+        pids=$(pids_rooted_under "$merged")
+        # shellcheck disable=SC2086
+        [ -n "$pids" ] && kill -KILL $pids 2>/dev/null || true
+    fi
 
     for sub in /mnt/dark-tmp /run /tmp /dev/shm /dev/pts /dev /sys /proc; do
         tgt="$merged$sub"
@@ -652,26 +677,36 @@ dark_overlay_umount() {
     esac
 }
 
+# chroot into $2 under a private UTS namespace whose hostname is $1 (the chroot profile name), so
+# prompts and window titles name the chroot instead of the phone's shared hostname.
+named_chroot() {
+    _name="$1" _root="$2"; shift 2
+    if unshare -u true 2>/dev/null; then
+        exec unshare -u /system/bin/sh -c 'hostname "$0" 2>/dev/null; exec chroot "$@"' "$_name" "$_root" "$@"
+    fi
+    exec chroot "$_root" "$@"
+}
+
 dark_overlay_enter() {
     c="${1:-kali}"; shift || true
     dark_overlay_mount "$c" >/dev/null
     merged="$DARK_OVL/$c/merged"
     if [ "$#" -gt 0 ]; then
-        exec chroot "$merged" /usr/bin/env -i \
+        named_chroot "$c" "$merged" /usr/bin/env -i \
             HOME=/root USER=root TERM="${TERM:-xterm-256color}" \
             HISTFILE=/dev/null HISTSIZE=0 \
             KAERU_DARK_OVERLAY=1 \
             PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             "$@"
     elif [ -x "$merged/bin/bash" ]; then
-        exec chroot "$merged" /usr/bin/env -i \
+        named_chroot "$c" "$merged" /usr/bin/env -i \
             HOME=/root USER=root TERM="${TERM:-xterm-256color}" \
             HISTFILE=/dev/null HISTSIZE=0 \
             KAERU_DARK_OVERLAY=1 \
             PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             /bin/bash --norc -c 'export PS1="\[\e[1;35m\][DARK-RAM:'"$c"']\[\e[0m\] \w# "; echo "Amnesic RAM overlay active (no disk persistence, no /mnt/sdcard, HISTFILE=/dev/null)."; exec /bin/bash --norc'
     else
-        exec chroot "$merged" /usr/bin/env -i \
+        named_chroot "$c" "$merged" /usr/bin/env -i \
             HOME=/root USER=root TERM="${TERM:-xterm-256color}" \
             HISTFILE=/dev/null HISTSIZE=0 \
             KAERU_DARK_OVERLAY=1 \
@@ -710,12 +745,14 @@ tor_start_in_chroot() {
             useradd -r -s /usr/sbin/nologin _tor 2>/dev/null || adduser -S -H -s /sbin/nologin _tor 2>/dev/null || true
             id _tor >/dev/null 2>&1 && tor_user="_tor"
         fi
-        if [ -n "$tor_user" ]; then
-            chown -R "$tor_user" /tmp/tor-data
-            # Ensure chroot tor user has Android inet group (3003) for outbound sockets.
-            getent group 3003 >/dev/null 2>&1 || groupadd -g 3003 aid_inet 2>/dev/null || addgroup -g 3003 aid_inet 2>/dev/null || true
-            usermod -aG 3003 "$tor_user" 2>/dev/null || addgroup "$tor_user" aid_inet 2>/dev/null || true
+        if [ -z "$tor_user" ]; then
+            echo "ERROR: could not find or create a non-root Tor user (refusing to run Tor as root)." >&2
+            exit 1
         fi
+        chown -R "$tor_user" /tmp/tor-data
+        # Ensure chroot tor user has Android inet group (3003) for outbound sockets.
+        getent group 3003 >/dev/null 2>&1 || groupadd -g 3003 aid_inet 2>/dev/null || addgroup -g 3003 aid_inet 2>/dev/null || true
+        usermod -aG 3003 "$tor_user" 2>/dev/null || addgroup "$tor_user" aid_inet 2>/dev/null || true
         cat > /tmp/torrc.kaeru <<EOF
 SocksPort 127.0.0.1:9050
 ControlPort 127.0.0.1:9051
@@ -724,8 +761,8 @@ CookieAuthFile /tmp/tor-data/control_auth_cookie
 CookieAuthFileGroupReadable 1
 DataDirectory /tmp/tor-data
 Log notice file /tmp/tor.log
+User $tor_user
 EOF
-        [ -n "$tor_user" ] && echo "User $tor_user" >> /tmp/torrc.kaeru
         setsid tor -f /tmp/torrc.kaeru --RunAsDaemon 1 </dev/null >/tmp/tor-start.log 2>&1 || \
             setsid tor -f /tmp/torrc.kaeru </dev/null >/tmp/tor-start.log 2>&1 &
         i=0
@@ -829,6 +866,8 @@ set_mode() {
     mode="$1"; shift || true
     unmount_chroots=0
     [ "$1" = "--unmount-chroots" ] && unmount_chroots=1
+    # Burn: also kill whatever still runs inside (open shells, X clients), or ba-umount refuses.
+    [ "$1" = "--unmount-chroots-force" ] && unmount_chroots=2
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
 
@@ -865,10 +904,14 @@ set_mode() {
             settings put global captive_portal_mode 1 2>/dev/null || true
             apply_baseline_sysctls
             fw_hardened_on
-            if [ "$unmount_chroots" = 1 ] && [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
-                CHROOT=blackarch sh "$CHROOT_SCRIPTS/ba-umount.sh" >/dev/null 2>&1 || true
-                CHROOT=kali sh "$CHROOT_SCRIPTS/ba-umount.sh" >/dev/null 2>&1 || true
-                CHROOT=alpine sh "$CHROOT_SCRIPTS/ba-umount.sh" >/dev/null 2>&1 || true
+            if [ "$unmount_chroots" != 0 ] && [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
+                force=""
+                [ "$unmount_chroots" = 2 ] && force="--force"
+                for c in blackarch kali alpine parrot; do
+                    # shellcheck disable=SC2086
+                    CHROOT=$c sh "$CHROOT_SCRIPTS/ba-umount.sh" $force >/dev/null 2>&1 \
+                        || log "WARNING: $c chroot is still mounted (processes inside?)."
+                done
             fi
             echo "hardened" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue hardened || true
@@ -936,10 +979,77 @@ set_mode() {
     esac
 }
 
+# Delete a directory tree without ever crossing into a mount below it: a chroot that is still
+# mounted can hold binds of the phone's own /dev, which rm -rf would empty.
+delete_tree() {
+    [ -e "$1" ] || return 0
+    find "$1" -xdev -depth -delete >/dev/null 2>&1 || true
+}
+
+# Duress: destroy containers. Kill everything running inside a chroot or Dark overlay, unmount
+# them, then delete the chroot images and trees, RyuHeart's proot containers and the Lab workspace.
+duress_wipe_containers() {
+    for m in /data/local/chroots /data/local/nhsystem "$DARK_OVL"; do
+        pids=$(pids_rooted_under "$m")
+        # shellcheck disable=SC2086
+        [ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
+    done
+    for f in /proc/[0-9]*/cmdline; do
+        [ -r "$f" ] || continue
+        line=""
+        read -r line < "$f" 2>/dev/null || [ -n "$line" ] || continue
+        case "$line" in tx11-*) p=${f#/proc/}; kill -9 "${p%/cmdline}" 2>/dev/null || true ;; esac
+    done
+    dark_overlay_umount all >/dev/null 2>&1 &
+    # ba-umount makes shared /dev binds private before unmounting, so the phone keeps its /dev/pts.
+    if [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
+        for c in blackarch kali alpine parrot; do
+            CHROOT=$c sh "$CHROOT_SCRIPTS/ba-umount.sh" --force >/dev/null 2>&1 &
+        done
+    fi
+    wait
+    # Kali's image stays mounted at the NetHunter path after ba-umount; drop it too.
+    umount /data/local/nhsystem/kali-arm64 2>/dev/null || umount -l /data/local/nhsystem/kali-arm64 2>/dev/null || true
+    for l in $(losetup -a 2>/dev/null | awk -F: '/\/data\/local\/chroots\//{print $1}'); do
+        losetup -d "$l" 2>/dev/null || true
+    done
+    # Image files go even if something is still mounted (the data is released with the loop
+    # device); the trees are deleted with delete_tree, which skips anything still mounted.
+    for img in /data/local/chroots/*.img /data/local/chroots/*.img.*; do
+        [ -f "$img" ] && rm -f "$img"
+    done
+    delete_tree /data/local/chroots
+    delete_tree /data/local/nhsystem
+    mkdir -p /data/local/chroots && chmod 700 /data/local/chroots
+    delete_tree /data/user/0/org.froggerpro.ryuheart/files/proot
+    delete_tree /data/user/0/org.froggerpro.ryuheart/cache/proot-tmp
+    delete_tree /data/media/0/Download/kaeru-lab
+    dark_tmp_wipe
+}
+
+# Duress: the destructive part, as fast as possible. Profiles and compartments (Private Space,
+# Labs, Dark), containers and vaults are wiped in parallel.
+duress_wipe() {
+    log "DURESS: wiping profiles, compartments, containers and vaults..."
+    [ -x /system_ext/bin/kaeru-compartment ] && /system_ext/bin/kaeru-compartment wipe-all >/dev/null 2>&1 &
+    duress_wipe_containers &
+    if [ "$(cat "$STATE_DIR/duress_shred_vaults" 2>/dev/null)" = "1" ]; then
+        [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault shred-all >/dev/null 2>&1 &
+    else
+        [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault close-all >/dev/null 2>&1 &
+    fi
+    wait
+    sync
+    log "DURESS: wipe complete."
+}
+
 # Panic / Burn: destroy all ephemeral dark artifacts, stop Tor/X11, clear clipboard, lock down.
 burn_session() {
     log "BURN initiated..."
     tor_stop >/dev/null 2>&1 || true
+    # Parrot's own Tor/AnonSurf: pkill above ends the process, this also drops its marker chain
+    # and state file so status does not report it running after the burn.
+    parrot_tor stop >/dev/null 2>&1 || true
     # Stop Termux:X11 servers.
     for f in /proc/[0-9]*/cmdline; do
         [ -r "$f" ] || continue
@@ -952,25 +1062,46 @@ burn_session() {
     am broadcast -a com.termux.x11.ACTION_STOP -p com.termux.x11 >/dev/null 2>&1 || true
     dark_overlay_umount all >/dev/null 2>&1 || true
     dark_tmp_wipe
-    [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault close-all >/dev/null 2>&1 || true
-    # Optional cryptographic instant wipe: overwrite the first 16 MiB (LUKS2 header + keyslots)
-    # of every vault image when duress_shred_vaults=1, destroying decryptability in <100 ms.
-    if [ "$(cat "$STATE_DIR/duress_shred_vaults" 2>/dev/null)" = "1" ] && [ -d "$STATE_DIR/vaults" ]; then
-        for vimg in "$STATE_DIR/vaults"/*.img; do
-            [ -f "$vimg" ] || continue
-            dd if=/dev/urandom of="$vimg" bs=1048576 count=16 conv=notrunc,fdatasync >/dev/null 2>&1 || true
-            rm -f "$vimg" 2>/dev/null || true
-        done
-        log "BURN: LUKS2 vault headers shredded."
+    # Close vaults, or cryptographically shred all LUKS2 vault headers when duress_shred_vaults=1.
+    # Delegate to `kaeru-vault shred-all` so vault path/extension (`.luks`) stay single-sourced.
+    if [ "$(cat "$STATE_DIR/duress_shred_vaults" 2>/dev/null)" = "1" ]; then
+        if [ -x /system_ext/bin/kaeru-vault ]; then
+            /system_ext/bin/kaeru-vault shred-all || log "BURN: WARNING: kaeru-vault shred-all reported errors."
+        elif [ -d "$STATE_DIR/vaults" ]; then
+            shredded=0
+            failed=0
+            for vimg in "$STATE_DIR/vaults"/*.luks; do
+                [ -f "$vimg" ] || continue
+                if dd if=/dev/urandom of="$vimg" bs=1048576 count=16 conv=notrunc >/dev/null 2>&1; then
+                    sync
+                    rm -f "$vimg" 2>/dev/null || failed=$((failed + 1))
+                    shredded=$((shredded + 1))
+                else
+                    failed=$((failed + 1))
+                fi
+            done
+            if [ "$shredded" -gt 0 ]; then
+                sm fstrim >/dev/null 2>&1 || true
+                log "BURN: shredded $shredded LUKS2 vault header(s)."
+            elif [ "$failed" -eq 0 ]; then
+                log "BURN: no LUKS2 vaults found to shred."
+            fi
+            [ "$failed" -eq 0 ] || log "BURN: WARNING: failed to shred $failed LUKS2 vault(s)."
+        fi
+    else
+        [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault close-all >/dev/null 2>&1 || true
     fi
     [ -x /system_ext/bin/kaeru-compartment ] && /system_ext/bin/kaeru-compartment wipe-ephemeral >/dev/null 2>&1 || true
     [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn || true
-    # Clear Android clipboard.
-    cmd clipboard clear 2>/dev/null || cmd clipboard set "" 2>/dev/null || true
+    # Clear Android clipboard. This build's ClipboardService has no shell command (`cmd clipboard`
+    # prints "No shell command implementation" and exits 0-ish), so call
+    # IClipboard.clearPrimaryClip(pkg, attributionTag, userId, deviceId) = binder transaction 3.
+    cmd clipboard clear >/dev/null 2>&1 || true
+    service call clipboard 3 s16 android s16 kaeru i32 0 i32 0 >/dev/null 2>&1 || true
     cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
     svc nfc disable 2>/dev/null || true
     settings put secure location_mode 0 2>/dev/null || true
-    set_mode hardened --unmount-chroots
+    set_mode hardened --unmount-chroots-force
     # Lock the screen.
     input keyevent 223 2>/dev/null || input keyevent 26 2>/dev/null || true
     log "BURN complete: RAM workspaces wiped, Tor/X11 stopped, Hardened mode active, device locked."
@@ -1107,9 +1238,23 @@ usb_gadget_set() {
             ;;
         mass_storage)
             [ -n "$iso" ] && [ -f "$iso" ] || die "specify an existing .iso/.img file path"
+            # Only images the user put in shared storage: this runs as root, so without the check
+            # any root-readable file (vault containers, chroot images, keys) could be exported.
+            iso=$(readlink -f "$iso") || die "cannot resolve $iso"
+            case "$iso" in
+                /data/media/*|/storage/emulated/*|/mnt/user/*) ;;
+                *) die "image must be in shared storage (e.g. /sdcard/Download), not $iso" ;;
+            esac
+            case "$iso" in
+                *.iso|*.ISO|*.img|*.IMG) ;;
+                *) die "only .iso or .img files can be exported" ;;
+            esac
             echo "" > "$g/UDC" 2>/dev/null || true
             for f in "$g/configs/b.1/"*; do [ -L "$f" ] && rm -f "$f"; done
-            echo 1 > "$g/functions/mass_storage.0/lun.0/ro" 2>/dev/null || true
+            # Read-only is mandatory: never fall through to a writable LUN.
+            echo 1 > "$g/functions/mass_storage.0/lun.0/ro" 2>/dev/null
+            [ "$(cat "$g/functions/mass_storage.0/lun.0/ro" 2>/dev/null)" = 1 ] \
+                || die "could not make the mass-storage LUN read-only; refusing to export $iso"
             echo 1 > "$g/functions/mass_storage.0/lun.0/removable" 2>/dev/null || true
             echo "$iso" > "$g/functions/mass_storage.0/lun.0/file" || die "cannot attach $iso to mass_storage.0"
             ln -sf "$g/functions/mass_storage.0" "$g/configs/b.1/f1"
@@ -1245,15 +1390,19 @@ setup_apply() {
 SELINUX_MARKER="/data/adb/selinux-switch/permissive-boot"
 SELINUX_GUARD_LOG="$STATE_DIR/selinux-guard.log"
 selinux_guard() {
-    interval="${1:-5}"
-    case "$interval" in ""|*[!0-9]*) interval=5 ;; esac
+    interval="${1:-30}"
+    case "$interval" in ""|*[!0-9]*) interval=30 ;; esac
     [ "$interval" -ge 1 ] || interval=1
     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
-    boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+    read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
     count=0
     while :; do
-        if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = "0" ]; then
-            if [ -n "$boot_id" ] && [ "$(cat "$SELINUX_MARKER" 2>/dev/null)" = "$boot_id" ]; then
+        enf=""
+        read -r enf < /sys/fs/selinux/enforce 2>/dev/null || true
+        if [ "$enf" = "0" ]; then
+            marker=""
+            read -r marker < "$SELINUX_MARKER" 2>/dev/null || true
+            if [ -n "$boot_id" ] && [ "$marker" = "$boot_id" ]; then
                 :   # authorized with the selinux-switch password for this boot
             elif echo 1 > /sys/fs/selinux/enforce 2>/dev/null; then
                 count=$((count + 1))
@@ -1351,8 +1500,8 @@ usb_autoload_check() {
 }
 
 usb_autoload() {
-    interval="${1:-3}"
-    case "$interval" in ""|*[!0-9]*) interval=3 ;; esac
+    interval="${1:-10}"
+    case "$interval" in ""|*[!0-9]*) interval=10 ;; esac
     [ "$interval" -ge 1 ] || interval=1
     usb_alias_table
     seen=""
@@ -1360,7 +1509,13 @@ usb_autoload() {
         present=""
         for i in /sys/bus/usb/devices/*:*; do
             [ -r "$i/modalias" ] || continue
-            ma=$(cat "$i/modalias" 2>/dev/null)
+            # Fast-path: avoid reading modalias or forking when interface already has a driver
+            # and we have no seen entries to prune.
+            if [ -e "$i/driver" ] && [ -z "$seen" ]; then
+                continue
+            fi
+            ma=""
+            read -r ma < "$i/modalias" 2>/dev/null || continue
             key="$i|$ma"
             present="$present $key"
             [ -e "$i/driver" ] && continue
@@ -1494,17 +1649,30 @@ case "$cmd" in
     rf-mac)              rf_mac "$@" ;;
     usb-status)          usb_status ;;
     usb-gadget)          usb_gadget_set "$@" ;;
-    burn)                burn_session ;;
+    burn)
+        # Run the burn in its own session and wait for it: if the caller is killed halfway (the
+        # app's su timeout, the app being stopped), the burn still finishes instead of leaving
+        # vaults open and the screen unlocked.
+        setsid sh "$0" burn-now &
+        wait $!
+        ;;
+    burn-now)            burn_session ;;
     duress-exec)
         setprop sys.kaeru.duress_burn 0 2>/dev/null || true
-        [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1 || true
+        # Refuse to execute a burn unless a duress credential is actually configured.
+        [ -f /data/system/kaeru_duress.hash ] || exit 0
+        # USB first, so nothing can be pulled off the phone while the wipe runs. The slow
+        # Java-side USB calls run alongside the wipe.
         setprop sys.usb.config none 2>/dev/null || true
-        svc usb setFunctions none 2>/dev/null || true
-        cmd usb enable-usb-data false 2>/dev/null || true
-        burn_session
+        { [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1
+          svc usb setFunctions none 2>/dev/null; cmd usb enable-usb-data false 2>/dev/null; } &
+        duress_wipe
         if [ "$(cat "$STATE_DIR/duress_reboot" 2>/dev/null)" = "1" ]; then
-            sync
+            # A reboot clears RAM, Tor, X11 and the clipboard and evicts the FBE keys, so the
+            # rest of the burn (minutes of Java calls and the firewall rebuild) is skipped.
             setprop sys.powerctl reboot,kaeru_duress 2>/dev/null || reboot
+        else
+            burn_session
         fi
         ;;
     duress)

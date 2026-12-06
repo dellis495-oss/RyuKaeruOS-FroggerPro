@@ -2,7 +2,7 @@
 -keep class com.termux.terminal.** { *; }
 -keep class com.termux.view.** { *; }
 # Shizuku server deserializes moe.shizuku.api.BinderContainer by exact class name.
--keep class moe.shizuku.api.BinderContainer { *; }
+-keep class moe.shizuku.api.BinderContainer** { *; }
 -keep class org.froggerpro.ryuheart.ShizukuReceiverProvider { *; }
 # Keep pure-logic APIs exercised by RyuHeartTests instrumentation tests under R8.
 -keep class org.froggerpro.ryuheart.Root {
@@ -18,10 +18,21 @@
     public java.lang.String install(org.froggerpro.ryuheart.Chroot, java.lang.String);
     public java.lang.String remove(org.froggerpro.ryuheart.Chroot, java.lang.String);
     public java.lang.String installCategory(org.froggerpro.ryuheart.Chroot, java.lang.String);
+    public java.lang.String everything(org.froggerpro.ryuheart.Chroot);
 }
+-keep class org.froggerpro.ryuheart.Chroot { *; }
+-keep class org.froggerpro.ryuheart.ChrootStatus { *; }
+-keep class org.froggerpro.ryuheart.Store { *; }
+-keep class org.froggerpro.ryuheart.Blue$Tool { *; }
 -keep class org.froggerpro.ryuheart.ShareParse { *; }
 -keep class org.froggerpro.ryuheart.Vars { *; }
 -keep class org.froggerpro.ryuheart.Everything { *; }
 -keep class org.froggerpro.ryuheart.PrivacyGate { *; }
 # Red Team board pure logic, exercised by RyuHeartTests.
 -keep class org.froggerpro.ryuheart.red.** { *; }
+# One-tap Parrot: registry client, bootstrap command builders, exercised by RyuHeartTests.
+-keep class org.froggerpro.ryuheart.OciPull { *; }
+-keep class org.froggerpro.ryuheart.OciPull$* { *; }
+-keep class org.froggerpro.ryuheart.HttpStatusException { *; }
+-keep class org.froggerpro.ryuheart.StandaloneBootstrap { public *; }
+-keep class org.froggerpro.ryuheart.ProotRuntime { public *; }

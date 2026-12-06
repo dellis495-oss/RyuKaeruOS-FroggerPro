@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "kaeru-chroots",
+  "name": "Ry\u016b Chroots",
+  "version": "1.0.0",
+  "description": "Offline ext4 e2fsck, permission repair, and backup/restore for Kali, BlackArch, Parrot & Alpine chroot images.",
+  "type": "ui-runtime",
+  "entry": "main",
+  "min_host_api": 2,
+  "protocol_version": 2,
+  "executable": "usr/bin/aera-plugin",
+  "icon": "storage",
+  "payload": "runtime.xz",
+  "payload_size": 131760,
+  "payload_sha256": "0b1a6dfd03dd1be41a9530e2ea2aa2b4a6f6b05543c7523e7322f9e752a75478",
+  "expanded_size": 424452,
+  "expanded_sha256": "827c1796df87997e114feb5d0344b7b21d980291c56704ed836ccba5d6c9b2b3",
+  "member_count": 1,
+  "permissions": [
+    "display",
+    "touch-input"
+  ]
+}

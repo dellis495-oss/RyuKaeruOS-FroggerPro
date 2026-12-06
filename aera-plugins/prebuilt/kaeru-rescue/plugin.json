@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "kaeru-rescue",
+  "name": "Ry\u016b Rescue",
+  "version": "1.0.0",
+  "description": "Bootloop rescue, KernelSU-Next module Safe Mode toggle, and pstore/lastkmsg log export.",
+  "type": "ui-runtime",
+  "entry": "main",
+  "min_host_api": 2,
+  "protocol_version": 2,
+  "executable": "usr/bin/aera-plugin",
+  "icon": "settings",
+  "payload": "runtime.xz",
+  "payload_size": 128784,
+  "payload_sha256": "bfa0ce5e08b553eabb44fb54f6dcb78de7fcab9d37901db2b63bf90ac6569e49",
+  "expanded_size": 410204,
+  "expanded_sha256": "108e081f8d5ad6cc037ed3701ded60a0a4d1c71ffcd87ebb9f451df727151adf",
+  "member_count": 1,
+  "permissions": [
+    "display",
+    "touch-input"
+  ]
+}

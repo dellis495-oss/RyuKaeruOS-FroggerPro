@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "kaeru-hwcheck",
+  "name": "Ry\u016b Hardware",
+  "version": "1.0.0",
+  "description": "Inspect recovery Wi-Fi, USB peripherals, USB-serial bridges, gadget state, battery, and storage.",
+  "type": "ui-runtime",
+  "entry": "main",
+  "min_host_api": 2,
+  "protocol_version": 2,
+  "executable": "usr/bin/aera-plugin",
+  "icon": "network",
+  "payload": "runtime.xz",
+  "payload_size": 117364,
+  "payload_sha256": "683328d82272a787bd7912a24630b68bb3ad2637e8cf137446e922453d16d0cf",
+  "expanded_size": 385284,
+  "expanded_sha256": "14fc8cf5c273266938443fe93b79f92802d347972d657f57e6e38fb6ee0cb555",
+  "member_count": 1,
+  "permissions": [
+    "display",
+    "touch-input"
+  ]
+}

@@ -153,7 +153,11 @@ class MainActivity : ComponentActivity() {
         KaeruWindow.harden(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         Sessions.init(this)
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         // Not on recreation: the intent was already handled.
         if (savedInstanceState == null) pending.value = intent
         setContent {
@@ -273,7 +277,6 @@ private fun BrandHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (c in Chroot.values()) {
-                if (!isRoot && c.rootOnly) continue
                 val mounted = model.status[c]?.mounted == true
                 val dotColor = if (mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                 Row(

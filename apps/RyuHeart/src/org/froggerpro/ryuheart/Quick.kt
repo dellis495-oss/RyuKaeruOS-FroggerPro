@@ -183,7 +183,7 @@ fun QuickScreen(model: AppModel) {
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { model.launchGui(guiChroot, "display", "") }) { Text(stringResource(R.string.start_display)) }
+            OutlinedButton(onClick = { model.launchGui(guiChroot, "${guiChroot.label} display", "") }) { Text(stringResource(R.string.start_display)) }
             OutlinedButton(onClick = { model.showDisplay(guiChroot) }) { Text(stringResource(R.string.show)) }
             TextButton(onClick = { model.stopGui(guiChroot) }) { Text(stringResource(R.string.stop)) }
             TextButton(onClick = { model.guiSetup.value = guiChroot }) { Text(stringResource(R.string.setup)) }
@@ -368,14 +368,29 @@ fun GuiMissingDialog(model: AppModel, c: Chroot, exe: String) {
     val pkg = Gui.APPS.firstOrNull { it.command(c) == exe }?.pkg(c)
         ?: (Blue.TOOLS + Role.values().flatMap { it.tools })
             .firstOrNull { it.exe == exe }
-            ?.let { if (c.usesPacman) it.archPkg else it.kaliPkg }
+            ?.let { Blue.pkgSpec(c, it) }
         ?: exe
     val dismiss = { model.guiMissing.value = null }
+    val canInstall = pkg.isNotBlank()
+    val displayPkg = pkg.removePrefix("pipx:").removePrefix("recipe:").ifBlank { exe }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.s_1_s_is_not_installed, exe)) },
-        text = { Text(stringResource(R.string.install_the_1_s_package_in_2_s_it_runs_i, pkg, c.label)) },
-        confirmButton = { Button(onClick = { dismiss(); model.terminal(c, "install $pkg", Pkg.install(c, pkg)) }) { Text(stringResource(R.string.install)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
+        text = {
+            Text(
+                if (canInstall) stringResource(R.string.install_the_1_s_package_in_2_s_it_runs_i, displayPkg, c.label)
+                else "$exe is not packaged for ${c.label}. Try another chroot (e.g. Kali or Parrot) or install it manually.",
+            )
+        },
+        confirmButton = {
+            if (canInstall) {
+                Button(onClick = { dismiss(); model.terminal(c, "install $displayPkg", Pkg.installSpec(c, pkg, exe)) }) {
+                    Text(stringResource(R.string.install))
+                }
+            } else {
+                TextButton(onClick = dismiss) { Text(stringResource(R.string.ok)) }
+            }
+        },
+        dismissButton = { if (canInstall) TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

@@ -221,6 +221,7 @@ object CryptoOps {
             cipher.updateAAD(h.bytes)
             out.write(cipher.doFinal(cur, 0, curLen))
             if (last) break
+            check(index < Int.MAX_VALUE) { "File too large" }
             index++
             val t = cur; cur = next; next = t
             curLen = nextLen
@@ -378,7 +379,7 @@ object CryptoOps {
     suspend fun stripImageMetadata(src: File, overwrite: Boolean): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val ext = src.extension.lowercase()
-            val isJpeg = ext in listOf("jpg", "jpeg") || isJpegFile(src)
+            val isJpeg = isJpegFile(src)
             val tmp = File(src.parentFile, ".clean_${src.name}.tmp")
             try {
                 if (isJpeg) {
@@ -421,9 +422,14 @@ object CryptoOps {
             if (overwrite) {
                 val reencodedExt = !isJpeg && !(ext == "webp" && Build.VERSION.SDK_INT >= 30) && ext != "png"
                 val target = if (reencodedExt) uniqueFile(src.parentFile, "${src.nameWithoutExtension}.png") else src
-                overwriteContents(src)
-                if (!tmp.renameTo(target)) error("Rename failed; clean copy kept as ${tmp.name}")
-                if (target != src) check(src.delete()) { "Clean copy saved as ${target.name}; could not remove the original" }
+                if (target == src) {
+                    overwriteContents(src)
+                    if (!tmp.renameTo(target)) error("Rename failed; clean copy kept as ${tmp.name}")
+                } else {
+                    if (!tmp.renameTo(target)) { tmp.delete(); error("Could not write ${target.name}") }
+                    overwriteContents(src)
+                    check(src.delete()) { "Clean copy saved as ${target.name}; could not remove the original" }
+                }
                 target
             } else {
                 val outExt = if (isJpeg) "jpg" else if (ext == "webp" && Build.VERSION.SDK_INT >= 30) "webp" else "png"
@@ -511,6 +517,8 @@ object CryptoOps {
             ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
             ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.preScale(-1f, 1f)
             ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
             else -> return bmp
         }
         return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
@@ -553,16 +561,20 @@ object CryptoOps {
         return parseVaultList(out) to out
     }
 
+    suspend fun hasRoot(): Boolean = runRoot("id -u", 10).let { (rc, out) -> rc == 0 && out.trim() == "0" }
+
     /** Creates a LUKS2 vault; the passphrase goes over stdin (`kaeru-vault --stdin`), never argv. */
     suspend fun createVault(name: String, sizeMb: Int, passphrase: String): Pair<Int, String> {
         require(validVaultName(name)) { "Use 1-32 letters, digits, - or _" }
         require(sizeMb >= VAULT_MIN_MB) { "Minimum size is $VAULT_MIN_MB MB" }
         require(passphrase.length >= VAULT_MIN_PASSPHRASE) { "Use at least $VAULT_MIN_PASSPHRASE characters" }
+        require(passphrase.none { it == '\n' || it == '\r' }) { "Passphrase cannot contain newlines" }
         return runRootStdin("$KAERU_VAULT --stdin create $name $sizeMb", passphrase, timeoutSec = 300)
     }
 
     suspend fun openVault(name: String, passphrase: String): Pair<Int, String> {
         require(validVaultName(name))
+        require(passphrase.none { it == '\n' || it == '\r' }) { "Passphrase cannot contain newlines" }
         return runRootStdin("$KAERU_VAULT --stdin open $name", passphrase, timeoutSec = 120)
     }
 
@@ -578,7 +590,8 @@ object CryptoOps {
 
     /** True when a cryptsetup is reachable (ROM-bundled, or a chroot's). */
     suspend fun hasCryptsetup(): Boolean = runRoot(
-        "command -v cryptsetup >/dev/null 2>&1 || [ -x /data/local/nhsystem/kali-arm64/usr/sbin/cryptsetup ] || " +
+        "PATH=/system_ext/bin:/system/bin:/vendor/bin:\$PATH; " +
+            "command -v cryptsetup >/dev/null 2>&1 || [ -x /data/local/nhsystem/kali-arm64/usr/sbin/cryptsetup ] || " +
             "[ -x /data/local/chroots/blackarch/usr/bin/cryptsetup ] || [ -x /data/local/chroots/blackarch/usr/sbin/cryptsetup ]",
         15,
     ).first == 0
@@ -593,7 +606,7 @@ object CryptoOps {
     suspend fun runRootStdin(cmd: String, input: String, timeoutSec: Long = 60): Pair<Int, String> = withContext(Dispatchers.IO) {
         try {
             val p = ProcessBuilder("su", "-c", "nsenter -t 1 -m -- /system/bin/sh -c " + shq(cmd)).start()
-            p.outputStream.use { it.write((input + "\n").toByteArray(Charsets.UTF_8)) }
+            runCatching { p.outputStream.use { it.write((input + "\n").toByteArray(Charsets.UTF_8)) } }
             coroutineScope {
                 val out = async { p.inputStream.bufferedReader().readText() }
                 val err = async { p.errorStream.bufferedReader().readText() }

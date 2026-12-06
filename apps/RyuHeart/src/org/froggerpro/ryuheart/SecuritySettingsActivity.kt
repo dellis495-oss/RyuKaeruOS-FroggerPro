@@ -121,6 +121,14 @@ private data class OsSecuritySnapshot(
     val heapZeroInit: Boolean = true,
     val nativeDebugEnabled: Boolean = false,
     val exploitAppOverrides: List<String> = emptyList(),
+    // Privacy & network telemetry controls (folded from FroggerProPrivacy)
+    val assistedGpsEnabled: Boolean = false,
+    val wifiScanAlwaysEnabled: Boolean = false,
+    val bleScanAlwaysEnabled: Boolean = false,
+    val captivePortalEnabled: Boolean = true,
+    val autoTimeEnabled: Boolean = true,
+    val privateDnsMode: String = "opportunistic",
+    val privateDnsHost: String = "",
 )
 
 private data class CompartmentInfo(val id: String, val name: String, val flags: String, val extra: String)
@@ -135,7 +143,8 @@ private object OsSecurityCtl {
         Root.run("${findBin(name)}\"\$B\" $args", timeoutSec)
 
     suspend fun setDuressPin(pin: String): Root.Result =
-        Root.run("${findBin("kaeru-duress")}printf '%s\\n' ${Root.q(pin)} | \"\$B\" set", 20)
+        // PIN on stdin, not in the command line (visible in /proc/<pid>/cmdline while it runs).
+        Root.run("${findBin("kaeru-duress")}\"\$B\" set", 20, stdin = pin + "\n")
 
     suspend fun readSnapshot(): OsSecuritySnapshot {
         val rootOk = Root.available()
@@ -205,6 +214,20 @@ private object OsSecurityCtl {
         val epOverrides = runTool("kaeru-mode", "exploit-prot apps", 10).out
             .lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
 
+        val privKv = parseKv(
+            Root.run(
+                "echo \"agps=\$(settings get global assisted_gps_enabled 2>/dev/null)\"; " +
+                    "echo \"wifi_scan=\$(settings get global wifi_scan_always_enabled 2>/dev/null)\"; " +
+                    "echo \"ble_scan=\$(settings get global ble_scan_always_enabled 2>/dev/null)\"; " +
+                    "echo \"captive=\$(settings get global captive_portal_mode 2>/dev/null)\"; " +
+                    "echo \"auto_time=\$(settings get global auto_time 2>/dev/null)\"; " +
+                    "echo \"dns_mode=\$(settings get global private_dns_mode 2>/dev/null)\"; " +
+                    "echo \"dns_host=\$(settings get global private_dns_specifier 2>/dev/null)\"",
+                10,
+            ).out,
+        )
+        fun pClean(k: String) = privKv[k].orEmpty().let { if (it == "null") "" else it }
+
         return OsSecuritySnapshot(
             rootOk = true,
             ramExpansionMib = ramMib,
@@ -237,8 +260,33 @@ private object OsSecurityCtl {
             heapZeroInit = epKv["heap_zero_init"] != "0",
             nativeDebugEnabled = epKv["native_debug"] == "1",
             exploitAppOverrides = epOverrides,
+            assistedGpsEnabled = pClean("agps") == "1",
+            wifiScanAlwaysEnabled = pClean("wifi_scan") == "1",
+            bleScanAlwaysEnabled = pClean("ble_scan") == "1",
+            captivePortalEnabled = pClean("captive") != "0",
+            autoTimeEnabled = pClean("auto_time") != "0",
+            privateDnsMode = pClean("dns_mode").ifBlank { "opportunistic" },
+            privateDnsHost = pClean("dns_host"),
         )
     }
+
+    suspend fun setGlobalSetting(key: String, value: String): Root.Result =
+        Root.run("settings put global ${Root.q(key)} ${Root.q(value)}", 15)
+
+    suspend fun setAutoTime(enabled: Boolean): Root.Result {
+        val v = if (enabled) "1" else "0"
+        return Root.run("settings put global auto_time $v && settings put global auto_time_zone $v", 15)
+    }
+
+    suspend fun setPrivateDns(mode: String, host: String = ""): Root.Result =
+        if (mode == "hostname" && host.isNotBlank()) {
+            Root.run(
+                "settings put global private_dns_mode hostname && settings put global private_dns_specifier ${Root.q(host)}",
+                15,
+            )
+        } else {
+            Root.run("settings put global private_dns_mode ${Root.q(mode)}", 15)
+        }
 
     /** Off and the sizes offered, in GiB (stock Nothing OS offers the same kind of steps). */
     val RAM_EXPANSION_GIB = listOf(0, 2, 4, 8, 12)
@@ -505,7 +553,8 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Lock-Screen Duress PIN (kaeru-duress)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        if (s.duressConfigured) "Armed (salted PBKDF2-SHA256) — entering the duress PIN on the lock screen silently triggers Burn."
+                        if (s.duressConfigured) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen silently deletes Private Space, " +
+                            "every Lab and Dark compartment and any other profile, all chroot and proot containers and the Lab workspace, then runs Burn."
                         else "Not configured — set a secondary PIN/password distinct from your real unlock PIN.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -528,7 +577,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     }
                     SettingSwitchRow(
                         title = "Reboot to BFU after duress burn",
-                        subtitle = "Evicts FBE keys from RAM once duress wipe finishes",
+                        subtitle = "Reboots as soon as the wipe finishes, skipping the rest of Burn; evicts FBE keys from RAM",
                         checked = s.duressReboot,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "reboot ${if (on) "on" else "off"}") } },
@@ -550,9 +599,9 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Exploit Protections (GrapheneOS Tier 2/3)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Exploit Protections (Hardening Tier 2/3)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Applies to newly launched apps (per-app overrides can be set in KaeruPrivacyAudit).",
+                        "Applies to newly launched apps (per-app overrides can be set in Kaeru Privacy).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -590,6 +639,100 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         for (line in s.exploitAppOverrides.take(6)) {
                             Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                    }
+                }
+            }
+
+            // 2e. Privacy & Network Telemetry (folded from FroggerProPrivacy)
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Privacy & Network Telemetry", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Direct system privacy toggles for radio scanning, GNSS assistance, captive-portal probing, time sync, and DNS-over-TLS.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingSwitchRow(
+                        title = "Block network-assisted GPS (AGPS / XTRA)",
+                        subtitle = "Stops Qualcomm XTRA almanac downloads; standalone GPS & emergency calls still work",
+                        checked = !s.assistedGpsEnabled,
+                        enabled = !busy,
+                        onCheckedChange = { block -> runAction { OsSecurityCtl.setGlobalSetting("assisted_gps_enabled", if (block) "0" else "1") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Block background Wi-Fi scanning",
+                        subtitle = "Prevents apps & services from scanning Wi-Fi while Wi-Fi is off",
+                        checked = !s.wifiScanAlwaysEnabled,
+                        enabled = !busy,
+                        onCheckedChange = { block -> runAction { OsSecurityCtl.setGlobalSetting("wifi_scan_always_enabled", if (block) "0" else "1") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Block background Bluetooth scanning",
+                        subtitle = "Prevents BLE beacon scanning while Bluetooth is off",
+                        checked = !s.bleScanAlwaysEnabled,
+                        enabled = !busy,
+                        onCheckedChange = { block -> runAction { OsSecurityCtl.setGlobalSetting("ble_scan_always_enabled", if (block) "0" else "1") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Block captive-portal network probing",
+                        subtitle = "Disables automatic connectivity checks (open browser manually on hotel/public Wi-Fi)",
+                        checked = !s.captivePortalEnabled,
+                        enabled = !busy,
+                        onCheckedChange = { block -> runAction { OsSecurityCtl.setGlobalSetting("captive_portal_mode", if (block) "0" else "1") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Disable automatic network time & timezone",
+                        subtitle = "Stops periodic NTP and carrier time sync queries (set clock manually)",
+                        checked = !s.autoTimeEnabled,
+                        enabled = !busy,
+                        onCheckedChange = { disable -> runAction { OsSecurityCtl.setAutoTime(!disable) } },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        "Private DNS (DoT): ${s.privateDnsMode}" +
+                            if (s.privateDnsMode == "hostname" && s.privateDnsHost.isNotBlank()) " (${s.privateDnsHost})" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val dnsPresets = listOf(
+                            Triple("Quad9", "hostname", "dns.quad9.net"),
+                            Triple("Mullvad", "hostname", "dns.mullvad.net"),
+                            Triple("Cloudflare", "hostname", "1dot1dot1dot1.cloudflare-dns.com"),
+                            Triple("Auto", "opportunistic", ""),
+                            Triple("Off", "off", ""),
+                        )
+                        for ((label, mode, host) in dnsPresets) {
+                            val selected = s.privateDnsMode == mode && (mode != "hostname" || s.privateDnsHost.equals(host, ignoreCase = true))
+                            FilterChip(
+                                selected = selected,
+                                enabled = !busy,
+                                onClick = { runAction { OsSecurityCtl.setPrivateDns(mode, host) } },
+                                label = { Text(label, fontSize = 11.sp) },
+                            )
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(
+                            onClick = {
+                                runCatching {
+                                    ctx.startActivity(android.content.Intent("android.intent.action.REVIEW_PERMISSION_USAGE"))
+                                }
+                            },
+                            label = { Text("System Privacy Dashboard") },
+                        )
+                        AssistChip(
+                            onClick = {
+                                ctx.packageManager.getLaunchIntentForPackage("org.froggerpro.privacyaudit")?.let {
+                                    runCatching { ctx.startActivity(it) }
+                                }
+                            },
+                            label = { Text("Open Kaeru Privacy") },
+                        )
                     }
                 }
             }
@@ -778,8 +921,10 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = {
                         confirmBurn = false
-                        wipeRyuHeartTraces(ctx)
-                        runAction { KaeruMode.burn() }
+                        runAction {
+                            wipeRyuHeartTraces(ctx)
+                            KaeruMode.burn()
+                        }
                     },
                 ) { Text(stringResource(R.string.burn_now)) }
             },
@@ -789,7 +934,10 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
 
     if (showDuressDialog) {
         AlertDialog(
-            onDismissRequest = { showDuressDialog = false },
+            onDismissRequest = {
+                duressPin1 = ""; duressPin2 = ""; duressErr = null
+                showDuressDialog = false
+            },
             title = { Text("Configure Duress PIN / Password") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -821,10 +969,12 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     onClick = {
                         when {
                             duressPin1.length < 4 -> duressErr = "Minimum 4 characters required."
+                            duressPin1.length > 128 -> duressErr = "Maximum 128 characters allowed."
+                            duressPin1.any { it == '\n' || it == '\r' } -> duressErr = "Newlines are not allowed."
                             duressPin1 != duressPin2 -> duressErr = "Entries do not match."
                             else -> {
                                 val pin = duressPin1
-                                duressPin1 = ""; duressPin2 = ""
+                                duressPin1 = ""; duressPin2 = ""; duressErr = null
                                 showDuressDialog = false
                                 runAction { OsSecurityCtl.setDuressPin(pin) }
                             }
@@ -832,7 +982,12 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     },
                 ) { Text("Save Duress PIN") }
             },
-            dismissButton = { TextButton(onClick = { showDuressDialog = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = {
+                TextButton(onClick = {
+                    duressPin1 = ""; duressPin2 = ""; duressErr = null
+                    showDuressDialog = false
+                }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
 

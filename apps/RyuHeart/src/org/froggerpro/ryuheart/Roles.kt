@@ -92,9 +92,9 @@ enum class Role(
             "t=\"\${ONION:-\${URL:?set ONION or URL}}\"; case \"\$t\" in http://*|https://*) u=\"\$t\" ;; *) u=\"http://\$t\" ;; esac; curl -sSI --max-time 30 --socks5-hostname 127.0.0.1:9050 \"\$u\""),
         Blue.Tool("Onion endpoints check", "Inspect robots.txt and status codes on \$ONION over Tor SOCKS5h", "curl", "curl", "curl",
             "t=\"\${ONION:-\${URL:?set ONION or URL}}\"; case \"\$t\" in http://*|https://*) u=\"\${t%/}\" ;; *) u=\"http://\${t%/}\" ;; esac; for p in '' '/robots.txt' '/sitemap.xml'; do echo \"=== \$u\$p ===\"; curl -sS --max-time 25 --socks5-hostname 127.0.0.1:9050 -o /dev/null -w 'HTTP %{http_code} (size %{size_download}B, %{time_total}s)\\n' \"\$u\$p\"; done"),
-        Blue.Tool("OnionScan", "Audit hidden service \$ONION for misconfigurations and leak indicators", "onionscan", "onionscan", "onionscan",
+        Blue.Tool("OnionScan", "Audit hidden service \$ONION for misconfigurations and leak indicators", "onionscan", "", "onionscan",
             "onionscan --torProxyAddress=127.0.0.1:9050 \"\${ONION:?set ONION}\""),
-        Blue.Tool("TorBot", "Analyze and map links on \$ONION over Tor", "torbot", "torbot", "torbot",
+        Blue.Tool("TorBot", "Analyze and map links on \$ONION over Tor", "torbot", "", "",
             "torbot -u \"\${ONION:?set ONION}\" --info"),
         Blue.Tool("Strip metadata (mat2)", "Remove identifying metadata from \$FILE before sharing", "mat2", "mat2", "mat2",
             "mat2 --show \"\${FILE:?set FILE}\" && mat2 \"\${FILE}\""),
@@ -120,9 +120,9 @@ enum class Role(
             "d=/mnt/sdcard/Download; [ -d \"\$d\" ] || d=/root; f=\"\$d/rf-\$(date +%H%M%S).pcap\"; echo \"Writing \$f\"; tcpdump -i \"\${IFACE:-wlan1}\" -w \"\$f\""),
         Blue.Tool("Kismet (RF survey)", "Start Kismet wireless/BT/SDR passive survey on \$IFACE", "kismet", "kismet", "kismet",
             "kismet -c \"\${IFACE:-wlan1}\""),
-        Blue.Tool("Bluetooth / BLE scan", "Discover nearby Bluetooth & BLE beacons", "hcitool", "bluez", "bluez-utils",
+        Blue.Tool("Bluetooth / BLE scan", "Discover nearby Bluetooth & BLE beacons", "hcitool", "bluez", "bluez-utils bluez-deprecated-tools",
             "hciconfig -a 2>/dev/null; timeout 15 hcitool lescan 2>/dev/null || bluetoothctl --timeout 15 scan on"),
-        Blue.Tool("SDR 433/915 MHz (rtl_433)", "Decode ISM-band telemetry with a USB RTL-SDR dongle", "rtl_433", "rtl-433", "rtl-433",
+        Blue.Tool("SDR 433/915 MHz (rtl_433)", "Decode ISM-band telemetry with a USB RTL-SDR dongle", "rtl_433", "rtl-433", "rtl_433",
             "rtl_433"),
         Blue.Tool("Wireshark (RF)", "Open Wireshark on the display for 802.11/BLE packet inspection", "wireshark", "wireshark", "wireshark-qt",
             "wireshark", gui = true),
@@ -139,15 +139,18 @@ enum class Role(
             "esptool chip_id"),
         Blue.Tool("Firmware extract (binwalk)", "Analyze and extract firmware image in \$FILE", "binwalk", "binwalk", "binwalk",
             "binwalk -Me \"\${FILE:?set FILE}\""),
-        Blue.Tool("Proxmark3 client", "Connect to an attached Proxmark3 over USB OTG", "pm3", "proxmark3", "proxmark3",
-            "pm3"),
+        Blue.Tool("Proxmark3 client", "Connect to an attached Proxmark3 over USB OTG", "proxmark3", "proxmark3", "",
+            "proxmark3 /dev/ttyACM0"),
     ), listOf("IFACE", "TARGET", "FILE")),
 
     CLOUD_API("☁️", "Cloud & API", "REST/GraphQL inspection, JWT verification, secret and config auditing.", listOf(
         Blue.Tool("API headers & CORS", "Inspect HTTP methods, CORS and security headers on \$URL", "curl", "curl", "curl",
             "curl -sSI -X OPTIONS -H 'Origin: https://example.com' -H \"Authorization: \${TOKEN:-}\" \"\${URL:?set URL}\""),
-        Blue.Tool("JWT inspect (jwt_tool)", "Decode and audit structure/claims of \$TOKEN", "jwt_tool", "jwt-tool", "jwt-tool",
-            "t=\"\${TOKEN:?set TOKEN}\"; jwt_tool \"\${t#Bearer }\""),
+        // jwt_tool is not packaged by Kali, Parrot or Arch; decoding needs nothing but python3.
+        Blue.Tool("JWT inspect", "Decode the header and claims of \$TOKEN (no signature check)", "python3", "python3", "python",
+            "t=\"\${TOKEN:?set TOKEN}\"; python3 -c 'import sys,json,base64\n" +
+                "for n,p in zip((\"header\",\"claims\"),sys.argv[1].split(\".\")[:2]):\n" +
+                "    print(n+\":\",json.dumps(json.loads(base64.urlsafe_b64decode(p+\"=\"*(-len(p)%4))),indent=2))' \"\${t#Bearer }\""),
         Blue.Tool("Parameter discovery (arjun)", "Discover undocumented HTTP query/JSON parameters on \$URL", "arjun", "arjun", "arjun",
             "arjun -u \"\${URL:?set URL}\""),
         Blue.Tool("Secret scan (gitleaks)", "Scan local repo/path in \$FILE for exposed credentials", "gitleaks", "gitleaks", "gitleaks",
@@ -175,11 +178,11 @@ enum class Role(
             "curl -s \"https://crt.sh/?q=%25.\${DOMAIN:?set DOMAIN}&output=json\" | grep -oE '\"name_value\":\"[^\"]+\"' | cut -d'\"' -f4 | tr '\\\\n' '\\n' | sed 's/^\\*\\.//' | sort -u"),
         Blue.Tool("Username (sherlock)", "Check social accounts for \$USERNAME", "sherlock", "sherlock", "sherlock",
             "sherlock \"\${USERNAME:?set USERNAME}\""),
-        Blue.Tool("Username deep (maigret)", "Extended profile OSINT for \$USERNAME", "maigret", "maigret", "maigret",
+        Blue.Tool("Username deep (maigret)", "Extended profile OSINT for \$USERNAME", "maigret", "pipx:maigret", "maigret",
             "maigret \"\${USERNAME:?set USERNAME}\""),
-        Blue.Tool("Email OSINT (holehe)", "Find services registered to \$EMAIL", "holehe", "holehe", "holehe",
+        Blue.Tool("Email OSINT (holehe)", "Find services registered to \$EMAIL", "holehe", "pipx:holehe", "holehe",
             "holehe \"\${EMAIL:?set EMAIL}\""),
-        Blue.Tool("Phone OSINT (PhoneInfoga)", "Carrier and footprint scan for \$PHONE", "phoneinfoga", "phoneinfoga", "phoneinfoga",
+        Blue.Tool("Phone OSINT (PhoneInfoga)", "Carrier and footprint scan for \$PHONE", "phoneinfoga", "recipe:phoneinfoga", "phoneinfoga",
             "phoneinfoga scan -n \"\${PHONE:?set PHONE}\""),
         Blue.Tool("Metadata (exiftool)", "All EXIF and document metadata of \$FILE", "exiftool", "libimage-exiftool-perl", "perl-image-exiftool",
             "exiftool \"\${FILE:?set FILE}\""),
@@ -190,9 +193,9 @@ enum class Role(
     ), listOf("DOMAIN", "TARGET", "USERNAME", "EMAIL", "PHONE", "FILE")),
 
     MOBILE("📱", "Mobile Analyst", "Proxy/ADB toggles, pull installed APKs, decompile and inspect.", listOf(
-        Blue.Tool("Decode APK", "apktool: manifest, resources and smali of \$APK into \$APK.out", "apktool", "apktool", "apktool",
+        Blue.Tool("Decode APK", "apktool: manifest, resources and smali of \$APK into \$APK.out", "apktool", "apktool", "android-apktool",
             "apktool d -f \"\${APK:?set APK to an .apk path}\" -o \"\${APK}.out\" && echo \"Decoded to \${APK}.out\""),
-        Blue.Tool("Manifest + components", "aapt: permissions, package info and launchable activity of \$APK", "aapt", "aapt", "android-tools",
+        Blue.Tool("Manifest + components", "aapt: permissions, package info and launchable activity of \$APK", "aapt", "aapt", "android-sdk-build-tools",
             "aapt dump badging \"\${APK:?set APK}\" | grep -E 'package|permission|launchable|application-label|sdkVersion'"),
         Blue.Tool("Decompile Java (jadx CLI)", "Decompile \$APK into Java source at \$APK.java", "jadx", "jadx", "jadx",
             "jadx -d \"\${APK:?set APK}.java\" \"\${APK}\" && echo \"Decompiled to \${APK}.java\""),
@@ -213,7 +216,7 @@ enum class Role(
             "p=\"\${PROXY:-127.0.0.1:8080}\"; port=\"\${p##*:}\"; echo \"Listening on port \$port (Ctrl-C to stop)\"; mitmproxy -p \"\$port\""),
         Blue.Tool("ADB connect local", "Connect chroot adb to 127.0.0.1:5555 (enable ADB TCP toggle first)", "adb", "adb", "android-tools",
             "adb connect 127.0.0.1:5555 && adb devices -l"),
-        Blue.Tool("Frida processes", "List installed apps and PIDs via Frida (requires frida-server on device)", "frida-ps", "python3-frida-tools", "python-frida-tools",
+        Blue.Tool("Frida processes", "List installed apps and PIDs via Frida (requires frida-server on device)", "frida-ps", "pipx:frida-tools", "python-frida-tools",
             "frida-ps -Uai"),
         Blue.Tool("Burp Suite", "Open Burp Suite on the display for mobile traffic interception", "burpsuite", "burpsuite", "burpsuite",
             "burpsuite", gui = true),
@@ -222,7 +225,7 @@ enum class Role(
     CRACKER("🔓", "Cracker Specialist", "Recover passwords from a hash file in \$HASHFILE with \$WORDLIST.", listOf(
         Blue.Tool("Identify hash", "Guess the hash type of the first line of \$HASHFILE", "hashid", "hashid", "hashid",
             "head -n1 \"\${HASHFILE:?set HASHFILE}\" | hashid -m"),
-        Blue.Tool("John the Ripper", "Crack \$HASHFILE with \$WORDLIST", "john", "john", "john",
+        Blue.Tool("John the Ripper", "Crack \$HASHFILE with \$WORDLIST", "john", "john", "",
             "john --wordlist=\"\${WORDLIST:?set WORDLIST}\" \"\${HASHFILE:?set HASHFILE}\"; john --show \"\${HASHFILE}\""),
         Blue.Tool("hashcat", "GPU/CPU crack of \$HASHFILE (set the mode when prompted)", "hashcat", "hashcat", "hashcat",
             "echo 'Modes: hashcat --help | grep -i <type>'; hashcat -w1 \"\${HASHFILE:?set HASHFILE}\" \"\${WORDLIST:?set WORDLIST}\""),
@@ -252,8 +255,8 @@ enum class Role(
     BUGBOUNTY("🐞", "Bug Bounty Hunter", "Recon-to-findings pipeline for \$DOMAIN / \$URL.", listOf(
         Blue.Tool("Subdomains", "Passive subdomains for \$DOMAIN into subs.txt", "subfinder", "subfinder", "subfinder",
             "subfinder -d \"\${DOMAIN:?set DOMAIN}\" -silent | tee \"\${WORKSPACE:-/root}/subs.txt\" | wc -l"),
-        Blue.Tool("Live hosts", "Which of subs.txt answer HTTP (httpx)", "httpx", "httpx-toolkit", "httpx",
-            "[ -s \"\${WORKSPACE:-/root}/subs.txt\" ] || { echo 'Run Subdomains first'; exit 1; }; httpx -l \"\${WORKSPACE:-/root}/subs.txt\" -silent | tee \"\${WORKSPACE:-/root}/live.txt\" | wc -l"),
+        Blue.Tool("Live hosts", "Which of subs.txt answer HTTP (httpx)", "httpx-toolkit", "httpx-toolkit", "httpx",
+            "[ -s \"\${WORKSPACE:-/root}/subs.txt\" ] || { echo 'Run Subdomains first'; exit 1; }; httpx-toolkit -l \"\${WORKSPACE:-/root}/subs.txt\" -silent | tee \"\${WORKSPACE:-/root}/live.txt\" | wc -l"),
         Blue.Tool("Nuclei", "Run nuclei templates against the live hosts", "nuclei", "nuclei", "nuclei",
             "[ -s \"\${WORKSPACE:-/root}/live.txt\" ] || { echo 'Run Live hosts first'; exit 1; }; nuclei -l \"\${WORKSPACE:-/root}/live.txt\" -severity low,medium,high,critical"),
     ), listOf("DOMAIN", "URL")),
@@ -274,7 +277,7 @@ enum class Role(
             "freshclam --stdout || true; clamscan \"\${FILE:?set FILE}\""),
         Blue.Tool("YARA", "Match \$YARA_RULES against \$FILE", "yara", "yara", "yara",
             "yara -r -w \"\${YARA_RULES:?set YARA_RULES}\" \"\${FILE:?set FILE}\""),
-        Blue.Tool("capa", "Capabilities of \$FILE (capa)", "capa", "capa", "capa", "capa \"\${FILE:?set FILE}\""),
+        Blue.Tool("capa", "Capabilities of \$FILE (capa)", "capa", "pipx:flare-capa", "capa", "capa \"\${FILE:?set FILE}\""),
         Blue.Tool("radare2", "Open \$FILE in radare2 (static analysis)", "r2", "radare2", "radare2", "r2 -A \"\${FILE:?set FILE}\""),
     ), listOf("FILE", "YARA_RULES")),
 
@@ -291,7 +294,7 @@ enum class Role(
             "ltrace -f \"\${FILE:?set FILE}\" 2>&1 | head -n 120"),
         Blue.Tool("Debug (radare2)", "Open \$FILE in the radare2 debugger", "r2", "radare2", "radare2",
             "r2 -d \"\${FILE:?set FILE}\""),
-        Blue.Tool("Ghidra (GUI)", "Open Ghidra on the display for decompilation", "ghidra", "ghidra", "ghidra",
+        Blue.Tool("Ghidra (GUI)", "Open Ghidra on the display for decompilation", "ghidra", "ghidra", "",
             "ghidra", gui = true),
     ), listOf("FILE")),
 }
@@ -392,11 +395,7 @@ fun RoleToolCard(t: Blue.Tool, onRun: () -> Unit) {
 
 // ---------------------------------------------------------------- OSINT quick settings + tools
 
-internal fun installCheck(c: Chroot, t: Blue.Tool): String {
-    val pkg = if (c.usesPacman) t.archPkg else t.kaliPkg
-    return "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(pkg)}; " +
-        "read a; case \"\$a\" in y|Y) ${Pkg.install(c, pkg)} || exit 1 ;; *) exit 127 ;; esac; }; "
-}
+internal fun installCheck(c: Chroot, t: Blue.Tool): String = Blue.installCheck(c, t)
 
 private fun osintWrapped(c: Chroot, t: Blue.Tool, useTor: Boolean, saveOutput: Boolean): String {
     val toolCheck = installCheck(c, t)
@@ -885,9 +884,7 @@ fun RoleQuick(model: AppModel) {
             if (t.gui) {
                 model.launchGui(chroot, t.title, t.cmd)
             } else if (useAirgap) {
-                val pkg = if (chroot.usesPacman) t.archPkg else t.kaliPkg
-                val toolCheck = "command -v ${t.exe} >/dev/null || { printf '%s is not installed. Install %s now? [y/N] ' ${Root.q(t.exe)} ${Root.q(pkg)}; " +
-                    "read a; case \"\$a\" in y|Y) ${Pkg.install(chroot, pkg)} || exit 1 ;; *) exit 127 ;; esac; }; "
+                val toolCheck = Blue.installCheck(chroot, t)
                 val isolated = "if command -v unshare >/dev/null 2>&1; then " +
                     "echo '[airgap] isolated network namespace (unshare -n)'; " +
                     "shbin=/bin/sh; [ -x /bin/bash ] && shbin=/bin/bash; " +

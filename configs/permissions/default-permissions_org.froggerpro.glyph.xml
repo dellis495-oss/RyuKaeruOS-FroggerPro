@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!--
+     Ryu KaeruOS: KaeruGlyph lights the Glyph Matrix for incoming calls. It learns about calls
+     from ACTION_PHONE_STATE_CHANGED, which is only delivered to holders of READ_PHONE_STATE, and
+     the app never asks for it at runtime. Granted by default, user-revocable (fixed="false").
+-->
+<exceptions>
+    <exception package="org.froggerpro.glyph">
+        <permission name="android.permission.READ_PHONE_STATE" fixed="false"/>
+    </exception>
+</exceptions>

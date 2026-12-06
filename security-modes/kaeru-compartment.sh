@@ -26,6 +26,7 @@
 #   kaeru-compartment eject-wipe [--detach] [user_id]
 #   kaeru-compartment wipe <user_id>
 #   kaeru-compartment wipe-ephemeral
+#   kaeru-compartment wipe-all          (duress: every user/profile except 0, incl. Private Space)
 
 STATE_DIR="/data/local/kaeru"
 DARK_USERS_FILE="$STATE_DIR/dark-users"
@@ -257,7 +258,11 @@ eject_and_wipe_now() {
     uname=$(list_users | awk -F'|' -v id="$uid" '$1 == id { print $2; exit }')
 
     # Clear clipboard and tear down any ephemeral Dark artifacts if wiping a Dark container.
-    cmd clipboard clear 2>/dev/null || cmd clipboard set "" 2>/dev/null || true
+    # No `cmd clipboard` on this build: IClipboard.clearPrimaryClip is binder transaction 3.
+    # Clear the main user's clip and the wiped user's own clip.
+    for cu in 0 "$uid"; do
+        service call clipboard 3 s16 android s16 kaeru i32 "$cu" i32 0 >/dev/null 2>&1 || true
+    done
     if is_dark_user "$uid" "$uname"; then
         [ -x /system_ext/bin/kaeru-mode ] && {
             /system_ext/bin/kaeru-mode tor-stop >/dev/null 2>&1 || true
@@ -341,6 +346,36 @@ EOF
     log "Wiped $wiped Dark compartment(s)."
 }
 
+# Duress: remove every user and profile except the system user 0 at once (Private Space, Lab and
+# Dark compartments, work profiles). Removing a user destroys its storage keys, so its data is
+# unrecoverable. No per-user cleanup here; the duress burn handles Tor, X11 and the clipboard.
+wipe_all() {
+    ids=$(list_users | awk -F'|' '$1 != "" && $1 != "0" { print $1 }')
+    if [ -z "$ids" ]; then
+        log "No compartments or profiles to remove."
+        return 0
+    fi
+    # The current user can't be removed; duress may fire on a compartment's lock screen.
+    cur=$(am get-current-user 2>/dev/null | tr -d '\r\n')
+    if [ -n "$cur" ] && [ "$cur" != 0 ]; then
+        am switch-user 0 >/dev/null 2>&1 || true
+    fi
+    for uid in $ids; do
+        # --set-ephemeral-if-in-use: if Android still refuses, the user is removed at the next
+        # stop or reboot instead.
+        { pm remove-user "$uid" >/dev/null 2>&1 \
+            || pm remove-user --set-ephemeral-if-in-use "$uid" >/dev/null 2>&1; } &
+    done
+    wait
+    rm -f "$STATE_DIR"/lab-proxy-* "$DARK_USERS_FILE" "$PENDING_WIPE_FILE" 2>/dev/null || true
+    left=$(list_users | awk -F'|' '$1 != "" && $1 != "0" { print $1 }')
+    if [ -n "$left" ]; then
+        log "WARNING: still present (removed on next reboot if marked ephemeral): $left"
+        return 1
+    fi
+    log "Removed every compartment and profile: $(echo $ids)"
+}
+
 require_root
 cmd="${1:-list}"
 shift || true
@@ -353,7 +388,8 @@ case "$cmd" in
     eject)          eject_to_owner ;;
     eject-wipe)     eject_wipe "$@" ;;
     wipe-pending)   wipe_pending ;;
+    wipe-all)       wipe_all ;;
     wipe|remove)    wipe_user "$@" ;;
     wipe-ephemeral) wipe_ephemeral ;;
-    *)              die "usage: kaeru-compartment <list|create-dark [name]|create-lab [--no-root] [name] [proxy]|grant-root <id> [pkg]|switch <id>|eject|eject-wipe [--detach] [id]|wipe <id>|wipe-ephemeral>" ;;
+    *)              die "usage: kaeru-compartment <list|create-dark [name]|create-lab [--no-root] [name] [proxy]|grant-root <id> [pkg]|switch <id>|eject|eject-wipe [--detach] [id]|wipe <id>|wipe-ephemeral|wipe-all>" ;;
 esac
