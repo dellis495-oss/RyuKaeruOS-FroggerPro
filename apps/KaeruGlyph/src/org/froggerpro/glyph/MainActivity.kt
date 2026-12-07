@@ -62,7 +62,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -440,25 +442,99 @@ private fun LiveControlTab(uiState: GlyphUiState) {
 private fun PixelStudioTab() {
     val ctx = LocalContext.current
     var activeSlot by remember { mutableIntStateOf(0) }
-    var grid by remember { mutableStateOf(GlyphPrefs.loadCustomSlot(ctx, 0)) }
+    val frames = remember { mutableStateListOf(GlyphPrefs.loadCustomSlot(ctx, 0)) }
+    var activeFrame by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(false) }
+    var fps by remember { mutableFloatStateOf(5f) }
+    val undoStack = remember { mutableStateListOf<IntArray>() }
+    val redoStack = remember { mutableStateListOf<IntArray>() }
     var mirrorX by remember { mutableStateOf(true) }
+    var mirrorY by remember { mutableStateOf(false) }
+    var fillMode by remember { mutableStateOf(false) }
     var eraser by remember { mutableStateOf(false) }
     var liveHardware by remember { mutableStateOf(true) }
     var brushLevel by remember { mutableIntStateOf(255) }
 
-    fun applyPaint(row: Int, col: Int) {
-        if (!GlyphHalClient.isValidCell(row, col)) return
+    val grid = frames.getOrElse(activeFrame) { IntArray(GlyphHalClient.GRID_CELLS) }
+
+    fun setGrid(next: IntArray, recordUndo: Boolean = true) {
+        if (recordUndo) {
+            undoStack.add(grid.copyOf())
+            if (undoStack.size > 32) undoStack.removeAt(0)
+            redoStack.clear()
+        }
+        if (activeFrame in frames.indices) frames[activeFrame] = next
+        if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, next)
+    }
+
+    fun floodFill(startR: Int, startC: Int, targetVal: Int) {
+        if (!GlyphHalClient.isValidCell(startR, startC)) return
+        val sz = GlyphHalClient.GRID_SIZE
+        val orig = grid[startR * sz + startC]
+        if (orig == targetVal) return
         val next = grid.copyOf()
-        val value = if (eraser) 0 else brushLevel
-        next[row * GlyphHalClient.GRID_SIZE + col] = value
-        if (mirrorX) {
-            val mc = GlyphHalClient.GRID_SIZE - 1 - col
-            if (GlyphHalClient.isValidCell(row, mc)) {
-                next[row * GlyphHalClient.GRID_SIZE + mc] = value
+        val q = ArrayDeque<Pair<Int, Int>>()
+        val seen = HashSet<Int>()
+        q.add(startR to startC)
+        while (q.isNotEmpty()) {
+            val (r, c) = q.removeFirst()
+            val idx = r * sz + c
+            if (idx in seen || !GlyphHalClient.isValidCell(r, c) || next[idx] != orig) continue
+            seen.add(idx)
+            next[idx] = targetVal
+            for ((dr, dc) in listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)) {
+                val nr = r + dr
+                val nc = c + dc
+                if (nr in 0 until sz && nc in 0 until sz) q.add(nr to nc)
             }
         }
-        grid = next
-        if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, next)
+        setGrid(next)
+    }
+
+    fun applyPaint(row: Int, col: Int) {
+        if (!GlyphHalClient.isValidCell(row, col)) return
+        val value = if (eraser) 0 else brushLevel
+        if (fillMode) {
+            floodFill(row, col, value)
+            return
+        }
+        val sz = GlyphHalClient.GRID_SIZE
+        val next = grid.copyOf()
+        val pts = mutableListOf(row to col)
+        if (mirrorX) pts.add(row to (sz - 1 - col))
+        if (mirrorY) pts.add((sz - 1 - row) to col)
+        if (mirrorX && mirrorY) pts.add((sz - 1 - row) to (sz - 1 - col))
+        var changed = false
+        for ((r, c) in pts) {
+            if (GlyphHalClient.isValidCell(r, c) && next[r * sz + c] != value) {
+                next[r * sz + c] = value
+                changed = true
+            }
+        }
+        if (changed) setGrid(next)
+    }
+
+    fun nudge(dr: Int, dc: Int) {
+        val sz = GlyphHalClient.GRID_SIZE
+        val next = IntArray(GlyphHalClient.GRID_CELLS)
+        for (r in 0 until sz) {
+            for (c in 0 until sz) {
+                val nr = r + dr
+                val nc = c + dc
+                if (nr in 0 until sz && nc in 0 until sz && GlyphHalClient.isValidCell(nr, nc)) {
+                    next[nr * sz + nc] = grid[r * sz + c]
+                }
+            }
+        }
+        setGrid(next)
+    }
+
+    LaunchedEffect(playing, fps, frames.size) {
+        while (playing && frames.size > 1) {
+            activeFrame = (activeFrame + 1) % frames.size
+            if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, frames[activeFrame])
+            delay((1000f / fps.coerceIn(1f, 15f)).toLong())
+        }
     }
 
     Column(
@@ -482,9 +558,14 @@ private fun PixelStudioTab() {
                         .background(if (sel) Color(0x2E3DDC84) else CardBg)
                         .border(1.dp, if (sel) Emerald else CardBorder, RoundedCornerShape(12.dp))
                         .clickable {
+                            playing = false
                             activeSlot = s
-                            grid = GlyphPrefs.loadCustomSlot(ctx, s)
-                            if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
+                            frames.clear()
+                            frames.add(GlyphPrefs.loadCustomSlot(ctx, s))
+                            activeFrame = 0
+                            undoStack.clear()
+                            redoStack.clear()
+                            if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, frames[0])
                         }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
@@ -505,11 +586,11 @@ private fun PixelStudioTab() {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .border(1.dp, CardBorder, RoundedCornerShape(22.dp)),
+                .border(1.dp, if (playing) Emerald else CardBorder, RoundedCornerShape(22.dp)),
         ) {
             GlyphMatrixCanvas(
                 grid = grid,
-                interactive = true,
+                interactive = !playing,
                 onPaintCell = { r, c -> applyPaint(r, c) },
                 modifier = Modifier
                     .fillMaxSize()
@@ -517,20 +598,115 @@ private fun PixelStudioTab() {
             )
         }
 
-        // Tools Row 1: Brush / Eraser / Mirror-X / Live Mirror
+        // Animation Frame Timeline
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardBg),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, CardBorder, RoundedCornerShape(14.dp)),
+        ) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "ANIMATION TIMELINE (${activeFrame + 1}/${frames.size})",
+                        color = Emerald,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Text("${fps.toInt()} FPS", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    frames.indices.forEach { idx ->
+                        StudioToggleChip("F${idx + 1}", activeFrame == idx) {
+                            playing = false
+                            activeFrame = idx
+                            if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, frames[idx])
+                        }
+                    }
+                    if (frames.size < 8) {
+                        StudioToggleChip("+ DUP", false) {
+                            playing = false
+                            frames.add(grid.copyOf())
+                            activeFrame = frames.lastIndex
+                        }
+                        StudioToggleChip("+ BLANK", false) {
+                            playing = false
+                            frames.add(IntArray(GlyphHalClient.GRID_CELLS))
+                            activeFrame = frames.lastIndex
+                        }
+                    }
+                    if (frames.size > 1) {
+                        StudioToggleChip("DEL", false, Crimson) {
+                            playing = false
+                            frames.removeAt(activeFrame)
+                            activeFrame = activeFrame.coerceIn(0, frames.lastIndex)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StudioToggleChip(if (playing) "STOP" else "PLAY LOOP", playing, if (playing) Crimson else Emerald) {
+                        if (frames.size > 1) playing = !playing
+                        else Toast.makeText(ctx, "Add a 2nd frame (+ DUP / + BLANK) to animate", Toast.LENGTH_SHORT).show()
+                    }
+                    Slider(
+                        value = fps,
+                        onValueChange = { fps = it },
+                        valueRange = 2f..12f,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(thumbColor = Emerald, activeTrackColor = Emerald),
+                    )
+                }
+            }
+        }
+
+        // Tools Row 1: Brush / Fill / Eraser / Mirror X / Mirror Y / Live
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StudioToggleChip("DRAW", !eraser) { eraser = false }
-            StudioToggleChip("ERASE", eraser, Crimson) { eraser = true }
+            StudioToggleChip("DRAW", !eraser && !fillMode) { eraser = false; fillMode = false }
+            StudioToggleChip("FILL", fillMode && !eraser) { eraser = false; fillMode = !fillMode }
+            StudioToggleChip("ERASE", eraser, Crimson) { eraser = true; fillMode = false }
             StudioToggleChip("MIRROR X", mirrorX) { mirrorX = !mirrorX }
+            StudioToggleChip("MIRROR Y", mirrorY) { mirrorY = !mirrorY }
             StudioToggleChip("LIVE LED", liveHardware) {
                 liveHardware = !liveHardware
                 if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
             }
+        }
+
+        // Undo / Redo + Nudge + Intensity
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StudioToggleChip("UNDO (${undoStack.size})", undoStack.isNotEmpty()) {
+                if (undoStack.isNotEmpty()) {
+                    redoStack.add(grid.copyOf())
+                    setGrid(undoStack.removeAt(undoStack.lastIndex), recordUndo = false)
+                }
+            }
+            StudioToggleChip("REDO", redoStack.isNotEmpty()) {
+                if (redoStack.isNotEmpty()) {
+                    undoStack.add(grid.copyOf())
+                    setGrid(redoStack.removeAt(redoStack.lastIndex), recordUndo = false)
+                }
+            }
+            StudioToggleChip("←", false) { nudge(0, -1) }
+            StudioToggleChip("→", false) { nudge(0, 1) }
+            StudioToggleChip("↑", false) { nudge(-1, 0) }
+            StudioToggleChip("↓", false) { nudge(1, 0) }
         }
 
         // Brush intensity pills
@@ -553,37 +729,32 @@ private fun PixelStudioTab() {
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(onClick = {
-                grid = GlyphArtLibrary.FROG_OPEN.copyOf()
-                if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }) { Text(stringResource(R.string.load_frog), fontSize = 11.5.sp) }
-
-            OutlinedButton(onClick = {
-                grid = GlyphArtLibrary.SHIELD_ART.copyOf()
-                if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }) { Text(stringResource(R.string.load_shield), fontSize = 11.5.sp) }
-
+            OutlinedButton(onClick = { setGrid(GlyphArtLibrary.FROG_OPEN.copyOf()) }) {
+                Text(stringResource(R.string.load_frog), fontSize = 11.5.sp)
+            }
+            OutlinedButton(onClick = { setGrid(GlyphArtLibrary.SHIELD_ART.copyOf()) }) {
+                Text(stringResource(R.string.load_shield), fontSize = 11.5.sp)
+            }
             OutlinedButton(onClick = {
                 val inv = IntArray(GlyphHalClient.GRID_CELLS) { idx ->
                     val r = idx / GlyphHalClient.GRID_SIZE
                     val c = idx % GlyphHalClient.GRID_SIZE
                     if (!GlyphHalClient.isValidCell(r, c)) 0 else if (grid[idx] > 0) 0 else brushLevel
                 }
-                grid = inv
-                if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
+                setGrid(inv)
             }) { Text(stringResource(R.string.invert), fontSize = 11.5.sp) }
 
-            OutlinedButton(onClick = {
-                grid = IntArray(GlyphHalClient.GRID_CELLS)
-                if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }) { Text(stringResource(R.string.clear), color = Crimson, fontSize = 11.5.sp) }
+            OutlinedButton(onClick = { setGrid(IntArray(GlyphHalClient.GRID_CELLS)) }) {
+                Text(stringResource(R.string.clear), color = Crimson, fontSize = 11.5.sp)
+            }
         }
 
         Button(
             onClick = {
+                playing = false
                 GlyphPrefs.saveCustomSlot(ctx, activeSlot, grid)
                 GlyphEngine.sendLiveStudioFrame(ctx, grid)
-                Toast.makeText(ctx, "Saved to Custom Slot ${activeSlot + 1}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Saved frame ${activeFrame + 1} to Custom Slot ${activeSlot + 1}", Toast.LENGTH_SHORT).show()
             },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = ObsidianBg),

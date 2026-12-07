@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: GPL-3.0-only -->
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <style name="KeyboardTheme.Kaeru" parent="KeyboardTheme.OLED">
+        <item name="keyIconTint">@color/key_accent_kaeru</item>
+        <item name="keyboardStyle">@style/Keyboard.Kaeru</item>
+        <item name="keyboardViewStyle">@style/KeyboardView.Kaeru</item>
+        <item name="mainKeyboardViewStyle">@style/MainKeyboardView.Kaeru</item>
+        <item name="suggestionStripViewStyle">@style/SuggestionStripView.Kaeru</item>
+        <item name="suggestionWordStyle">@style/SuggestionWord.Kaeru</item>
+    </style>
+    <style name="Keyboard.Kaeru" parent="Keyboard.OLED">
+        <item name="themeId">Kaeru</item>
+    </style>
+    <style name="KeyboardView.Kaeru" parent="KeyboardView.OLED">
+        <item name="android:background">@color/keyboard_background_kaeru</item>
+        <item name="keyTextColor">@color/key_text_color_kaeru</item>
+        <item name="keyTextInactivatedColor">@color/key_text_inactive_color_kaeru</item>
+        <item name="functionalTextColor">@color/key_accent_kaeru</item>
+        <item name="keyHintLetterColor">@color/key_text_inactive_color_kaeru</item>
+        <item name="keyHintLabelColor">@color/key_text_inactive_color_kaeru</item>
+        <item name="keyPreviewTextColor">@color/key_accent_kaeru</item>
+    </style>
+    <style name="MainKeyboardView.Kaeru" parent="MainKeyboardView.OLED">
+        <item name="android:background">@color/keyboard_background_kaeru</item>
+        <item name="gestureTrailColor">@color/key_accent_kaeru</item>
+        <item name="slidingKeyInputPreviewColor">@color/key_accent_kaeru</item>
+        <item name="languageOnSpacebarTextColor">@color/key_accent_kaeru</item>
+    </style>
+    <style name="SuggestionStripView.Kaeru" parent="SuggestionStripView.OLED">
+        <item name="android:background">@color/keyboard_background_kaeru</item>
+        <item name="colorValidTypedWord">@color/key_text_color_kaeru</item>
+        <item name="colorTypedWord">@color/key_text_color_kaeru</item>
+        <item name="colorAutoCorrect">@color/key_accent_kaeru</item>
+        <item name="colorSuggested">@color/key_text_inactive_color_kaeru</item>
+    </style>
+    <style name="SuggestionWord.Kaeru" parent="SuggestionWord.OLED">
+        <item name="android:textColor">@color/key_text_color_kaeru</item>
+    </style>
+</resources>

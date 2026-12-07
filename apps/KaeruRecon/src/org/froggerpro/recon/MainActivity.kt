@@ -4,8 +4,33 @@
 package org.froggerpro.recon
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.PolarRadarPlot
+import org.froggerpro.common.RadarBlip
+import org.froggerpro.common.SignalBars
+import org.froggerpro.common.SparklineChart
+import org.froggerpro.common.SpectrumChart
+import org.froggerpro.common.SpectrumPeak
+import org.froggerpro.common.StatusPill
+import org.froggerpro.common.copyText
+import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import kotlin.math.abs
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
@@ -150,35 +175,19 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
 
     Scaffold(
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Radar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.kaeru_recon), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(stringResource(R.string.wi_fi_ble_tracker_radar_cell_gnss_lan),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            KaeruTopBar(
+                title = stringResource(R.string.kaeru_recon),
+                subtitle = stringResource(R.string.wi_fi_ble_tracker_radar_cell_gnss_lan),
+                icon = Icons.Filled.Radar,
+                accent = KaeruTokens.Emerald,
+                flagSecure = flagSecure,
+                onToggleFlagSecure = onToggleFlagSecure,
+                actions = {
                     OutlinedButton(onClick = { permLauncher.launch(neededPerms) }) {
                         Text(stringResource(R.string.perms), fontSize = 11.sp)
                     }
-                    IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
-                        Icon(
-                            Icons.Filled.VisibilityOff,
-                            contentDescription = "FLAG_SECURE",
-                            tint = if (flagSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+                },
+            )
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -225,14 +234,24 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) {
     var aps by remember { mutableStateOf<List<ReconEngine.WifiAp>>(emptyList()) }
     var err by remember { mutableStateOf<String?>(null) }
+    var bandFilter by remember { mutableStateOf("2.4 GHz") }
+    var selectedBssid by remember { mutableStateOf<String?>(null) }
+    val rssiHistory = remember { LinkedHashMap<String, MutableList<Float>>() }
 
     fun refresh(trigger: Boolean) {
         val r = ReconEngine.scanWifi(ctx, trigger)
-        aps = r.getOrDefault(emptyList())
+        val list = r.getOrDefault(emptyList())
+        aps = list
+        list.forEach { ap ->
+            val hist = rssiHistory.getOrPut(ap.bssid) { mutableListOf() }
+            hist.add(ap.rssi.toFloat())
+            if (hist.size > 24) hist.removeAt(0)
+        }
         err = r.exceptionOrNull()?.message
     }
 
@@ -240,41 +259,100 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
         if (hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) refresh(false)
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(onClick = {
             if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(true)
         }) { Text(stringResource(R.string.scan_wi_fi)) }
         OutlinedButton(onClick = {
             if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(false)
         }) { Text(stringResource(R.string.read_cache)) }
-        Spacer(Modifier.weight(1f))
-        Text("${aps.size} APs", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+        if (aps.isNotEmpty()) {
+            OutlinedButton(onClick = {
+                val csv = buildString {
+                    appendLine("SSID,BSSID,Vendor,Band,Channel,WidthMHz,RSSI,Security,Risk")
+                    aps.forEach { a ->
+                        appendLine("\"${a.ssid.replace("\"", "\"\"")}\",${a.bssid},\"${a.vendor}\",${a.band},${a.channel},${a.widthMhz},${a.rssi},${a.security},\"${a.riskFlag ?: ""}\"")
+                    }
+                }
+                copyText(ctx, "Wi-Fi CSV", csv)
+                Toast.makeText(ctx, "Copied ${aps.size} APs as CSV", Toast.LENGTH_SHORT).show()
+            }) { Text("CSV", fontSize = 11.sp) }
+        }
     }
     if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) {
         Text(stringResource(R.string.grant_location_permission_to_read_wi_fi), fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
     }
     err?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(6.dp))
+
     val openCount = aps.count { it.security == "OPEN" || it.security == "WEP" }
     val wpsCount = aps.count { it.riskFlag?.contains("WPS") == true }
     if (aps.isNotEmpty()) {
-        Text(
-            "2.4G: ${aps.count { it.band == "2.4 GHz" }}  ·  5G: ${aps.count { it.band == "5 GHz" }}  ·  6G: ${aps.count { it.band == "6 GHz" }}  ·  Open/WEP: $openCount  ·  WPS: $wpsCount",
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            MetricTile("APs", "${aps.size}", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+            MetricTile("Open/WEP", "$openCount", if (openCount > 0) KaeruTokens.Crimson else KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+            MetricTile("WPS", "$wpsCount", if (wpsCount > 0) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
+        }
         Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("2.4 GHz", "5 GHz", "6 GHz", "All").forEach { b ->
+                FilterChip(
+                    selected = bandFilter == b,
+                    onClick = { bandFilter = b },
+                    label = { Text(b, fontSize = 10.sp) },
+                )
+            }
+        }
     }
+
+    val visibleAps = remember(aps, bandFilter) {
+        if (bandFilter == "All") aps else aps.filter { it.band == bandFilter }
+    }
+    val spectrumBand = if (bandFilter == "All") "2.4 GHz" else bandFilter
+    val spectrumAps = remember(aps, spectrumBand) { aps.filter { it.band == spectrumBand } }
+    val palette = listOf(KaeruTokens.Emerald, KaeruTokens.Cyan, KaeruTokens.Violet, KaeruTokens.Amber, KaeruTokens.Crimson)
+
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-            items(aps, key = { "${it.bssid}|${it.freqMhz}|${it.ssid}" }) { ap ->
+            if (spectrumAps.isNotEmpty()) {
+                item(key = "spectrum_$spectrumBand") {
+                    val (minCh, maxCh) = when (spectrumBand) {
+                        "2.4 GHz" -> 0f to 15f
+                        "5 GHz" -> 32f to 170f
+                        else -> 1f to 233f
+                    }
+                    val peaks = spectrumAps.mapIndexed { idx, ap ->
+                        val halfW = when {
+                            spectrumBand == "2.4 GHz" -> (ap.widthMhz / 10f).coerceIn(1.5f, 4f)
+                            else -> (ap.widthMhz / 10f).coerceIn(2f, 16f)
+                        }
+                        SpectrumPeak(
+                            label = ap.ssid,
+                            channel = ap.channel.toFloat(),
+                            halfWidthChannels = halfW,
+                            rssiDbm = ap.rssi,
+                            color = if (ap.riskFlag != null) KaeruTokens.Crimson else palette[idx % palette.size],
+                        )
+                    }
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("$spectrumBand Channel Spectrum", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                            StatusPill("${spectrumAps.size} APs", KaeruTokens.Emerald)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SpectrumChart(peaks = peaks, minChannel = minCh, maxChannel = maxCh)
+                    }
+                }
+            }
+            items(visibleAps, key = { "${it.bssid}|${it.freqMhz}|${it.ssid}" }) { ap ->
+                val expanded = selectedBssid == ap.bssid
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     border = BorderStroke(
                         1.dp,
                         if (ap.riskFlag != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().clickable { selectedBssid = if (expanded) null else ap.bssid },
                 ) {
                     Column(Modifier.padding(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -285,6 +363,8 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
                                 color = if (ap.hidden) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
+                            SignalBars(rssiDbm = ap.rssi)
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 "${ap.rssi} dBm",
                                 fontFamily = FontFamily.Monospace,
@@ -298,13 +378,22 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(
-                            "${ap.band} · Ch ${ap.channel} (${ap.widthMhz} MHz) · ${ap.security}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.secondary,
-                        )
+                        Spacer(Modifier.height(3.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            StatusPill("${ap.band} · Ch ${ap.channel}", KaeruTokens.Cyan)
+                            StatusPill("${ap.widthMhz} MHz", KaeruTokens.SlateMuted)
+                            StatusPill(ap.security, if (ap.security == "OPEN" || ap.security == "WEP") KaeruTokens.Crimson else KaeruTokens.Emerald)
+                        }
                         ap.riskFlag?.let {
+                            Spacer(Modifier.height(4.dp))
                             Text(stringResource(R.string.alert_1_s, it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        if (expanded) {
+                            val hist = rssiHistory[ap.bssid].orEmpty()
+                            Spacer(Modifier.height(6.dp))
+                            Text("RSSI Signal History (${hist.size} samples — re-scan to track)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(4.dp))
+                            SparklineChart(values = hist, color = if (ap.riskFlag != null) KaeruTokens.Crimson else KaeruTokens.Emerald)
                         }
                     }
                 }
@@ -432,6 +521,25 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
     }
 
     val canScan = remember(permVersion) { canScanNow() }
+    var onlyTrackers by remember { mutableStateOf(false) }
+    var focusedAddr by remember { mutableStateOf<String?>(null) }
+    val bleRssiHistory = remember { LinkedHashMap<String, MutableList<Float>>() }
+    LaunchedEffect(sortedDevices) {
+        sortedDevices.forEach { d ->
+            val hist = bleRssiHistory.getOrPut(d.address) { mutableListOf() }
+            if (hist.lastOrNull() != d.rssi.toFloat() || hist.isEmpty()) {
+                hist.add(d.rssi.toFloat())
+                if (hist.size > 30) hist.removeAt(0)
+            }
+        }
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = "bleSweep")
+    val sweepAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "sweep",
+    )
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = {
@@ -451,32 +559,75 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                 rawDevices.clear()
                 dirtyFlag.set(false)
             }
+            bleRssiHistory.clear()
             sortedDevices = emptyList()
         }) { Text(stringResource(R.string.clear)) }
-        Spacer(Modifier.weight(1f))
-        val alerts = remember(sortedDevices) { sortedDevices.count { it.trackerAlert != null } }
-        Text(stringResource(R.string.s_1_s_ble_2_s_flags, sortedDevices.size, alerts),
-            fontSize = 12.sp,
-            color = if (alerts > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+        FilterChip(
+            selected = onlyTrackers,
+            onClick = { onlyTrackers = !onlyTrackers },
+            label = { Text("Trackers", fontSize = 11.sp) },
         )
     }
     Text(statusMsg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Spacer(Modifier.height(6.dp))
+
+    val displayedBle = remember(sortedDevices, onlyTrackers) {
+        if (onlyTrackers) sortedDevices.filter { it.trackerAlert != null } else sortedDevices
+    }
+    val radarBlips = remember(displayedBle) {
+        displayedBle.take(40).map { d ->
+            val angle = (abs(d.address.hashCode()) % 360).toFloat()
+            val distFrac = ((-d.rssi - 35f) / 65f).coerceIn(0.10f, 0.94f)
+            RadarBlip(
+                id = d.address,
+                angleDeg = angle,
+                radiusFraction = distFrac,
+                color = when {
+                    d.trackerAlert != null -> KaeruTokens.Crimson
+                    d.rssi > -58 -> KaeruTokens.Emerald
+                    else -> KaeruTokens.Cyan
+                },
+                emphasized = d.trackerAlert != null,
+            )
+        }
+    }
+
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-            items(sortedDevices, key = { it.address }) { d ->
+            item(key = "ble_radar_canvas") {
+                val alerts = sortedDevices.count { it.trackerAlert != null }
+                KaeruCard(accent = if (alerts > 0) KaeruTokens.Crimson else KaeruTokens.Emerald) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PolarRadarPlot(
+                            blips = radarBlips,
+                            sweepAngleDeg = if (scanning) sweepAngle else null,
+                            sweepColor = if (alerts > 0) KaeruTokens.Crimson else KaeruTokens.Emerald,
+                            modifier = Modifier.size(136.dp),
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MetricTile("BLE Seen", "${sortedDevices.size}", KaeruTokens.Cyan, modifier = Modifier.fillMaxWidth())
+                            MetricTile("Tracker Alerts", "$alerts", if (alerts > 0) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.fillMaxWidth())
+                            Text("Center = closest (<1m). Tap any device below for live proximity meter.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            items(displayedBle, key = { it.address }) { d ->
+                val isFocused = focusedAddr == d.address
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     border = BorderStroke(
                         1.dp,
                         if (d.trackerAlert != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().clickable { focusedAddr = if (isFocused) null else d.address },
                 ) {
                     Column(Modifier.padding(10.dp)) {
-                        Row {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(d.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            SignalBars(rssiDbm = d.rssi)
+                            Spacer(Modifier.width(6.dp))
                             Text("${d.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                         }
                         Text("${d.address}  ·  ${d.vendor}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -484,7 +635,24 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                             Text("Services: ${d.services.joinToString(", ")}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.secondary)
                         }
                         d.trackerAlert?.let {
-                            Text(stringResource(R.string.tracker_rf_alert_1_s, it), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                            Spacer(Modifier.height(3.dp))
+                            StatusPill("TRACKER: $it", KaeruTokens.Crimson)
+                        }
+                        if (isFocused) {
+                            val hist = bleRssiHistory[d.address].orEmpty()
+                            val proximity = when {
+                                d.rssi >= -52 -> "VERY CLOSE (< 1m)"
+                                d.rssi >= -68 -> "NEAR (1–4m)"
+                                d.rssi >= -82 -> "MEDIUM (4–12m)"
+                                else -> "FAR (> 12m)"
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Live Proximity Meter", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                StatusPill(proximity, if (d.rssi >= -60) KaeruTokens.Crimson else KaeruTokens.Emerald)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            SparklineChart(values = hist, color = if (d.trackerAlert != null) KaeruTokens.Crimson else KaeruTokens.Cyan)
                         }
                     }
                 }
@@ -499,6 +667,7 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
     var cells by remember { mutableStateOf<List<ReconEngine.CellTower>>(emptyList()) }
     var cellErr by remember { mutableStateOf<String?>(null) }
     var gnssSummary by remember { mutableStateOf("Tap Refresh or enable Location for live GNSS satellite counts") }
+    var gnssBlips by remember { mutableStateOf<List<RadarBlip>>(emptyList()) }
 
     val canRead = hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION) &&
         hasPerm(ctx, Manifest.permission.READ_PHONE_STATE)
@@ -523,10 +692,13 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                     var used = 0
                     val byConst = linkedMapOf<String, Int>()
                     var cn0Sum = 0f
+                    val blips = ArrayList<RadarBlip>(total)
                     for (i in 0 until total) {
-                        if (status.usedInFix(i)) used++
+                        val inFix = status.usedInFix(i)
+                        if (inFix) used++
                         cn0Sum += status.getCn0DbHz(i)
-                        val c = when (status.getConstellationType(i)) {
+                        val constType = status.getConstellationType(i)
+                        val c = when (constType) {
                             GnssStatus.CONSTELLATION_GPS -> "GPS"
                             GnssStatus.CONSTELLATION_GLONASS -> "GLONASS"
                             GnssStatus.CONSTELLATION_GALILEO -> "Galileo"
@@ -536,7 +708,25 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                             else -> "Other"
                         }
                         byConst[c] = (byConst[c] ?: 0) + 1
+                        val color = when (constType) {
+                            GnssStatus.CONSTELLATION_GPS -> KaeruTokens.Emerald
+                            GnssStatus.CONSTELLATION_GLONASS -> KaeruTokens.Cyan
+                            GnssStatus.CONSTELLATION_GALILEO -> KaeruTokens.Violet
+                            GnssStatus.CONSTELLATION_BEIDOU -> KaeruTokens.Amber
+                            else -> KaeruTokens.SlateMuted
+                        }
+                        val elev = status.getElevationDegrees(i).coerceIn(0f, 90f)
+                        blips.add(
+                            RadarBlip(
+                                id = "${constType}_${status.getSvid(i)}",
+                                angleDeg = status.getAzimuthDegrees(i),
+                                radiusFraction = ((90f - elev) / 90f).coerceIn(0.06f, 0.96f),
+                                color = color,
+                                emphasized = inFix,
+                            )
+                        )
                     }
+                    gnssBlips = blips
                     val avgCn0 = if (total > 0) "%.1f".format(cn0Sum / total) else "0"
                     gnssSummary = "Visible: $total · Used in fix: $used · Avg C/N0: $avgCn0 dB-Hz\n" +
                         byConst.entries.joinToString("  ·  ") { "${it.key}: ${it.value}" }
@@ -586,15 +776,22 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.gnss_constellations), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(4.dp))
-                        Text(gnssSummary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                KaeruCard(accent = KaeruTokens.Emerald) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PolarRadarPlot(
+                            blips = gnssBlips,
+                            sweepAngleDeg = null,
+                            rings = 3,
+                            sweepColor = KaeruTokens.Cyan,
+                            modifier = Modifier.size(136.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.gnss_constellations), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(4.dp))
+                            Text(gnssSummary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text("GPS=Green · GLO=Cyan · GAL=Violet · BDS=Amber", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -636,6 +833,7 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LanTab() {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var ifaces by remember { mutableStateOf<List<ReconEngine.NetIface>>(emptyList()) }
     var prefix by remember { mutableStateOf<String?>(null) }
@@ -690,6 +888,24 @@ private fun LanTab() {
                 arp = ReconEngine.readArpTable()
             }
         }) { Text(stringResource(R.string.refresh)) }
+        if (targetIp.isNotBlank()) {
+            AssistChip(
+                onClick = {
+                    if (!KaeruIntents.openInOsint(ctx, targetIp.trim())) {
+                        Toast.makeText(ctx, "KaeruOSINT not installed", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                label = { Text("Pivot → OSINT", fontSize = 11.sp) },
+            )
+            AssistChip(
+                onClick = {
+                    if (!KaeruIntents.openInDolphy(ctx, targetIp.trim())) {
+                        Toast.makeText(ctx, "KaeruDolphy not installed", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                label = { Text("Pivot → Dolphy", fontSize = 11.sp) },
+            )
+        }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Spacer(Modifier.height(8.dp))
@@ -711,19 +927,24 @@ private fun LanTab() {
             }
             if (hosts.isNotEmpty()) {
                 item {
-                    LanCard("Discovered LAN Hosts (${hosts.size})") {
-                        Text(hosts.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    LanCard("Discovered LAN Hosts (${hosts.size}) — tap to target") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            hosts.forEach { h ->
+                                AssistChip(onClick = { targetIp = h }, label = { Text(h, fontFamily = FontFamily.Monospace, fontSize = 11.sp) })
+                            }
+                        }
                     }
                 }
             }
             if (arp.isNotEmpty()) {
                 item {
-                    LanCard("ARP Neighbors (${arp.size})") {
+                    LanCard("ARP Neighbors (${arp.size}) — tap to target") {
                         arp.forEach { a ->
                             Text(
                                 "${a.ip.padEnd(15)} ${a.mac} (${a.vendor}) [${a.iface}]",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth().clickable { targetIp = a.ip }.padding(vertical = 2.dp),
                             )
                         }
                     }

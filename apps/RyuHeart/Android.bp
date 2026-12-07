@@ -137,6 +137,7 @@ java_defaults {
     static_libs: [
         "ryuheart-termux",
         "kaeru-common",
+        "kaeru-keyboard-core",
         "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",
@@ -197,6 +198,8 @@ genrule {
     cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
         "-e 's|org\\.froggerpro\\.ryuheart\\.shizuku|org.froggerpro.ryuheart.standalone.shizuku|' " +
         "-e 's|org\\.froggerpro\\.ryuheart\\.files|org.froggerpro.ryuheart.standalone.files|' " +
+        "-e 's|org\\.froggerpro\\.ryuheart\\.favorites|org.froggerpro.ryuheart.standalone.favorites|' " +
+        "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|' " +
         "-e '/red-team-alias:begin/,/red-team-alias:end/d' " +
         "-e '/blue-team-alias:begin/,/blue-team-alias:end/d' " +
         "-e '/darktor-alias:begin/,/darktor-alias:end/d' " +

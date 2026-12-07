@@ -20,8 +20,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,23 +35,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -103,8 +114,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.StatusPill
 import java.io.File
 
 private enum class FilesTab { FILES, VAULTS, CLOUD, METADATA }
@@ -168,7 +184,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun KaeruFilesApp(
     lifecycle: Lifecycle,
@@ -192,6 +208,10 @@ private fun KaeruFilesApp(
     var searchHits by remember { mutableStateOf<List<FileOps.SearchHit>>(emptyList()) }
     var sortMode by remember { mutableStateOf(SortMode.NAME) }
     var showHidden by remember { mutableStateOf(false) }
+    var gridMode by remember { mutableStateOf(false) }
+    var multiSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var imagePreviewFile by remember { mutableStateOf<File?>(null) }
+    var hexViewerTarget by remember { mutableStateOf<Pair<File, Boolean>?>(null) }
     var clipboard by remember { mutableStateOf<ClipboardFile?>(null) }
 
     // Selection & busy/message state (reference-counted so overlapping work never gets stuck)
@@ -422,30 +442,25 @@ private fun KaeruFilesApp(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "RY\u016a KAERUOS · OFFLINE",
-                            fontSize = 10.sp,
-                            letterSpacing = 1.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(stringResource(R.string.kaeru_files), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            KaeruTopBar(
+                title = stringResource(R.string.kaeru_files),
+                subtitle = "OFFLINE · ${if (secureScreen) "SCREEN LOCK ON" else "UNMASKED"} · ${entries.size} ITEMS",
+                icon = Icons.Default.Folder,
+                accent = KaeruTokens.Emerald,
+                flagSecure = secureScreen,
+                onToggleFlagSecure = onToggleSecure,
+                actions = {
+                    if (tab == FilesTab.FILES) {
+                        IconButton(onClick = { gridMode = !gridMode }) {
+                            Icon(
+                                if (gridMode) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
+                                contentDescription = "Toggle grid/list",
+                                tint = KaeruTokens.Emerald,
+                            )
+                        }
                     }
-                    FilterChip(
-                        selected = secureScreen,
-                        onClick = { onToggleSecure(!secureScreen) },
-                        leadingIcon = { Icon(Icons.Default.VisibilityOff, null) },
-                        label = { Text(if (secureScreen) "Screen Lock" else "Unmasked", fontSize = 11.sp) },
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
+                },
+            )
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -527,23 +542,64 @@ private fun KaeruFilesApp(
                         }
                     }
 
-                    // Path bar + New Folder
+                    // Breadcrumb bar + New Folder
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (canGoUp) {
-                            IconButton(onClick = { curDir.parentFile?.let { curDir = it; query = "" } }) {
+                            IconButton(onClick = { curDir.parentFile?.let { curDir = it; query = ""; multiSelected = emptySet() } }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up")
                             }
                         }
-                        Text(
-                            curDir.absolutePath,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Box(Modifier.weight(1f)) {
+                            BreadcrumbBar(root = storageRoot, current = curDir) { dest ->
+                                curDir = dest
+                                query = ""
+                                deepSearch = false
+                                multiSelected = emptySet()
+                            }
+                        }
                         IconButton(onClick = { showNewFolderDialog = true }) {
                             Icon(Icons.Default.CreateNewFolder, "New folder", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    FolderBreakdownBar(entries.map { it.file })
+
+                    if (multiSelected.isNotEmpty()) {
+                        Card(
+                            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("${multiSelected.size} selected", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton(enabled = !busy, onClick = {
+                                    val targets = multiSelected.map(::File).filter { it.exists() }
+                                    multiSelected = emptySet()
+                                    withBusy {
+                                        var ok = 0
+                                        targets.forEach { if (FileOps.createZip(it).isSuccess) ok++ }
+                                        msg = "Zipped $ok / ${targets.size} item(s)."
+                                        triggerReloadDir()
+                                    }
+                                }) { Text("ZIP", fontSize = 11.sp) }
+                                TextButton(enabled = !busy, onClick = {
+                                    val targets = multiSelected.map(::File).filter { it.exists() }
+                                    multiSelected = emptySet()
+                                    withBusy {
+                                        var ok = 0
+                                        targets.forEach { f ->
+                                            val done = if (f.isFile) CryptoOps.shredFile(f).isSuccess else f.deleteRecursively()
+                                            if (done) ok++
+                                        }
+                                        msg = "Shredded/deleted $ok / ${targets.size} item(s)."
+                                        triggerReloadDir()
+                                    }
+                                }) { Text("Shred", fontSize = 11.sp, color = KaeruTokens.Crimson) }
+                                TextButton(onClick = { multiSelected = emptySet() }) { Text("Clear", fontSize = 11.sp) }
+                            }
                         }
                     }
 
@@ -668,49 +724,140 @@ private fun KaeruFilesApp(
                         }
                         if (shown.isEmpty()) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    if (query.isNotBlank()) "No files match \"$query\"." else "Folder is empty or unreadable.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                EmptyStateCard(
+                                    icon = Icons.Default.Folder,
+                                    title = if (query.isNotBlank()) "No matching files" else "Empty folder",
+                                    subtitle = if (query.isNotBlank()) "No files match \"$query\" in ${curDir.name}." else "Create a new folder or import from Cloud/SAF.",
+                                    actionLabel = if (query.isNotBlank()) "Clear Filter" else "New Folder",
+                                    onAction = { if (query.isNotBlank()) query = "" else showNewFolderDialog = true },
                                 )
                             }
+                        } else if (gridMode) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 104.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                gridItems(shown, key = { it.file.absolutePath }) { entry ->
+                                    val f = entry.file
+                                    val isSel = f.absolutePath in multiSelected
+                                    val isEnc = !entry.isDir && f.name.endsWith(".kaeru")
+                                    Card(
+                                        Modifier.fillMaxWidth().combinedClickable(
+                                            onClick = {
+                                                if (multiSelected.isNotEmpty()) {
+                                                    multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
+                                                } else if (entry.isDir) {
+                                                    curDir = f; query = ""
+                                                } else if (isImageFile(f)) {
+                                                    imagePreviewFile = f
+                                                } else {
+                                                    selected = f
+                                                }
+                                            },
+                                            onLongClick = {
+                                                multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
+                                            },
+                                        ),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                        ),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            when {
+                                                isSel -> KaeruTokens.Emerald
+                                                isEnc -> KaeruTokens.Emerald.copy(alpha = 0.45f)
+                                                else -> MaterialTheme.colorScheme.outlineVariant
+                                            },
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        Column(
+                                            Modifier.padding(8.dp).fillMaxWidth(),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Box {
+                                                FileThumb(file = f, isDir = entry.isDir, size = 64.dp)
+                                                if (isSel) {
+                                                    Icon(
+                                                        Icons.Default.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = KaeruTokens.Emerald,
+                                                        modifier = Modifier.align(Alignment.TopEnd).size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                f.name,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes),
+                                                fontSize = 9.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         } else {
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 items(shown, key = { it.file.absolutePath }) { entry ->
                                     val f = entry.file
+                                    val isSel = f.absolutePath in multiSelected
                                     val isEnc = f.name.endsWith(".kaeru")
                                     val isApk = f.extension.equals("apk", ignoreCase = true)
-                                    val isArc = FileOps.isArchive(f)
-                                    val isImg = f.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp")
                                     Card(
-                                        Modifier.fillMaxWidth().clickable {
-                                            if (entry.isDir) { curDir = f; query = "" } else selected = f
-                                        },
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                        border = BorderStroke(1.dp, if (isEnc) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
+                                        Modifier.fillMaxWidth().combinedClickable(
+                                            onClick = {
+                                                if (multiSelected.isNotEmpty()) {
+                                                    multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
+                                                } else if (entry.isDir) {
+                                                    curDir = f; query = ""
+                                                } else if (isImageFile(f)) {
+                                                    imagePreviewFile = f
+                                                } else {
+                                                    selected = f
+                                                }
+                                            },
+                                            onLongClick = {
+                                                multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
+                                            },
+                                        ),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                        ),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            when {
+                                                isSel -> KaeruTokens.Emerald
+                                                isEnc -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                                else -> MaterialTheme.colorScheme.outlineVariant
+                                            },
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
                                     ) {
-                                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                when {
-                                                    entry.isDir -> Icons.Default.Folder
-                                                    isEnc -> Icons.Default.EnhancedEncryption
-                                                    isApk -> Icons.Default.Android
-                                                    isArc -> Icons.Default.Archive
-                                                    isImg -> Icons.Default.Image
-                                                    else -> Icons.Default.Description
-                                                },
-                                                null,
-                                                tint = if (isEnc || entry.isDir || isApk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                        Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            FileThumb(file = f, isDir = entry.isDir, size = 40.dp)
                                             Spacer(Modifier.width(10.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(f.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(
-                                                    if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes),
-                                                    fontSize = 11.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes),
+                                                        fontSize = 11.sp,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    if (isEnc) StatusPill("AES-GCM", KaeruTokens.Emerald)
+                                                    if (isApk) StatusPill("APK", KaeruTokens.Cyan)
+                                                }
                                             }
                                             IconButton(onClick = { selected = f }) {
                                                 Icon(Icons.Default.MoreVert, "Actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1193,18 +1340,36 @@ private fun KaeruFilesApp(
                             Text(if (isApk) "Install APK" else "Open With…")
                         }
                     }
-                    if (isTxt) {
+                    if (isImg) {
+                        OutlinedButton(
+                            onClick = { selected = null; imagePreviewFile = file },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Built-in Image Viewer (Zoom / Pan)") }
+                    }
+                    if (!isDir) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (isTxt) {
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { selected = null; hexViewerTarget = file to false },
+                                ) { Text("Text / Code", fontSize = 12.sp) }
+                            }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { selected = null; hexViewerTarget = file to true },
+                            ) { Text("Hex Dump", fontSize = 12.sp) }
+                        }
+                    }
+                    if (isApk) {
                         OutlinedButton(
                             onClick = {
                                 selected = null
-                                withBusy {
-                                    val res = FileOps.readTextPreview(file)
-                                    res.onSuccess { previewTitle = file.name; previewText = it }
-                                        .onFailure { msg = "Read error: ${it.message}" }
+                                if (!KaeruIntents.openInPrivacyAudit(ctx, file.absolutePath)) {
+                                    msg = "KaeruPrivacyAudit not installed."
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Quick Text Viewer") }
+                        ) { Text("Audit APK in KaeruPrivacyAudit") }
                     }
                     if (isArc) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1696,6 +1861,29 @@ private fun KaeruFilesApp(
                 }) { Text(stringResource(R.string.vault_shred)) }
             },
             dismissButton = { TextButton(onClick = { shredVaultTarget = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    imagePreviewFile?.let { img ->
+        ImagePreviewDialog(
+            file = img,
+            onDismiss = { imagePreviewFile = null },
+            onInspectExif = {
+                tab = FilesTab.METADATA
+                exifFile = img
+                exifSharedUri = null
+                withBusy {
+                    exifReport = CryptoOps.readExif(img).getOrNull()
+                }
+            },
+        )
+    }
+
+    hexViewerTarget?.let { (targetFile, startHex) ->
+        HexAndTextViewerDialog(
+            file = targetFile,
+            startInHex = startHex,
+            onDismiss = { hexViewerTarget = null },
         )
     }
 

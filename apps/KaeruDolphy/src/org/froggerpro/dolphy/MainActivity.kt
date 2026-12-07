@@ -85,8 +85,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.SectionCard
+import androidx.compose.material3.AssistChip
 import org.froggerpro.common.copyText
 import java.nio.charset.StandardCharsets
 
@@ -107,6 +109,7 @@ class MainActivity : ComponentActivity() {
     private val latestNfcTag = mutableStateOf<Tag?>(null)
     private val pendingImportUri = mutableStateOf<Uri?>(null)
     private val pendingOpenFlipper = mutableStateOf(false)
+    private val pendingTargetHost = mutableStateOf<String?>(null)
     private var nfcAdapter: NfcAdapter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,6 +132,8 @@ class MainActivity : ComponentActivity() {
                         onConsumeImportUri = { pendingImportUri.value = null },
                         pendingOpenFlipper = pendingOpenFlipper.value,
                         onConsumeOpenFlipper = { pendingOpenFlipper.value = false },
+                        pendingTargetHost = pendingTargetHost.value,
+                        onConsumeTargetHost = { pendingTargetHost.value = null },
                     )
                 }
             }
@@ -141,6 +146,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        intent?.getStringExtra("kaeru_target_host")?.takeIf { it.isNotBlank() }?.let {
+            pendingTargetHost.value = it.trim()
+        }
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data?.let { pendingImportUri.value = it }
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> pendingOpenFlipper.value = true
@@ -177,6 +185,8 @@ private fun KaeruDolphyApp(
     onConsumeImportUri: () -> Unit,
     pendingOpenFlipper: Boolean,
     onConsumeOpenFlipper: () -> Unit,
+    pendingTargetHost: String? = null,
+    onConsumeTargetHost: () -> Unit = {},
 ) {
     var tab by remember { mutableStateOf(DolphyTab.HOME) }
     val ctx = LocalContext.current
@@ -205,6 +215,13 @@ private fun KaeruDolphyApp(
             flipperSubMode = "OVERVIEW"
             tab = DolphyTab.FLIPPER
         }
+    }
+
+    LaunchedEffect(pendingTargetHost) {
+        val h = pendingTargetHost ?: return@LaunchedEffect
+        onConsumeTargetHost()
+        globalBanner = "Target host from KaeruRecon: $h"
+        tab = DolphyTab.NET
     }
 
     // Handle VIEW intents for .ir / .dolphyplugin / .kaeruplugin
@@ -733,6 +750,14 @@ private fun IrTabScreen(
             }
         }
         item {
+            IrRemoteKeypad(
+                signals = allSignals,
+                onSend = { sig ->
+                    scope.launch { status = withContext(Dispatchers.IO) { IrEngine.transmit(ctx, sig) }.second }
+                },
+            )
+        }
+        item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 categories.forEach { c ->
                     FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c) })
@@ -1009,14 +1034,11 @@ private fun HidTabScreen(
                         OutlinedButton(onClick = { scope.launch { HidEngine.tapKey(0x08, 0x00, useUsb) } }) { Text("Super/Win") }
                     }
                     if (!useUsb) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { HidEngine.sendMouseMove(0, 0, buttons = 1); HidEngine.sendMouseMove(0, 0, buttons = 0) }) { Text("Left Click") }
-                            OutlinedButton(onClick = { HidEngine.sendMouseMove(0, 0, buttons = 2); HidEngine.sendMouseMove(0, 0, buttons = 0) }) { Text("Right Click") }
-                            OutlinedButton(onClick = { HidEngine.sendMouseMove(-25, 0) }) { Text("←") }
-                            OutlinedButton(onClick = { HidEngine.sendMouseMove(25, 0) }) { Text("→") }
-                            OutlinedButton(onClick = { HidEngine.sendMouseMove(0, -25) }) { Text("↑") }
-                            OutlinedButton(onClick = { HidEngine.sendMouseMove(0, 25) }) { Text("↓") }
-                        }
+                        HidTrackpadSurface(
+                            onMove = { dx, dy -> HidEngine.sendMouseMove(dx, dy) },
+                            onLeftClick = { HidEngine.sendMouseMove(0, 0, buttons = 1); HidEngine.sendMouseMove(0, 0, buttons = 0) },
+                            onRightClick = { HidEngine.sendMouseMove(0, 0, buttons = 2); HidEngine.sendMouseMove(0, 0, buttons = 0) },
+                        )
                     }
                 }
             }
@@ -1046,6 +1068,12 @@ private fun HidTabScreen(
                         label = { Text("Vault script name (.txt)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                    DuckyScriptHelperBar(
+                        script = scriptText,
+                        onInsertSnippet = { snippet ->
+                            scriptText = if (scriptText.isBlank()) snippet else "${scriptText.trimEnd()}\n$snippet"
+                        },
                     )
                     OutlinedTextField(
                         value = scriptText,
@@ -1135,6 +1163,11 @@ private fun NetQrTabScreen() {
                         if (h.rtspBanner.isNotBlank()) {
                             Text("Camera / RTSP: ${h.rtspBanner}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                         }
+                        Spacer(Modifier.height(4.dp))
+                        AssistChip(
+                            onClick = { KaeruIntents.openInOsint(ctx, h.ip) },
+                            label = { Text("Pivot → KaeruOSINT", fontSize = 11.sp) },
+                        )
                     }
                 }
             }

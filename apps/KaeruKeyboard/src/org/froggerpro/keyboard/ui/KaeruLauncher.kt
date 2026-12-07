@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.keyboard.ui
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+
+data class AppEntry(val label: String, val pkg: String)
+data class FavEntry(val title: String, val command: String)
+
+object KaeruLauncher {
+    private val SUITE_APPS = listOf(
+        AppEntry("RyuHeart", "org.froggerpro.ryuheart"),
+        AppEntry("Files", "org.froggerpro.files"),
+        AppEntry("Dolphy", "org.froggerpro.dolphy"),
+        AppEntry("OSINT", "org.froggerpro.osint"),
+        AppEntry("Privacy", "org.froggerpro.privacyaudit"),
+        AppEntry("Recon", "org.froggerpro.recon"),
+        AppEntry("Glyph", "org.froggerpro.glyph"),
+    )
+
+    private val FAVORITES_URI = Uri.parse("content://org.froggerpro.ryuheart.favorites/favorites")
+
+    @JvmStatic
+    fun apps(ctx: Context): List<AppEntry> {
+        val pm = ctx.packageManager
+        return SUITE_APPS.filter { pm.getLaunchIntentForPackage(it.pkg) != null }
+    }
+
+    @JvmStatic
+    fun launchApp(ctx: Context, pkg: String): Boolean {
+        if (LockGate.isLocked(ctx)) return false
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
+    }
+
+    @JvmStatic
+    fun bridge(ctx: Context, action: String): Boolean {
+        if (LockGate.isLocked(ctx)) return false
+        val intent = Intent().apply {
+            component = ComponentName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.KeyboardBridgeActivity")
+            putExtra("action", action)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
+    }
+
+    @JvmStatic
+    fun favorites(ctx: Context): List<FavEntry> {
+        if (LockGate.isLocked(ctx)) return emptyList()
+        return runCatching {
+            val out = mutableListOf<FavEntry>()
+            ctx.contentResolver.query(
+                FAVORITES_URI,
+                arrayOf("title", "command"),
+                null,
+                null,
+                null,
+            )?.use { c ->
+                val titleIdx = c.getColumnIndex("title")
+                val cmdIdx = c.getColumnIndex("command")
+                while (c.moveToNext()) {
+                    val title = if (titleIdx >= 0) c.getString(titleIdx) ?: "" else ""
+                    val cmd = if (cmdIdx >= 0) c.getString(cmdIdx) ?: "" else ""
+                    if (cmd.isNotBlank()) out.add(FavEntry(title.ifBlank { cmd.take(24) }, cmd))
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+}

@@ -1,0 +1,62 @@
+// Copyright (C) 2011 The Android Open Source Project
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: Apache-2.0
+
+java_library {
+    name: "kaeru-keyboard-core",
+    srcs: ["core/src/**/*.kt"],
+    sdk_version: "core_current",
+}
+
+android_app {
+    name: "KaeruKeyboard",
+
+    srcs: [
+        "src/**/*.java",
+        "src/**/*.kt",
+        "common/src/**/*.java",
+    ],
+
+    jni_libs: ["libjni_latinime"],
+    // libjni_latinime is product_specific, so without embedding Soong only drops a symlink to
+    // /product/lib64, which a system_ext app's linker namespace cannot load. The load error is
+    // swallowed by JniUtils and the first native call (ProximityInfo) then crashes the IME.
+    use_embedded_native_libs: true,
+    // libjni_latinime has no sdk_version, so embed its platform variant, not the sdk one.
+    jni_uses_platform_apis: true,
+
+    static_libs: [
+        "kaeru-keyboard-core",
+        "android-common",
+        "jsr305",
+        "androidx.legacy_legacy-support-v4",
+        "androidx.recyclerview_recyclerview",
+        "androidx.viewpager2_viewpager2",
+        "androidx.activity_activity",
+        "androidx.appcompat_appcompat",
+        "androidx.autofill_autofill",
+        "androidx.preference_preference",
+        "com.google.android.material_material",
+    ],
+
+    // Do not compress dictionary files to mmap dict data runtime; generate R under the LatinIME package.
+    aaptflags: [
+        "-0 .dict",
+        "--custom-package",
+        "com.android.inputmethod.latin",
+    ],
+
+    // Include all the resources regardless of system supported locales
+    aapt_include_all_resources: true,
+
+    min_sdk_version: "30",
+    target_sdk_version: "34",
+    sdk_version: "35",
+
+    system_ext_specific: true,
+    overrides: ["LatinIME"],
+
+    optimize: {
+        proguard_flags_files: ["proguard.flags"],
+    },
+}

@@ -136,6 +136,10 @@ PRODUCT_PACKAGES += RyuHeart
 # AES-256-GCM file encryption, cryptographic file shredder, EXIF/GPS stripper, LUKS2 vault browser.
 PRODUCT_PACKAGES += KaeruFiles
 
+# Kaeru Keyboard (apps/KaeruKeyboard/, forked LatinIME): zero INTERNET permission,
+# automatic terminal mode + sticky modifiers, Kaeru panel & signature-guarded RyuHeart bridge.
+PRODUCT_PACKAGES += KaeruKeyboard
+
 # Mode apps fully folded into RyuHeart (Role boards + launcher aliases): Red/Blue/DarkTor/RF/Lab.
 # The standalone KaeruRedTeam/BlueTeam/DarkTor/RF/Lab apps are retired to
 # frogger-build/pending/retired-apps. See HANDOFF_mode-apps-fold.md.

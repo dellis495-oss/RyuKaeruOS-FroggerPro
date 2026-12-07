@@ -99,12 +99,18 @@ ba_is_mounted() {
 ba_dns_servers() {
     conn=$(dumpsys connectivity 2>/dev/null)
     # Prefer VPN network DNS if active so chroots never leak clearnet DNS around a VPN.
+    # Match the agent's "ni{VPN" type: every network's capabilities list "NOT_VPN", so a
+    # plain /VPN/ match picked the first (cellular) network, whose carrier DNS is
+    # unreachable over Wi-Fi.
     servers=$(printf '%s\n' "$conn" \
-        | awk '/Transports:.*VPN/{vpn=1} /DnsAddresses: \[[^]]+\]/{ if (vpn) { print; exit } }' \
+        | awk '/NetworkAgentInfo\{.*ni\{VPN / { print; exit }' \
         | sed -n 's/.*DnsAddresses: \[\([^]]*\)\].*/\1/p' | tr -d '/' | tr ',' ' ')
     if [ -z "$(echo "$servers" | tr -d ' \t')" ]; then
+        # Otherwise the default network's DNS, not whichever network is listed first.
+        def=$(printf '%s\n' "$conn" | sed -n 's/^Active default network: \([0-9][0-9]*\).*/\1/p' | head -n 1)
         servers=$(printf '%s\n' "$conn" \
-            | sed -n 's/.*DnsAddresses: \[\([^]]\+\)\].*/\1/p' | head -n 1 \
+            | grep -m 1 "NetworkAgentInfo{network{$def}" \
+            | sed -n 's/.*DnsAddresses: \[\([^]]*\)\].*/\1/p' \
             | tr -d '/' | tr ',' ' ')
     fi
     [ -n "$(echo "$servers" | tr -d ' \t')" ] || servers="$BA_DNS_FALLBACK"

@@ -6,8 +6,12 @@ package org.froggerpro.osint
 
 import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.ScoreRing
 import org.froggerpro.common.SectionCard
+import org.froggerpro.common.StatusPill
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
@@ -218,32 +222,24 @@ private fun OsintApp(
 
     Scaffold(
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.kaeru_osint), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(
-                            when {
-                                useTor && torUp == false -> "Tor ON but 127.0.0.1:9050 is not answering: requests will fail (start Orbot)"
-                                useTor -> "Tor SOCKS5 (127.0.0.1:9050)"
-                                else -> "Direct HTTPS / DoH (Quad9): your IP is visible to targets"
-                            },
-                            fontSize = 11.sp,
-                            color = when {
-                                useTor && torUp == false -> MaterialTheme.colorScheme.error
-                                useTor -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
+            KaeruTopBar(
+                title = stringResource(R.string.kaeru_osint),
+                subtitle = when {
+                    useTor && torUp == false -> "Tor ON — 127.0.0.1:9050 offline (start Orbot)"
+                    useTor -> "Tor SOCKS5h (127.0.0.1:9050)"
+                    else -> "Direct HTTPS / DoH (Quad9) — IP visible"
+                },
+                subtitleColor = when {
+                    useTor && torUp == false -> KaeruTokens.Crimson
+                    useTor -> KaeruTokens.Emerald
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                icon = Icons.Filled.Shield,
+                accent = if (useTor && torUp != false) KaeruTokens.Emerald else KaeruTokens.Cyan,
+                liveDot = useTor && torUp == true,
+                flagSecure = flagSecure,
+                onToggleFlagSecure = onToggleFlagSecure,
+                actions = {
                     FilterChip(
                         selected = useTor,
                         onClick = {
@@ -252,16 +248,8 @@ private fun OsintApp(
                         },
                         label = { Text(stringResource(R.string.tor), fontSize = 11.sp) },
                     )
-                    Spacer(Modifier.width(6.dp))
-                    IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
-                        Icon(
-                            Icons.Filled.VisibilityOff,
-                            contentDescription = "FLAG_SECURE",
-                            tint = if (flagSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+                },
+            )
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -313,11 +301,36 @@ private fun OsintApp(
 private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val histPrefs = remember { ctx.getSharedPreferences("kaeru_osint_hist", Context.MODE_PRIVATE) }
+    var history by remember {
+        mutableStateOf((histPrefs.getString("targets", "") ?: "").split("\n").filter { it.isNotBlank() })
+    }
     var busy by remember { mutableStateOf(false) }
     var dns by remember { mutableStateOf<OsintEngine.DnsReport?>(null) }
     var rdap by remember { mutableStateOf<OsintEngine.RdapReport?>(null) }
     var crt by remember { mutableStateOf<OsintEngine.CrtReport?>(null) }
     var http by remember { mutableStateOf<OsintEngine.HttpAudit?>(null) }
+
+    fun recordTarget(t: String) {
+        val clean = t.trim()
+        if (clean.isEmpty()) return
+        val next = (listOf(clean) + history.filterNot { it.equals(clean, ignoreCase = true) }).take(8)
+        history = next
+        histPrefs.edit().putString("targets", next.joinToString("\n")).apply()
+    }
+
+    fun runFullPassive(t: String) {
+        val clean = t.trim()
+        if (clean.isEmpty()) return
+        recordTarget(clean)
+        scope.launch {
+            busy = true
+            dns = OsintEngine.lookupDns(clean, useTor)
+            rdap = OsintEngine.lookupRdap(clean, useTor)
+            http = OsintEngine.auditHttpTls(clean, useTor)
+            busy = false
+        }
+    }
 
     OutlinedTextField(
         value = target,
@@ -326,36 +339,58 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(Modifier.height(8.dp))
+    if (history.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            history.take(5).forEach { h ->
+                AssistChip(
+                    onClick = { onTargetChange(h) },
+                    label = { Text(h, fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Button(
             enabled = !busy && target.isNotBlank(),
-            onClick = {
-                scope.launch {
-                    busy = true
-                    dns = OsintEngine.lookupDns(target, useTor)
-                    rdap = OsintEngine.lookupRdap(target, useTor)
-                    http = OsintEngine.auditHttpTls(target, useTor)
-                    busy = false
-                }
-            },
+            onClick = { runFullPassive(target) },
         ) { Text(stringResource(R.string.full_passive)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { scope.launch { busy = true; dns = OsintEngine.lookupDns(target, useTor); busy = false } },
+            onClick = { recordTarget(target); scope.launch { busy = true; dns = OsintEngine.lookupDns(target, useTor); busy = false } },
         ) { Text(stringResource(R.string.doh_dns)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { scope.launch { busy = true; rdap = OsintEngine.lookupRdap(target, useTor); busy = false } },
+            onClick = { recordTarget(target); scope.launch { busy = true; rdap = OsintEngine.lookupRdap(target, useTor); busy = false } },
         ) { Text(stringResource(R.string.rdap)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { scope.launch { busy = true; crt = OsintEngine.lookupCrtSh(target, useTor); busy = false } },
+            onClick = { recordTarget(target); scope.launch { busy = true; crt = OsintEngine.lookupCrtSh(target, useTor); busy = false } },
         ) { Text(stringResource(R.string.crt_sh)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { scope.launch { busy = true; http = OsintEngine.auditHttpTls(target, useTor); busy = false } },
+            onClick = { recordTarget(target); scope.launch { busy = true; http = OsintEngine.auditHttpTls(target, useTor); busy = false } },
         ) { Text(stringResource(R.string.http_tls)) }
+        if (dns != null || rdap != null || http != null || crt != null) {
+            AssistChip(
+                onClick = {
+                    val md = buildMarkdownDossier(target.ifBlank { "target" }, dns, rdap, http, crt)
+                    copyText(ctx, "OSINT Markdown Dossier", md)
+                },
+                label = { Text("Export MD", fontSize = 11.sp) },
+                leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+            )
+            AssistChip(
+                onClick = {
+                    val md = buildMarkdownDossier(target.ifBlank { "target" }, dns, rdap, http, crt)
+                    scope.launch(Dispatchers.IO) { Casebook.append(ctx, "[${target.trim()}]\n$md") }
+                    Toast.makeText(ctx, "Saved dossier to Casebook", Toast.LENGTH_SHORT).show()
+                },
+                label = { Text("Save Case", fontSize = 11.sp) },
+                leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
+            )
+        }
         if (target.isNotBlank()) {
             AssistChip(
                 onClick = { shareTarget(ctx, target) },
@@ -369,8 +404,21 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
         LinearProgressIndicator(Modifier.fillMaxWidth())
     }
     Spacer(Modifier.height(8.dp))
+    val graphNodes = remember(dns, crt) { extractEntityNodes(dns, crt) }
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            if (graphNodes.isNotEmpty()) {
+                item(key = "entity_graph") {
+                    EntityGraphCard(
+                        rootTarget = target.ifBlank { dns?.domain ?: "target" },
+                        nodes = graphNodes,
+                        onPivot = { pivot ->
+                            onTargetChange(pivot)
+                            runFullPassive(pivot)
+                        },
+                    )
+                }
+            }
             dns?.let { d ->
                 item {
                     SectionCard("DNS over HTTPS (${d.domain})") {
@@ -397,15 +445,20 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                         if (h.error != null) Text(h.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         KvLine("Final URL", h.finalUrl)
                         if (h.securityAudit.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(stringResource(R.string.security_headers), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
-                            h.securityAudit.forEach { (name, present) ->
-                                Text(
-                                    "${if (present) "[OK]" else "[MISS]"} $name",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    color = if (present) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                                )
+                            val present = h.securityAudit.count { it.second }
+                            val hdrScore = (present * 100) / h.securityAudit.size
+                            Spacer(Modifier.height(6.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                ScoreRing(score = hdrScore, max = 100, label = "HEADERS", subtitle = "$present/${h.securityAudit.size}", size = 84.dp)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(stringResource(R.string.security_headers), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                                    h.securityAudit.forEach { (name, ok) ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            StatusPill(if (ok) "OK" else "MISS", if (ok) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                                            Text(name, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                        }
+                                    }
+                                }
                             }
                         }
                         if (h.tls.isNotEmpty()) {

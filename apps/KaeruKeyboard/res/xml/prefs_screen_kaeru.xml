@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: GPL-3.0-only -->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:title="@string/settings_screen_kaeru"
+    android:key="screen_kaeru">
+    <SwitchPreferenceCompat
+        android:key="kaeru_terminal_autodetect"
+        android:title="@string/kaeru_pref_terminal_autodetect"
+        android:summary="@string/kaeru_pref_terminal_autodetect_summary"
+        android:defaultValue="true" />
+    <SwitchPreferenceCompat
+        android:key="kaeru_clip_history"
+        android:title="@string/kaeru_pref_clip_history"
+        android:summary="@string/kaeru_pref_clip_history_summary"
+        android:defaultValue="true" />
+    <SwitchPreferenceCompat
+        android:key="kaeru_terminal_haptics"
+        android:title="@string/kaeru_pref_terminal_haptics"
+        android:summary="@string/kaeru_pref_terminal_haptics_summary"
+        android:defaultValue="true" />
+    <PreferenceCategory
+        android:key="kaeru_per_app_overrides"
+        android:title="@string/kaeru_pref_per_app_overrides" />
+</PreferenceScreen>

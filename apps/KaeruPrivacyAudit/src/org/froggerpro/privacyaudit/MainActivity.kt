@@ -4,8 +4,27 @@
 package org.froggerpro.privacyaudit
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.BarSegment
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.ScoreRing
+import org.froggerpro.common.SegmentedBar
+import org.froggerpro.common.StatusPill
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -92,6 +111,7 @@ private enum class PrivacyTab { APPS, POSTURE, HYGIENE }
 
 class MainActivity : ComponentActivity() {
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
+    private val incomingTarget: MutableState<String?> = mutableStateOf(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -101,10 +121,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
         applyFlagSecure(true)
+        incomingTarget.value = intent?.getStringExtra("kaeru_audit_target")
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     PrivacyApp(
+                        incomingTarget = incomingTarget.value,
+                        onConsumeTarget = { incomingTarget.value = null },
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -114,6 +137,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("kaeru_audit_target")?.let { incomingTarget.value = it }
     }
 
     private fun applyFlagSecure(enabled: Boolean) {
@@ -144,38 +172,76 @@ private fun copySecret(ctx: Context, label: String, value: String, sensitive: Bo
     Toast.makeText(ctx, "Copied $label", Toast.LENGTH_SHORT).show()
 }
 
+private object AppIconCache {
+    private val cache = object : LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    suspend fun load(ctx: Context, pkg: String): Bitmap? = withContext(Dispatchers.IO) {
+        cache.get(pkg)?.let { return@withContext it }
+        val bmp = runCatching { ctx.packageManager.getApplicationIcon(pkg).toBitmap(96, 96) }.getOrNull()
+        if (bmp != null) cache.put(pkg, bmp)
+        bmp
+    }
+}
+
 @Composable
-private fun PrivacyApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit) {
+private fun AppIconView(pkg: String) {
+    val ctx = LocalContext.current
+    var bmp by remember(pkg) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(pkg) { bmp = AppIconCache.load(ctx, pkg) }
+    val loaded = bmp
+    if (loaded != null) {
+        Image(
+            bitmap = loaded.asImageBitmap(),
+            contentDescription = pkg,
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
+        )
+    } else {
+        Icon(Icons.Filled.Apps, contentDescription = null, tint = KaeruTokens.SlateMuted, modifier = Modifier.size(32.dp))
+    }
+}
+
+@Composable
+private fun PrivacyApp(
+    incomingTarget: String?,
+    onConsumeTarget: () -> Unit,
+    flagSecure: Boolean,
+    onToggleFlagSecure: (Boolean) -> Unit,
+) {
+    val ctx = LocalContext.current
     var tab by remember { mutableStateOf(PrivacyTab.APPS) }
+    var initialQuery by remember { mutableStateOf("") }
+    var apkAuditReport by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+
+    LaunchedEffect(incomingTarget) {
+        val t = incomingTarget?.trim().orEmpty()
+        if (t.isNotEmpty()) {
+            if (t.endsWith(".apk", ignoreCase = true) && File(t).isFile) {
+                val hits = withContext(Dispatchers.IO) {
+                    runCatching { DexScanner.findTrackers(listOf(t), PrivacyAuditEngine.TRACKER_SIGNATURES).toList() }
+                        .getOrElse { listOf("Scan error: ${it.message}") }
+                }
+                apkAuditReport = File(t).name to hits
+            } else {
+                initialQuery = t
+                tab = PrivacyTab.APPS
+            }
+            onConsumeTarget()
+        }
+    }
 
     Scaffold(
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 2.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.kaeru_privacy), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(stringResource(R.string.offline_auditor_zero_internet_permission),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
-                        Icon(
-                            Icons.Filled.VisibilityOff,
-                            contentDescription = "FLAG_SECURE",
-                            tint = if (flagSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+            KaeruTopBar(
+                title = stringResource(R.string.kaeru_privacy),
+                subtitle = stringResource(R.string.offline_auditor_zero_internet_permission),
+                subtitleColor = KaeruTokens.Emerald,
+                icon = Icons.Filled.Shield,
+                accent = KaeruTokens.Emerald,
+                flagSecure = flagSecure,
+                onToggleFlagSecure = onToggleFlagSecure,
+            )
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -207,28 +273,50 @@ private fun PrivacyApp(flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Uni
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             when (tab) {
-                PrivacyTab.APPS -> AppsAuditTab()
+                PrivacyTab.APPS -> AppsAuditTab(initialQuery)
                 PrivacyTab.POSTURE -> PostureTab()
                 PrivacyTab.HYGIENE -> HygieneTab()
             }
         }
     }
+
+    apkAuditReport?.let { (name, hits) ->
+        AlertDialog(
+            onDismissRequest = { apkAuditReport = null },
+            title = { Text("Pre-Install APK Audit: $name") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(
+                        if (hits.isEmpty()) "ZERO TRACKER SDKS DETECTED" else "${hits.size} TRACKER SDK(S) FOUND",
+                        if (hits.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                    )
+                    if (hits.isEmpty()) {
+                        Text("Deep DEX scan found no known ad/analytics tracker signatures in this APK.", fontSize = 12.sp)
+                    } else {
+                        Text(hits.joinToString("\n• ", prefix = "• "), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { apkAuditReport = null }) { Text("Close") } },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppsAuditTab() {
+private fun AppsAuditTab(initialQuery: String = "") {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var includeSystem by remember { mutableStateOf(false) }
     var deepScan by remember { mutableStateOf(false) }
     var onlyTrackers by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var apps by remember { mutableStateOf<List<PrivacyAuditEngine.AppAudit>>(emptyList()) }
     var busy by remember { mutableStateOf(true) }
     var selectedApp by remember { mutableStateOf<PrivacyAuditEngine.AppAudit?>(null) }
     var sandboxState by remember { mutableStateOf<PrivacyAuditEngine.AppSandboxState?>(null) }
     var sandboxBusy by remember { mutableStateOf(false) }
+    var confirmBatchHarden by remember { mutableStateOf(false) }
 
     LaunchedEffect(selectedApp) {
         val target = selectedApp ?: run {
@@ -296,38 +384,58 @@ private fun AppsAuditTab() {
         }
     }
     val trackerAppCount = apps.count { it.trackers.isNotEmpty() }
-    Text(stringResource(R.string.showing_1_s_2_s_apps_3_s_with_embedded_t, filtered.size, apps.size, trackerAppCount),
-        fontSize = 11.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(6.dp))
+    val highRiskApps = remember(apps) { apps.filter { it.riskScore >= 40 } }
+    val medRiskCount = apps.count { it.riskScore in 18..39 }
+    val lowRiskCount = apps.count { it.riskScore < 18 }
+    if (apps.isNotEmpty()) {
+        KaeruCard(modifier = Modifier.padding(vertical = 4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                MetricTile("Scanned", "${apps.size}", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                MetricTile("Trackers", "$trackerAppCount", if (trackerAppCount > 0) KaeruTokens.Amber else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+                MetricTile("High Risk", "${highRiskApps.size}", if (highRiskApps.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(6.dp))
+            SegmentedBar(
+                segments = listOf(
+                    BarSegment("Clean", lowRiskCount.toFloat(), KaeruTokens.Emerald, "$lowRiskCount"),
+                    BarSegment("Medium", medRiskCount.toFloat(), KaeruTokens.Amber, "$medRiskCount"),
+                    BarSegment("High Risk", highRiskApps.size.toFloat(), KaeruTokens.Crimson, "${highRiskApps.size}"),
+                ),
+            )
+            if (highRiskApps.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { confirmBatchHarden = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Batch Lock Sensors for ${highRiskApps.size} High-Risk App(s)", fontSize = 11.sp) }
+            }
+        }
+    }
+    Spacer(Modifier.height(4.dp))
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
         items(filtered, key = { it.pkg }) { a ->
             val riskColor = when {
-                a.riskScore >= 40 -> MaterialTheme.colorScheme.tertiary
-                a.riskScore >= 18 -> MaterialTheme.colorScheme.secondary
-                else -> MaterialTheme.colorScheme.primary
+                a.riskScore >= 40 -> KaeruTokens.Crimson
+                a.riskScore >= 18 -> KaeruTokens.Amber
+                else -> KaeruTokens.Emerald
             }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, if (a.trackers.isNotEmpty()) riskColor else MaterialTheme.colorScheme.outlineVariant),
+                border = BorderStroke(1.dp, if (a.trackers.isNotEmpty()) riskColor.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { selectedApp = a },
             ) {
                 Column(Modifier.padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppIconView(a.pkg)
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(a.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(a.pkg, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(stringResource(R.string.risk_1_s, a.riskScore),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = riskColor,
-                        )
+                        StatusPill("RISK ${a.riskScore}", riskColor)
                     }
                     Text(
                         "Net: ${if (a.hasInternet) "INTERNET" else "OFFLINE"} · SDK ${a.targetSdk} · Exported: ${a.unprotectedExported} · Cert: ${a.certSha256}",
@@ -360,6 +468,34 @@ private fun AppsAuditTab() {
                 }
             }
         }
+    }
+
+    if (confirmBatchHarden) {
+        AlertDialog(
+            onDismissRequest = { confirmBatchHarden = false },
+            title = { Text("Batch Lock Sensors (${highRiskApps.size} apps)") },
+            text = {
+                Text(
+                    "Deny camera, mic, location, body sensors & clipboard access via appops for all ${highRiskApps.size} high-risk apps (risk >= 40)? Requires root.",
+                    fontSize = 12.sp,
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmBatchHarden = false
+                    scope.launch {
+                        busy = true
+                        var ok = 0
+                        for (app in highRiskApps) {
+                            if (PrivacyAuditEngine.setAppSensorsBlock(app.pkg, true).first) ok++
+                        }
+                        busy = false
+                        Toast.makeText(ctx, "Hardened $ok / ${highRiskApps.size} high-risk apps", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Apply") }
+            },
+            dismissButton = { TextButton(onClick = { confirmBatchHarden = false }) { Text("Cancel") } },
+        )
     }
 
     selectedApp?.let { target ->
@@ -494,6 +630,9 @@ private fun AppsAuditTab() {
 private fun PostureTab() {
     val ctx = LocalContext.current
     var items by remember { mutableStateOf(PrivacyAuditEngine.readPosture(ctx)) }
+    val passCount = items.count { !it.warn }
+    val warnCount = items.count { it.warn }
+    val postureScore = if (items.isEmpty()) 0 else ((passCount * 100) / items.size)
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { items = PrivacyAuditEngine.readPosture(ctx) }) { Text(stringResource(R.string.refresh_posture)) }
@@ -505,19 +644,39 @@ private fun PostureTab() {
     }
     Spacer(Modifier.height(8.dp))
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+        item(key = "posture_ring") {
+            KaeruCard(accent = if (postureScore >= 80) KaeruTokens.Emerald else if (postureScore >= 55) KaeruTokens.Amber else KaeruTokens.Crimson) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ScoreRing(
+                        score = postureScore,
+                        max = 100,
+                        label = "POSTURE",
+                        subtitle = "$passCount/${items.size} OK",
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MetricTile("Passed Checks", "$passCount", KaeruTokens.Emerald, modifier = Modifier.fillMaxWidth())
+                        MetricTile("Warnings", "$warnCount", if (warnCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
         items(items) { it ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, if (it.warn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant),
+                border = BorderStroke(1.dp, if (it.warn) KaeruTokens.Crimson.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(10.dp)) {
-                    Text(it.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(it.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
+                        StatusPill(if (it.warn) "WARN" else "PASS", if (it.warn) KaeruTokens.Crimson else KaeruTokens.Emerald)
+                    }
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         it.value,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
-                        color = if (it.warn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        color = if (it.warn) KaeruTokens.Crimson else KaeruTokens.Emerald,
                     )
                 }
             }
