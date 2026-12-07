@@ -65,6 +65,13 @@ object Casebook {
         check(tmp.renameTo(f)) { "casebook save failed" }
     }
 
+    /** Appends an entry cleanly to the encrypted casebook. */
+    fun append(ctx: Context, entry: String) {
+        val existing = load(ctx).trimEnd()
+        val combined = if (existing.isEmpty()) entry else "$existing\n\n---\n\n$entry"
+        save(ctx, combined)
+    }
+
     fun wipe(ctx: Context) {
         File(ctx.filesDir, FILE).delete()
         File(ctx.filesDir, "$FILE.tmp").delete()

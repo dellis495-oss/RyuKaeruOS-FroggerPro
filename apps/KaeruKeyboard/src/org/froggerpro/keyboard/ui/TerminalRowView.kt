@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.keyboard.ui
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.android.inputmethod.latin.AudioAndHapticFeedbackManager
+import org.froggerpro.keyboard.core.KeyEncoder
+import org.froggerpro.keyboard.core.Mod
+import org.froggerpro.keyboard.core.ModLevel
+import org.froggerpro.keyboard.core.ModifierState
+import org.froggerpro.keyboard.core.Output
+import org.froggerpro.keyboard.core.TermKey
+
+class TerminalRowView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : LinearLayout(context, attrs) {
+
+    interface OutputSink {
+        fun send(output: Output)
+    }
+
+    private var mods: ModifierState = ModifierState()
+    private var onSend: OutputSink? = null
+    private var ctrlBtn: TextView? = null
+    private var altBtn: TextView? = null
+    private var lastCtrlTapMs = 0L
+    private var lastAltTapMs = 0L
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(Color.parseColor("#0A1017"))
+        val padH = dp(3)
+        val padV = dp(4)
+        setPadding(padH, padV, padH, padV)
+        buildKeys()
+    }
+
+    fun bind(state: ModifierState, send: OutputSink) {
+        mods = state
+        onSend = send
+        refreshModifiers()
+    }
+
+    fun refreshModifiers() {
+        ctrlBtn?.let { styleKey(it, mods.ctrl) }
+        altBtn?.let { styleKey(it, mods.alt) }
+    }
+
+    private fun buildKeys() {
+        removeAllViews()
+        for (tk in TermKey.values()) {
+            val tv = TextView(context).apply {
+                text = if (tk.longLabel != null) "${tk.label}\n${tk.longLabel}" else tk.label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tk.longLabel != null) 10.5f else 11.5f)
+                typeface = Typeface.MONOSPACE
+                setLineSpacing(0f, 0.85f)
+                maxLines = 2
+                includeFontPadding = false
+                setOnClickListener {
+                    haptic()
+                    when (tk) {
+                        TermKey.CTRL -> {
+                            val now = SystemClock.uptimeMillis()
+                            val dbl = (now - lastCtrlTapMs) in 1..320 && mods.ctrl == ModLevel.ONE_SHOT
+                            lastCtrlTapMs = now
+                            mods.tap(Mod.CTRL, dbl)
+                            refreshModifiers()
+                        }
+                        TermKey.ALT -> {
+                            val now = SystemClock.uptimeMillis()
+                            val dbl = (now - lastAltTapMs) in 1..320 && mods.alt == ModLevel.ONE_SHOT
+                            lastAltTapMs = now
+                            mods.tap(Mod.ALT, dbl)
+                            refreshModifiers()
+                        }
+                        else -> {
+                            KeyEncoder.encode(tk, longPress = false, mods = mods)?.let { onSend?.send(it) }
+                            refreshModifiers()
+                        }
+                    }
+                }
+                setOnLongClickListener {
+                    if (tk.longLabel != null) {
+                        haptic()
+                        KeyEncoder.encode(tk, longPress = true, mods = mods)?.let { onSend?.send(it) }
+                        refreshModifiers()
+                        true
+                    } else if (tk == TermKey.CTRL || tk == TermKey.ALT) {
+                        haptic()
+                        mods.tap(if (tk == TermKey.CTRL) Mod.CTRL else Mod.ALT, doubleTap = true)
+                        refreshModifiers()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+            styleKey(tv, ModLevel.OFF)
+            if (tk == TermKey.CTRL) ctrlBtn = tv
+            if (tk == TermKey.ALT) altBtn = tv
+            val lp = LayoutParams(0, dp(36), 1f).apply {
+                setMargins(dp(1), 0, dp(1), 0)
+            }
+            addView(tv, lp)
+        }
+    }
+
+    private fun styleKey(tv: TextView, level: ModLevel) {
+        val bg = GradientDrawable().apply {
+            cornerRadius = dp(6).toFloat()
+            when (level) {
+                ModLevel.OFF -> {
+                    setColor(Color.parseColor("#131C27"))
+                    setStroke(dp(1), Color.parseColor("#243242"))
+                }
+                ModLevel.ONE_SHOT -> {
+                    setColor(Color.parseColor("#143524"))
+                    setStroke(dp(1), Color.parseColor("#3DDC84"))
+                }
+                ModLevel.LOCKED -> {
+                    setColor(Color.parseColor("#3DDC84"))
+                    setStroke(dp(1), Color.parseColor("#A7F7C8"))
+                }
+            }
+        }
+        tv.background = bg
+        tv.setTextColor(
+            when (level) {
+                ModLevel.OFF -> Color.parseColor("#EAEFF4")
+                ModLevel.ONE_SHOT -> Color.parseColor("#3DDC84")
+                ModLevel.LOCKED -> Color.parseColor("#041D10")
+            }
+        )
+    }
+
+    private fun haptic() {
+        if (TerminalPrefs.isTerminalHapticsEnabled(context)) {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(0, this)
+        }
+    }
+
+    private fun dp(v: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+}

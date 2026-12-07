@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2015 The CyanogenMod Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+ -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="subtype_no_language_bepo">Alfabeto (Bépo)</string>
+    <string name="subtype_hu_ZZ">Húngaro (QWERTY)</string>
+    <string name="keyboard_theme_material_follow_system">Material - sigue los ajustes del sistema</string>
+    <string name="prefs_keyboard_height_scale">Escala de altura del teclado</string>
+    <string name="number_row">Fila de números</string>
+    <string name="number_row_summary">Mostrar siempre una fila de números para todos los diseños que tengan 4 filas de teclas</string>
+    <string name="number_row_password">Fila numérica para contraseñas</string>
+    <string name="number_row_password_summary">Mostrar siempre una fila numérica en todos los diseños que cuenten con cuatro filas de teclas para introducir la contraseña</string>
+    <string name="space_trackpad">Panel táctil de barra espaciadora</string>
+    <string name="space_trackpad_summary">Desliza sobre la barra espaciadora para mover el cursor</string>
+    <string name="backspace_trackpad">Tecla de retroceso del panel táctil</string>
+    <string name="backspace_trackpad_summary">Desliza el dedo sobre la tecla de retroceso para borrar palabras</string>
+    <string name="swipe_down_for_digits">Desliza hacia abajo para ver los números</string>
+    <string name="swipe_down_for_digits_summary">Desliza hacia abajo sobre una tecla para escribir el número que aparece en ella</string>
+    <string name="show_clipboard_suggestions">Sugerencias del portapapeles</string>
+    <string name="show_clipboard_suggestions_summary">Sugerir texto copiado recientemente y códigos de verificación</string>
+    <string name="clipboard_suggestion_description">Pegar <xliff:g id="text" example="482913">%s</xliff:g></string>
+    <string name="clipboard_suggestion_sensitive_description">Pegar texto copiado</string>
+    <string name="show_longpress_hints">Mostrar sugerencias de teclas pulsadas prolongadamente</string>
+    <string name="show_longpress_hints_summary">Muestra sugerencias de pulsación prolongada para las teclas compatibles</string>
+    <string name="show_emoji_key">Mostrar tecla de emoticonos</string>
+    <string name="show_emoji_key_summary">Mostrar siempre la tecla de emoticonos. Si se activa esta opción, no es posible mostrar la tecla de cambio de idioma.</string>
+    <string name="enable_split_keyboard_summary">Solo en formato horizontal</string>
+    <string name="spoken_description_split_keyboard">Dividir teclado</string>
+    <string name="spoken_description_merge_keyboard">Unir teclado</string>
+    <string name="spoken_description_float_keyboard">Teclado flotante</string>
+    <string name="spoken_description_dock_keyboard">Acoplar teclado</string>
+    <string name="floating_keyboard_drag_handle">Mover teclado</string>
+    <string name="floating_keyboard_resize_handle">Redimensionar teclado</string>
+    <string name="floating_keyboard_reset">Restablecer</string>
+    <string name="floating_keyboard_hide">Ocultar teclado</string>
+    <string name="floating_keyboard_switch_ime">Cambiar método de entrada</string>
+</resources>

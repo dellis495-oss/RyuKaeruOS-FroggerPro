@@ -24,7 +24,7 @@ import kotlin.math.log2
 
 object PrivacyAuditEngine {
 
-    private val TRACKER_SIGNATURES: List<Pair<String, String>> = listOf(
+    internal val TRACKER_SIGNATURES: List<Pair<String, String>> = listOf(
         "com.google.firebase.analytics" to "Google Firebase Analytics",
         "com.google.firebase.crashlytics" to "Google Crashlytics",
         "com.google.android.gms.ads" to "Google AdMob",
