@@ -420,6 +420,7 @@ object FileOps {
             val destCanon = outDir.canonicalPath
             var totalBytes = 0L
 
+            try {
             when {
                 lower.endsWith(".zip") || lower.endsWith(".apk") || lower.endsWith(".jar") -> {
                     ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zis ->
@@ -508,6 +509,10 @@ object FileOps {
                 else -> error("Unsupported archive format")
             }
             outDir
+            } catch (t: Throwable) {
+                runCatching { outDir.deleteRecursively() }
+                throw t
+            }
         }
     }
 

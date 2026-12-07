@@ -42,6 +42,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -63,6 +65,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,7 +87,18 @@ enum class Role(
     val tools: List<Blue.Tool> = emptyList(),
     val roleVars: List<String> = emptyList(),
 ) {
-    RED("🗡️", "Red Teamer", "Your favorites, graphical tools, recent commands and variables."),
+    RED("🗡️", "Red Teamer", "Your favorites, graphical tools, recent commands and variables.", listOf(
+        Blue.Tool("New workspace dir", "Create \$WORKSPACE and drop in subs/live/urls files for the board", "mkdir", "coreutils", "coreutils",
+            "w=\"\${WORKSPACE:-/root/kaeru}\"; mkdir -p \"\$w\" && cd \"\$w\" && : > subs.txt && : > live.txt && : > urls.txt && echo \"Workspace ready: \$w\" && ls -la"),
+        Blue.Tool("Resolve \$TARGET", "Forward and reverse DNS for \$TARGET / \$DOMAIN", "dig", "bind9-dnsutils", "bind",
+            "t=\"\${TARGET:-\${DOMAIN:?set TARGET or DOMAIN}}\"; echo '=== A/AAAA ==='; dig +short \"\$t\" A; dig +short \"\$t\" AAAA; echo '=== PTR ==='; dig -x \"\$t\" +short 2>/dev/null"),
+        Blue.Tool("My egress IP", "Show this chroot's public egress IP and geo (clearnet)", "curl", "curl", "curl",
+            "curl -s --max-time 15 https://ifconfig.co/json 2>/dev/null || curl -s --max-time 15 https://api.ipify.org; echo"),
+        Blue.Tool("Listener (nc)", "Start a netcat listener on \$LPORT for a quick callback test", "nc", "netcat-openbsd", "openbsd-netcat",
+            "p=\"\${LPORT:-4444}\"; echo \"Listening on 0.0.0.0:\$p (Ctrl-C stops)\"; nc -lvnp \"\$p\""),
+        Blue.Tool("Serve \$WORKSPACE (HTTP)", "Static HTTP server over \$WORKSPACE on \$LPORT for file transfer", "python3", "python3", "python",
+            "cd \"\${WORKSPACE:-/root}\" && echo \"Serving \$PWD on :\${LPORT:-8000}\" && python3 -m http.server \"\${LPORT:-8000}\""),
+    ), listOf("TARGET", "DOMAIN", "URL", "WORKSPACE", "LHOST", "LPORT")),
     BLUE("🛡️", "Blue Teamer", "Device hardening toggles, phone check, live monitors and defensive tools."),
 
     DARK("🕶️", "Dark / Anonymity", "Deep web analysis, Tor kill-switch, RAM overlays and metadata hygiene.", listOf(
@@ -109,6 +123,14 @@ enum class Role(
             gui = true),
         Blue.Tool("Tor exit & logs", "Inspect Tor daemon status, exit IP and recent circuit events", "curl", "curl", "curl",
             "curl -s --max-time 15 --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip; echo; tail -n 15 /tmp/tor.log 2>/dev/null || true"),
+        Blue.Tool("DNS leak test (Tor)", "Resolve \$DOMAIN only through Tor and show the resolver path", "curl", "curl", "curl",
+            "d=\"\${DOMAIN:?set DOMAIN}\"; echo '[*] via Tor SOCKS5h (remote DNS):'; curl -s --max-time 25 --socks5-hostname 127.0.0.1:9050 \"https://dns.google/resolve?name=\$d&type=A\" || echo 'SOCKS5 9050 unreachable'; echo; echo '[!] If a local resolver answers faster you are leaking DNS.'"),
+        Blue.Tool("Tor circuits & guards", "List current Tor circuits and entry guards (needs ControlPort 9051)", "nc", "netcat-openbsd", "openbsd-netcat",
+            "c=\$(od -An -tx1 /tmp/tor-data/control_auth_cookie 2>/dev/null | tr -d ' \\n'); [ -n \"\$c\" ] && auth=\"AUTHENTICATE \$c\" || auth='AUTHENTICATE \"\"'; printf '%s\\r\\nGETINFO circuit-status\\r\\nGETINFO entry-guards\\r\\nQUIT\\r\\n' \"\$auth\" | nc -w 5 127.0.0.1 9051 || echo 'ControlPort 9051 not open (start Tor above first)'"),
+        Blue.Tool("Shred file (RAM overlay)", "Overwrite and remove \$FILE in place — only inside the amnesic overlay", "shred", "coreutils", "coreutils",
+            "f=\"\${FILE:?set FILE}\"; case \"\$f\" in /mnt/dark-tmp/*) ;; *) echo '[!] Refusing: \$FILE is not under the RAM overlay /mnt/dark-tmp'; exit 1 ;; esac; shred -vfzu -n 3 \"\$f\" && echo 'Shredded.'"),
+        Blue.Tool("GPG encrypt file", "Symmetric AES-256 encrypt \$FILE to \$FILE.gpg (passphrase prompted)", "gpg", "gnupg", "gnupg",
+            "f=\"\${FILE:?set FILE}\"; gpg --symmetric --cipher-algo AES256 --no-symkey-cache -o \"\$f.gpg\" \"\$f\" && echo \"Encrypted to \$f.gpg\""),
     ), listOf("ONION", "URL", "FILE")),
 
     WIRELESS("📡", "Wireless / RF", "External Wi-Fi adapters, monitor mode, BLE and SDR diagnostics.", listOf(
@@ -126,6 +148,14 @@ enum class Role(
             "rtl_433"),
         Blue.Tool("Wireshark (RF)", "Open Wireshark on the display for 802.11/BLE packet inspection", "wireshark", "wireshark", "wireshark-qt",
             "wireshark", gui = true),
+        Blue.Tool("Regulatory & channels", "Show the regulatory domain and permitted channels/power", "iw", "iw", "iw",
+            "iw reg get; echo; iw phy 2>/dev/null | grep -E 'MHz|Band|disabled|radar' | head -n 60"),
+        Blue.Tool("Wi-Fi scan (iw)", "Active scan of visible APs on \$IFACE (SSID, signal, channel)", "iw", "iw", "iw",
+            "iw dev \"\${IFACE:-wlan1}\" scan 2>/dev/null | grep -E 'SSID|signal|freq|WPA|RSN' | head -n 120 || echo 'Scan failed (interface down or in monitor mode)'"),
+        Blue.Tool("RTL-SDR self-test", "Confirm the RTL-SDR dongle is detected and read its tuner", "rtl_test", "rtl-sdr", "rtl-sdr",
+            "timeout 6 rtl_test -t 2>&1 | head -n 25 || echo 'No RTL-SDR dongle found on USB'"),
+        Blue.Tool("wavemon (signal)", "Live link quality and signal level on \$IFACE", "wavemon", "wavemon", "wavemon",
+            "wavemon -i \"\${IFACE:-wlan1}\""),
     ), listOf("IFACE", "TARGET", "HASHFILE")),
 
     HARDWARE("🔌", "Hardware & USB", "USB ConfigFS gadgets, OTG serial consoles and embedded device diagnostics.", listOf(
@@ -141,6 +171,16 @@ enum class Role(
             "binwalk -Me \"\${FILE:?set FILE}\""),
         Blue.Tool("Proxmark3 client", "Connect to an attached Proxmark3 over USB OTG", "proxmark3", "proxmark3", "",
             "proxmark3 /dev/ttyACM0"),
+        Blue.Tool("USB kernel events", "Recent dmesg lines for USB attach/detach and driver binding", "dmesg", "util-linux", "util-linux",
+            "dmesg 2>/dev/null | grep -iE 'usb|tty|cdc|rndis|hid' | tail -n 60 || echo 'dmesg unreadable (needs root/CAP_SYSLOG)'"),
+        Blue.Tool("Serial console (screen)", "Open a 115200-baud console on the first USB serial device with screen", "screen", "screen", "screen",
+            "dev=\$(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | head -n 1); [ -n \"\$dev\" ] || { echo 'No USB serial adapter found'; exit 1; }; echo \"Connecting to \$dev (Ctrl-A then k to quit)\"; screen \"\$dev\" 115200"),
+        Blue.Tool("I2C bus scan", "Probe addresses on I2C bus 1 (needs an I2C adapter)", "i2cdetect", "i2c-tools", "i2c-tools",
+            "i2cdetect -y 1 2>/dev/null || echo 'No I2C bus 1 (attach a USB-I2C adapter, or try another bus)'"),
+        Blue.Tool("AVR signature (avrdude)", "Read-only chip signature of an attached Arduino/AVR over USB", "avrdude", "avrdude", "avrdude",
+            "dev=\$(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | head -n 1); [ -n \"\$dev\" ] || { echo 'No USB serial adapter found'; exit 1; }; avrdude -c arduino -P \"\$dev\" -p m328p -v 2>&1 | grep -iE 'signature|Device|version' | head -n 20"),
+        Blue.Tool("Flash chip probe (read-only)", "Identify an attached SPI flash with flashrom — no write", "flashrom", "flashrom", "flashrom",
+            "flashrom -p \"\${FLASH_PROG:-ch341a_spi}\" 2>&1 | head -n 30 || echo 'Set \$FLASH_PROG to your programmer (e.g. ch341a_spi, ft2232_spi)'"),
     ), listOf("IFACE", "TARGET", "FILE")),
 
     CLOUD_API("☁️", "Cloud & API", "REST/GraphQL inspection, JWT verification, secret and config auditing.", listOf(
@@ -159,6 +199,12 @@ enum class Role(
             "trivy fs \"\${FILE:?set FILE}\""),
         Blue.Tool("Nuclei API templates", "Run exposure and misconfiguration templates on \$URL", "nuclei", "nuclei", "nuclei",
             "nuclei -u \"\${URL:?set URL}\" -tags misconfig,exposure,token"),
+        Blue.Tool("GraphQL introspection", "Check whether \$URL exposes GraphQL schema introspection", "curl", "curl", "curl",
+            "curl -s --max-time 20 -X POST -H 'Content-Type: application/json' -H \"Authorization: \${TOKEN:-}\" -d '{\"query\":\"{__schema{queryType{name}}}\"}' \"\${URL:?set URL}\" | head -c 2000; echo"),
+        Blue.Tool("TLS & cert (\$URL)", "sslscan the host in \$URL: protocols, ciphers and certificate", "sslscan", "sslscan", "sslscan",
+            "h=\"\${URL:?set URL}\"; h=\"\${h#*://}\"; h=\"\${h%%/*}\"; sslscan \"\$h\""),
+        Blue.Tool("Git history secrets", "Scan the full git history of repo \$FILE for leaked credentials", "gitleaks", "gitleaks", "gitleaks",
+            "gitleaks detect --source \"\${FILE:?set FILE to a git repo}\" -v"),
     ), listOf("URL", "DOMAIN", "TOKEN", "FILE", "WORKSPACE")),
 
     OSINT("🕵️", "OSINT Specialist", "Passive recon, Tor routing, output capture and Recon shortcuts.", listOf(
@@ -190,6 +236,12 @@ enum class Role(
             "whatweb -a 3 \"\${DOMAIN:-\${TARGET:?set DOMAIN or TARGET}}\""),
         Blue.Tool("TLS cert & SANs", "sslscan certificate chain, SANs and ciphers for \$DOMAIN / \$TARGET", "sslscan", "sslscan", "sslscan",
             "sslscan \"\${DOMAIN:-\${TARGET:?set DOMAIN or TARGET}}\""),
+        Blue.Tool("Wayback URLs", "Historical URLs for \$DOMAIN from the Wayback Machine CDX API", "curl", "curl", "curl",
+            "curl -s --max-time 40 \"https://web.archive.org/cdx/search/cdx?url=*.\${DOMAIN:?set DOMAIN}/*&output=text&fl=original&collapse=urlkey&limit=5000\" | sort -u"),
+        Blue.Tool("ASN / route (Team Cymru)", "Look up ASN, owner and prefix for \$TARGET via Team Cymru whois", "whois", "whois", "whois",
+            "whois -h whois.cymru.com \" -v \${TARGET:?set TARGET to an IP}\""),
+        Blue.Tool("recon-ng", "Open the recon-ng OSINT framework console", "recon-ng", "recon-ng", "recon-ng",
+            "recon-ng"),
     ), listOf("DOMAIN", "TARGET", "USERNAME", "EMAIL", "PHONE", "FILE")),
 
     MOBILE("📱", "Mobile Analyst", "Proxy/ADB toggles, pull installed APKs, decompile and inspect.", listOf(
@@ -220,6 +272,12 @@ enum class Role(
             "frida-ps -Uai"),
         Blue.Tool("Burp Suite", "Open Burp Suite on the display for mobile traffic interception", "burpsuite", "burpsuite", "burpsuite",
             "burpsuite", gui = true),
+        Blue.Tool("Verify APK signature", "apksigner: verification status and signer certificate of \$APK", "apksigner", "apksigner", "android-sdk-build-tools",
+            "apksigner verify --print-certs -v \"\${APK:?set APK}\" 2>&1 | head -n 40"),
+        Blue.Tool("DEX string search", "Grep decoded \$APK.out smali for URLs, IPs and secrets", "grep", "grep", "grep",
+            "d=\"\${APK:?set APK}.out\"; [ -d \"\$d\" ] || { echo 'Run Decode APK first'; exit 1; }; grep -rhoE 'https?://[^\"<> ]+|[0-9]{1,3}(\\.[0-9]{1,3}){3}' \"\$d/smali\"* 2>/dev/null | sort -u | head -n 200"),
+        Blue.Tool("Objection (patch/explore)", "Explore \$PKG at runtime with objection (needs Frida on device)", "objection", "pipx:objection", "python-objection",
+            "objection -g \"\${PKG:?set PKG}\" explore"),
     ), listOf("APK", "PKG", "PROXY")),
 
     CRACKER("🔓", "Cracker Specialist", "Recover passwords from a hash file in \$HASHFILE with \$WORDLIST.", listOf(
@@ -229,6 +287,14 @@ enum class Role(
             "john --wordlist=\"\${WORDLIST:?set WORDLIST}\" \"\${HASHFILE:?set HASHFILE}\"; john --show \"\${HASHFILE}\""),
         Blue.Tool("hashcat", "GPU/CPU crack of \$HASHFILE (set the mode when prompted)", "hashcat", "hashcat", "hashcat",
             "echo 'Modes: hashcat --help | grep -i <type>'; hashcat -w1 \"\${HASHFILE:?set HASHFILE}\" \"\${WORDLIST:?set WORDLIST}\""),
+        Blue.Tool("Name-that-hash", "Identify the hash type of the first line of \$HASHFILE (nth)", "nth", "pipx:name-that-hash", "python-name-that-hash",
+            "head -n1 \"\${HASHFILE:?set HASHFILE}\" | nth -g 2>/dev/null || head -n1 \"\${HASHFILE}\" | nth"),
+        Blue.Tool("hashcat benchmark", "Benchmark the GPU/CPU against common hash modes", "hashcat", "hashcat", "hashcat",
+            "hashcat -b -w1 2>&1 | head -n 60"),
+        Blue.Tool("List hashcat modes", "Search hashcat's mode table for \$HASHTYPE (e.g. ntlm, bcrypt)", "hashcat", "hashcat", "hashcat",
+            "hashcat --help | grep -iE \"\${HASHTYPE:-md5|sha|ntlm|bcrypt}\" | head -n 40"),
+        Blue.Tool("Wordlist stats", "Line count, unique lines and length spread of \$WORDLIST", "awk", "gawk", "gawk",
+            "w=\"\${WORDLIST:?set WORDLIST}\"; echo -n 'lines: '; wc -l < \"\$w\"; echo -n 'unique: '; sort -u \"\$w\" | wc -l; echo 'length histogram (top 15):'; awk '{print length}' \"\$w\" | sort -n | uniq -c | sort -rn | head -n 15"),
     ), listOf("HASHFILE", "WORDLIST")),
 
     NETWORK("🌐", "Network Analyst", "Map and inspect hosts on \$TARGET (IP, host or your own CIDR).", listOf(
@@ -239,6 +305,14 @@ enum class Role(
         Blue.Tool("Capture", "tcpdump on \$IFACE to a pcap in Download", "tcpdump", "tcpdump", "tcpdump",
             "d=/mnt/sdcard/Download; [ -d \"\$d\" ] || d=/root; tcpdump -i \"\${IFACE:-wlan0}\" -n -w \"\$d/cap-\$(date +%H%M%S).pcap\""),
         Blue.Tool("Wireshark", "Open Wireshark on the display", "wireshark", "wireshark", "wireshark-qt", "wireshark", gui = true),
+        Blue.Tool("Ping sweep", "fping a CIDR or host in \$TARGET for live hosts", "fping", "fping", "fping",
+            "fping -aq -g \"\${TARGET:?set TARGET to a host or CIDR}\" 2>/dev/null"),
+        Blue.Tool("Path (mtr)", "Continuous traceroute + loss/latency report to \$TARGET", "mtr", "mtr-tiny", "mtr",
+            "mtr -rwzbc 10 \"\${TARGET:?set TARGET}\""),
+        Blue.Tool("Sockets (ss)", "Listening and established TCP/UDP sockets with owning process", "ss", "iproute2", "iproute2",
+            "ss -tulpan 2>/dev/null | head -n 120"),
+        Blue.Tool("Protocol stats (tshark)", "60 s capture on \$IFACE then a protocol hierarchy", "tshark", "tshark", "wireshark-cli",
+            "tshark -i \"\${IFACE:-wlan0}\" -a duration:60 -q -z io,phs"),
     ), listOf("TARGET", "IFACE")),
 
     WEB("🕸️", "Web Pentester", "Test a web app at \$URL.", listOf(
@@ -250,6 +324,16 @@ enum class Role(
             "ffuf -u \"\${URL:?set URL}/FUZZ\" -w \"\${WORDLIST:?set WORDLIST}\" -mc 200,204,301,302,307,401,403"),
         Blue.Tool("Burp Suite", "Open Burp Suite on the display", "burpsuite", "burpsuite", "burpsuite", "burpsuite", gui = true),
         Blue.Tool("ZAP", "Open OWASP ZAP on the display", "zaproxy", "zaproxy", "zaproxy", "zaproxy", gui = true),
+        Blue.Tool("Robots & security.txt", "Fetch robots.txt, sitemap.xml and security.txt from \$URL", "curl", "curl", "curl",
+            "u=\"\${URL:?set URL}\"; u=\"\${u%/}\"; for p in /robots.txt /sitemap.xml /.well-known/security.txt; do echo \"=== \$u\$p ===\"; curl -skL --max-time 15 \"\$u\$p\" | head -n 40; done"),
+        Blue.Tool("Header & cookie audit", "Security headers, redirects and cookie flags for \$URL", "curl", "curl", "curl",
+            "curl -skIL --max-time 20 \"\${URL:?set URL}\" | grep -iE 'HTTP/|location:|strict-transport|content-security|x-frame|x-content-type|referrer-policy|permissions-policy|set-cookie'"),
+        Blue.Tool("WAF detect (wafw00f)", "Identify a web application firewall in front of \$URL", "wafw00f", "wafw00f", "wafw00f",
+            "wafw00f \"\${URL:?set URL}\""),
+        Blue.Tool("Recursive dirs (feroxbuster)", "Recursive content discovery under \$URL with \$WORDLIST", "feroxbuster", "feroxbuster", "feroxbuster",
+            "w=\"\${WORDLIST:-/usr/share/wordlists/dirb/common.txt}\"; feroxbuster -u \"\${URL:?set URL}\" -w \"\$w\" --no-state"),
+        Blue.Tool("Nuclei web vulns", "Low-to-critical nuclei templates against \$URL", "nuclei", "nuclei", "nuclei",
+            "nuclei -u \"\${URL:?set URL}\" -severity low,medium,high,critical"),
     ), listOf("URL", "WORDLIST")),
 
     BUGBOUNTY("🐞", "Bug Bounty Hunter", "Recon-to-findings pipeline for \$DOMAIN / \$URL.", listOf(
@@ -259,6 +343,12 @@ enum class Role(
             "[ -s \"\${WORKSPACE:-/root}/subs.txt\" ] || { echo 'Run Subdomains first'; exit 1; }; httpx-toolkit -l \"\${WORKSPACE:-/root}/subs.txt\" -silent | tee \"\${WORKSPACE:-/root}/live.txt\" | wc -l"),
         Blue.Tool("Nuclei", "Run nuclei templates against the live hosts", "nuclei", "nuclei", "nuclei",
             "[ -s \"\${WORKSPACE:-/root}/live.txt\" ] || { echo 'Run Live hosts first'; exit 1; }; nuclei -l \"\${WORKSPACE:-/root}/live.txt\" -severity low,medium,high,critical"),
+        Blue.Tool("URL harvest (gau)", "Collect known URLs for \$DOMAIN from web archives into urls.txt", "gau", "recipe:gau", "gau",
+            "gau --subs \"\${DOMAIN:?set DOMAIN}\" | tee \"\${WORKSPACE:-/root}/urls.txt\" | wc -l"),
+        Blue.Tool("JS endpoints", "Pull endpoint-looking strings out of harvested urls.txt", "grep", "grep", "grep",
+            "f=\"\${WORKSPACE:-/root}/urls.txt\"; [ -s \"\$f\" ] || { echo 'Run URL harvest first'; exit 1; }; grep -oiE '\"?(/[a-z0-9_./-]+\\.(js|json|php|aspx?|jsp)|/api/[a-z0-9_./-]+)' \"\$f\" | sort -u | head -n 300"),
+        Blue.Tool("Screenshots (httpx)", "Screenshot the hosts in live.txt with httpx into ./output", "httpx-toolkit", "httpx-toolkit", "httpx",
+            "[ -s \"\${WORKSPACE:-/root}/live.txt\" ] || { echo 'Run Live hosts first'; exit 1; }; cd \"\${WORKSPACE:-/root}\" && httpx-toolkit -l live.txt -ss -silent && echo 'Screenshots in ./output/screenshot'"),
     ), listOf("DOMAIN", "URL")),
 
     FORENSIC("🔍", "Forensic Analyst", "Examine a file or image set in \$FILE.", listOf(
@@ -270,6 +360,16 @@ enum class Role(
             "binwalk \"\${FILE:?set FILE}\"; echo '--- extract? ---'; binwalk -e \"\${FILE}\""),
         Blue.Tool("Carve files", "foremost: recover files from \$FILE into carved/", "foremost", "foremost", "foremost",
             "foremost -i \"\${FILE:?set FILE}\" -o /root/carved-\$(date +%H%M%S) && echo 'Done (see /root/carved-*)'"),
+        Blue.Tool("Hash set", "md5, sha1 and sha256 of \$FILE for lookups", "sha256sum", "coreutils", "coreutils",
+            "f=\"\${FILE:?set FILE}\"; for a in md5sum sha1sum sha256sum; do printf '%s: ' \"\$a\"; \"\$a\" \"\$f\"; done"),
+        Blue.Tool("Partition/FS layout (TSK)", "mmls + fsstat of a disk image \$FILE", "mmls", "sleuthkit", "sleuthkit",
+            "echo '=== mmls ==='; mmls \"\${FILE:?set FILE}\" 2>/dev/null || echo '(not a partitioned image)'; echo; echo '=== fsstat ==='; fsstat \"\${FILE}\" 2>/dev/null | head -n 40"),
+        Blue.Tool("List files (TSK fls)", "Recursive file listing (deleted included) of image \$FILE", "fls", "sleuthkit", "sleuthkit",
+            "fls -r -p \"\${FILE:?set FILE}\" 2>/dev/null | head -n 200"),
+        Blue.Tool("PhotoRec recover", "Carve files from \$FILE into a recovered/ folder (interactive)", "photorec", "testdisk", "testdisk",
+            "photorec \"\${FILE:?set FILE}\""),
+        Blue.Tool("bulk_extractor", "Extract emails, URLs and PII from \$FILE", "bulk_extractor", "bulk-extractor", "bulk_extractor",
+            "o=/root/bulk-\$(date +%H%M%S); bulk_extractor -o \"\$o\" \"\${FILE:?set FILE}\" && echo \"Results in \$o\""),
     ), listOf("FILE")),
 
     MALWARE("🧬", "Malware Analyst", "Triage a sample in \$FILE (static only).", listOf(
@@ -279,6 +379,20 @@ enum class Role(
             "yara -r -w \"\${YARA_RULES:?set YARA_RULES}\" \"\${FILE:?set FILE}\""),
         Blue.Tool("capa", "Capabilities of \$FILE (capa)", "capa", "pipx:flare-capa", "capa", "capa \"\${FILE:?set FILE}\""),
         Blue.Tool("radare2", "Open \$FILE in radare2 (static analysis)", "r2", "radare2", "radare2", "r2 -A \"\${FILE:?set FILE}\""),
+        Blue.Tool("File entropy", "Byte entropy of \$FILE (8.0 = packed/encrypted)", "python3", "python3", "python",
+            "python3 - \"\${FILE:?set FILE}\" <<'PY'\n" +
+                "import sys,math,collections\n" +
+                "d=open(sys.argv[1],'rb').read()\n" +
+                "n=len(d)\n" +
+                "if not n: sys.exit('empty file')\n" +
+                "e=-sum(v/n*math.log2(v/n) for v in collections.Counter(d).values())\n" +
+                "tag='  (likely packed/encrypted)' if e>7.2 else ''\n" +
+                "print('size=%d bytes  entropy=%.3f/8%s' % (n,e,tag))\n" +
+                "PY"),
+        Blue.Tool("Binary info (rabin2)", "Headers, imports and sections of \$FILE (PE/ELF/Mach-O)", "rabin2", "radare2", "radare2",
+            "f=\"\${FILE:?set FILE}\"; echo '=== info ==='; rabin2 -I \"\$f\"; echo; echo '=== imports ==='; rabin2 -i \"\$f\" 2>/dev/null | head -n 40; echo; echo '=== sections ==='; rabin2 -S \"\$f\" 2>/dev/null | head -n 30"),
+        Blue.Tool("Document triage (pdfid)", "Flag JavaScript/launch/embedded objects in a PDF \$FILE", "pdfid", "pdfid", "pdfid",
+            "pdfid \"\${FILE:?set FILE}\" 2>/dev/null || echo 'pdfid is for PDFs; for Office macros use oledump'"),
     ), listOf("FILE", "YARA_RULES")),
 
     LAB("🧪", "Lab / Detonation", "Isolated container (kaeru-compartment) to run and trace a sample in \$FILE — pair with the Lab OS airgap.", listOf(
@@ -296,6 +410,12 @@ enum class Role(
             "r2 -d \"\${FILE:?set FILE}\""),
         Blue.Tool("Ghidra (GUI)", "Open Ghidra on the display for decompilation", "ghidra", "ghidra", "",
             "ghidra", gui = true),
+        Blue.Tool("Shared libraries (readelf)", "Dynamic libraries \$FILE needs (static ELF header parse, never executes it)", "readelf", "binutils", "binutils",
+            "f=\"\${FILE:?set FILE}\"; file \"\$f\"; echo '--- ELF interpreter & NEEDED ---'; readelf -l -d \"\$f\" 2>&1 | grep -E 'Requesting program interpreter|NEEDED|RPATH|RUNPATH' | head -n 60"),
+        Blue.Tool("Watch filesystem", "inotifywait on /root and /tmp while a sample runs (Ctrl-C stops)", "inotifywait", "inotify-tools", "inotify-tools",
+            "inotifywait -mr -e create -e modify -e delete -e move /root /tmp 2>/dev/null"),
+        Blue.Tool("Namespace airgap check", "Confirm no route reaches the network from inside unshare -n", "unshare", "util-linux", "util-linux",
+            "unshare -n /bin/sh -c 'echo \"[airgap] routes in namespace:\"; ip route 2>/dev/null; echo \"[airgap] external ping (should fail):\"; ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 && echo REACHABLE-BAD || echo blocked-good'"),
     ), listOf("FILE")),
 }
 
@@ -393,6 +513,149 @@ fun RoleToolCard(t: Blue.Tool, onRun: () -> Unit) {
     }
 }
 
+/**
+ * Ordered dropdown groups for each quick-tool scope: scope -> list of (group title, tool titles).
+ * A scope with no entry falls back to one "Tools" group. Any tool a plan misses is still shown
+ * under "More", so nothing can silently disappear when a tool is renamed.
+ */
+val QUICK_GROUPS: Map<String, List<Pair<String, List<String>>>> = mapOf(
+    "blue" to listOf(
+        "Network capture" to listOf("Capture traffic", "Live conversations", "DNS traffic watch", "Wireshark"),
+        "Capture analysis" to listOf("IDS on last capture (suricata)", "Zeek connection summary (zeek)"),
+        "Threat scan" to listOf("Malware scan Downloads", "YARA scan Downloads", "Rootkit check", "Rootkit scan (chkrootkit)"),
+        "LAN & exposure" to listOf("LAN inventory", "My exposure", "Open network files", "Firewall rules"),
+        "System integrity" to listOf("SUID / SGID audit", "Package integrity", "Recent logins & auth"),
+        "Audit" to listOf("SSL/TLS audit", "Harden this chroot"),
+    ),
+    "dark" to listOf(
+        "Tor" to listOf("Tor exit & logs", "Tor circuits & guards", "DNS leak test (Tor)"),
+        "Hidden services" to listOf("Onion HTTP/TLS probe", "Onion endpoints check", "OnionScan", "TorBot"),
+        "Metadata & hygiene" to listOf("Strip metadata (mat2)", "Strip EXIF (exiftool)", "Shred file (RAM overlay)", "GPG encrypt file"),
+        "Browse" to listOf("Tor-routed Firefox (RAM)"),
+    ),
+    "rf" to listOf(
+        "Survey" to listOf("List adapters & bands", "Regulatory & channels", "Wi-Fi scan (iw)", "Channel survey (airodump)", "wavemon (signal)"),
+        "Capture" to listOf("Passive capture (tcpdump)", "Kismet (RF survey)", "Wireshark (RF)"),
+        "Bluetooth & SDR" to listOf("Bluetooth / BLE scan", "SDR 433/915 MHz (rtl_433)", "RTL-SDR self-test"),
+    ),
+    "hw" to listOf(
+        "USB & bus" to listOf("USB bus inventory", "USB kernel events", "USB Ethernet status", "I2C bus scan"),
+        "Serial consoles" to listOf("Serial console (picocom)", "Serial console (screen)"),
+        "Chips & firmware" to listOf("ESP flasher info (esptool)", "AVR signature (avrdude)", "Flash chip probe (read-only)", "Firmware extract (binwalk)", "Proxmark3 client"),
+    ),
+    "osint" to listOf(
+        "Domain & DNS" to listOf("theHarvester", "Subdomains (subfinder)", "Amass (passive)", "DNS recon", "DNS records (dig)", "whois", "Cert transparency (crt.sh)", "ASN / route (Team Cymru)", "Wayback URLs"),
+        "People & accounts" to listOf("Username (sherlock)", "Username deep (maigret)", "Email OSINT (holehe)", "Phone OSINT (PhoneInfoga)"),
+        "Web & files" to listOf("Web fingerprint", "TLS cert & SANs", "Metadata (exiftool)"),
+        "Frameworks" to listOf("recon-ng"),
+    ),
+    "mobile" to listOf(
+        "Static analysis" to listOf("Decode APK", "Manifest + components", "Decompile Java (jadx CLI)", "jadx (GUI decompiler)", "Native libs (.so)"),
+        "Secrets & signing" to listOf("Secrets in APK", "APK signing cert", "Verify APK signature", "DEX string search", "Network security & flags"),
+        "Dynamic & proxy" to listOf("mitmproxy (intercept)", "ADB connect local", "Frida processes", "Objection (patch/explore)", "Burp Suite"),
+    ),
+    "red" to listOf(
+        "Prep" to listOf("New workspace dir", "Resolve \$TARGET", "My egress IP"),
+        "Transfer & callbacks" to listOf("Listener (nc)", "Serve \$WORKSPACE (HTTP)"),
+    ),
+    "CLOUD_API" to listOf(
+        "Surface" to listOf("API headers & CORS", "GraphQL introspection", "TLS & cert (\$URL)"),
+        "Auth & secrets" to listOf("JWT inspect", "Secret scan (gitleaks)", "Git history secrets"),
+        "Scan" to listOf("Parameter discovery (arjun)", "Container/IaC audit (trivy)", "Nuclei API templates"),
+    ),
+    "CRACKER" to listOf(
+        "Identify" to listOf("Identify hash", "Name-that-hash", "List hashcat modes", "Wordlist stats"),
+        "Crack" to listOf("John the Ripper", "hashcat", "hashcat benchmark"),
+    ),
+    "NETWORK" to listOf(
+        "Discover" to listOf("Discover hosts", "Ping sweep", "Path (mtr)"),
+        "Scan" to listOf("Service scan"),
+        "Traffic" to listOf("Capture", "Wireshark", "Protocol stats (tshark)", "Sockets (ss)"),
+    ),
+    "WEB" to listOf(
+        "Recon" to listOf("Fingerprint", "Robots & security.txt", "Header & cookie audit", "WAF detect (wafw00f)"),
+        "Discovery" to listOf("Content discovery", "Recursive dirs (feroxbuster)"),
+        "Scan" to listOf("Server scan", "Nuclei web vulns"),
+        "Proxies" to listOf("Burp Suite", "ZAP"),
+    ),
+    "BUGBOUNTY" to listOf(
+        "Recon" to listOf("Subdomains", "Live hosts", "URL harvest (gau)", "JS endpoints"),
+        "Triage" to listOf("Screenshots (httpx)"),
+        "Scan" to listOf("Nuclei"),
+    ),
+    "FORENSIC" to listOf(
+        "Identify" to listOf("Identify + strings", "Metadata", "Hash set"),
+        "Carve & recover" to listOf("Embedded data", "Carve files", "PhotoRec recover", "bulk_extractor"),
+        "Disk images" to listOf("Partition/FS layout (TSK)", "List files (TSK fls)"),
+    ),
+    "MALWARE" to listOf(
+        "Scan" to listOf("ClamAV", "YARA"),
+        "Static" to listOf("capa", "radare2", "File entropy", "Binary info (rabin2)", "Document triage (pdfid)"),
+    ),
+    "LAB" to listOf(
+        "Isolation" to listOf("Isolation check", "Namespace airgap check"),
+        "Identify" to listOf("Hash & identify", "Static strings", "Shared libraries (readelf)"),
+        "Trace" to listOf("Syscall trace (strace)", "Library trace (ltrace)", "Watch filesystem"),
+        "Reverse" to listOf("Debug (radare2)", "Ghidra (GUI)"),
+    ),
+)
+
+/** Orders [tools] into the dropdown groups planned for [scope]; unplanned tools go under "More". */
+private fun groupTools(scope: String, tools: List<Blue.Tool>): List<Pair<String, List<Blue.Tool>>> {
+    val plan = QUICK_GROUPS[scope] ?: return listOf("Tools" to tools)
+    val byTitle = tools.associateBy { it.title }
+    val used = LinkedHashSet<String>()
+    val groups = plan.mapNotNull { (name, titles) ->
+        val list = titles.mapNotNull { byTitle[it] }
+        list.forEach { used.add(it.title) }
+        if (list.isEmpty()) null else name to list
+    }
+    val leftover = tools.filter { it.title !in used }
+    return if (leftover.isEmpty()) groups else groups + ("More" to leftover)
+}
+
+/**
+ * A role's tools as collapsible dropdown groups ([QUICK_GROUPS] gives the order). The first group
+ * starts open, the rest closed; the choice survives rotation and tab switches. [scope] keeps each
+ * role's open/closed state apart.
+ */
+@Composable
+fun RoleToolList(scope: String, tools: List<Blue.Tool>, onRun: (Blue.Tool) -> Unit) {
+    val groups = groupTools(scope, tools)
+    for ((index, group) in groups.withIndex()) {
+        val (name, list) = group
+        key(scope, name) {
+            var open by rememberSaveable { mutableStateOf(index == 0) }
+            Row(
+                Modifier.fillMaxWidth().clickable { open = !open }.padding(top = 10.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${list.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+                Icon(
+                    if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    if (open) "Collapse $name" else "Expand $name",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (open) for (t in list) RoleToolCard(t) { onRun(t) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+
 // ---------------------------------------------------------------- OSINT quick settings + tools
 
 internal fun installCheck(c: Chroot, t: Blue.Tool): String = Blue.installCheck(c, t)
@@ -489,11 +752,9 @@ fun OsintQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.OSINT.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    for (t in Role.OSINT.tools) {
-        RoleToolCard(t) {
-            if (t.gui) model.launchGui(chroot, t.title, t.cmd)
-            else model.run(chroot, t.title, osintWrapped(chroot, t, useTor, saveOut))
-        }
+    RoleToolList("osint", Role.OSINT.tools) { t ->
+        if (t.gui) model.launchGui(chroot, t.title, t.cmd)
+        else model.run(chroot, t.title, osintWrapped(chroot, t, useTor, saveOut))
     }
     Spacer(Modifier.height(20.dp))
 }
@@ -791,11 +1052,9 @@ fun MobileQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.MOBILE.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    for (t in Role.MOBILE.tools) {
-        RoleToolCard(t) {
-            if (t.gui) model.launchGui(chroot, t.title, t.cmd)
-            else model.run(chroot, t.title, Blue.wrapped(chroot, t))
-        }
+    RoleToolList("mobile", Role.MOBILE.tools) { t ->
+        if (t.gui) model.launchGui(chroot, t.title, t.cmd)
+        else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
     Spacer(Modifier.height(20.dp))
 
@@ -861,6 +1120,39 @@ fun MobileQuick(model: AppModel) {
     }
 }
 
+// ---------------------------------------------------------------- Red Teamer quick tools
+
+/** Red Teamer's prep and workspace helpers, in a dropdown under the engagement board. */
+@Composable
+fun RedQuickTools(model: AppModel) {
+    var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { open = !open }.padding(top = 16.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Quick tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(
+            "${Role.RED.tools.size}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        Icon(
+            if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            if (open) "Hide quick tools" else "Show quick tools",
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (!open) return
+    RoleVarsCard(model, Role.RED.roleVars)
+    RoleChrootRow(chroot) { chroot = it }
+    RoleToolList("red", Role.RED.tools) { t ->
+        if (t.gui) model.launchGui(chroot, t.title, t.cmd)
+        else model.run(chroot, t.title, Blue.wrapped(chroot, t))
+    }
+}
+
 // ---------------------------------------------------------------- generic role view + role picker
 
 @Composable
@@ -879,27 +1171,41 @@ fun RoleQuick(model: AppModel) {
     RoleChrootRow(chroot) { chroot = it }
     val useAirgap = (role == Role.FORENSIC || role == Role.MALWARE) && model.labAirgap.value
     val useWebWrap = role == Role.WEB || role == Role.BUGBOUNTY || role == Role.CLOUD_API
-    for (t in role.tools) {
-        RoleToolCard(t) {
-            if (t.gui) {
-                model.launchGui(chroot, t.title, t.cmd)
-            } else if (useAirgap) {
-                val toolCheck = Blue.installCheck(chroot, t)
-                val isolated = "if command -v unshare >/dev/null 2>&1; then " +
-                    "echo '[airgap] isolated network namespace (unshare -n)'; " +
-                    "shbin=/bin/sh; [ -x /bin/bash ] && shbin=/bin/bash; " +
-                    "unshare -n \"\$shbin\" -c ${Root.q(t.cmd)}; " +
-                    "else echo '[airgap] ERROR: unshare not found; refusing to run online'; exit 127; fi"
-                model.run(chroot, t.title, toolCheck + isolated)
-            } else if (useWebWrap && (model.webTor.value || model.webSaveOutput.value)) {
-                model.run(chroot, t.title, osintWrapped(chroot, t, model.webTor.value, model.webSaveOutput.value))
-            } else {
-                model.run(chroot, t.title, Blue.wrapped(chroot, t))
-            }
+    RoleToolList(role.name, role.tools) { t ->
+        if (t.gui) {
+            model.launchGui(chroot, t.title, t.cmd)
+        } else if (useAirgap) {
+            val toolCheck = Blue.installCheck(chroot, t)
+            val isolated = "if command -v unshare >/dev/null 2>&1; then " +
+                "echo '[airgap] isolated network namespace (unshare -n)'; " +
+                "shbin=/bin/sh; [ -x /bin/bash ] && shbin=/bin/bash; " +
+                "unshare -n \"\$shbin\" -c ${Root.q(t.cmd)}; " +
+                "else echo '[airgap] ERROR: unshare not found; refusing to run online'; exit 127; fi"
+            model.run(chroot, t.title, toolCheck + isolated)
+        } else if (useWebWrap && (model.webTor.value || model.webSaveOutput.value)) {
+            model.run(chroot, t.title, osintWrapped(chroot, t, model.webTor.value, model.webSaveOutput.value))
+        } else {
+            model.run(chroot, t.title, Blue.wrapped(chroot, t))
         }
     }
     Spacer(Modifier.height(20.dp))
 }
+
+/** Headers of the role picker dropdown, in order. Every role maps to one in [section]. */
+val ROLE_SECTIONS = listOf("Offense", "Defense & privacy", "Recon & apps", "Analysis", "Hardware & RF")
+
+val Role.section: String
+    get() = when (this) {
+        Role.RED, Role.WEB, Role.BUGBOUNTY, Role.NETWORK, Role.CRACKER -> "Offense"
+        Role.BLUE, Role.DARK -> "Defense & privacy"
+        Role.OSINT, Role.CLOUD_API, Role.MOBILE -> "Recon & apps"
+        Role.FORENSIC, Role.MALWARE, Role.LAB -> "Analysis"
+        Role.WIRELESS, Role.HARDWARE -> "Hardware & RF"
+    }
+
+/** Quick tools a role shows (Blue Teamer's live in [Blue.TOOLS]). */
+val Role.toolCount: Int
+    get() = if (this == Role.BLUE) Blue.TOOLS.size else tools.size
 
 /** The "Choose your Role" dropdown card shown at the top of the Quick tab. */
 @Composable
@@ -925,15 +1231,39 @@ fun RolePicker(model: AppModel) {
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.fillMaxWidth(0.9f)) {
-            for (r in Role.values()) DropdownMenuItem(
-                text = {
-                    Column {
-                        Text("${r.tag}  ${r.label}", fontWeight = if (r == role) FontWeight.Bold else FontWeight.Normal)
-                        Text(r.blurb, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                },
-                onClick = { model.setRole(r); open = false },
-            )
+            for ((i, section) in ROLE_SECTIONS.withIndex()) {
+                val members = Role.values().filter { it.section == section }
+                if (members.isEmpty()) continue
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    section.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                )
+                for (r in members) DropdownMenuItem(
+                    text = {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${r.tag}  ${r.label}",
+                                    fontWeight = if (r == role) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (r == role) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    "${r.toolCount} tools",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(r.blurb, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    onClick = { model.setRole(r); open = false },
+                )
+            }
         }
     }
 }

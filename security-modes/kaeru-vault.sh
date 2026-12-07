@@ -56,7 +56,8 @@ is_mounted() {
 # Run cryptsetup natively if present, else inside a mounted chroot (binds /dev + /data/local/kaeru).
 run_cryptsetup() {
     if command -v cryptsetup >/dev/null 2>&1; then
-        cryptsetup "$@"
+        # Android has no /run, so cryptsetup's lock directory /run/cryptsetup cannot exist.
+        if [ -d /run/cryptsetup ]; then cryptsetup "$@"; else cryptsetup --disable-locks "$@"; fi
         return $?
     fi
     for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch; do
@@ -161,7 +162,7 @@ create_vault() {
 
     mapper="kaeru_vault_$name"
     log "Opening vault to create ext4 filesystem..."
-    run_cryptsetup_key open "$cs_img" "$mapper" || {
+    open_mapper "$name" || {
         rm -f "$img"
         die "could not open newly created vault"
     }
@@ -171,10 +172,12 @@ create_vault() {
     fs_label=$(printf 'vault_%s' "$name" | cut -c1-16)
     mke2fs -t ext4 -L "$fs_label" "$dev" || {
         run_cryptsetup close "$mapper" 2>/dev/null || true
+        detach_vault_loops "$name"
         rm -f "$img"
         die "mke2fs failed on $dev"
     }
     run_cryptsetup close "$mapper" 2>/dev/null || true
+    detach_vault_loops "$name"
     log "Vault '$name' created (${size_mb} MiB). Unlock with: kaeru-vault open $name"
 }
 
@@ -192,7 +195,7 @@ open_vault() {
     fi
     cs_img=$(vault_img_arg "$name")
     if [ ! -e "/dev/mapper/$mapper" ] && [ ! -e "/dev/block/mapper/$mapper" ]; then
-        run_cryptsetup_key open "$cs_img" "$mapper" || die "unlock failed for '$name'"
+        open_mapper "$name" || die "unlock failed for '$name'"
     fi
     dev="/dev/mapper/$mapper"
     [ -e "$dev" ] || dev="/dev/block/mapper/$mapper"
@@ -200,9 +203,36 @@ open_vault() {
     chmod 700 "$mnt"
     mount -t ext4 -o noatime,nosuid,nodev "$dev" "$mnt" || {
         run_cryptsetup close "$mapper" 2>/dev/null || true
+        detach_vault_loops "$name"
         die "mount failed on $dev"
     }
     log "Vault '$name' unlocked and mounted at $mnt"
+}
+
+# Detach every loop device backed by vault <name>'s image.
+detach_vault_loops() {
+    for bf in /sys/block/loop*/loop/backing_file; do
+        [ -r "$bf" ] || continue
+        case "$(cat "$bf" 2>/dev/null)" in
+            "$VAULT_DIR/$1.$VAULT_EXT"|"/mnt/kaeru-vaults/$1.$VAULT_EXT")
+                ldev="${bf#/sys/block/}"; ldev="${ldev%%/*}"
+                losetup -d "/dev/block/$ldev" 2>/dev/null || losetup -d "/dev/$ldev" 2>/dev/null || true
+                ;;
+        esac
+    done
+}
+
+# Unlock vault <name> as /dev/mapper/kaeru_vault_<name>. Native cryptsetup cannot attach a loop
+# device on Android (it looks for /dev/loopN; the nodes are /dev/block/loopN), so attach one
+# with losetup and open that; close_vault detaches it again.
+open_mapper() {
+    if command -v cryptsetup >/dev/null 2>&1; then
+        ldev=$(losetup -sf "$VAULT_DIR/$1.$VAULT_EXT") || return 1
+        run_cryptsetup_key open "$ldev" "kaeru_vault_$1" && return 0
+        losetup -d "$ldev" 2>/dev/null || true
+        return 1
+    fi
+    run_cryptsetup_key open "$(vault_img_arg "$1")" "kaeru_vault_$1"
 }
 
 close_vault() {
@@ -216,20 +246,10 @@ close_vault() {
         umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
     fi
     if [ -e "/dev/mapper/$mapper" ] || [ -e "/dev/block/mapper/$mapper" ]; then
-        if ! run_cryptsetup close "$mapper" 2>/dev/null; then
-            dmctl delete "$mapper" 2>/dev/null || true
-            # Detach any backing loop device left behind by dmctl delete.
-            for bf in /sys/block/loop*/loop/backing_file; do
-                [ -r "$bf" ] || continue
-                case "$(cat "$bf" 2>/dev/null)" in
-                    "$VAULT_DIR/$name.$VAULT_EXT"|"/mnt/kaeru-vaults/$name.$VAULT_EXT")
-                        ldev="${bf#/sys/block/}"; ldev="${ldev%%/*}"
-                        losetup -d "/dev/block/$ldev" 2>/dev/null || losetup -d "/dev/$ldev" 2>/dev/null || true
-                        ;;
-                esac
-            done
-        fi
+        run_cryptsetup close "$mapper" 2>/dev/null || dmctl delete "$mapper" 2>/dev/null || true
     fi
+    # Detach the backing loop device (attached by open_mapper, or left behind by dmctl delete).
+    detach_vault_loops "$name"
     # Clean up chroot bind mount only when no other kaeru_vault_* devices remain open.
     any_open=0
     for m in /dev/mapper/kaeru_vault_* /dev/block/mapper/kaeru_vault_*; do
@@ -345,7 +365,7 @@ vault_resolve_path() {
 
 vault_ls() {
     vname="$1"; rel="${2:-}"
-    dir=$(vault_resolve_path "$vname" "$rel")
+    dir=$(vault_resolve_path "$vname" "$rel") || exit 1
     [ -d "$dir" ] && [ ! -L "$dir" ] || die "not a directory: $rel"
     for item in "$dir"/* "$dir"/.*; do
         [ -e "$item" ] || [ -L "$item" ] || continue
@@ -366,7 +386,7 @@ vault_ls() {
 vault_mkdir() {
     vname="$1"; rel="$2"
     [ -n "$rel" ] || die "missing folder path"
-    target=$(vault_resolve_path "$vname" "$rel")
+    target=$(vault_resolve_path "$vname" "$rel") || exit 1
     mkdir -p "$target" || die "mkdir failed"
     chmod 700 "$target" 2>/dev/null || true
     log "Created folder '$rel' in vault '$vname'."
@@ -375,7 +395,7 @@ vault_mkdir() {
 vault_import() {
     vname="$1"; src="$2"; rel_dir="${3:-}"
     [ -e "$src" ] || die "source not found: $src"
-    dest_dir=$(vault_resolve_path "$vname" "$rel_dir")
+    dest_dir=$(vault_resolve_path "$vname" "$rel_dir") || exit 1
     [ -d "$dest_dir" ] && [ ! -L "$dest_dir" ] || die "destination folder not found in vault: $rel_dir"
     base=$(basename "$src")
     dest="$dest_dir/$base"
@@ -391,7 +411,7 @@ vault_export() {
     vname="$1"; rel="$2"; dest_dir="$3"
     [ -n "$rel" ] || die "missing vault path"
     [ -d "$dest_dir" ] || mkdir -p "$dest_dir" || die "cannot create destination: $dest_dir"
-    src=$(vault_resolve_path "$vname" "$rel")
+    src=$(vault_resolve_path "$vname" "$rel") || exit 1
     [ -e "$src" ] || die "vault item not found: $rel"
     base=$(basename "$src")
     dest="$dest_dir/$base"
@@ -415,7 +435,7 @@ vault_export() {
 vault_rm() {
     vname="$1"; rel="$2"
     [ -n "$rel" ] || die "missing vault path"
-    target=$(vault_resolve_path "$vname" "$rel")
+    target=$(vault_resolve_path "$vname" "$rel") || exit 1
     [ -e "$target" ] || [ -L "$target" ] || die "vault item not found: $rel"
     [ "$target" != "$MNT_BASE/$vname" ] || die "refusing to delete vault root"
     # Overwrite only a regular file in the vault: dd follows symlinks, and a link's target may

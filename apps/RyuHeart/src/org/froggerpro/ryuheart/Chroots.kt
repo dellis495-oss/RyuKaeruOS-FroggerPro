@@ -365,6 +365,7 @@ object Pkg {
         "trivy" to ghRecipe("aquasecurity/trivy", "_Linux-ARM64\\.tar\\.gz$", "trivy"),
         "amass" to ghRecipe("owasp-amass/amass", "^amass_linux_arm64\\.tar\\.gz$", "amass"),
         "phoneinfoga" to ghRecipe("sundowndev/phoneinfoga", "_Linux_arm64\\.tar\\.gz$", "phoneinfoga"),
+        "gau" to ghRecipe("lc/gau", "_linux_arm64\\.tar\\.gz$", "gau"),
         "apktool" to Recipe("openjdk17-jre", PIN_FETCH +
             "pin_fetch https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar " +
             "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423 /usr/local/lib/apktool/apktool.jar && " +

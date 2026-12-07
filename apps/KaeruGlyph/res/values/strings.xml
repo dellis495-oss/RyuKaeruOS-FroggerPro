@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Glyph</string>
+    <string name="glyph_settings_title">Glyph Matrix</string>
+    <string name="glyph_settings_summary">13×13 LED animations, Flip-to-Glyph, call &amp; security cues</string>
     <string name="notif_listener_label">Kaeru Glyph Notifications</string>
     <string name="qs_glyph_label">Kaeru Glyph</string>
     <string name="qs_torch_label">Glyph Torch</string>

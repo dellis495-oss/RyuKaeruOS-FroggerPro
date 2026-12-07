@@ -151,7 +151,7 @@ APP_SANDBOX_OPS="CAMERA RECORD_AUDIO BODY_SENSORS ACTIVITY_RECOGNITION FINE_LOCA
 
 valid_pkg() {
     case "$1" in
-        ""|*[!A-Za-z0-9._]*) return 1 ;;
+        ""|*..*|*[!A-Za-z0-9._]*) return 1 ;;
         *.*) return 0 ;;
         *) return 1 ;;
     esac
@@ -847,6 +847,7 @@ radios_save() {
         echo "bt=$(settings get global bluetooth_on 2>/dev/null)"
         echo "loc=$(settings get secure location_mode 2>/dev/null)"
         echo "nfc=$nfc"
+        echo "captive=$(settings get global captive_portal_mode 2>/dev/null)"
     } > "$RADIOS_SAVED" 2>/dev/null && chmod 600 "$RADIOS_SAVED"
 }
 
@@ -855,11 +856,13 @@ radios_restore() {
     bt=$(sed -n 's/^bt=//p' "$RADIOS_SAVED")
     loc=$(sed -n 's/^loc=//p' "$RADIOS_SAVED")
     nfc=$(sed -n 's/^nfc=//p' "$RADIOS_SAVED")
+    captive=$(sed -n 's/^captive=//p' "$RADIOS_SAVED")
     [ "$bt" = 1 ] && { cmd bluetooth_manager enable 2>/dev/null || svc bluetooth enable 2>/dev/null || true; }
     case "$loc" in [1-9]*) settings put secure location_mode "$loc" 2>/dev/null || true ;; esac
     [ "$nfc" = on ] && { svc nfc enable 2>/dev/null || true; }
+    case "$captive" in 0|1|2) settings put global captive_portal_mode "$captive" 2>/dev/null || true ;; esac
     rm -f "$RADIOS_SAVED"
-    log "Radios restored to their state before Dark/RF (bt=${bt:-?} location=${loc:-?} nfc=${nfc:-?})."
+    log "Radios restored to their state before Dark/RF (bt=${bt:-?} location=${loc:-?} nfc=${nfc:-?} captive=${captive:-?})."
 }
 
 set_mode() {
@@ -879,7 +882,6 @@ set_mode() {
             dark_tmp_wipe
             settings put global airplane_mode_on 0 2>/dev/null || true
             cmd connectivity airplane-mode disable 2>/dev/null || true
-            settings put global captive_portal_mode 1 2>/dev/null || true
             apply_baseline_sysctls
             echo "ops" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue ops || true
@@ -901,7 +903,6 @@ set_mode() {
             settings put global wifi_scan_always_enabled 0 2>/dev/null || true
             settings put global ble_scan_always_enabled 0 2>/dev/null || true
             ip neigh flush all 2>/dev/null || true
-            settings put global captive_portal_mode 1 2>/dev/null || true
             apply_baseline_sysctls
             fw_hardened_on
             if [ "$unmount_chroots" != 0 ] && [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
@@ -951,7 +952,6 @@ set_mode() {
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
             mkdir -p "$LAB_DIR" 2>/dev/null || true
-            settings put global captive_portal_mode 1 2>/dev/null || true
             apply_baseline_sysctls
             echo "lab" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue lab || true
@@ -1023,8 +1023,25 @@ duress_wipe_containers() {
     mkdir -p /data/local/chroots && chmod 700 /data/local/chroots
     delete_tree /data/user/0/org.froggerpro.ryuheart/files/proot
     delete_tree /data/user/0/org.froggerpro.ryuheart/cache/proot-tmp
+    # Wipe RyuHeart engagement records, session traces, and KaeruOSINT casebook on duress.
+    rm -f /data/user/0/org.froggerpro.ryuheart/shared_prefs/redteam.xml \
+          /data/user/0/org.froggerpro.ryuheart/shared_prefs/quick.xml \
+          /data/user/0/org.froggerpro.osint/files/casebook.enc \
+          /data/user/0/org.froggerpro.osint/files/casebook.enc.tmp \
+          /data/user/0/org.froggerpro.osint/files/casebook.txt 2>/dev/null || true
     delete_tree /data/media/0/Download/kaeru-lab
     dark_tmp_wipe
+}
+
+# Lock an unlocked LUKS2 USB backup drive (/mnt/kaeru-backup, mapper kaeru_backup) if present.
+close_usb_backup_drive() {
+    if is_mounted /mnt/kaeru-backup; then
+        umount /mnt/kaeru-backup 2>/dev/null || umount -l /mnt/kaeru-backup 2>/dev/null || true
+    fi
+    if [ -e /dev/mapper/kaeru_backup ] || [ -e /dev/block/mapper/kaeru_backup ]; then
+        cryptsetup --disable-locks close kaeru_backup 2>/dev/null || dmctl delete kaeru_backup 2>/dev/null || true
+    fi
+    rmdir /mnt/kaeru-backup 2>/dev/null || true
 }
 
 # Duress: the destructive part, as fast as possible. Profiles and compartments (Private Space,
@@ -1033,6 +1050,7 @@ duress_wipe() {
     log "DURESS: wiping profiles, compartments, containers and vaults..."
     [ -x /system_ext/bin/kaeru-compartment ] && /system_ext/bin/kaeru-compartment wipe-all >/dev/null 2>&1 &
     duress_wipe_containers &
+    close_usb_backup_drive &
     if [ "$(cat "$STATE_DIR/duress_shred_vaults" 2>/dev/null)" = "1" ]; then
         [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault shred-all >/dev/null 2>&1 &
     else
@@ -1062,6 +1080,7 @@ burn_session() {
     am broadcast -a com.termux.x11.ACTION_STOP -p com.termux.x11 >/dev/null 2>&1 || true
     dark_overlay_umount all >/dev/null 2>&1 || true
     dark_tmp_wipe
+    close_usb_backup_drive >/dev/null 2>&1 || true
     # Close vaults, or cryptographically shred all LUKS2 vault headers when duress_shred_vaults=1.
     # Delegate to `kaeru-vault shred-all` so vault path/extension (`.luks`) stay single-sourced.
     if [ "$(cat "$STATE_DIR/duress_shred_vaults" 2>/dev/null)" = "1" ]; then
@@ -1278,14 +1297,19 @@ boot_init() {
     # Amnesic guarantee: always drop any leftover Dark state on boot.
     dark_overlay_umount all >/dev/null 2>&1 || true
     dark_tmp_wipe
+    close_usb_backup_drive >/dev/null 2>&1 || true
     apply_baseline_sysctls
     # Privacy defaults: expose Lockdown in Power Menu; stop silent Wi-Fi/BLE background scans.
     settings put secure lockdown_in_power_menu 1 2>/dev/null || true
-    settings put global wifi_scan_always_enabled 0 2>/dev/null || true
-    settings put global ble_scan_always_enabled 0 2>/dev/null || true
-    settings put global captive_portal_http_url "http://connectivitycheck.grapheneos.network/generate_204" 2>/dev/null || true
-    settings put global captive_portal_https_url "https://connectivitycheck.grapheneos.network/generate_204" 2>/dev/null || true
-    settings put global captive_portal_fallback_url "http://grapheneos.online/gen_204" 2>/dev/null || true
+    [ "$(settings get global wifi_scan_always_enabled 2>/dev/null)" = "null" ] && \
+        settings put global wifi_scan_always_enabled 0 2>/dev/null || true
+    [ "$(settings get global ble_scan_always_enabled 2>/dev/null)" = "null" ] && \
+        settings put global ble_scan_always_enabled 0 2>/dev/null || true
+    # Match FroggerNetworkStackOverlay: ReapinOnline self-hosted Cloudflare Worker first,
+    # GrapheneOS retained as secondary fallback (also migrates dirty-flashed v0.1 devices).
+    settings put global captive_portal_http_url "http://connectivitycheck.reapingonline.org/generate_204" 2>/dev/null || true
+    settings put global captive_portal_https_url "https://connectivitycheck.reapingonline.org/generate_204" 2>/dev/null || true
+    settings put global captive_portal_fallback_url "http://connectivitycheck.reapingonline.org/gen_204" 2>/dev/null || true
     settings put global captive_portal_other_fallback_urls "http://grapheneos.online/generate_204" 2>/dev/null || true
     # Resume BFU / USB-lockdown watchdog if user enabled it in /data/local/kaeru/bfu.conf.
     # kaeru-bfu start hands the daemon to the init service kaeru_bfu; a background child of this

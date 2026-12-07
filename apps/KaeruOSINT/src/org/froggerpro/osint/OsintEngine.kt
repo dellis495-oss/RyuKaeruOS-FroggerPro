@@ -672,26 +672,30 @@ object OsintEngine {
         if (!valid || domain.isBlank()) {
             return@withContext EmailIntel(email, false, domain, emptyList(), emptyList(), emptyList(), false, hash, false)
         }
-        val mx = queryDohSingle(domain, "MX", useTor).map { it.data }
-        val txt = queryDohSingle(domain, "TXT", useTor).map { it.data }
-        val spf = txt.filter { it.contains("v=spf1", ignoreCase = true) }
-        val dmarc = queryDohSingle("_dmarc.$domain", "TXT", useTor).map { it.data }
-        val gravatar = try {
-            fetchHttp("https://gravatar.com/avatar/$hash?d=404", useTor, method = "HEAD", timeoutMs = 6000).code == 200
-        } catch (_: Exception) {
-            false
+        coroutineScope {
+            val mxJob = async { queryDohSingle(domain, "MX", useTor).map { it.data } }
+            val txtJob = async { queryDohSingle(domain, "TXT", useTor).map { it.data } }
+            val dmarcJob = async { queryDohSingle("_dmarc.$domain", "TXT", useTor).map { it.data } }
+            val gravJob = async {
+                try {
+                    fetchHttp("https://gravatar.com/avatar/$hash?d=404", useTor, method = "HEAD", timeoutMs = 6000).code == 200
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            val spf = txtJob.await().filter { it.contains("v=spf1", ignoreCase = true) }
+            EmailIntel(
+                email = email,
+                validSyntax = true,
+                domain = domain,
+                mxRecords = mxJob.await(),
+                spfRecords = spf,
+                dmarcRecords = dmarcJob.await(),
+                gravatarFound = gravJob.await(),
+                gravatarHash = hash,
+                disposableHint = domain in DISPOSABLE_DOMAINS,
+            )
         }
-        EmailIntel(
-            email = email,
-            validSyntax = true,
-            domain = domain,
-            mxRecords = mx,
-            spfRecords = spf,
-            dmarcRecords = dmarc,
-            gravatarFound = gravatar,
-            gravatarHash = hash,
-            disposableHint = domain in DISPOSABLE_DOMAINS,
-        )
     }
 
     // ----------------------------- Offline IOC, Phone, JWT & Codec -----------------------------
