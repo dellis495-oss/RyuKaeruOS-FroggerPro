@@ -87,6 +87,9 @@
             <meta-data
                 android:name="com.android.settings.summary"
                 android:resource="@string/kaeru_security_summary" />
+            <meta-data
+                android:name="com.android.settings.icon_tintable"
+                android:value="true" />
         </activity>
 
         <activity-alias
@@ -111,6 +114,9 @@
             <meta-data
                 android:name="com.android.settings.summary"
                 android:resource="@string/kaeru_security_summary" />
+            <meta-data
+                android:name="com.android.settings.icon_tintable"
+                android:value="true" />
         </activity-alias>
 
         <!-- Quick Settings tile: root shell in the last-used chroot (unlocks first). -->

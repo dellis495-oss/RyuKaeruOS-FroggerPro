@@ -169,8 +169,17 @@ object HidEngine {
     private fun writeUsbHidg0(report: ByteArray): Boolean {
         val hex = report.joinToString("") { "\\x%02x".format(it) }
         return try {
-            val p = ProcessBuilder("su", "-c", "printf '$hex' > /dev/hidg0").start()
-            p.waitFor() == 0
+            val p = ProcessBuilder("su", "-c", "printf '$hex' > /dev/hidg0").redirectErrorStream(true).start()
+            runCatching { p.outputStream.close() }
+            val finished = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                p.destroyForcibly()
+                false
+            } else {
+                p.exitValue() == 0
+            }.also {
+                runCatching { p.inputStream.close() }
+            }
         } catch (_: Throwable) {
             false
         }

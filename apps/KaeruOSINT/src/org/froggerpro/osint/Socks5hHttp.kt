@@ -120,6 +120,12 @@ internal object Socks5hHttp {
             }
 
             val hostHeader = if ((https && port == 443) || (!https && port == 80)) host else "$host:$port"
+            fun noCrlf(s: String, what: String) {
+                if (s.any { it == '\r' || it == '\n' }) throw IOException("Rejected CRLF in HTTP $what")
+            }
+            noCrlf(method, "method")
+            noCrlf(path, "path")
+            noCrlf(hostHeader, "Host")
             val req = buildString {
                 append("$method $path HTTP/1.1\r\n")
                 append("Host: $hostHeader\r\n")
@@ -127,7 +133,11 @@ internal object Socks5hHttp {
                 append("Accept-Language: en-US,en;q=0.5\r\n")
                 append("Accept-Encoding: identity\r\n")
                 append("Connection: close\r\n")
-                for ((k, v) in extraHeaders) append("$k: $v\r\n")
+                for ((k, v) in extraHeaders) {
+                    noCrlf(k, "header name")
+                    noCrlf(v, "header value")
+                    append("$k: $v\r\n")
+                }
                 append("\r\n")
             }
             val out = active.getOutputStream()

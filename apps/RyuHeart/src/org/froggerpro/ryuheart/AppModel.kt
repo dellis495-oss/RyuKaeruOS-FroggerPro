@@ -20,7 +20,17 @@ import java.lang.ref.WeakReference
 enum class Tab { QUICK, CHROOTS, TOOLS, RECON, PACKAGES, TERMINAL }
 
 /** A tool run held for confirmation because it references an out-of-scope engagement variable. */
-data class PendingRun(val c: Chroot, val title: String, val cmd: String, val gui: Boolean, val vars: List<String>)
+data class PendingRun(
+    val c: Chroot,
+    val title: String,
+    val cmd: String,
+    val gui: Boolean,
+    val vars: List<String>,
+    val allowSetupPrompt: Boolean = true,
+    val ramOverlay: Boolean = false,
+    val requiredExe: String? = null,
+    val desktop: Boolean = false,
+)
 
 @Volatile
 private var activeAppModel: WeakReference<AppModel>? = null
@@ -36,6 +46,24 @@ suspend fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.
     org.froggerpro.ryuheart.red.RedController.wipeAll(ctx)
     Store.wipeTraces(ctx)
     model?.resetVolatileTraces()
+    runCatching {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 28) cm?.clearPrimaryClip()
+        else cm?.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+    }
+    withContext(Dispatchers.IO) {
+        ProotRuntime.sharedDir(ctx).listFiles()?.forEach { it.deleteRecursively() }
+        ProotRuntime.tmpDir(ctx).listFiles()?.forEach { it.deleteRecursively() }
+        File(ctx.cacheDir, "proot-dl").deleteRecursively()
+        for (c in Chroot.values()) {
+            if (!ProotRuntime.isInstalled(ctx, c)) continue
+            val rootfs = ProotRuntime.rootfsDir(ctx, c)
+            for (hist in listOf("root/.bash_history", "root/.ash_history", "root/.zsh_history", "root/.python_history")) {
+                File(rootfs, hist).delete()
+            }
+            File(rootfs, "tmp").listFiles()?.forEach { it.deleteRecursively() }
+        }
+    }
 }
 
 class AppModel(app: Application) : AndroidViewModel(app) {
@@ -136,18 +164,40 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val pendingScopeRun = mutableStateOf<PendingRun?>(null)
 
     /** Returns true (and stores a [pendingScopeRun]) when [cmd]'s vars fall outside the active scope. */
-    private fun gatedByScope(c: Chroot, title: String, cmd: String, gui: Boolean): Boolean {
+    private fun gatedByScope(
+        c: Chroot,
+        title: String,
+        cmd: String,
+        gui: Boolean,
+        allowSetupPrompt: Boolean = true,
+        ramOverlay: Boolean = false,
+        requiredExe: String? = null,
+        desktop: Boolean = false,
+    ): Boolean {
         val e = red.active() ?: return false
         val out = org.froggerpro.ryuheart.red.Scope.varsOutOfScope(cmd, vars, e.scope)
         if (out.isEmpty()) return false
-        pendingScopeRun.value = PendingRun(c, title, cmd, gui, out)
+        pendingScopeRun.value = PendingRun(c, title, cmd, gui, out, allowSetupPrompt, ramOverlay, requiredExe, desktop)
         return true
     }
 
     fun confirmScopeRun() {
         val p = pendingScopeRun.value ?: return
         pendingScopeRun.value = null
-        if (p.gui) launchGui(p.c, p.title, p.cmd, scopeChecked = true) else run(p.c, p.title, p.cmd, scopeChecked = true)
+        if (p.gui) {
+            launchGui(
+                c = p.c,
+                title = p.title,
+                cmd = p.cmd,
+                allowSetupPrompt = p.allowSetupPrompt,
+                ramOverlay = p.ramOverlay,
+                requiredExe = p.requiredExe,
+                scopeChecked = true,
+                desktop = p.desktop,
+            )
+        } else {
+            run(p.c, p.title, p.cmd, scopeChecked = true)
+        }
     }
 
     fun cancelScopeRun() { pendingScopeRun.value = null }
@@ -201,25 +251,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun burnDarkSession() = viewModelScope.launch {
         osModeBusy.value = true
         wipeRyuHeartTraces(ctx, this@AppModel)
-        // Clear clipboard & non-root PRoot session traces (pulled APKs, temp files, shell history).
-        runCatching {
-            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-            if (android.os.Build.VERSION.SDK_INT >= 28) cm?.clearPrimaryClip()
-            else cm?.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
-        }
-        withContext(Dispatchers.IO) {
-            ProotRuntime.sharedDir(ctx).listFiles()?.forEach { it.deleteRecursively() }
-            ProotRuntime.tmpDir(ctx).listFiles()?.forEach { it.deleteRecursively() }
-            File(ctx.cacheDir, "proot-dl").deleteRecursively()
-            for (c in Chroot.values()) {
-                if (!ProotRuntime.isInstalled(ctx, c)) continue
-                val rootfs = ProotRuntime.rootfsDir(ctx, c)
-                for (hist in listOf("root/.bash_history", "root/.ash_history", "root/.zsh_history", "root/.python_history")) {
-                    File(rootfs, hist).delete()
-                }
-                File(rootfs, "tmp").listFiles()?.forEach { it.deleteRecursively() }
-            }
-        }
         if (rootOk.value == true) {
             val r = KaeruMode.burn()
             osModeStatus.value = KaeruMode.readStatus()
@@ -575,7 +606,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // user skips it) it falls back to openbox + xterm instead of prompting forever.
         val desktopCheck = if (desktop && allowSetupPrompt)
             "command -v startxfce4 >/dev/null 2>&1 || { echo NEED_SETUP; exit 4; }\n" else ""
-        if (!scopeChecked && gatedByScope(c, title, cmd, gui = true)) return@launch
+        if (!scopeChecked && gatedByScope(c, title, cmd, gui = true, allowSetupPrompt, ramOverlay, requiredExe, desktop)) return@launch
         if (rootOk.value != true) {
             if (ramOverlay) {
                 message.value = "Amnesic RAM overlay GUI ($title) requires root (Ryū KaeruOS)."

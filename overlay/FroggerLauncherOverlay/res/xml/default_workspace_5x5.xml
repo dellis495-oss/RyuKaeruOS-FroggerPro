@@ -138,8 +138,8 @@
         x="1"
         y="4">
         <favorite
-            packageName="com.droid.dolphy"
-            className="com.droid.dolphy.MainActivity" />
+            packageName="org.froggerpro.dolphy"
+            className="org.froggerpro.dolphy.MainActivity" />
         <favorite
             packageName="com.vrem.wifianalyzer"
             className="com.vrem.wifianalyzer.MainActivity" />

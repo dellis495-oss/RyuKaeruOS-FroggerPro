@@ -71,11 +71,32 @@ object NetToolsEngine {
     fun readArpTable(): Map<String, String> {
         val map = mutableMapOf<String, String>()
         runCatching {
-            File("/proc/net/arp").readLines().drop(1).forEach { line ->
-                val p = line.trim().split(Regex("\\s+"))
-                if (p.size >= 4 && p[3] != "00:00:00:00:00:00") {
-                    map[p[0]] = p[3]
+            val arp = File("/proc/net/arp")
+            if (arp.canRead()) {
+                arp.readLines().drop(1).forEach { line ->
+                    val p = line.trim().split(Regex("\\s+"))
+                    if (p.size >= 4 && p[3] != "00:00:00:00:00:00") {
+                        map[p[0]] = p[3]
+                    }
                 }
+            }
+        }
+        if (map.isNotEmpty()) return map
+        // Android 10+ denies /proc/net/arp to apps; fall back to `ip neigh show`.
+        runCatching {
+            val proc = ProcessBuilder("/system/bin/ip", "neigh", "show").redirectErrorStream(true).start()
+            proc.outputStream.close()
+            val out = proc.inputStream.bufferedReader().use { it.readText() }
+            if (proc.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) && proc.exitValue() == 0) {
+                for (line in out.lines()) {
+                    val p = line.trim().split(Regex("\\s+"))
+                    val ll = p.indexOf("lladdr")
+                    if (ll > 0 && ll + 1 < p.size && p.last() != "FAILED" && p.last() != "INCOMPLETE") {
+                        map[p[0]] = p[ll + 1]
+                    }
+                }
+            } else {
+                proc.destroyForcibly()
             }
         }
         return map

@@ -109,6 +109,31 @@ object Blue {
             "rkhunter", "rkhunter", "rkhunter", "rkhunter --check --sk --rwo"),
         Tool("Harden this chroot", "Lynis security audit of the chroot's own Linux",
             "lynis", "lynis", "lynis", "lynis audit system --quick"),
+        Tool("IDS on last capture (suricata)", "Run Suricata over the newest pcap in Download and summarise alerts",
+            "suricata", "suricata", "suricata",
+            DL + "f=$(ls -t \"\$d\"/*.pcap \"\$d\"/*.pcapng 2>/dev/null | head -n 1); [ -n \"\$f\" ] || { echo 'No .pcap in Download (run Capture traffic first)'; exit 1; }; " +
+                "o=\"\$d/suricata-$(date +%H%M%S)\"; mkdir -p \"\$o\"; echo \"Scanning \$f\"; suricata -r \"\$f\" -l \"\$o\" >/dev/null 2>&1; " +
+                "echo '=== alerts ==='; [ -f \"\$o/fast.log\" ] && { sort \"\$o/fast.log\" | uniq -c | sort -rn | head -n 40; echo; echo \"Full logs in \$o\"; } || echo '(no alerts / eve.json only)'"),
+        Tool("Zeek connection summary (zeek)", "Parse the newest pcap in Download with Zeek and summarise conn.log",
+            "zeek", "zeek", "zeek",
+            DL + "f=$(ls -t \"\$d\"/*.pcap \"\$d\"/*.pcapng 2>/dev/null | head -n 1); [ -n \"\$f\" ] || { echo 'No .pcap in Download'; exit 1; }; " +
+                "o=\"\$d/zeek-$(date +%H%M%S)\"; mkdir -p \"\$o\"; ( cd \"\$o\" && zeek -C -r \"\$f\" >/dev/null 2>&1 ); " +
+                "[ -f \"\$o/conn.log\" ] && { echo '=== top talkers (by bytes) ==='; grep -v '^#' \"\$o/conn.log\" | awk '{print $3\" -> \"$5\":\"$6\" \"$10}' | sort -k4 -rn | head -n 30; echo; echo \"Logs in \$o\"; } || echo '(zeek produced no conn.log)'"),
+        Tool("Rootkit scan (chkrootkit)", "Second-opinion rootkit scan of the chroot (complements rkhunter)",
+            "chkrootkit", "chkrootkit", "chkrootkit", "chkrootkit -q 2>/dev/null | grep -vE 'nothing (found|deleted)' || echo 'chkrootkit: nothing suspicious'"),
+        Tool("SUID / SGID audit", "List every setuid and setgid binary in the chroot (privilege-escalation surface)",
+            "find", "findutils", "findutils",
+            "echo '=== setuid/setgid files ==='; find / -xdev -type f -perm /6000 -exec ls -l {} + 2>/dev/null | awk '{print $1, $3, \$NF}' | sort -k3"),
+        Tool("Package integrity", "Verify installed packages against the distro database (changed files flagged)",
+            "sh", "sh", "sh",
+            "if command -v dpkg >/dev/null; then echo '=== dpkg -V (changed files) ==='; dpkg -V 2>/dev/null | head -n 80 || echo 'all tracked files intact'; " +
+                "elif command -v pacman >/dev/null; then echo '=== pacman -Qkk (mismatches) ==='; pacman -Qkk 2>/dev/null | grep -v ' 0 altered files' | head -n 80 || echo 'all tracked files intact'; " +
+                "elif command -v apk >/dev/null; then echo '=== apk audit ==='; apk audit --system 2>/dev/null | head -n 80 || echo 'no changes reported'; " +
+                "else echo 'No supported package database found'; fi"),
+        Tool("Recent logins & auth", "Show recent logins and failed authentications on the device/chroot",
+            "last", "util-linux", "util-linux",
+            "echo '=== last logins ==='; last -n 20 2>/dev/null || echo '(no wtmp)'; echo; echo '=== recent auth failures ==='; " +
+                "{ grep -hiE 'authentication failure|failed password|invalid user' /var/log/auth.log /var/log/secure 2>/dev/null | tail -n 25; } || echo '(no auth log in this chroot)'"),
     )
 
     /**
@@ -122,6 +147,35 @@ object Blue {
         "hcitool" to "bluez bluez-deprecated",
         "rtl_433" to "rtl_433",
         "dig" to "bind-tools",
+        "fping" to "fping",
+        "suricata" to "suricata",
+        "zeek" to "",
+        "chkrootkit" to "",
+        "last" to "",
+        "mtr" to "mtr",
+        "wavemon" to "wavemon",
+        "i2cdetect" to "i2c-tools",
+        "avrdude" to "avrdude",
+        "flashrom" to "flashrom",
+        "screen" to "screen",
+        "nc" to "netcat-openbsd",
+        "gpg" to "gnupg",
+        "ss" to "iproute2-ss",
+        "inotifywait" to "inotify-tools",
+        "unshare" to "util-linux-misc",
+        "rabin2" to "radare2",
+        "photorec" to "testdisk",
+        "nth" to "pipx:name-that-hash",
+        "mmls" to "",
+        "fls" to "",
+        "bulk_extractor" to "",
+        "pdfid" to "",
+        "objection" to "",
+        "recon-ng" to "",
+        "apksigner" to "",
+        "rtl_test" to "",
+        "wafw00f" to "",
+        "feroxbuster" to "",
         "adb" to "android-tools",
         "clamscan" to "clamav clamav-scanner freshclam",
         "esptool" to "pipx:esptool",
@@ -642,30 +696,8 @@ fun BlueQuick(model: AppModel) {
 
     Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
     RoleChrootRow(chroot) { chroot = it }
-    for (t in Blue.TOOLS) {
-        val run = { if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t)) }
-        Card(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().clickable { run() }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (t.gui) Icon(Icons.Default.DesktopWindows, "GUI", Modifier.padding(end = 6.dp), tint = MaterialTheme.colorScheme.secondary)
-                        Text(t.title, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(t.desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = { run() }) {
-                    Icon(Icons.Default.PlayArrow, "Run ${t.title}", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
+    RoleToolList("blue", Blue.TOOLS) { t ->
+        if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
     Spacer(Modifier.height(20.dp))
 

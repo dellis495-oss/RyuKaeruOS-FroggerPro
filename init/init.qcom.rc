@@ -11,6 +11,8 @@ on early-init
     symlink /vendor/firmware_mnt /firmware
     symlink /vendor/bt_firmware /bt_firmware
     symlink /vendor/dsp /dsp
+    # Load GKI system_dlkm modules (tipc.ko is required by nicmd/libdsi_netctrl for mobile data & IMS).
+    exec_start gki.modprobe
 
 on init
     # QCRIL needs this directory before radio property triggers can start it.

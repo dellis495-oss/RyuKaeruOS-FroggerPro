@@ -37,6 +37,34 @@
             </intent-filter>
         </activity>
 
+        <!-- Native Android Settings entry: Glyph Matrix (Settings -> Display). -->
+        <activity-alias
+            android:name=".GlyphDisplaySettingsEntry"
+            android:exported="true"
+            android:label="@string/glyph_settings_title"
+            android:icon="@drawable/ic_qs_glyph"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="com.android.settings.action.IA_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="com.android.settings.category"
+                android:value="com.android.settings.category.ia.display" />
+            <meta-data
+                android:name="com.android.settings.order"
+                android:value="150" />
+            <meta-data
+                android:name="com.android.settings.profile"
+                android:value="primary_profile_only" />
+            <meta-data
+                android:name="com.android.settings.summary"
+                android:resource="@string/glyph_settings_summary" />
+            <meta-data
+                android:name="com.android.settings.icon_tintable"
+                android:value="true" />
+        </activity-alias>
+
         <service
             android:name=".GlyphBackgroundService"
             android:exported="false"

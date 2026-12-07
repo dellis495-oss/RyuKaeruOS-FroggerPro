@@ -362,6 +362,7 @@ fun ChrootsScreen(model: AppModel) {
             }
         }
         UsbOtgHostCard(model)
+        UsbBackupCard(model)
         if (hw.isNotEmpty()) {
             Card(
                 Modifier.fillMaxWidth().padding(bottom = 12.dp),

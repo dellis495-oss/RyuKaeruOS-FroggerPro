@@ -90,7 +90,7 @@ fun QuickScreen(model: AppModel) {
         OsPostureCard(model)
         RolePicker(model)
         when (model.role.value) {
-            Role.RED -> { RedBoard(model) } // then the collapsible Workspace below
+            Role.RED -> { RedBoard(model); if (model.red.openTargetId.value == null) RedQuickTools(model) } // then the collapsible Workspace below
             Role.BLUE -> { BlueQuick(model); return@Column }
             Role.DARK -> { DarkQuick(model); return@Column }
             Role.OSINT -> { OsintQuick(model); return@Column }

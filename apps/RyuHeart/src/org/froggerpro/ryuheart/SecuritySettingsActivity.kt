@@ -69,13 +69,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 class SecuritySettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
@@ -146,38 +148,73 @@ private object OsSecurityCtl {
         // PIN on stdin, not in the command line (visible in /proc/<pid>/cmdline while it runs).
         Root.run("${findBin("kaeru-duress")}\"\$B\" set", 20, stdin = pin + "\n")
 
-    suspend fun readSnapshot(): OsSecuritySnapshot {
+    suspend fun readSnapshot(): OsSecuritySnapshot = coroutineScope {
         val rootOk = Root.available()
-        if (!rootOk) return OsSecuritySnapshot(rootOk = false)
-        val posture = KaeruMode.readStatus()
+        if (!rootOk) return@coroutineScope OsSecuritySnapshot(rootOk = false)
 
-        val bfuRes = runTool("kaeru-bfu", "status", 15)
-        val bfuKv = parseKv(bfuRes.out)
+        val postureJob = async { KaeruMode.readStatus() }
+        val bfuJob = async { runTool("kaeru-bfu", "status", 15) }
+        val glyphJob = async { runTool("kaeru-glyph", "status", 15) }
+        val vaultJob = async { runTool("kaeru-vault", "list", 15) }
+        val compJob = async { runTool("kaeru-compartment", "list", 15) }
+        val kJob = async {
+            Root.run(
+                "echo \"kptr=\$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null)\"; " +
+                    "echo \"dmesg=\$(cat /proc/sys/kernel/dmesg_restrict 2>/dev/null)\"; " +
+                    "echo \"yama=\$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null)\"; " +
+                    "echo \"bpf=\$(cat /proc/sys/kernel/unprivileged_bpf_disabled 2>/dev/null)\"; " +
+                    "echo \"lockdown_pm=\$(settings get secure lockdown_in_power_menu 2>/dev/null)\"; " +
+                    "echo \"landlock=\$([ -d /sys/kernel/security/landlock ] && echo on || echo off)\"",
+                15,
+            )
+        }
+        val ramJob = async {
+            Root.run(
+                "echo \"cfg_en=\$(device_config get mmd_native zram.writeback.enabled)\"; " +
+                    "echo \"cfg_size=\$(device_config get mmd_native zram.writeback.device_size)\"; " +
+                    "echo \"def_en=\$(getprop mmd.zram.writeback.enabled)\"; " +
+                    "echo \"def_size=\$(getprop mmd.zram.writeback.device_size)\"; " +
+                    "echo \"active=\$(getprop mmd.status.zram.writeback.device_size)\"; " +
+                    // mmd does not always fill its status property: fall back to the real backing device.
+                    "bd=\$(cat /sys/block/zram0/backing_dev 2>/dev/null); " +
+                    "case \"\$bd\" in /dev/*) echo \"backing=\$(blockdev --getsize64 \$bd 2>/dev/null)\" ;; esac",
+                15,
+            )
+        }
+        val btnJob = async { runBin("kaeru-button", "status", 10) }
+        val durJob = async { runBin("kaeru-duress", "status", 10) }
+        val epJob = async { runTool("kaeru-mode", "exploit-prot status", 10) }
+        val epAppsJob = async { runTool("kaeru-mode", "exploit-prot apps", 10) }
+        val privJob = async {
+            Root.run(
+                "echo \"agps=\$(settings get global assisted_gps_enabled 2>/dev/null)\"; " +
+                    "echo \"wifi_scan=\$(settings get global wifi_scan_always_enabled 2>/dev/null)\"; " +
+                    "echo \"ble_scan=\$(settings get global ble_scan_always_enabled 2>/dev/null)\"; " +
+                    "echo \"captive=\$(settings get global captive_portal_mode 2>/dev/null)\"; " +
+                    "echo \"auto_time=\$(settings get global auto_time 2>/dev/null)\"; " +
+                    "echo \"dns_mode=\$(settings get global private_dns_mode 2>/dev/null)\"; " +
+                    "echo \"dns_host=\$(settings get global private_dns_specifier 2>/dev/null)\"",
+                10,
+            )
+        }
 
-        val glyphRes = runTool("kaeru-glyph", "status", 15)
-        val glyphKv = parseKv(glyphRes.out)
+        val posture = postureJob.await()
+        val bfuKv = parseKv(bfuJob.await().out)
+        val glyphKv = parseKv(glyphJob.await().out)
+        val vaultRes = vaultJob.await()
+        val vaults = if (vaultRes.ok) {
+            vaultRes.out.lines().map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("No encrypted") && !it.startsWith("[kaeru-vault]") }
+        } else emptyList()
 
-        val vaultRes = runTool("kaeru-vault", "list", 15)
-        val vaults = vaultRes.out.lines().map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("No encrypted") && !it.startsWith("[kaeru-vault]") }
-
-        val compRes = runTool("kaeru-compartment", "list", 15)
+        val compRes = compJob.await()
         val comps = compRes.out.lines().mapNotNull { line ->
             val p = line.split('|')
             if (p.size >= 3 && p[0].trim().toIntOrNull() != null) CompartmentInfo(p[0].trim(), p[1].trim(), p[2].trim(), p.getOrElse(3) { "" }.trim())
             else null
         }
 
-        val kRes = Root.run(
-            "echo \"kptr=\$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null)\"; " +
-                "echo \"dmesg=\$(cat /proc/sys/kernel/dmesg_restrict 2>/dev/null)\"; " +
-                "echo \"yama=\$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null)\"; " +
-                "echo \"bpf=\$(cat /proc/sys/kernel/unprivileged_bpf_disabled 2>/dev/null)\"; " +
-                "echo \"lockdown_pm=\$(settings get secure lockdown_in_power_menu 2>/dev/null)\"; " +
-                "echo \"landlock=\$([ -d /sys/kernel/security/landlock ] && echo on || echo off)\"",
-            15,
-        )
-        val kKv = parseKv(kRes.out)
+        val kKv = parseKv(kJob.await().out)
         val kFlags = listOf(
             "SELinux" to posture.selinux,
             "SELinux guard re-enforcements" to if (posture.selinuxReenforced > 0) "${posture.selinuxReenforced} (check selinux-guard.log)" else "0 (clean)",
@@ -190,17 +227,7 @@ private object OsSecurityCtl {
             "Power-menu Lockdown" to if (kKv["lockdown_pm"] == "1") "Enabled" else "Off",
         )
 
-        val ramRes = Root.run(
-            "echo \"cfg_en=\$(device_config get mmd_native zram.writeback.enabled)\"; " +
-                "echo \"cfg_size=\$(device_config get mmd_native zram.writeback.device_size)\"; " +
-                "echo \"def_en=\$(getprop mmd.zram.writeback.enabled)\"; " +
-                "echo \"def_size=\$(getprop mmd.zram.writeback.device_size)\"; " +
-                "echo \"active=\$(getprop mmd.status.zram.writeback.device_size)\"; " +
-                // mmd does not always fill its status property: fall back to the real backing device.
-                "bd=\$(cat /sys/block/zram0/backing_dev 2>/dev/null); " +
-                "case \"\$bd\" in /dev/*) echo \"backing=\$(blockdev --getsize64 \$bd 2>/dev/null)\" ;; esac",
-            15,
-        )
+        val ramRes = ramJob.await()
         val ramKv = parseKv(ramRes.out)
         fun v(k: String) = ramKv[k].orEmpty().let { if (it == "null") "" else it }
         // AOSP mmd defaults zram.writeback.enabled to false when both device_config and prop are blank.
@@ -208,27 +235,15 @@ private object OsSecurityCtl {
         val sizeBytes = v("cfg_size").ifBlank { v("def_size") }.toLongOrNull() ?: (2L shl 30)
         val ramMib = if (!ramRes.ok) null else if (!enabled) 0L else sizeBytes shr 20
 
-        val btnKv = parseKv(runBin("kaeru-button", "status", 10).out)
-        val durKv = parseKv(runBin("kaeru-duress", "status", 10).out)
-        val epKv = parseKv(runTool("kaeru-mode", "exploit-prot status", 10).out)
-        val epOverrides = runTool("kaeru-mode", "exploit-prot apps", 10).out
+        val btnKv = parseKv(btnJob.await().out)
+        val durKv = parseKv(durJob.await().out)
+        val epKv = parseKv(epJob.await().out)
+        val epOverrides = epAppsJob.await().out
             .lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-
-        val privKv = parseKv(
-            Root.run(
-                "echo \"agps=\$(settings get global assisted_gps_enabled 2>/dev/null)\"; " +
-                    "echo \"wifi_scan=\$(settings get global wifi_scan_always_enabled 2>/dev/null)\"; " +
-                    "echo \"ble_scan=\$(settings get global ble_scan_always_enabled 2>/dev/null)\"; " +
-                    "echo \"captive=\$(settings get global captive_portal_mode 2>/dev/null)\"; " +
-                    "echo \"auto_time=\$(settings get global auto_time 2>/dev/null)\"; " +
-                    "echo \"dns_mode=\$(settings get global private_dns_mode 2>/dev/null)\"; " +
-                    "echo \"dns_host=\$(settings get global private_dns_specifier 2>/dev/null)\"",
-                10,
-            ).out,
-        )
+        val privKv = parseKv(privJob.await().out)
         fun pClean(k: String) = privKv[k].orEmpty().let { if (it == "null") "" else it }
 
-        return OsSecuritySnapshot(
+        OsSecuritySnapshot(
             rootOk = true,
             ramExpansionMib = ramMib,
             ramExpansionActiveMib = ((v("active").toLongOrNull() ?: 0L).takeIf { it > 0 }
@@ -638,6 +653,13 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         Text("Per-app overrides (${s.exploitAppOverrides.size}):", style = MaterialTheme.typography.labelMedium)
                         for (line in s.exploitAppOverrides.take(6)) {
                             Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (s.exploitAppOverrides.size > 6) {
+                            Text(
+                                "… +${s.exploitAppOverrides.size - 6} more (manage in Kaeru Privacy)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

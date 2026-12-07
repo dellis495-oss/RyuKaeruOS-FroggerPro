@@ -349,22 +349,46 @@ object PluginEngine {
     private fun executeDolphyPython(context: Context, plugin: InstalledPlugin): String {
         // Check if python3 is available on host or inside Ryū KaeruOS chroot without bundling 50 MB Chaquopy.
         val scriptFile = File(context.cacheDir, "${plugin.id}_run.py")
-        scriptFile.writeText(plugin.sourceText, StandardCharsets.UTF_8)
-        val candidates = listOf(
-            listOf("/system/bin/python3", scriptFile.absolutePath),
-            listOf("/usr/bin/python3", scriptFile.absolutePath),
-        )
-        for (cmd in candidates) {
-            if (File(cmd[0]).canExecute()) {
-                return runCatching {
-                    val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                    val out = p.inputStream.bufferedReader().readText().take(4000)
-                    val rc = p.waitFor()
-                    "exit=$rc\n$out"
-                }.getOrElse { "Python exec error: ${it.message}" }
+        return try {
+            scriptFile.writeText(plugin.sourceText, StandardCharsets.UTF_8)
+            val candidates = listOf(
+                listOf("/system/bin/python3", scriptFile.absolutePath),
+                listOf("/usr/bin/python3", scriptFile.absolutePath),
+            )
+            for (cmd in candidates) {
+                if (File(cmd[0]).canExecute()) {
+                    return runCatching {
+                        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                        p.outputStream.close()
+                        val buf = StringBuilder()
+                        val reader = Thread {
+                            runCatching {
+                                p.inputStream.bufferedReader().use { r ->
+                                    val chunk = CharArray(1024)
+                                    while (buf.length < 4000) {
+                                        val n = r.read(chunk)
+                                        if (n <= 0) break
+                                        buf.append(chunk, 0, minOf(n, 4000 - buf.length))
+                                    }
+                                }
+                            }
+                        }.apply { isDaemon = true; start() }
+                        val finished = p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
+                        if (!finished) {
+                            p.destroyForcibly()
+                            reader.join(500)
+                            "exit=124 (timed out after 30s)\n$buf"
+                        } else {
+                            reader.join(1000)
+                            "exit=${p.exitValue()}\n$buf"
+                        }
+                    }.getOrElse { "Python exec error: ${it.message}" }
+                }
             }
+            "Plugin '${plugin.name}' parsed (${plugin.permissions.size} permission(s) declared).\n" +
+                "KaeruDolphy runs natively without a 50 MB bundled Chaquopy runtime; run Python plugins via Kali/BlackArch chroot or convert to .kaeruplugin JSON/DEX."
+        } finally {
+            runCatching { scriptFile.delete() }
         }
-        return "Plugin '${plugin.name}' parsed (${plugin.permissions.size} permission(s) declared).\n" +
-            "KaeruDolphy runs natively without a 50 MB bundled Chaquopy runtime; run Python plugins via Kali/BlackArch chroot or convert to .kaeruplugin JSON/DEX."
     }
 }

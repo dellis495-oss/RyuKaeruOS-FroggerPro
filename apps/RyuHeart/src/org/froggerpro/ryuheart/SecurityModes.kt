@@ -555,6 +555,12 @@ private fun darkWrapped(c: Chroot, t: Blue.Tool, forceTor: Boolean): String {
     return noHist + toolCheck + torWrap
 }
 
+/** Tools that talk to Tor's SOCKS port themselves, or never touch the network, skip the proxychains wrap. */
+private val DARK_LOCAL_EXES = setOf("exiftool", "mat2", "shred", "gpg", "sha256sum")
+
+private fun darkDirect(t: Blue.Tool) =
+    t.gui || t.exe in DARK_LOCAL_EXES || t.cmd.contains("--socks5-hostname") || t.cmd.contains("127.0.0.1 9051")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DarkQuick(model: AppModel) {
@@ -669,12 +675,9 @@ fun DarkQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.DARK.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    for (t in Role.DARK.tools) {
-        val usesDirectSocks = t.cmd.contains("--socks5-hostname") || t.exe == "exiftool" || t.exe == "mat2" || t.gui
-        RoleToolCard(t) {
-            if (t.gui) model.launchGui(chroot, t.title, t.cmd, ramOverlay = true, requiredExe = t.exe)
-            else model.run(chroot, t.title, darkWrapped(chroot, t, forceTor = !usesDirectSocks))
-        }
+    RoleToolList("dark", Role.DARK.tools) { t ->
+        if (t.gui) model.launchGui(chroot, t.title, t.cmd, ramOverlay = true, requiredExe = t.exe)
+        else model.run(chroot, t.title, darkWrapped(chroot, t, forceTor = !darkDirect(t)))
     }
     Spacer(Modifier.height(20.dp))
 }
@@ -764,11 +767,9 @@ fun WirelessQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.WIRELESS.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    for (t in Role.WIRELESS.tools) {
-        RoleToolCard(t) {
-            if (t.gui) model.launchGui(chroot, t.title, t.cmd)
-            else model.run(chroot, t.title, Blue.wrapped(chroot, t))
-        }
+    RoleToolList("rf", Role.WIRELESS.tools) { t ->
+        if (t.gui) model.launchGui(chroot, t.title, t.cmd)
+        else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
     Spacer(Modifier.height(20.dp))
 }
@@ -846,11 +847,9 @@ fun HardwareQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.HARDWARE.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    for (t in Role.HARDWARE.tools) {
-        RoleToolCard(t) {
-            if (t.gui) model.launchGui(chroot, t.title, t.cmd)
-            else model.run(chroot, t.title, Blue.wrapped(chroot, t))
-        }
+    RoleToolList("hw", Role.HARDWARE.tools) { t ->
+        if (t.gui) model.launchGui(chroot, t.title, t.cmd)
+        else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
     Spacer(Modifier.height(20.dp))
 }
