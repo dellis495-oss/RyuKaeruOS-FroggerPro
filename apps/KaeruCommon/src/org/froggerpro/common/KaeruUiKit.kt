@@ -72,11 +72,11 @@ object KaeruTokens {
     val Emerald = Color(0xFF3DDC84)
     val Cyan = Color(0xFF38BDF8)
     val Amber = Color(0xFFF59E0B)
-    val Crimson = Color(0xFFEF4444)
+    val Crimson = Color(0xFFE83B30)
     val Violet = Color(0xFFA78BFA)
     val SlateMuted = Color(0xFF8C9BAE)
-    val SurfaceElevated = Color(0xFF131C27)
-    val BorderSubtle = Color(0xFF1F2D3D)
+    val SurfaceElevated = Color(0xFF161F2A)
+    val BorderSubtle = Color(0xFF243242)
 }
 
 /** Polished Obsidian+Emerald top bar with tinted icon badge and optional FLAG_SECURE toggle. */
@@ -210,7 +210,7 @@ fun MetricTile(
     val clickableMod = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         shape = RoundedCornerShape(12.dp),
         modifier = clickableMod,
     ) {
@@ -255,7 +255,7 @@ fun KaeruCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
             1.dp,
-            accent?.copy(alpha = 0.45f) ?: MaterialTheme.colorScheme.outlineVariant,
+            (accent ?: KaeruTokens.Emerald).copy(alpha = 0.45f),
         ),
         shape = RoundedCornerShape(12.dp),
         modifier = cardMod,
@@ -432,13 +432,14 @@ fun SparklineChart(
     maxVal: Float = -25f,
     modifier: Modifier = Modifier.fillMaxWidth().height(64.dp),
 ) {
+    val gridColor = MaterialTheme.colorScheme.surfaceContainerHighest
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         // Horizontal guide lines
         for (g in 1..3) {
             val gy = h * g / 4f
-            drawLine(Color(0xFF1D2938), Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
+            drawLine(gridColor, Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
         }
         if (values.isEmpty()) return@Canvas
         val range = (maxVal - minVal).coerceAtLeast(1f)
@@ -537,6 +538,8 @@ fun SpectrumChart(
     maxChannel: Float,
     modifier: Modifier = Modifier.fillMaxWidth().height(128.dp),
 ) {
+    val gridColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val baseColor = MaterialTheme.colorScheme.outline
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -545,7 +548,7 @@ fun SpectrumChart(
         // dBm grid (-30, -50, -70, -90)
         for (i in 0..3) {
             val y = plotH * i / 3f
-            drawLine(Color(0xFF1C2735), Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+            drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
         }
         val span = (maxChannel - minChannel).coerceAtLeast(1f)
         val steps = 96
@@ -581,7 +584,7 @@ fun SpectrumChart(
             }
         }
         // Baseline
-        drawLine(Color(0xFF2B3C50), Offset(0f, plotH), Offset(w, plotH), strokeWidth = 1.5f)
+        drawLine(baseColor, Offset(0f, plotH), Offset(w, plotH), strokeWidth = 1.5f)
     }
 }
 
@@ -599,10 +602,11 @@ fun PolarRadarPlot(
     blips: List<RadarBlip>,
     sweepAngleDeg: Float? = null,
     rings: Int = 3,
-    ringColor: Color = Color(0xFF1F3142),
+    ringColor: Color = MaterialTheme.colorScheme.outlineVariant,
     sweepColor: Color = KaeruTokens.Emerald,
     modifier: Modifier = Modifier.size(180.dp),
 ) {
+    val discBase = MaterialTheme.colorScheme.surfaceContainerLow
     Canvas(modifier = modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f
@@ -611,7 +615,7 @@ fun PolarRadarPlot(
         // Background disc
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(sweepColor.copy(alpha = 0.08f), Color(0xFF0A1017)),
+                listOf(sweepColor.copy(alpha = 0.08f), discBase),
                 center = Offset(cx, cy),
                 radius = maxR,
             ),

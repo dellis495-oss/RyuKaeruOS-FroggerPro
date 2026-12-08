@@ -1311,6 +1311,18 @@ boot_init() {
     settings put global captive_portal_https_url "https://connectivitycheck.reapingonline.org/generate_204" 2>/dev/null || true
     settings put global captive_portal_fallback_url "http://connectivitycheck.reapingonline.org/gen_204" 2>/dev/null || true
     settings put global captive_portal_other_fallback_urls "http://grapheneos.online/generate_204" 2>/dev/null || true
+    # Seed Material You (Monet) once to Ryū KaeruOS Emerald so the default wallpaper's crimson
+    # dragon ring does not tint third-party Material You apps (e.g. KernelSU-Next) and SystemUI
+    # salmon-pink on first boot. Marker ensures user theme changes in Wallpaper & Style persist.
+    if [ ! -e "$STATE_DIR/monet-seeded" ]; then
+        cur_theme=$(settings get secure theme_customization_overlay_packages 2>/dev/null || true)
+        case "$cur_theme" in
+            ""|"null"|*"\"color_source\":\"home_wallpaper\""*)
+                settings put secure theme_customization_overlay_packages '{"android.theme.customization.color_source":"preset","android.theme.customization.system_palette":"3DDC84","android.theme.customization.accent_color":"3DDC84","android.theme.customization.theme_style":"TONAL_SPOT"}' 2>/dev/null || true
+                ;;
+        esac
+        date '+%F %T' > "$STATE_DIR/monet-seeded" 2>/dev/null && chmod 600 "$STATE_DIR/monet-seeded" || true
+    fi
     # Resume BFU / USB-lockdown watchdog if user enabled it in /data/local/kaeru/bfu.conf.
     # kaeru-bfu start hands the daemon to the init service kaeru_bfu; a background child of this
     # oneshot service would be killed with its cgroup as soon as boot-init exits.

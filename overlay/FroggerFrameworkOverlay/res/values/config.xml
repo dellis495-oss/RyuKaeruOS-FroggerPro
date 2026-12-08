@@ -7,4 +7,21 @@
         <item>ntp://time.cloudflare.com</item>
         <item>ntp://pool.ntp.org</item>
     </string-array>
+
+    <!-- Default Material You (Monet) seed to Ryū KaeruOS Emerald instead of extracting
+         warm salmon/red hues from the crimson dragon ring on the default wallpaper. -->
+    <string-array translatable="false" name="theming_defaults">
+        <item>*|TONAL_SPOT|#3DDC84</item>
+    </string-array>
+    <!-- Ryū KaeruOS is dark-only: default to night mode (UiModeManager.MODE_NIGHT_YES) so the
+         night-qualified Settings and Launcher overlays always match RyuHeart's palette. -->
+    <integer name="config_defaultNightMode">2</integer>
+
+    <!-- Qualcomm IWLAN (/vendor/app/IWlanService) provides WLAN network, data and QNS services
+         for Wi-Fi Calling and IWLAN handover. Leaving these empty prevents telephony from
+         binding vendor.qti.iwlan and causes repeated NRM-I-0 / SST-0 "service not connected"
+         errors on every poll cycle. -->
+    <string name="config_wlan_data_service_package" translatable="false">vendor.qti.iwlan</string>
+    <string name="config_wlan_network_service_package" translatable="false">vendor.qti.iwlan</string>
+    <string name="config_qualified_networks_service_package" translatable="false">vendor.qti.iwlan</string>
 </resources>

@@ -821,7 +821,7 @@ private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor
                             listOf(
                                 BarSegment(stringResource(R.string.found), hits.toFloat(), KaeruTokens.Violet, "$hits"),
                                 BarSegment(stringResource(R.string.unknown), unknown.toFloat(), KaeruTokens.Amber, "$unknown"),
-                                BarSegment(stringResource(R.string.absent), absent.toFloat(), Color(0xFF2A3747), "$absent"),
+                                BarSegment(stringResource(R.string.absent), absent.toFloat(), MaterialTheme.colorScheme.surfaceContainerHighest, "$absent"),
                             )
                         )
                         if (hits > 0) {
@@ -921,18 +921,53 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            if (trace == null && codecOut.isEmpty() && !busy) {
+                item(key = "url_hero") {
+                    HeroPanel(
+                        eyebrow = "REDIRECT TRACER & OFFLINE CODEC",
+                        title = "Unshorten, Clean & Decode",
+                        body = "Follow redirect hops safely (without rendering page scripts), strip UTM/tracking parameters, or decode Base64 and percent-encoded payloads offline.",
+                        accent = KaeruTokens.Cyan,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(if (useTor) "TOR ROUTE" else "DIRECT ROUTE", if (useTor) KaeruTokens.Emerald else KaeruTokens.Amber)
+                            StatusPill("NO JS EXEC", KaeruTokens.Cyan)
+                        }
+                    }
+                }
+            }
             trace?.let { t ->
                 item {
-                    SectionCard("Redirect Chain (${t.hops.size} hop(s))") {
-                        if (t.error != null) Text(t.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    KaeruCard(accent = if (t.error != null) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+                        SectionHeader("Redirect Chain", count = t.hops.size, accent = KaeruTokens.Cyan) {
+                            if (t.removedParams.isNotEmpty()) {
+                                StatusPill("${t.removedParams.size} STRIPPED", KaeruTokens.Amber)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        if (t.error != null) Text(t.error, color = KaeruTokens.Crimson, fontSize = 12.sp)
                         t.hops.forEachIndexed { i, h ->
-                            KvLine("Hop ${i + 1} (HTTP ${h.code})", h.url + (h.location?.let { "\n-> $it" } ?: ""))
+                            val codeColor = when {
+                                h.code in 200..299 -> KaeruTokens.Emerald
+                                h.code in 300..399 -> KaeruTokens.Cyan
+                                else -> KaeruTokens.Crimson
+                            }
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusPill("HOP ${i + 1}", KaeruTokens.SlateMuted)
+                                StatusPill("HTTP ${h.code}", codeColor)
+                            }
+                            KvRow(
+                                key = if (h.location != null) "URL → Redirect" else "Final URL",
+                                value = h.url + (h.location?.let { "\n-> $it" } ?: ""),
+                                onCopy = { copyText(ctx, "Hop ${i + 1}", h.url) },
+                            )
                         }
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                        KvLine("Cleaned Destination", t.cleanedUrl)
+                        KvRow("Cleaned Destination", t.cleanedUrl, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "cleaned URL", t.cleanedUrl) })
                         if (t.removedParams.isNotEmpty()) {
-                            KvLine("Stripped Trackers", t.removedParams.joinToString(", "))
+                            KvRow("Stripped Trackers", t.removedParams.joinToString(", "), valueColor = KaeruTokens.Amber)
                         }
+                        Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AssistChip(
                                 onClick = { copyText(ctx, "cleaned URL", t.cleanedUrl) },
@@ -950,9 +985,11 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
             }
             if (codecOut.isNotEmpty()) {
                 item {
-                    SectionCard("Codec / Cleaner Output") {
+                    KaeruCard(accent = KaeruTokens.Emerald) {
+                        SectionHeader("Codec / Cleaner Output", accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(6.dp))
                         Text(codecOut, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
                         AssistChip(
                             onClick = { copyText(ctx, "output", codecOut) },
                             label = { Text(stringResource(R.string.copy)) },
@@ -1004,9 +1041,14 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     )
     Spacer(Modifier.height(8.dp))
+    val lineCount = remember(notes) { if (notes.isBlank()) 0 else notes.lines().size }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
         item {
-            SectionCard("Private Local Casebook (app-private storage, zero cloud)") {
+            KaeruCard(accent = KaeruTokens.Emerald) {
+                SectionHeader("Private Casebook", count = lineCount, accent = KaeruTokens.Emerald) {
+                    StatusPill("KEYSTORE AES", KaeruTokens.Emerald)
+                }
+                Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -1017,11 +1059,19 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AssistChip(
                         onClick = { copyText(ctx, "casebook notes", notes, sensitive = true) },
                         label = { Text(stringResource(R.string.copy_notes)) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                    )
+                    AssistChip(
+                        onClick = {
+                            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+                            val hdr = if (target.isNotBlank()) "[$stamp] $target — " else "[$stamp] "
+                            notes = if (notes.isBlank()) hdr else "${notes.trimEnd()}\n$hdr"
+                        },
+                        label = { Text("+ Timestamp", fontSize = 11.sp) },
                     )
                     AssistChip(
                         onClick = {
@@ -1035,16 +1085,12 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                 }
             }
         }
+        item {
+            SectionHeader("OSINT Search Dorks", count = dorks.size, accent = KaeruTokens.Cyan)
+        }
         items(dorks) { d ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            KaeruCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(d.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         Text(d.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1058,14 +1104,5 @@ private fun DorksCasebookTab(target: String, onTargetChange: (String) -> Unit) {
                 }
             }
         }
-    }
-}
-
-
-@Composable
-private fun KvLine(k: String, v: String) {
-    Column(Modifier.padding(vertical = 2.dp)) {
-        Text(k, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary)
-        Text(v, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
     }
 }

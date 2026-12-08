@@ -14,8 +14,11 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,12 +28,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.SdStorage
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,15 +64,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.froggerpro.common.SectionCard
+import org.froggerpro.common.BarSegment
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.ScanPipeline
+import org.froggerpro.common.ScanStep
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.SegmentedBar
+import org.froggerpro.common.SignalBars
+import org.froggerpro.common.StatusPill
+import org.froggerpro.common.StepState
 import org.froggerpro.common.copyText
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -73,6 +105,8 @@ internal fun FlipperTabScreen(
     var subMode by remember { mutableStateOf(initialSubMode) } // OVERVIEW | FILES | CLI | SUBGHZ | UART | BLE
     var usbDevices by remember { mutableStateOf(FlipperEngine.findUsbFlippers(ctx)) }
     var usbConnected by remember { mutableStateOf(FlipperEngine.isUsbConnected()) }
+    var connecting by remember { mutableStateOf(false) }
+    var permDenied by remember { mutableStateOf(false) }
     var status by remember {
         mutableStateOf(
             if (FlipperEngine.isUsbConnected()) FlipperEngine.connectedUsbLabel()
@@ -143,14 +177,19 @@ internal fun FlipperTabScreen(
 
     fun refreshUsbOverview() {
         scope.launch {
-            status = "Querying Flipper Zero (device_info / power / storage)..."
-            val (ok, ov) = withContext(Dispatchers.IO) { FlipperEngine.fetchOverview() }
-            if (ok) {
-                overview = ov
-                status = "Connected: ${ov.name} · ${ov.firmwareVersion} · Battery ${ov.batteryPercent}"
-            } else {
-                usbConnected = FlipperEngine.isUsbConnected()
-                status = "Could not query Flipper CLI (ensure Flipper is unlocked and not in qFlipper RPC mode)."
+            connecting = true
+            try {
+                status = "Querying Flipper Zero (device_info / power / storage)..."
+                val (ok, ov) = withContext(Dispatchers.IO) { FlipperEngine.fetchOverview() }
+                if (ok) {
+                    overview = ov
+                    status = "Connected: ${ov.name} · ${ov.firmwareVersion} · Battery ${ov.batteryPercent}"
+                } else {
+                    usbConnected = FlipperEngine.isUsbConnected()
+                    status = "Could not query Flipper CLI (ensure Flipper is unlocked and not in qFlipper RPC mode)."
+                }
+            } finally {
+                connecting = false
             }
         }
     }
@@ -170,16 +209,22 @@ internal fun FlipperTabScreen(
     }
 
     fun connectUsbDevice(dev: UsbDevice) {
+        permDenied = false
         if (!FlipperEngine.hasUsbPermission(ctx, dev)) {
             status = "Requesting Android USB permission for ${dev.productName ?: "Flipper Zero"}..."
             FlipperEngine.requestUsbPermission(ctx, dev)
             return
         }
         scope.launch {
-            val (ok, msg) = withContext(Dispatchers.IO) { FlipperEngine.connectUsb(ctx, dev) }
-            usbConnected = ok
-            status = msg
-            if (ok) refreshUsbOverview()
+            connecting = true
+            try {
+                val (ok, msg) = withContext(Dispatchers.IO) { FlipperEngine.connectUsb(ctx, dev) }
+                usbConnected = ok
+                status = msg
+                if (ok) refreshUsbOverview()
+            } finally {
+                connecting = false
+            }
         }
     }
 
@@ -198,7 +243,6 @@ internal fun FlipperTabScreen(
         }
     }
 
-    // Listen for USB permission grant and USB attach/detach events.
     DisposableEffect(ctx) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -212,6 +256,7 @@ internal fun FlipperTabScreen(
                             intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
                         }
                         if (granted && dev != null) {
+                            permDenied = false
                             if (pendingUartDev?.deviceId == dev.deviceId || subMode == "UART") {
                                 pendingUartDev = null
                                 connectUartAdapter(dev, uartBaud)
@@ -220,6 +265,7 @@ internal fun FlipperTabScreen(
                             }
                         } else {
                             pendingUartDev = null
+                            permDenied = true
                             status = "USB permission denied."
                         }
                     }
@@ -294,14 +340,19 @@ internal fun FlipperTabScreen(
     if (previewTitle != null) {
         AlertDialog(
             onDismissRequest = { previewTitle = null },
-            title = { Text(previewTitle!!) },
+            title = { Text(previewTitle!!, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
             text = {
-                SelectionContainer {
-                    Text(
-                        previewContent.take(6000),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                    )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                ) {
+                    SelectionContainer {
+                        Text(previewContent.take(6000), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    }
                 }
             },
             confirmButton = {
@@ -334,14 +385,45 @@ internal fun FlipperTabScreen(
         )
     }
 
+    val firstUsb = usbDevices.firstOrNull()
+    val hasPerm = firstUsb != null && FlipperEngine.hasUsbPermission(ctx, firstUsb)
+    val connectSteps = listOf(
+        ScanStep("OTG Detect", when {
+            usbConnected || firstUsb != null -> StepState.DONE
+            connecting -> StepState.RUNNING
+            else -> StepState.PENDING
+        }),
+        ScanStep("USB Perm", when {
+            usbConnected || hasPerm -> StepState.DONE
+            permDenied -> StepState.FAILED
+            firstUsb != null -> StepState.RUNNING
+            else -> StepState.PENDING
+        }),
+        ScanStep("CLI Link", when {
+            usbConnected -> StepState.DONE
+            connecting -> StepState.RUNNING
+            else -> StepState.PENDING
+        }),
+        ScanStep("Telemetry", when {
+            overview != null -> StepState.DONE
+            usbConnected && connecting -> StepState.RUNNING
+            else -> StepState.PENDING
+        }),
+    )
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
-            SectionCard(title = "Flipper Zero Companion (qFlipper)") {
-                Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
-                Spacer(Modifier.height(8.dp))
+        item(key = "flipper_hero") {
+            HeroPanel(
+                eyebrow = "QFLIPPER HARDWARE BRIDGE",
+                title = overview?.name ?: if (usbConnected) "Flipper Zero Linked" else "Flipper Zero Companion",
+                body = status,
+                accent = if (usbConnected) KaeruTokens.Emerald else KaeruTokens.Cyan,
+            ) {
+                ScanPipeline(connectSteps)
+                Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = {
                         usbDevices = FlipperEngine.findUsbFlippers(ctx)
@@ -362,7 +444,7 @@ internal fun FlipperTabScreen(
                             status = "Disconnected Flipper USB."
                         }) { Text("Disconnect") }
                     }
-                    OutlinedButton(onClick = { subMode = "BLE" }) { Text("BLE Pair / Status") }
+                    OutlinedButton(onClick = { subMode = "BLE" }) { Text("BLE Bridge") }
                     OutlinedButton(onClick = {
                         val launch = ctx.packageManager.getLaunchIntentForPackage("com.flipperdevices.app")
                         if (launch != null) {
@@ -370,86 +452,113 @@ internal fun FlipperTabScreen(
                         } else {
                             status = "Flipper Zero app (com.flipperdevices.app) not installed yet."
                         }
-                    }) { Text("Open Flipper App") }
+                    }) { Text("Flipper App") }
                 }
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        "OVERVIEW" to "Overview",
-                        "FILES" to "SD Files",
-                        "CLI" to "CLI Console",
-                        "SUBGHZ" to "Sub-GHz",
-                        "UART" to "UART Serial",
-                        "BLE" to "BLE",
-                    ).forEach { (id, label) ->
-                        FilterChip(
-                            selected = subMode == id,
-                            onClick = {
-                                subMode = id
-                                if (id == "FILES" && usbConnected && entries.isEmpty()) loadDir(currentPath)
-                                if (id == "UART") uartAdapters = UartEngine.detectAdapters(ctx)
-                            },
-                            label = { Text(label, fontSize = 12.sp) },
-                        )
-                    }
+            }
+        }
+
+        item(key = "flipper_submodes") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    "OVERVIEW" to "Overview",
+                    "FILES" to "SD Files",
+                    "CLI" to "CLI Console",
+                    "SUBGHZ" to "Sub-GHz",
+                    "UART" to "UART Serial",
+                    "BLE" to "BLE",
+                ).forEach { (id, label) ->
+                    FilterChip(
+                        selected = subMode == id,
+                        onClick = {
+                            subMode = id
+                            if (id == "FILES" && usbConnected && entries.isEmpty()) loadDir(currentPath)
+                            if (id == "UART") uartAdapters = UartEngine.detectAdapters(ctx)
+                        },
+                        label = { Text(label, fontSize = 11.sp) },
+                    )
                 }
             }
         }
 
         if (subMode == "OVERVIEW") {
-            item {
-                SectionCard(title = "Device Telemetry & Quick Controls") {
-                    val ov = overview
-                    if (!usbConnected || ov == null) {
-                        Text(
-                            "Connect your Flipper Zero via USB-C OTG to view live firmware, battery, SD storage, sync clock, browse /ext, or bridge KaeruDolphy's IR tab through Flipper's hardware IR blaster.",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Text("${ov.name} (${ov.hardwareModel})", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Firmware: ${ov.firmwareOrigin} ${ov.firmwareVersion} (${ov.firmwareBranch}, ${ov.firmwareBuildDate})", fontSize = 12.sp)
-                        Text("Battery: ${ov.batteryPercent} · ${ov.batteryState} · ${ov.batteryVoltageMv} · ${ov.batteryTempC}", fontSize = 12.sp)
-                        if (ov.sdTotalKb > 0) {
-                            val freeMb = ov.sdFreeKb / 1024
-                            val totalMb = ov.sdTotalKb / 1024
-                            Text("SD Card (/ext): $freeMb MB free / $totalMb MB total", fontSize = 12.sp)
+            item(key = "overview") {
+                val ov = overview
+                if (!usbConnected || ov == null) {
+                    EmptyStateCard(
+                        icon = Icons.Filled.Usb,
+                        title = "Plug in Flipper Zero via USB-C OTG",
+                        subtitle = "View live firmware, battery & SD telemetry, sync RTC clock, browse /ext, capture Sub-GHz packets, or bridge KaeruDolphy's IR deck through Flipper's IR emitter.",
+                        actionLabel = "Scan USB-C OTG",
+                        onAction = {
+                            usbDevices = FlipperEngine.findUsbFlippers(ctx)
+                            val dev = usbDevices.firstOrNull()
+                            if (dev == null) status = "No Flipper Zero detected on USB-C OTG (VID 0x0483:0x5740)."
+                            else connectUsbDevice(dev)
+                        },
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MetricTile("Battery", ov.batteryPercent, KaeruTokens.Emerald, Icons.Filled.BatteryChargingFull, modifier = Modifier.weight(1f))
+                            MetricTile("Temp", ov.batteryTempC, KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                            MetricTile("Voltage", ov.batteryVoltageMv, KaeruTokens.Amber, modifier = Modifier.weight(1f))
                         }
-                        Spacer(Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = { refreshUsbOverview() }) { Text("Refresh") }
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    val (ok, out) = withContext(Dispatchers.IO) { FlipperEngine.syncClock() }
-                                    status = if (ok) "Clock synced to phone RTC." else out
-                                }
-                            }) { Text("Sync Clock") }
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        FlipperEngine.runCli("vibro 1", 600)
-                                        Thread.sleep(220)
-                                        FlipperEngine.runCli("vibro 0", 600)
+                        KaeruCard(accent = KaeruTokens.Emerald) {
+                            SectionHeader("Device Telemetry", accent = KaeruTokens.Emerald)
+                            Spacer(Modifier.height(6.dp))
+                            KvRow("Model", "${ov.name} (${ov.hardwareModel})")
+                            KvRow("Firmware", "${ov.firmwareOrigin} ${ov.firmwareVersion} · ${ov.firmwareBranch} (${ov.firmwareBuildDate})")
+                            KvRow("Power State", ov.batteryState)
+                            if (ov.sdTotalKb > 0) {
+                                val freeMb = ov.sdFreeKb / 1024f
+                                val totalMb = ov.sdTotalKb / 1024f
+                                val usedMb = (totalMb - freeMb).coerceAtLeast(0f)
+                                Spacer(Modifier.height(8.dp))
+                                Text("SD Card (/ext)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary)
+                                Spacer(Modifier.height(4.dp))
+                                SegmentedBar(
+                                    listOf(
+                                        BarSegment("Used", usedMb, KaeruTokens.Cyan, "${usedMb.toInt()} MB"),
+                                        BarSegment("Free", freeMb, KaeruTokens.Emerald, "${freeMb.toInt()} MB"),
+                                    )
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(onClick = { refreshUsbOverview() }) { Text("Refresh") }
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        val (ok, out) = withContext(Dispatchers.IO) { FlipperEngine.syncClock() }
+                                        status = if (ok) "Clock synced to phone RTC." else out
                                     }
-                                    status = "Sent vibro ping to Flipper Zero."
-                                }
-                            }) { Text("Vibro Ping") }
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { FlipperEngine.runCli("power reboot", 1200) }
-                                    FlipperEngine.disconnectUsb()
-                                    usbConnected = false
-                                    status = "Flipper Zero rebooting..."
-                                }
-                            }) { Text("Reboot") }
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { FlipperEngine.runCli("power reboot2dfu", 1200) }
-                                    FlipperEngine.disconnectUsb()
-                                    usbConnected = false
-                                    status = "Flipper Zero entering DFU mode..."
-                                }
-                            }) { Text("DFU Mode") }
+                                }) { Text("Sync Clock") }
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            FlipperEngine.runCli("vibro 1", 600)
+                                            Thread.sleep(220)
+                                            FlipperEngine.runCli("vibro 0", 600)
+                                        }
+                                        status = "Sent vibro ping to Flipper Zero."
+                                    }
+                                }) { Text("Vibro Ping") }
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { FlipperEngine.runCli("power reboot", 1200) }
+                                        FlipperEngine.disconnectUsb()
+                                        usbConnected = false
+                                        status = "Flipper Zero rebooting..."
+                                    }
+                                }) { Text("Reboot") }
+                                OutlinedButton(onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { FlipperEngine.runCli("power reboot2dfu", 1200) }
+                                        FlipperEngine.disconnectUsb()
+                                        usbConnected = false
+                                        status = "Flipper Zero entering DFU mode..."
+                                    }
+                                }) { Text("DFU Mode") }
+                            }
                         }
                     }
                 }
@@ -457,11 +566,17 @@ internal fun FlipperTabScreen(
         }
 
         if (subMode == "FILES") {
-            item {
-                SectionCard(title = "SD Card Browser ($currentPath)") {
-                    if (!usbConnected) {
-                        Text("Connect Flipper Zero via USB-C OTG to browse /ext.", fontSize = 12.sp)
-                    } else {
+            item(key = "files_nav") {
+                if (!usbConnected) {
+                    EmptyStateCard(
+                        icon = Icons.Filled.SdStorage,
+                        title = "Flipper SD Card Offline",
+                        subtitle = "Connect Flipper Zero via USB-C OTG to browse /ext/subghz, /ext/nfc, /ext/infrared, and /ext/badusb.",
+                    )
+                } else {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        SectionHeader("SD Browser · $currentPath", count = entries.size, accent = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf("/ext", "/ext/infrared", "/ext/subghz", "/ext/nfc", "/ext/rfid", "/ext/badusb", "/ext/ibutton").forEach { p ->
                                 FilterChip(
@@ -474,7 +589,7 @@ internal fun FlipperTabScreen(
                                 OutlinedButton(onClick = {
                                     val parent = currentPath.substringBeforeLast('/', "/ext").ifEmpty { "/ext" }
                                     loadDir(parent)
-                                }) { Text("Up") }
+                                }) { Text("Up", fontSize = 11.sp) }
                             }
                         }
                     }
@@ -482,38 +597,48 @@ internal fun FlipperTabScreen(
             }
             if (usbConnected) {
                 items(entries, key = { it.path }) { entry ->
-                    SectionCard(title = if (entry.isDir) "[DIR] ${entry.name}" else entry.name) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (entry.isDir) {
-                                    loadDir(entry.path)
-                                } else {
-                                    scope.launch {
-                                        status = "Reading ${entry.path}..."
-                                        val (ok, body) = withContext(Dispatchers.IO) { FlipperEngine.readStorageFile(entry.path) }
-                                        if (ok) {
-                                            previewTitle = entry.name
-                                            previewContent = body
-                                            status = "Loaded ${entry.name} (${body.length} chars)"
-                                        } else {
-                                            status = "Read failed: $body"
-                                        }
+                    KaeruCard(
+                        onClick = {
+                            if (entry.isDir) {
+                                loadDir(entry.path)
+                            } else {
+                                scope.launch {
+                                    status = "Reading ${entry.path}..."
+                                    val (ok, body) = withContext(Dispatchers.IO) { FlipperEngine.readStorageFile(entry.path) }
+                                    if (ok) {
+                                        previewTitle = entry.name
+                                        previewContent = body
+                                        status = "Loaded ${entry.name} (${body.length} chars)"
+                                    } else {
+                                        status = "Read failed: $body"
                                     }
                                 }
-                            },
+                            }
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
-                                if (entry.isDir) "Tap to open folder" else "${entry.sizeBytes} bytes · tap to view / import",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Icon(
+                                if (entry.isDir) Icons.Filled.Folder else Icons.Filled.Description,
+                                null,
+                                tint = if (entry.isDir) KaeruTokens.Emerald else KaeruTokens.Cyan,
+                                modifier = Modifier.size(20.dp),
                             )
-                            Text(
-                                if (entry.isDir) "Open" else if (entry.name.endsWith(".ir", true)) "View / IR" else "Read",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    if (entry.isDir) "Directory" else "${entry.sizeBytes} bytes",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            StatusPill(
+                                if (entry.isDir) "OPEN" else if (entry.name.endsWith(".ir", true)) "IR" else "READ",
+                                if (entry.isDir) KaeruTokens.Emerald else KaeruTokens.Cyan,
                             )
                         }
                     }
@@ -522,8 +647,12 @@ internal fun FlipperTabScreen(
         }
 
         if (subMode == "CLI") {
-            item {
-                SectionCard(title = "Flipper CLI Console") {
+            item(key = "cli_panel") {
+                KaeruCard(accent = KaeruTokens.Emerald) {
+                    SectionHeader("Flipper CLI Console", accent = KaeruTokens.Emerald) {
+                        StatusPill(if (usbConnected) "LINKED" else "OFFLINE", if (usbConnected) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                    }
+                    Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("device_info", "power info", "storage info /ext", "bt info", "free", "ps", "help").forEach { cmd ->
                             FilterChip(
@@ -547,6 +676,7 @@ internal fun FlipperTabScreen(
                         value = cliInput,
                         onValueChange = { cliInput = it },
                         label = { Text("Flipper CLI command") },
+                        leadingIcon = { Icon(Icons.Filled.Terminal, null, modifier = Modifier.size(18.dp)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -569,22 +699,24 @@ internal fun FlipperTabScreen(
                         OutlinedButton(onClick = { copyText(ctx, "Flipper CLI", cliLog) }) { Text("Copy") }
                     }
                     Spacer(Modifier.height(8.dp))
-                    SelectionContainer {
-                        Text(cliLog, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    }
+                    ConsoleFrame(cliLog)
                 }
             }
         }
 
         if (subMode == "BLE") {
-            item {
-                SectionCard(title = "Flipper Zero BLE Companion") {
+            item(key = "ble_panel") {
+                KaeruCard(accent = KaeruTokens.Cyan) {
+                    SectionHeader("Flipper BLE Companion", accent = KaeruTokens.Cyan) {
+                        StatusPill(if (bleTelemetry.connected) "PAIRED" else if (bleScanning) "SCANNING" else "IDLE", if (bleTelemetry.connected) KaeruTokens.Emerald else KaeruTokens.Cyan)
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Text(bleTelemetry.status, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                     if (bleTelemetry.connected) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("${bleTelemetry.deviceName} (${bleTelemetry.address})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("Battery: ${bleTelemetry.batteryPercent?.let { "$it%" } ?: "—"} · FW: ${bleTelemetry.firmwareRev} · HW: ${bleTelemetry.hardwareRev}", fontSize = 12.sp)
-                        Text("Manufacturer: ${bleTelemetry.manufacturer} · Serial RPC: ${if (bleTelemetry.serialServiceReady) "Ready" else "Pairing needed"}", fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        KvRow("Device", "${bleTelemetry.deviceName} (${bleTelemetry.address})")
+                        KvRow("Battery / FW / HW", "${bleTelemetry.batteryPercent?.let { "$it%" } ?: "—"} · ${bleTelemetry.firmwareRev} · ${bleTelemetry.hardwareRev}")
+                        KvRow("Serial RPC", if (bleTelemetry.serialServiceReady) "Ready" else "Pairing needed")
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -606,24 +738,34 @@ internal fun FlipperTabScreen(
                     }
                 }
             }
+            if (bleDevices.isEmpty() && !bleTelemetry.connected) {
+                item(key = "ble_empty") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.Bluetooth,
+                        title = "No Flipper BLE beacons yet",
+                        subtitle = "Enable Bluetooth on your Flipper Zero and tap Scan BLE Flippers to pair and inspect telemetry.",
+                    )
+                }
+            }
             items(bleDevices, key = { it.address }) { dev ->
-                SectionCard(title = dev.name) {
+                KaeruCard(accent = KaeruTokens.Cyan) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
-                            Text("${dev.address} · ${dev.rssi} dBm", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                            Text(if (dev.hasSerialUuid) "Flipper Serial UUID detected" else "Flipper advertisement", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f)) {
+                            Text(dev.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                SignalBars(dev.rssi)
+                                Text("${dev.address} · ${dev.rssi} dBm", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (dev.hasSerialUuid) StatusPill("SERIAL RPC UUID", KaeruTokens.Emerald)
                         }
                         Button(onClick = {
                             FlipperEngine.stopBleFlipperScan(ctx, bleScanCb)
                             bleScanCb = null
                             bleScanning = false
-                            FlipperEngine.connectBle(ctx, dev.address, dev.name) { t ->
-                                bleTelemetry = t
-                            }
+                            FlipperEngine.connectBle(ctx, dev.address, dev.name) { t -> bleTelemetry = t }
                         }) { Text("Connect") }
                     }
                 }
@@ -631,10 +773,12 @@ internal fun FlipperTabScreen(
         }
 
         if (subMode == "SUBGHZ") {
-            item {
-                SectionCard(title = "Sub-GHz Bridge & .sub Inspector") {
+            item(key = "subghz_panel") {
+                KaeruCard(accent = KaeruTokens.Violet) {
+                    SectionHeader("Sub-GHz CC1101 Bridge", count = subVaultItems.size, accent = KaeruTokens.Violet)
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        "Frequency target & Flipper Zero CC1101 USB-C CLI bridge (315 / 433.92 / 868.35 / 915 MHz).",
+                        "Tune ISM band and capture live packets via Flipper Zero USB-C CLI, or inspect saved .sub captures.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -649,7 +793,7 @@ internal fun FlipperTabScreen(
                             FilterChip(
                                 selected = subFreqHz == hz,
                                 onClick = { subFreqHz = hz },
-                                label = { Text(label, fontSize = 11.sp) },
+                                label = { Text(label, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                             )
                         }
                     }
@@ -679,42 +823,57 @@ internal fun FlipperTabScreen(
                         }) { Text("Browse /ext/subghz") }
                     }
                     Spacer(Modifier.height(8.dp))
-                    SelectionContainer {
-                        Text(subRxLog, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    }
+                    ConsoleFrame(subRxLog)
+                }
+            }
+            if (subVaultItems.isEmpty()) {
+                item(key = "subghz_empty") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.Radio,
+                        title = "No saved .sub captures",
+                        subtitle = "Pull .sub files from Flipper's /ext/subghz SD card to inspect frequencies, presets, and keys here.",
+                    )
                 }
             }
             items(subVaultItems, key = { it.name }) { item ->
                 val raw = remember(item.name, vaultRevision) { FlipperVault.read(ctx, VaultCategory.SUBGHZ, item.name) }
                 val summary = remember(raw) { FlipperVault.parseFlipperSub(item.name, raw) }
-                SectionCard(title = "${summary.name} (${summary.frequencyMhzLabel()})") {
-                    Text(
-                        "Preset: ${summary.preset} · Protocol: ${summary.protocol} (${summary.bits} bits)",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (summary.keyHex.isNotBlank()) {
-                        Text("Key: ${summary.keyHex}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
-                    } else if (summary.rawSampleCount > 0) {
-                        Text("RAW samples: ${summary.rawSampleCount}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                KaeruCard(accent = KaeruTokens.Violet) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(summary.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Spacer(Modifier.height(3.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                StatusPill(summary.frequencyMhzLabel(), KaeruTokens.Violet)
+                                StatusPill(summary.protocol, KaeruTokens.Cyan)
+                                StatusPill("${summary.bits} bit", KaeruTokens.SlateMuted)
+                            }
+                        }
+                        OutlinedButton(onClick = {
+                            previewTitle = item.name
+                            previewContent = raw
+                        }) { Text("Inspect", fontSize = 11.sp) }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = {
-                        previewTitle = item.name
-                        previewContent = raw
-                    }) { Text("View Raw .sub") }
+                    if (summary.keyHex.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        KvRow("Key", summary.keyHex, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "Sub-GHz Key", summary.keyHex) })
+                    } else if (summary.rawSampleCount > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        KvRow("RAW Samples", "${summary.rawSampleCount} · Preset ${summary.preset}")
+                    }
                 }
             }
         }
 
         if (subMode == "UART") {
-            item {
-                SectionCard(title = "Hardware UART / USB-Serial Console") {
-                    Text(
-                        "Connected: ${if (uartConnected) UartEngine.connectedLabel() else "None"} · /dev tty nodes: ${UartEngine.kernelTtyNodes().ifEmpty { listOf("none") }.joinToString()}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
+            item(key = "uart_panel") {
+                KaeruCard(accent = KaeruTokens.Cyan) {
+                    SectionHeader("Hardware UART / Serial Console", accent = KaeruTokens.Cyan) {
+                        StatusPill(if (uartConnected) "$uartBaud bps" else "DISCONNECTED", if (uartConnected) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    KvRow("Adapter", if (uartConnected) UartEngine.connectedLabel() else "None attached")
+                    KvRow("Kernel tty", UartEngine.kernelTtyNodes().ifEmpty { listOf("none") }.joinToString())
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(9600, 38400, 57600, 115200, 230400).forEach { b ->
@@ -746,9 +905,13 @@ internal fun FlipperTabScreen(
                     }
                     if (uartAdapters.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
-                        uartAdapters.forEach { a ->
-                            OutlinedButton(onClick = { connectUartAdapter(a.device, uartBaud) }) {
-                                Text("${a.chip}: ${a.label}", fontSize = 11.sp)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            uartAdapters.forEach { a ->
+                                OutlinedButton(onClick = { connectUartAdapter(a.device, uartBaud) }) {
+                                    Icon(Icons.Filled.Memory, null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("${a.chip}: ${a.label}", fontSize = 11.sp)
+                                }
                             }
                         }
                     }
@@ -774,11 +937,31 @@ internal fun FlipperTabScreen(
                         OutlinedButton(onClick = { copyText(ctx, "UART Log", uartLog) }) { Text("Copy") }
                     }
                     Spacer(Modifier.height(8.dp))
-                    SelectionContainer {
-                        Text(uartLog, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    }
+                    ConsoleFrame(uartLog)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ConsoleFrame(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .padding(10.dp),
+    ) {
+        SelectionContainer {
+            Text(
+                text.ifBlank { "—" },
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                lineHeight = 16.sp,
+            )
         }
     }
 }

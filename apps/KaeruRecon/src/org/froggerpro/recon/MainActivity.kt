@@ -4,20 +4,27 @@
 package org.froggerpro.recon
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.PolarRadarPlot
 import org.froggerpro.common.RadarBlip
+import org.froggerpro.common.ScanPipeline
+import org.froggerpro.common.ScanStep
+import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.SignalBars
 import org.froggerpro.common.SparklineChart
 import org.froggerpro.common.SpectrumChart
 import org.froggerpro.common.SpectrumPeak
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.StepState
 import org.froggerpro.common.copyText
 import android.widget.Toast
 import androidx.compose.animation.core.LinearEasing
@@ -69,9 +76,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.CellTower
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -240,6 +251,7 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
     var aps by remember { mutableStateOf<List<ReconEngine.WifiAp>>(emptyList()) }
     var err by remember { mutableStateOf<String?>(null) }
     var bandFilter by remember { mutableStateOf("2.4 GHz") }
+    var query by remember { mutableStateOf("") }
     var selectedBssid by remember { mutableStateOf<String?>(null) }
     val rssiHistory = remember { LinkedHashMap<String, MutableList<Float>>() }
 
@@ -294,6 +306,22 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
             MetricTile("WPS", "$wpsCount", if (wpsCount > 0) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Filter SSID, BSSID, vendor, or security...", fontSize = 12.sp) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Filled.Close, "Clear", modifier = Modifier.size(16.dp))
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("2.4 GHz", "5 GHz", "6 GHz", "All").forEach { b ->
                 FilterChip(
@@ -305,15 +333,44 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
         }
     }
 
-    val visibleAps = remember(aps, bandFilter) {
-        if (bandFilter == "All") aps else aps.filter { it.band == bandFilter }
+    val visibleAps = remember(aps, bandFilter, query) {
+        val q = query.trim().lowercase()
+        aps.filter { ap ->
+            (bandFilter == "All" || ap.band == bandFilter) &&
+                (q.isEmpty() || ap.ssid.lowercase().contains(q) || ap.bssid.lowercase().contains(q) ||
+                    ap.vendor.lowercase().contains(q) || ap.security.lowercase().contains(q))
+        }
     }
     val spectrumBand = if (bandFilter == "All") "2.4 GHz" else bandFilter
     val spectrumAps = remember(aps, spectrumBand) { aps.filter { it.band == spectrumBand } }
+    val best24Channel = remember(aps) {
+        val aps24 = aps.filter { it.band == "2.4 GHz" }
+        if (aps24.isEmpty()) null
+        else listOf(1, 6, 11).minByOrNull { ch ->
+            aps24.sumOf { ap ->
+                val dist = abs(ap.channel - ch)
+                if (dist <= 3) ((4 - dist) * (ap.rssi + 100).coerceAtLeast(1)) else 0
+            }
+        }
+    }
     val palette = listOf(KaeruTokens.Emerald, KaeruTokens.Cyan, KaeruTokens.Violet, KaeruTokens.Amber, KaeruTokens.Crimson)
 
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+            if (aps.isEmpty()) {
+                item(key = "wifi_hero") {
+                    HeroPanel(
+                        eyebrow = "WI-FI SPECTRUM & SECURITY SURVEY",
+                        title = "Wireless Recon Ready",
+                        body = "Scan nearby 2.4 / 5 / 6 GHz access points to visualize channel overlap, flag open/WEP/WPS risks, inspect OUI vendors, and track live RSSI sparklines.",
+                        accent = KaeruTokens.Emerald,
+                    ) {
+                        Button(onClick = {
+                            if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(true)
+                        }) { Text(stringResource(R.string.scan_wi_fi)) }
+                    }
+                }
+            }
             if (spectrumAps.isNotEmpty()) {
                 item(key = "spectrum_$spectrumBand") {
                     val (minCh, maxCh) = when (spectrumBand) {
@@ -337,7 +394,12 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
                     KaeruCard(accent = KaeruTokens.Cyan) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("$spectrumBand Channel Spectrum", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Cyan)
-                            StatusPill("${spectrumAps.size} APs", KaeruTokens.Emerald)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (spectrumBand == "2.4 GHz" && best24Channel != null) {
+                                    StatusPill("BEST CH $best24Channel", KaeruTokens.Emerald)
+                                }
+                                StatusPill("${spectrumAps.size} APs", KaeruTokens.Cyan)
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         SpectrumChart(peaks = peaks, minChannel = minCh, maxChannel = maxCh)
@@ -394,6 +456,26 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
                             Text("RSSI Signal History (${hist.size} samples — re-scan to track)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(4.dp))
                             SparklineChart(values = hist, color = if (ap.riskFlag != null) KaeruTokens.Crimson else KaeruTokens.Emerald)
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AssistChip(
+                                    onClick = {
+                                        copyText(ctx, "BSSID", ap.bssid)
+                                        Toast.makeText(ctx, "Copied ${ap.bssid}", Toast.LENGTH_SHORT).show()
+                                    },
+                                    leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
+                                    label = { Text("Copy BSSID", fontSize = 11.sp) },
+                                )
+                                if (!ap.hidden && ap.ssid.isNotBlank()) {
+                                    AssistChip(
+                                        onClick = {
+                                            copyText(ctx, "SSID", ap.ssid)
+                                            Toast.makeText(ctx, "Copied ${ap.ssid}", Toast.LENGTH_SHORT).show()
+                                        },
+                                        label = { Text("Copy SSID", fontSize = 11.sp) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -409,17 +491,26 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
     var scanning by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf("Idle — tap Start Radar to scan BLE & AirTag/FindMy/Tile/Flipper beacons") }
     val rawDevices = remember { LinkedHashMap<String, ReconEngine.BleDevice>() }
+    val firstSeenMap = remember { LinkedHashMap<String, Long>() }
+    val hitCountMap = remember { LinkedHashMap<String, Int>() }
     val dirtyFlag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var sortedDevices by remember { mutableStateOf<List<ReconEngine.BleDevice>>(emptyList()) }
+    var persistenceSnapshot by remember { mutableStateOf<Map<String, Pair<Long, Int>>>(emptyMap()) }
 
     fun publishSnapshot() {
-        val snap = synchronized(rawDevices) {
+        val (snap, pSnap) = synchronized(rawDevices) {
             dirtyFlag.set(false)
-            rawDevices.values.sortedWith(
+            val list = rawDevices.values.sortedWith(
                 compareByDescending<ReconEngine.BleDevice> { it.trackerAlert != null }.thenByDescending { it.rssi }
             )
+            val p = HashMap<String, Pair<Long, Int>>(firstSeenMap.size)
+            for ((addr, first) in firstSeenMap) {
+                p[addr] = first to (hitCountMap[addr] ?: 1)
+            }
+            list to p
         }
         sortedDevices = snap
+        persistenceSnapshot = pSnap
     }
 
     val callback = remember {
@@ -432,8 +523,14 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                             .filter { it.trackerAlert == null }
                             .minWithOrNull(compareBy<ReconEngine.BleDevice> { it.lastSeenMs }.thenBy { it.rssi })
                             ?: rawDevices.values.minByOrNull { it.lastSeenMs }
-                        if (victim != null) rawDevices.remove(victim.address)
+                        if (victim != null) {
+                            rawDevices.remove(victim.address)
+                            firstSeenMap.remove(victim.address)
+                            hitCountMap.remove(victim.address)
+                        }
                     }
+                    firstSeenMap.putIfAbsent(d.address, d.lastSeenMs)
+                    hitCountMap[d.address] = (hitCountMap[d.address] ?: 0) + 1
                     rawDevices[d.address] = d
                     dirtyFlag.set(true)
                 }
@@ -522,6 +619,7 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
 
     val canScan = remember(permVersion) { canScanNow() }
     var onlyTrackers by remember { mutableStateOf(false) }
+    var bleQuery by remember { mutableStateOf("") }
     var focusedAddr by remember { mutableStateOf<String?>(null) }
     val bleRssiHistory = remember { LinkedHashMap<String, MutableList<Float>>() }
     LaunchedEffect(sortedDevices) {
@@ -541,7 +639,16 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
         label = "sweep",
     )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val followingTrackers = remember(sortedDevices, persistenceSnapshot) {
+        sortedDevices.filter { d ->
+            if (d.trackerAlert == null) return@filter false
+            val (first, hits) = persistenceSnapshot[d.address] ?: return@filter false
+            val durSec = (d.lastSeenMs - first) / 1000L
+            durSec >= 90L && hits >= 3
+        }
+    }
+
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(onClick = {
             if (!canScan) {
                 onRequestPerms()
@@ -557,23 +664,64 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
         OutlinedButton(onClick = {
             synchronized(rawDevices) {
                 rawDevices.clear()
+                firstSeenMap.clear()
+                hitCountMap.clear()
                 dirtyFlag.set(false)
             }
             bleRssiHistory.clear()
             sortedDevices = emptyList()
+            persistenceSnapshot = emptyMap()
         }) { Text(stringResource(R.string.clear)) }
+        if (sortedDevices.isNotEmpty()) {
+            OutlinedButton(onClick = {
+                val csv = buildString {
+                    appendLine("Name,Address,Vendor,RSSI,TrackerAlert,Following,DurationSec,Sightings,Services")
+                    sortedDevices.forEach { d ->
+                        val (first, hits) = persistenceSnapshot[d.address] ?: (d.lastSeenMs to 1)
+                        val durSec = ((d.lastSeenMs - first) / 1000L).coerceAtLeast(0L)
+                        val following = d.trackerAlert != null && durSec >= 90L && hits >= 3
+                        appendLine("\"${d.name.replace("\"", "\"\"")}\",${d.address},\"${d.vendor}\",${d.rssi},\"${d.trackerAlert ?: ""}\",$following,$durSec,$hits,\"${d.services.joinToString(";")}\"")
+                    }
+                }
+                copyText(ctx, "BLE CSV", csv)
+                Toast.makeText(ctx, "Copied ${sortedDevices.size} BLE devices as CSV", Toast.LENGTH_SHORT).show()
+            }) { Text("CSV", fontSize = 11.sp) }
+        }
         FilterChip(
             selected = onlyTrackers,
             onClick = { onlyTrackers = !onlyTrackers },
             label = { Text("Trackers", fontSize = 11.sp) },
         )
     }
+    if (sortedDevices.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value = bleQuery,
+            onValueChange = { bleQuery = it },
+            placeholder = { Text("Filter BLE name, MAC, vendor, or tracker...", fontSize = 12.sp) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                if (bleQuery.isNotEmpty()) {
+                    IconButton(onClick = { bleQuery = "" }) {
+                        Icon(Icons.Filled.Close, "Clear", modifier = Modifier.size(16.dp))
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     Text(statusMsg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Spacer(Modifier.height(6.dp))
 
-    val displayedBle = remember(sortedDevices, onlyTrackers) {
-        if (onlyTrackers) sortedDevices.filter { it.trackerAlert != null } else sortedDevices
+    val displayedBle = remember(sortedDevices, onlyTrackers, bleQuery) {
+        val q = bleQuery.trim().lowercase()
+        sortedDevices.filter { d ->
+            (!onlyTrackers || d.trackerAlert != null) &&
+                (q.isEmpty() || d.name.lowercase().contains(q) || d.address.lowercase().contains(q) ||
+                    d.vendor.lowercase().contains(q) || (d.trackerAlert?.lowercase()?.contains(q) == true))
+        }
     }
     val radarBlips = remember(displayedBle) {
         displayedBle.take(40).map { d ->
@@ -613,8 +761,38 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                     }
                 }
             }
+            if (followingTrackers.isNotEmpty()) {
+                item(key = "following_alert") {
+                    KaeruCard(accent = KaeruTokens.Crimson) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.Warning, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(20.dp))
+                            Text(
+                                "POSSIBLE TRACKER FOLLOWING YOU (${followingTrackers.size})",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                color = KaeruTokens.Crimson,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        followingTrackers.forEach { t ->
+                            val (first, hits) = persistenceSnapshot[t.address] ?: (t.lastSeenMs to 1)
+                            val durSec = ((t.lastSeenMs - first) / 1000L).coerceAtLeast(0L)
+                            val durFmt = if (durSec >= 60) "${durSec / 60}m ${durSec % 60}s" else "${durSec}s"
+                            Text(
+                                "• ${t.trackerAlert} (${t.address}) · seen $durFmt ($hits pings) · ${t.rssi} dBm",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
             items(displayedBle, key = { it.address }) { d ->
                 val isFocused = focusedAddr == d.address
+                val (firstSeen, hits) = persistenceSnapshot[d.address] ?: (d.lastSeenMs to 1)
+                val durSec = ((d.lastSeenMs - firstSeen) / 1000L).coerceAtLeast(0L)
+                val isFollowing = d.trackerAlert != null && durSec >= 90L && hits >= 3
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     border = BorderStroke(
@@ -635,8 +813,14 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                             Text("Services: ${d.services.joinToString(", ")}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.secondary)
                         }
                         d.trackerAlert?.let {
-                            Spacer(Modifier.height(3.dp))
-                            StatusPill("TRACKER: $it", KaeruTokens.Crimson)
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                StatusPill("TRACKER: $it", KaeruTokens.Crimson)
+                                if (isFollowing) {
+                                    val durFmt = if (durSec >= 60) "${durSec / 60}m ${durSec % 60}s" else "${durSec}s"
+                                    StatusPill("FOLLOWING · $durFmt", KaeruTokens.Amber)
+                                }
+                            }
                         }
                         if (isFocused) {
                             val hist = bleRssiHistory[d.address].orEmpty()
@@ -647,12 +831,21 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                                 else -> "FAR (> 12m)"
                             }
                             Spacer(Modifier.height(6.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Live Proximity Meter", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Live Proximity ($hits pings)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 StatusPill(proximity, if (d.rssi >= -60) KaeruTokens.Crimson else KaeruTokens.Emerald)
                             }
                             Spacer(Modifier.height(4.dp))
                             SparklineChart(values = hist, color = if (d.trackerAlert != null) KaeruTokens.Crimson else KaeruTokens.Cyan)
+                            Spacer(Modifier.height(6.dp))
+                            AssistChip(
+                                onClick = {
+                                    copyText(ctx, "BLE MAC", d.address)
+                                    Toast.makeText(ctx, "Copied ${d.address}", Toast.LENGTH_SHORT).show()
+                                },
+                                leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
+                                label = { Text("Copy MAC", fontSize = 11.sp) },
+                            )
                         }
                     }
                 }
@@ -766,12 +959,35 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
         }
     }
 
+    val serving = cells.firstOrNull { it.registered }
+    val warnCount = cells.count { it.warning != null }
+    val gnssInFix = gnssBlips.count { it.emphasized }
+
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = { if (!canRead) onRequestPerms() else refreshCells() }) { Text(stringResource(R.string.refresh_cells)) }
+        if (cells.isNotEmpty()) {
+            OutlinedButton(onClick = {
+                val csv = buildString {
+                    appendLine("Tech,Registered,PLMN,CellId,TacLac,PciPsc,Arfcn,dBm,Warning")
+                    cells.forEach { c ->
+                        appendLine("${c.tech},${c.registered},${c.plmn},${c.cellId},${c.tacLac},${c.pciPsc},${c.arfcn},${c.dbm},\"${c.warning ?: ""}\"")
+                    }
+                }
+                copyText(ctx, "Cell CSV", csv)
+                Toast.makeText(ctx, "Copied ${cells.size} cell tower(s) as CSV", Toast.LENGTH_SHORT).show()
+            }) { Text("CSV", fontSize = 11.sp) }
+        }
         Spacer(Modifier.weight(1f))
         Text(stringResource(R.string.s_1_s_towers, cells.size), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
     }
     cellErr?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        MetricTile("Serving", serving?.tech ?: "—", if (warnCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+        MetricTile("Signal", serving?.let { "${it.dbm}" } ?: "—", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+        MetricTile("Towers", "${cells.size}", KaeruTokens.Violet, modifier = Modifier.weight(1f))
+        MetricTile("GNSS Fix", "$gnssInFix/${gnssBlips.size}", KaeruTokens.Amber, modifier = Modifier.weight(1f))
+    }
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
@@ -795,34 +1011,38 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
                     }
                 }
             }
+            if (cells.isEmpty()) {
+                item(key = "cell_empty") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.CellTower,
+                        title = "No cellular towers read",
+                        subtitle = "Grant Location and Phone State permissions, then tap Refresh Cells to inspect serving/neighbor towers and detect 2G downgrade risks.",
+                        actionLabel = stringResource(R.string.refresh_cells),
+                        onAction = { if (!canRead) onRequestPerms() else refreshCells() },
+                    )
+                }
+            }
             items(cells) { c ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(
-                        1.dp,
-                        if (c.warning != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(10.dp)) {
-                        Row {
-                            Text(
-                                "${c.tech} ${if (c.registered) "[SERVING]" else "[NEIGHBOR]"}",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = if (c.registered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text("${c.dbm} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                        }
-                        Text(stringResource(R.string.plmn_1_s_cellid_2_s_tac_lac_3_s_pci_4_s, c.plmn, c.cellId, c.tacLac, c.pciPsc, c.arfcn),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        c.warning?.let {
-                            Text(it, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
-                        }
+                KaeruCard(accent = if (c.warning != null) KaeruTokens.Crimson else if (c.registered) KaeruTokens.Emerald else null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        StatusPill(c.tech, if (c.warning != null) KaeruTokens.Crimson else KaeruTokens.Cyan)
+                        Spacer(Modifier.width(6.dp))
+                        StatusPill(if (c.registered) "SERVING" else "NEIGHBOR", if (c.registered) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        Spacer(Modifier.weight(1f))
+                        SignalBars(rssiDbm = c.dbm)
+                        Spacer(Modifier.width(6.dp))
+                        Text("${c.dbm} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.plmn_1_s_cellid_2_s_tac_lac_3_s_pci_4_s, c.plmn, c.cellId, c.tacLac, c.pciPsc, c.arfcn),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    c.warning?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(it, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KaeruTokens.Crimson)
                     }
                 }
             }
@@ -842,6 +1062,8 @@ private fun LanTab() {
     var targetIp by remember { mutableStateOf("") }
     var banners by remember { mutableStateOf<List<ReconEngine.BannerHit>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var scanningSubnet by remember { mutableStateOf(false) }
+    var scanningBanners by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val (ifs, pfx) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ReconEngine.listInterfaces() }
@@ -865,8 +1087,14 @@ private fun LanTab() {
             onClick = {
                 scope.launch {
                     busy = true
-                    banners = ReconEngine.scanAndGrabBanners(targetIp)
-                    busy = false
+                    scanningBanners = true
+                    banners = emptyList()
+                    try {
+                        banners = ReconEngine.scanAndGrabBanners(targetIp)
+                    } finally {
+                        scanningBanners = false
+                        busy = false
+                    }
                 }
             },
         ) { Text(stringResource(R.string.port_banner)) }
@@ -875,9 +1103,14 @@ private fun LanTab() {
             onClick = {
                 scope.launch {
                     busy = true
-                    hosts = ReconEngine.discoverLanHosts(prefix!!)
-                    arp = ReconEngine.readArpTable(useRoot = true)
-                    busy = false
+                    scanningSubnet = true
+                    try {
+                        hosts = ReconEngine.discoverLanHosts(prefix!!)
+                        arp = ReconEngine.readArpTable(useRoot = true)
+                    } finally {
+                        scanningSubnet = false
+                        busy = false
+                    }
                 }
             },
         ) { Text("Discover ${prefix ?: "LAN"}.0/24") }
@@ -907,19 +1140,40 @@ private fun LanTab() {
             )
         }
     }
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    if (busy) {
+        Spacer(Modifier.height(6.dp))
+        ScanPipeline(
+            listOf(
+                ScanStep("Ifaces", if (ifaces.isNotEmpty()) StepState.DONE else StepState.PENDING),
+                ScanStep("Subnet /24", when {
+                    scanningSubnet -> StepState.RUNNING
+                    hosts.isNotEmpty() -> StepState.DONE
+                    else -> StepState.PENDING
+                }),
+                ScanStep("ARP", if (arp.isNotEmpty()) StepState.DONE else StepState.PENDING),
+                ScanStep("Banners", when {
+                    scanningBanners -> StepState.RUNNING
+                    banners.isNotEmpty() -> StepState.DONE
+                    else -> StepState.PENDING
+                }),
+            )
+        )
+    }
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             if (banners.isNotEmpty()) {
                 item {
-                    LanCard("Open Ports & Banners ($targetIp)") {
+                    KaeruCard(accent = KaeruTokens.Emerald) {
+                        SectionHeader("Open Ports & Banners ($targetIp)", count = banners.size, accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(6.dp))
                         banners.forEach { b ->
-                            Text(
-                                "${b.port}/tcp (${b.service}) ${if (b.banner.isNotBlank()) "— ${b.banner}" else ""}",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.primary,
+                            val line = "${b.port}/tcp (${b.service})${if (b.banner.isNotBlank()) " — ${b.banner}" else ""}"
+                            KvRow(
+                                key = "${b.port}/tcp · ${b.service}",
+                                value = b.banner.ifBlank { "open" },
+                                valueColor = KaeruTokens.Emerald,
+                                onCopy = { copyText(ctx, "Port Banner", "$targetIp $line") },
                             )
                         }
                     }
@@ -927,7 +1181,11 @@ private fun LanTab() {
             }
             if (hosts.isNotEmpty()) {
                 item {
-                    LanCard("Discovered LAN Hosts (${hosts.size}) — tap to target") {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        SectionHeader("Discovered LAN Hosts", count = hosts.size, accent = KaeruTokens.Cyan) {
+                            Text("Tap to target", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             hosts.forEach { h ->
                                 AssistChip(onClick = { targetIp = h }, label = { Text(h, fontFamily = FontFamily.Monospace, fontSize = 11.sp) })
@@ -938,45 +1196,44 @@ private fun LanTab() {
             }
             if (arp.isNotEmpty()) {
                 item {
-                    LanCard("ARP Neighbors (${arp.size}) — tap to target") {
+                    KaeruCard(accent = KaeruTokens.Violet) {
+                        SectionHeader("ARP Neighbors", count = arp.size, accent = KaeruTokens.Violet) {
+                            Text("Tap to target", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         arp.forEach { a ->
-                            Text(
-                                "${a.ip.padEnd(15)} ${a.mac} (${a.vendor}) [${a.iface}]",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                modifier = Modifier.fillMaxWidth().clickable { targetIp = a.ip }.padding(vertical = 2.dp),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { targetIp = a.ip }.padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(a.ip, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text("${a.mac} · ${a.vendor}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                StatusPill(a.iface, KaeruTokens.SlateMuted)
+                            }
                         }
                     }
                 }
             }
             item {
-                LanCard("Local Network Interfaces (${ifaces.size})") {
+                KaeruCard {
+                    SectionHeader("Local Network Interfaces", count = ifaces.size, accent = KaeruTokens.Emerald)
+                    Spacer(Modifier.height(6.dp))
                     ifaces.forEach { ni ->
-                        Text(
-                            "${ni.name}${if (ni.isVpn) " [VPN/TUN]" else ""}: ${ni.ips.joinToString(", ")}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = if (ni.isVpn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${ni.name}: ${ni.ips.joinToString(", ")}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = if (ni.isVpn) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (ni.isVpn) StatusPill("VPN/TUN", KaeruTokens.Emerald)
+                        }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LanCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(4.dp))
-            content()
         }
     }
 }

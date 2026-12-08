@@ -5,11 +5,10 @@
  */
 package org.froggerpro.glyph
 
-import androidx.compose.ui.res.stringResource
-import org.froggerpro.common.KaeruWindow
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -35,27 +34,36 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,7 +72,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -72,24 +79,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruTopBar
+import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.StatusPill
+import org.froggerpro.common.copyText
 
-private val ObsidianBg = Color(0xFF090D12)
-private val CardBg = Color(0xFF111822)
-private val CardBorder = Color(0xFF1E2B3B)
-private val Emerald = Color(0xFF3DDC84)
-private val Crimson = Color(0xFFFF4D4D)
-private val TextPrimary = Color(0xFFEAEFF4)
-private val TextMuted = Color(0xFF8C9BAE)
+private enum class GlyphTab { LIVE, STUDIO, TRIGGERS, HAL }
 
 class MainActivity : ComponentActivity() {
+    private val secureFlag = mutableStateOf(true)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -97,155 +115,186 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
+        applyFlagSecure(true)
         GlyphBackgroundService.ensureRunning(this)
         GlyphEngine.refreshHalStatus(this)
 
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Emerald,
-                    secondary = Crimson,
-                    background = ObsidianBg,
-                    surface = CardBg,
-                    onBackground = TextPrimary,
-                    onSurface = TextPrimary,
-                )
-            ) {
-                KaeruGlyphApp()
-            }
-        }
-    }
-}
-
-@Composable
-private fun KaeruGlyphApp() {
-    val ctx = LocalContext.current
-    val uiState by GlyphEngine.state.collectAsState()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("LIVE", "STUDIO", "TRIGGERS", "HAL")
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                Text(stringResource(R.string.ry_kaeru_glyph),
-                    color = Emerald,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.6.sp,
-                )
-                Text(stringResource(R.string.s_13_13_matrix_1_s_leds_2_s, uiState.pixelCount, uiState.statusText),
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (uiState.halAvailable) Color(0x283DDC84) else Color(0x28FF4D4D))
-                    .border(
-                        1.dp,
-                        if (uiState.halAvailable) Emerald else Crimson,
-                        RoundedCornerShape(12.dp),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    if (uiState.halAvailable) "HAL OK" else "NO HAL",
-                    color = if (uiState.halAvailable) Emerald else Crimson,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Tab pills
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            tabs.forEachIndexed { idx, label ->
-                val active = selectedTab == idx
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) Color(0x2E3DDC84) else CardBg)
-                        .border(1.dp, if (active) Emerald else CardBorder, RoundedCornerShape(14.dp))
-                        .clickable { selectedTab = idx }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        color = if (active) Emerald else TextMuted,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        letterSpacing = 0.8.sp,
+            MaterialTheme(colorScheme = KaeruColors) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    KaeruGlyphApp(
+                        flagSecure = secureFlag.value,
+                        onToggleFlagSecure = { next ->
+                            secureFlag.value = next
+                            applyFlagSecure(next)
+                        },
                     )
                 }
             }
         }
+    }
 
-        Spacer(Modifier.height(14.dp))
+    private fun applyFlagSecure(enabled: Boolean) {
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+}
 
-        when (selectedTab) {
-            0 -> LiveControlTab(uiState)
-            1 -> PixelStudioTab()
-            2 -> TriggersTab(uiState)
-            3 -> HalDiagTab(uiState)
+@Composable
+private fun KaeruGlyphApp(
+    flagSecure: Boolean,
+    onToggleFlagSecure: (Boolean) -> Unit,
+) {
+    val uiState by GlyphEngine.state.collectAsState()
+    var tab by remember { mutableStateOf(GlyphTab.LIVE) }
+
+    val tabAccent = when (tab) {
+        GlyphTab.LIVE -> KaeruTokens.Emerald
+        GlyphTab.STUDIO -> KaeruTokens.Cyan
+        GlyphTab.TRIGGERS -> KaeruTokens.Amber
+        GlyphTab.HAL -> KaeruTokens.Violet
+    }
+
+    Scaffold(
+        topBar = {
+            KaeruTopBar(
+                title = stringResource(R.string.ry_kaeru_glyph),
+                subtitle = stringResource(R.string.s_13_13_matrix_1_s_leds_2_s, uiState.pixelCount, uiState.statusText),
+                icon = Icons.Filled.BlurOn,
+                accent = tabAccent,
+                liveDot = uiState.halAvailable,
+                flagSecure = flagSecure,
+                onToggleFlagSecure = onToggleFlagSecure,
+                actions = {
+                    StatusPill(
+                        if (uiState.halAvailable) "HAL OK" else "NO HAL",
+                        if (uiState.halAvailable) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                    )
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                NavigationBarItem(
+                    selected = tab == GlyphTab.LIVE,
+                    onClick = { tab = GlyphTab.LIVE },
+                    icon = { Icon(Icons.Filled.AutoAwesome, null) },
+                    label = { Text("Live") },
+                )
+                NavigationBarItem(
+                    selected = tab == GlyphTab.STUDIO,
+                    onClick = { tab = GlyphTab.STUDIO },
+                    icon = { Icon(Icons.Filled.Brush, null) },
+                    label = { Text("Studio") },
+                )
+                NavigationBarItem(
+                    selected = tab == GlyphTab.TRIGGERS,
+                    onClick = { tab = GlyphTab.TRIGGERS },
+                    icon = { Icon(Icons.Filled.Bolt, null) },
+                    label = { Text("Triggers") },
+                )
+                NavigationBarItem(
+                    selected = tab == GlyphTab.HAL,
+                    onClick = { tab = GlyphTab.HAL },
+                    icon = { Icon(Icons.Filled.Memory, null) },
+                    label = { Text("HAL") },
+                )
+            }
+        },
+    ) { pad ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            when (tab) {
+                GlyphTab.LIVE -> LiveControlTab(uiState)
+                GlyphTab.STUDIO -> PixelStudioTab()
+                GlyphTab.TRIGGERS -> TriggersTab(uiState)
+                GlyphTab.HAL -> HalDiagTab(uiState)
+            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveControlTab(uiState: GlyphUiState) {
     val ctx = LocalContext.current
     var masterEnabled by remember { mutableStateOf(GlyphPrefs.isMasterEnabled(ctx)) }
     var brightness by remember { mutableFloatStateOf(GlyphPrefs.getBrightness(ctx)) }
     var redLed by remember { mutableFloatStateOf(uiState.redLedLevel / 255f) }
+    val customSlots = remember {
+        Array(3) { s -> GlyphPrefs.loadCustomSlot(ctx, s) }
+    }
 
     LaunchedEffect(uiState.redLedLevel) {
         redLed = uiState.redLedLevel / 255f
+    }
+
+    val litCount = remember(uiState.liveGrid) {
+        var count = 0
+        val n = GlyphHalClient.GRID_SIZE
+        for (r in 0 until n) {
+            for (c in 0 until n) {
+                if (GlyphHalClient.isValidCell(r, c) && uiState.liveGrid.getOrElse(r * n + c) { 0 } > 0) count++
+            }
+        }
+        count
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Live circular 13x13 hardware preview + Red LED indicator
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            shape = RoundedCornerShape(20.dp),
+        // Hardware Bezel Stage
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CardBorder, RoundedCornerShape(20.dp)),
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            KaeruTokens.Emerald.copy(alpha = if (litCount > 0) 0.14f else 0.05f),
+                            MaterialTheme.colorScheme.surfaceContainer,
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    if (uiState.torchOn) KaeruTokens.Emerald else MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(20.dp),
+                )
+                .padding(16.dp),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(modifier = Modifier.size(210.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        uiState.activePreset?.title?.uppercase() ?: "LIVE MATRIX",
+                        if (litCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (uiState.alwaysOnPresetId.isNotBlank()) {
+                            StatusPill("AOD PINNED", KaeruTokens.Crimson)
+                        }
+                        StatusPill("$litCount/${uiState.pixelCount} LED", KaeruTokens.Cyan)
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Box(modifier = Modifier.size(214.dp)) {
                     GlyphMatrixCanvas(
                         grid = uiState.liveGrid,
                         interactive = false,
@@ -259,154 +308,182 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                             .padding(10.dp)
                             .size(14.dp)
                             .clip(CircleShape)
-                            .background(if (uiState.redLedLevel > 0) Crimson.copy(alpha = redAlpha) else Color(0xFF2B1A1D))
-                            .border(1.dp, Color(0x55FF4D4D), CircleShape)
+                            .background(if (uiState.redLedLevel > 0) KaeruTokens.Crimson.copy(alpha = redAlpha) else Color(0xFF2B1A1D))
+                            .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.45f), CircleShape),
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { GlyphEngine.startPresetLoop(ctx, GlyphPreset.FROG, 0L) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = ObsidianBg),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KaeruTokens.Emerald,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     ) {
                         Text(stringResource(R.string.frog_live), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
-                    OutlinedButton(
-                        onClick = { GlyphEngine.setTorch(ctx, !uiState.torchOn) },
-                    ) {
+                    OutlinedButton(onClick = { GlyphEngine.setTorch(ctx, !uiState.torchOn) }) {
+                        Icon(
+                            Icons.Filled.FlashlightOn,
+                            null,
+                            tint = if (uiState.torchOn) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             if (uiState.torchOn) "TORCH ON" else "TORCH",
-                            color = if (uiState.torchOn) Emerald else TextPrimary,
+                            color = if (uiState.torchOn) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
                             fontSize = 12.sp,
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            GlyphEngine.toggleAlwaysOn(ctx, null)
-                        },
-                    ) {
-                        Text(stringResource(R.string.off), color = Crimson, fontSize = 12.sp)
+                    OutlinedButton(onClick = { GlyphEngine.toggleAlwaysOn(ctx, null) }) {
+                        Icon(Icons.Filled.PowerSettingsNew, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.off), color = KaeruTokens.Crimson, fontSize = 12.sp)
                     }
                 }
             }
+        }
+
+        // KPI Strip
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile("Lit LEDs", "$litCount", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+            MetricTile("Brightness", "${(brightness * 100).toInt()}%", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+            MetricTile("Red LED", "${(redLed * 100).toInt()}%", if (uiState.redLedLevel > 0) KaeruTokens.Crimson else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
         }
 
         // Master Controls Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, CardBorder, RoundedCornerShape(16.dp)),
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text(stringResource(R.string.master_glyph_power), color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(stringResource(R.string.enable_matrix_animations_hardware_cues), color = TextMuted, fontSize = 11.5.sp)
-                    }
-                    Switch(
-                        checked = masterEnabled,
-                        onCheckedChange = {
-                            masterEnabled = it
-                            GlyphPrefs.setMasterEnabled(ctx, it)
-                            if (!it) GlyphEngine.clearAll(ctx)
-                        },
-                        colors = SwitchDefaults.colors(checkedThumbColor = ObsidianBg, checkedTrackColor = Emerald),
-                    )
+        KaeruCard(accent = if (masterEnabled) KaeruTokens.Emerald else null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.master_glyph_power), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(stringResource(R.string.enable_matrix_animations_hardware_cues), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
                 }
-
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.matrix_brightness_1_s, (brightness * 100).toInt()),
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Slider(
-                    value = brightness,
-                    onValueChange = {
-                        brightness = it
-                        GlyphPrefs.setBrightness(ctx, it)
-                        GlyphEngine.refresh()
+                Switch(
+                    checked = masterEnabled,
+                    onCheckedChange = {
+                        masterEnabled = it
+                        GlyphPrefs.setMasterEnabled(ctx, it)
+                        if (!it) GlyphEngine.clearAll(ctx)
                     },
-                    valueRange = 0.1f..1.0f,
-                    colors = SliderDefaults.colors(thumbColor = Emerald, activeTrackColor = Emerald),
-                )
-
-                Text(stringResource(R.string.red_alert_led_1_s, (redLed * 100).toInt()),
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Slider(
-                    value = redLed,
-                    onValueChange = {
-                        redLed = it
-                        GlyphEngine.setManualRedLed((it * 255).toInt())
-                    },
-                    valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(thumbColor = Crimson, activeTrackColor = Crimson),
+                    colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = KaeruTokens.Emerald),
                 )
             }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.matrix_brightness_1_s, (brightness * 100).toInt()),
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Slider(
+                value = brightness,
+                onValueChange = {
+                    brightness = it
+                    GlyphPrefs.setBrightness(ctx, it)
+                    GlyphEngine.refresh()
+                },
+                valueRange = 0.1f..1.0f,
+                colors = SliderDefaults.colors(thumbColor = KaeruTokens.Emerald, activeTrackColor = KaeruTokens.Emerald),
+            )
+
+            Text(
+                stringResource(R.string.red_alert_led_1_s, (redLed * 100).toInt()),
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Slider(
+                value = redLed,
+                onValueChange = {
+                    redLed = it
+                    GlyphEngine.setManualRedLed((it * 255).toInt())
+                },
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(thumbColor = KaeruTokens.Crimson, activeTrackColor = KaeruTokens.Crimson),
+            )
         }
 
-        // Preset Gallery
-        Text(stringResource(R.string.glyph_presets_tap_to_play_long_press_or),
-            color = Emerald,
+        // Visual Preset Gallery with Mini 13x13 Matrix Previews
+        SectionHeader(
+            title = "Preset Gallery",
+            count = GlyphPreset.entries.size,
+            accent = KaeruTokens.Emerald,
+        ) {
+            Text("Tap play · Hold pin", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            stringResource(R.string.glyph_presets_tap_to_play_long_press_or),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
         )
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            GlyphPreset.entries.forEach { preset ->
-                val isActive = uiState.activePreset == preset
-                val isAod = uiState.alwaysOnPresetId == preset.id
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isActive) Color(0x2E3DDC84) else CardBg)
-                        .border(
-                            1.dp,
-                            when {
-                                isAod -> Crimson
-                                isActive -> Emerald
-                                else -> CardBorder
-                            },
-                            RoundedCornerShape(14.dp),
-                        )
-                        .combinedClickable(
-                            onClick = {
-                                GlyphEngine.startPresetLoop(ctx, preset, 0L)
-                            },
-                            onLongClick = {
-                                GlyphEngine.toggleAlwaysOn(ctx, if (isAod) null else preset)
-                            },
-                        )
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                ) {
-                    Column {
-                        Text(
-                            preset.title + if (isAod) " ★" else "",
-                            color = if (isActive) Emerald else TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.5.sp,
-                        )
-                        Text(preset.subtitle, color = TextMuted, fontSize = 10.sp)
+        GlyphPreset.entries.chunked(2).forEach { pair ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { preset ->
+                    val isActive = uiState.activePreset == preset
+                    val isAod = uiState.alwaysOnPresetId == preset.id
+                    val previewGrid = remember(preset) {
+                        GlyphArtLibrary.renderFrame(
+                            preset = preset,
+                            tick = 6,
+                            batteryPercent = 78,
+                            charging = true,
+                            customSlots = customSlots,
+                        ).first
+                    }
+                    val borderColor = when {
+                        isAod -> KaeruTokens.Crimson
+                        isActive -> KaeruTokens.Emerald
+                        else -> MaterialTheme.colorScheme.outlineVariant
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isActive) KaeruTokens.Emerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainer)
+                            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+                            .combinedClickable(
+                                onClick = { GlyphEngine.startPresetLoop(ctx, preset, 0L) },
+                                onLongClick = { GlyphEngine.toggleAlwaysOn(ctx, if (isAod) null else preset) },
+                            )
+                            .padding(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GlyphMatrixCanvas(
+                                grid = previewGrid,
+                                interactive = false,
+                                modifier = Modifier.size(44.dp),
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    preset.title + if (isAod) " ★" else "",
+                                    color = if (isActive) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    preset.subtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 13.sp,
+                                )
+                            }
+                        }
                     }
                 }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
@@ -424,17 +501,19 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (pinned) Crimson else Emerald,
-                    contentColor = ObsidianBg,
+                    containerColor = if (pinned) KaeruTokens.Crimson else KaeruTokens.Emerald,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
+                Icon(Icons.Filled.PushPin, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     if (pinned) "UNPIN ALWAYS-ON (${active.title})" else "PIN '${active.title}' ALWAYS-ON",
                     fontWeight = FontWeight.Bold,
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -456,6 +535,14 @@ private fun PixelStudioTab() {
     var brushLevel by remember { mutableIntStateOf(255) }
 
     val grid = frames.getOrElse(activeFrame) { IntArray(GlyphHalClient.GRID_CELLS) }
+    val litPixels = remember(grid) {
+        var c = 0
+        val sz = GlyphHalClient.GRID_SIZE
+        for (r in 0 until sz) for (col in 0 until sz) {
+            if (GlyphHalClient.isValidCell(r, col) && grid.getOrElse(r * sz + col) { 0 } > 0) c++
+        }
+        c
+    }
 
     fun setGrid(next: IntArray, recordUndo: Boolean = true) {
         if (recordUndo) {
@@ -544,19 +631,30 @@ private fun PixelStudioTab() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        SectionHeader("13×13 Pixel Studio", count = litPixels, accent = KaeruTokens.Cyan) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StatusPill(
+                    when {
+                        eraser -> "ERASE"
+                        fillMode -> "FILL"
+                        else -> "DRAW"
+                    },
+                    if (eraser) KaeruTokens.Crimson else KaeruTokens.Cyan,
+                )
+                if (liveHardware) StatusPill("LIVE", KaeruTokens.Emerald)
+            }
+        }
+
         // Slot selector
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (s in 0..2) {
                 val sel = activeSlot == s
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) Color(0x2E3DDC84) else CardBg)
-                        .border(1.dp, if (sel) Emerald else CardBorder, RoundedCornerShape(12.dp))
+                        .background(if (sel) KaeruTokens.Cyan.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, if (sel) KaeruTokens.Cyan else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                         .clickable {
                             playing = false
                             activeSlot = s
@@ -570,8 +668,9 @@ private fun PixelStudioTab() {
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(stringResource(R.string.slot_1_s, s + 1),
-                        color = if (sel) Emerald else TextMuted,
+                    Text(
+                        stringResource(R.string.slot_1_s, s + 1),
+                        color = if (sel) KaeruTokens.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
                     )
@@ -580,153 +679,139 @@ private fun PixelStudioTab() {
         }
 
         // Interactive 13x13 Circular LED Canvas
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            shape = RoundedCornerShape(22.dp),
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .border(1.dp, if (playing) Emerald else CardBorder, RoundedCornerShape(22.dp)),
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, if (playing) KaeruTokens.Emerald else KaeruTokens.Cyan.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
+                .padding(14.dp),
         ) {
             GlyphMatrixCanvas(
                 grid = grid,
                 interactive = !playing,
                 onPaintCell = { r, c -> applyPaint(r, c) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
+                modifier = Modifier.fillMaxSize(),
             )
         }
 
         // Animation Frame Timeline
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().border(1.dp, CardBorder, RoundedCornerShape(14.dp)),
-        ) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        KaeruCard(accent = if (playing) KaeruTokens.Emerald else null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "ANIMATION TIMELINE (${activeFrame + 1}/${frames.size})",
+                    color = KaeruTokens.Emerald,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                StatusPill("${fps.toInt()} FPS", KaeruTokens.Cyan)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                frames.indices.forEach { idx ->
+                    StudioToggleChip("F${idx + 1}", activeFrame == idx, KaeruTokens.Cyan) {
+                        playing = false
+                        activeFrame = idx
+                        if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, frames[idx])
+                    }
+                }
+                if (frames.size < 8) {
+                    StudioToggleChip("+ DUP", false) {
+                        playing = false
+                        frames.add(grid.copyOf())
+                        activeFrame = frames.lastIndex
+                    }
+                    StudioToggleChip("+ BLANK", false) {
+                        playing = false
+                        frames.add(IntArray(GlyphHalClient.GRID_CELLS))
+                        activeFrame = frames.lastIndex
+                    }
+                }
+                if (frames.size > 1) {
+                    StudioToggleChip("DEL", false, KaeruTokens.Crimson) {
+                        playing = false
+                        frames.removeAt(activeFrame)
+                        activeFrame = activeFrame.coerceIn(0, frames.lastIndex)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                StudioToggleChip(if (playing) "STOP" else "PLAY LOOP", playing, if (playing) KaeruTokens.Crimson else KaeruTokens.Emerald) {
+                    if (frames.size > 1) playing = !playing
+                    else Toast.makeText(ctx, "Add a 2nd frame (+ DUP / + BLANK) to animate", Toast.LENGTH_SHORT).show()
+                }
+                Slider(
+                    value = fps,
+                    onValueChange = { fps = it },
+                    valueRange = 2f..12f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = KaeruTokens.Emerald, activeTrackColor = KaeruTokens.Emerald),
+                )
+            }
+        }
+
+        // Drawing Tools Deck
+        KaeruCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        "ANIMATION TIMELINE (${activeFrame + 1}/${frames.size})",
-                        color = Emerald,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Text("${fps.toInt()} FPS", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    StudioToggleChip("DRAW", !eraser && !fillMode, KaeruTokens.Cyan) { eraser = false; fillMode = false }
+                    StudioToggleChip("FILL", fillMode && !eraser, KaeruTokens.Cyan) { eraser = false; fillMode = !fillMode }
+                    StudioToggleChip("ERASE", eraser, KaeruTokens.Crimson) { eraser = true; fillMode = false }
+                    StudioToggleChip("MIRROR X", mirrorX) { mirrorX = !mirrorX }
+                    StudioToggleChip("MIRROR Y", mirrorY) { mirrorY = !mirrorY }
+                    StudioToggleChip("LIVE LED", liveHardware) {
+                        liveHardware = !liveHardware
+                        if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    frames.indices.forEach { idx ->
-                        StudioToggleChip("F${idx + 1}", activeFrame == idx) {
-                            playing = false
-                            activeFrame = idx
-                            if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, frames[idx])
+                    StudioToggleChip("UNDO (${undoStack.size})", undoStack.isNotEmpty()) {
+                        if (undoStack.isNotEmpty()) {
+                            redoStack.add(grid.copyOf())
+                            setGrid(undoStack.removeAt(undoStack.lastIndex), recordUndo = false)
                         }
                     }
-                    if (frames.size < 8) {
-                        StudioToggleChip("+ DUP", false) {
-                            playing = false
-                            frames.add(grid.copyOf())
-                            activeFrame = frames.lastIndex
-                        }
-                        StudioToggleChip("+ BLANK", false) {
-                            playing = false
-                            frames.add(IntArray(GlyphHalClient.GRID_CELLS))
-                            activeFrame = frames.lastIndex
+                    StudioToggleChip("REDO", redoStack.isNotEmpty()) {
+                        if (redoStack.isNotEmpty()) {
+                            undoStack.add(grid.copyOf())
+                            setGrid(redoStack.removeAt(redoStack.lastIndex), recordUndo = false)
                         }
                     }
-                    if (frames.size > 1) {
-                        StudioToggleChip("DEL", false, Crimson) {
-                            playing = false
-                            frames.removeAt(activeFrame)
-                            activeFrame = activeFrame.coerceIn(0, frames.lastIndex)
+                    StudioToggleChip("←", false) { nudge(0, -1) }
+                    StudioToggleChip("→", false) { nudge(0, 1) }
+                    StudioToggleChip("↑", false) { nudge(-1, 0) }
+                    StudioToggleChip("↓", false) { nudge(1, 0) }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(70 to "DIM 25%", 150 to "MID 60%", 255 to "MAX 100%").forEach { (lvl, lbl) ->
+                        StudioToggleChip(lbl, !eraser && brushLevel == lvl, KaeruTokens.Amber) {
+                            eraser = false
+                            brushLevel = lvl
                         }
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StudioToggleChip(if (playing) "STOP" else "PLAY LOOP", playing, if (playing) Crimson else Emerald) {
-                        if (frames.size > 1) playing = !playing
-                        else Toast.makeText(ctx, "Add a 2nd frame (+ DUP / + BLANK) to animate", Toast.LENGTH_SHORT).show()
-                    }
-                    Slider(
-                        value = fps,
-                        onValueChange = { fps = it },
-                        valueRange = 2f..12f,
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(thumbColor = Emerald, activeTrackColor = Emerald),
-                    )
-                }
-            }
-        }
-
-        // Tools Row 1: Brush / Fill / Eraser / Mirror X / Mirror Y / Live
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StudioToggleChip("DRAW", !eraser && !fillMode) { eraser = false; fillMode = false }
-            StudioToggleChip("FILL", fillMode && !eraser) { eraser = false; fillMode = !fillMode }
-            StudioToggleChip("ERASE", eraser, Crimson) { eraser = true; fillMode = false }
-            StudioToggleChip("MIRROR X", mirrorX) { mirrorX = !mirrorX }
-            StudioToggleChip("MIRROR Y", mirrorY) { mirrorY = !mirrorY }
-            StudioToggleChip("LIVE LED", liveHardware) {
-                liveHardware = !liveHardware
-                if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
-            }
-        }
-
-        // Undo / Redo + Nudge + Intensity
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StudioToggleChip("UNDO (${undoStack.size})", undoStack.isNotEmpty()) {
-                if (undoStack.isNotEmpty()) {
-                    redoStack.add(grid.copyOf())
-                    setGrid(undoStack.removeAt(undoStack.lastIndex), recordUndo = false)
-                }
-            }
-            StudioToggleChip("REDO", redoStack.isNotEmpty()) {
-                if (redoStack.isNotEmpty()) {
-                    undoStack.add(grid.copyOf())
-                    setGrid(redoStack.removeAt(redoStack.lastIndex), recordUndo = false)
-                }
-            }
-            StudioToggleChip("←", false) { nudge(0, -1) }
-            StudioToggleChip("→", false) { nudge(0, 1) }
-            StudioToggleChip("↑", false) { nudge(-1, 0) }
-            StudioToggleChip("↓", false) { nudge(1, 0) }
-        }
-
-        // Brush intensity pills
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(70 to "DIM 25%", 150 to "MID 60%", 255 to "MAX 100%").forEach { (lvl, lbl) ->
-                StudioToggleChip(lbl, !eraser && brushLevel == lvl) {
-                    eraser = false
-                    brushLevel = lvl
                 }
             }
         }
 
         // Template loaders + actions
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedButton(onClick = { setGrid(GlyphArtLibrary.FROG_OPEN.copyOf()) }) {
@@ -745,7 +830,7 @@ private fun PixelStudioTab() {
             }) { Text(stringResource(R.string.invert), fontSize = 11.5.sp) }
 
             OutlinedButton(onClick = { setGrid(IntArray(GlyphHalClient.GRID_CELLS)) }) {
-                Text(stringResource(R.string.clear), color = Crimson, fontSize = 11.5.sp)
+                Text(stringResource(R.string.clear), color = KaeruTokens.Crimson, fontSize = 11.5.sp)
             }
         }
 
@@ -757,11 +842,11 @@ private fun PixelStudioTab() {
                 Toast.makeText(ctx, "Saved frame ${activeFrame + 1} to Custom Slot ${activeSlot + 1}", Toast.LENGTH_SHORT).show()
             },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = ObsidianBg),
+            colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = MaterialTheme.colorScheme.onPrimary),
         ) {
             Text(stringResource(R.string.save_to_custom_slot_1_s_push_to_back, activeSlot + 1), fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -769,22 +854,23 @@ private fun PixelStudioTab() {
 private fun StudioToggleChip(
     label: String,
     active: Boolean,
-    accent: Color = Emerald,
+    accent: Color = KaeruTokens.Emerald,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (active) accent.copy(alpha = 0.2f) else CardBg)
-            .border(1.dp, if (active) accent else CardBorder, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, if (active) accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         Text(
             label,
-            color = if (active) accent else TextMuted,
+            color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
         )
     }
 }
@@ -804,6 +890,18 @@ private fun TriggersTab(uiState: GlyphUiState) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        HeroPanel(
+            eyebrow = "AUTOMATED HARDWARE CUES",
+            title = "Glyph Triggers",
+            body = "Drive the rear 137-LED matrix and Red Alert LED automatically from calls, notifications, charging, flip posture, and Ryū security mode changes.",
+            accent = KaeruTokens.Amber,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusPill(if (uiState.flipFaceDown) "FACE DOWN" else "FACE UP", if (uiState.flipFaceDown) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                StatusPill(if (securityCues) "POSTURE CUES ON" else "POSTURE CUES OFF", if (securityCues) KaeruTokens.Amber else KaeruTokens.SlateMuted)
+            }
+        }
+
         TriggerSwitchCard(
             title = "Flip to Glyph",
             summary = "Place face-down to play a Frog confirmation cue on the Glyph Matrix" +
@@ -832,67 +930,61 @@ private fun TriggersTab(uiState: GlyphUiState) {
             GlyphPrefs.setSecurityCues(ctx, it)
         }
 
-        // Call & Notification animation pickers
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, CardBorder, RoundedCornerShape(16.dp)),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.incoming_call_animation), color = Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    listOf(
-                        GlyphPreset.CALL_WAVE,
-                        GlyphPreset.DRAGON_RING,
-                        GlyphPreset.FROG,
-                        GlyphPreset.RF_RADAR,
-                        GlyphPreset.CUSTOM_1,
-                    ).forEach { p ->
-                        StudioToggleChip(p.title, callPreset == p.id) {
-                            callPreset = p.id
-                            GlyphPrefs.setCallPresetId(ctx, p.id)
-                            GlyphEngine.startPresetLoop(ctx, p, 2200L)
-                        }
+        KaeruCard(accent = KaeruTokens.Amber) {
+            SectionHeader("Call & Notification Patterns", accent = KaeruTokens.Amber)
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.incoming_call_animation), color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    GlyphPreset.CALL_WAVE,
+                    GlyphPreset.DRAGON_RING,
+                    GlyphPreset.FROG,
+                    GlyphPreset.RF_RADAR,
+                    GlyphPreset.CUSTOM_1,
+                ).forEach { p ->
+                    StudioToggleChip(p.title, callPreset == p.id) {
+                        callPreset = p.id
+                        GlyphPrefs.setCallPresetId(ctx, p.id)
+                        GlyphEngine.startPresetLoop(ctx, p, 2200L)
                     }
-                }
-
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.notification_pulse), color = Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    listOf(
-                        GlyphPreset.FROG,
-                        GlyphPreset.TOR_ONION,
-                        GlyphPreset.SHIELD,
-                        GlyphPreset.DRAGON_RING,
-                        GlyphPreset.CUSTOM_1,
-                    ).forEach { p ->
-                        StudioToggleChip(p.title, notifPreset == p.id) {
-                            notifPreset = p.id
-                            GlyphPrefs.setNotifPresetId(ctx, p.id)
-                            GlyphEngine.startPresetLoop(ctx, p, 2000L)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = {
-                        ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.grant_notification_listener_access), color = TextPrimary, fontSize = 12.sp)
                 }
             }
+
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.notification_pulse), color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    GlyphPreset.FROG,
+                    GlyphPreset.TOR_ONION,
+                    GlyphPreset.SHIELD,
+                    GlyphPreset.DRAGON_RING,
+                    GlyphPreset.CUSTOM_1,
+                ).forEach { p ->
+                    StudioToggleChip(p.title, notifPreset == p.id) {
+                        notifPreset = p.id
+                        GlyphPrefs.setNotifPresetId(ctx, p.id)
+                        GlyphEngine.startPresetLoop(ctx, p, 2000L)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.grant_notification_listener_access), fontSize = 12.sp)
+            }
         }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -903,28 +995,20 @@ private fun TriggerSwitchCard(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = CardBg),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, CardBorder, RoundedCornerShape(16.dp)),
-    ) {
+    KaeruCard(accent = if (checked) KaeruTokens.Emerald.copy(alpha = 0.55f) else null) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(summary, color = TextMuted, fontSize = 11.5.sp)
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
             }
             Switch(
                 checked = checked,
                 onCheckedChange = onChange,
-                colors = SwitchDefaults.colors(checkedThumbColor = ObsidianBg, checkedTrackColor = Emerald),
+                colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = KaeruTokens.Emerald),
             )
         }
     }
@@ -938,33 +1022,55 @@ private fun HalDiagTab(uiState: GlyphUiState) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, CardBorder, RoundedCornerShape(16.dp)),
+        HeroPanel(
+            eyebrow = "NANOGLYPH AIDL HARDWARE INTERFACE",
+            title = if (uiState.halAvailable) "Matrix HAL Connected" else "Matrix HAL Offline",
+            body = stringResource(R.string.network_permission_none_100_offline),
+            accent = if (uiState.halAvailable) KaeruTokens.Violet else KaeruTokens.Crimson,
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.hardware_hal_telemetry), color = Emerald, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.service_vendor_nukisystems_nanoglyph_ima), color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                Text(stringResource(R.string.matrix_available_1_s, uiState.halAvailable), color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text(stringResource(R.string.physical_leds_1_s_13_13_circular, uiState.pixelCount), color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text(stringResource(R.string.red_alert_led_supported_1_s, uiState.redLedSupported), color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text(stringResource(R.string.network_permission_none_100_offline), color = Emerald, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusPill(if (uiState.halAvailable) "ONLINE" else "OFFLINE", if (uiState.halAvailable) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                StatusPill("${uiState.pixelCount} LEDS", KaeruTokens.Cyan)
+                StatusPill(if (uiState.redLedSupported) "RED LED OK" else "NO RED LED", if (uiState.redLedSupported) KaeruTokens.Crimson else KaeruTokens.SlateMuted)
             }
         }
 
-        Text(stringResource(R.string.test_security_posture_cues_kaeru_glyph), color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile("Matrix", "13×13", KaeruTokens.Violet, modifier = Modifier.weight(1f))
+            MetricTile("LEDs", "${uiState.pixelCount}", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+            MetricTile("Net Perm", "NONE", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+        }
+
+        KaeruCard(accent = KaeruTokens.Violet) {
+            SectionHeader(stringResource(R.string.hardware_hal_telemetry), accent = KaeruTokens.Violet)
+            Spacer(Modifier.height(6.dp))
+            KvRow(
+                "AIDL Service",
+                stringResource(R.string.service_vendor_nukisystems_nanoglyph_ima),
+                onCopy = { copyText(ctx, "Glyph HAL", "vendor.nukisystems.nanoglyph.IMatrixService") },
+            )
+            KvRow("Matrix Status", stringResource(R.string.matrix_available_1_s, uiState.halAvailable))
+            KvRow("Physical Grid", stringResource(R.string.physical_leds_1_s_13_13_circular, uiState.pixelCount))
+            KvRow("Red Alert LED", stringResource(R.string.red_alert_led_supported_1_s, uiState.redLedSupported))
+        }
+
+        SectionHeader("Security Posture Cue Tester", count = 10, accent = KaeruTokens.Amber)
+        Text(stringResource(R.string.test_security_posture_cues_kaeru_glyph), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf("frog", "ops", "hardened", "dark", "rf", "tor", "vault", "charge", "warn", "burn").forEach { cue ->
+                val isAlert = cue == "warn" || cue == "burn"
                 OutlinedButton(onClick = { GlyphEngine.playOneShotCue(ctx, cue) }) {
-                    Text(cue.uppercase(), color = if (cue == "warn" || cue == "burn") Crimson else TextPrimary, fontSize = 11.5.sp)
+                    Text(
+                        cue.uppercase(),
+                        color = if (isAlert) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
                 }
             }
         }
@@ -972,10 +1078,11 @@ private fun HalDiagTab(uiState: GlyphUiState) {
         Button(
             onClick = { GlyphEngine.refreshHalStatus(ctx) },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = ObsidianBg),
+            colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = MaterialTheme.colorScheme.onPrimary),
         ) {
             Text(stringResource(R.string.re_probe_glyph_hal), fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -1042,13 +1149,11 @@ private fun GlyphMatrixCanvas(
                 val cy = oy + (r + 0.5f) * step
                 if (v > 0) {
                     val f = v / 255f
-                    // Glow halo
                     drawCircle(
-                        color = Emerald.copy(alpha = 0.25f * f),
+                        color = KaeruTokens.Emerald.copy(alpha = 0.25f * f),
                         radius = dotR * 1.45f,
                         center = Offset(cx, cy),
                     )
-                    // Bright LED core (warm white-emerald like real matrix)
                     drawCircle(
                         color = Color(
                             red = (0.24f + 0.76f * f).coerceIn(0f, 1f),

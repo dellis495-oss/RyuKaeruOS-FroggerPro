@@ -1172,10 +1172,10 @@ vendor/lib64/libxtadapter.so
 vendor/lib64/vendor.qti.gnss-V7-ndk.so
 vendor/lib64/vendor.qti.gnss-service.so
 vendor/lib64/vendor.qti.qccsyshal_aidl-V1-ndk.so
-# GNSS configs
+# GNSS configs (gps.conf & izat.conf overridden in device/nothing/FroggerPro/configs/)
 vendor/etc/apdr.conf
-vendor/etc/gps.conf
-vendor/etc/izat.conf
+#vendor/etc/gps.conf
+#vendor/etc/izat.conf
 vendor/etc/lowi.conf
 vendor/etc/sap.conf
 vendor/etc/xtwifi.conf

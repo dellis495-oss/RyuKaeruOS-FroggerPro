@@ -21,12 +21,17 @@ object KaeruLauncher {
         AppEntry("Glyph", "org.froggerpro.glyph"),
     )
 
-    private val FAVORITES_URI = Uri.parse("content://org.froggerpro.ryuheart.favorites/favorites")
-
     @JvmStatic
     fun apps(ctx: Context): List<AppEntry> {
         val pm = ctx.packageManager
-        return SUITE_APPS.filter { pm.getLaunchIntentForPackage(it.pkg) != null }
+        return SUITE_APPS.mapNotNull { entry ->
+            val resolved = when {
+                pm.getLaunchIntentForPackage(entry.pkg) != null -> entry.pkg
+                pm.getLaunchIntentForPackage("${entry.pkg}.standalone") != null -> "${entry.pkg}.standalone"
+                else -> null
+            }
+            resolved?.let { AppEntry(entry.label, it) }
+        }
     }
 
     @JvmStatic
@@ -37,11 +42,15 @@ object KaeruLauncher {
         return runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
     }
 
+    private fun ryuheartPkg(ctx: Context): String =
+        if (ctx.packageName.endsWith(".standalone")) "org.froggerpro.ryuheart.standalone"
+        else "org.froggerpro.ryuheart"
+
     @JvmStatic
     fun bridge(ctx: Context, action: String): Boolean {
         if (LockGate.isLocked(ctx)) return false
         val intent = Intent().apply {
-            component = ComponentName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.KeyboardBridgeActivity")
+            component = ComponentName(ryuheartPkg(ctx), "org.froggerpro.ryuheart.KeyboardBridgeActivity")
             putExtra("action", action)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -51,10 +60,11 @@ object KaeruLauncher {
     @JvmStatic
     fun favorites(ctx: Context): List<FavEntry> {
         if (LockGate.isLocked(ctx)) return emptyList()
+        val uri = Uri.parse("content://${ryuheartPkg(ctx)}.favorites/favorites")
         return runCatching {
             val out = mutableListOf<FavEntry>()
             ctx.contentResolver.query(
-                FAVORITES_URI,
+                uri,
                 arrayOf("title", "command"),
                 null,
                 null,

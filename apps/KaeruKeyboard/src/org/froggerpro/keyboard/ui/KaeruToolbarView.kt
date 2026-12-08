@@ -27,6 +27,17 @@ class KaeruToolbarView @JvmOverloads constructor(
         fun onOpenSettings()
     }
 
+    private companion object {
+        const val SURFACE_LOW = "#0C1219"
+        const val SURFACE_CARD = "#0F151D"
+        const val BORDER = "#243242"
+        const val EMERALD = "#3DDC84"
+        const val EMERALD_DIM = "#143524"
+        const val CYAN = "#38BDF8"
+        const val CYAN_DIM = "#0E2A3A"
+        const val TEXT_PRIMARY = "#EAEFF4"
+    }
+
     private var listener: Listener? = null
     private val btnKaeru: TextView
     private val btnTerm: TextView
@@ -35,23 +46,36 @@ class KaeruToolbarView @JvmOverloads constructor(
     private val btnSettings: TextView
 
     init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.parseColor("#070B0F"))
-        setPadding(dp(6), dp(3), dp(6), dp(3))
+        orientation = VERTICAL
+        setBackgroundColor(Color.parseColor(SURFACE_LOW))
 
-        btnKaeru = makeChip("Kaeru", accent = true) { listener?.onToggleKaeruPanel() }
-        btnTerm = makeChip("Term", accent = false) { listener?.onCycleTerminalOverride() }
-        btnClip = makeChip("Clip", accent = false) { listener?.onOpenClipboard() }
-        btnCmds = makeChip("Cmd", accent = false) { listener?.onOpenCommands() }
-        btnSettings = makeChip("⚙", accent = false) { listener?.onOpenSettings() }
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
 
-        addView(btnKaeru, chipLp())
-        addView(btnTerm, chipLp())
-        addView(btnClip, chipLp())
-        addView(btnCmds, chipLp())
-        addView(View(context), LayoutParams(0, 1, 1f))
-        addView(btnSettings, chipLp())
+        btnKaeru = makeChip("Kaeru", active = true) { listener?.onToggleKaeruPanel() }
+        btnTerm = makeChip("Term", active = false) { listener?.onCycleTerminalOverride() }
+        btnClip = makeChip("Clip", active = false) { listener?.onOpenClipboard() }
+        btnCmds = makeChip("Cmd", active = false) { listener?.onOpenCommands() }
+        btnSettings = makeChip("⚙", active = false) { listener?.onOpenSettings() }
+
+        row.addView(btnKaeru, chipLp())
+        row.addView(btnTerm, chipLp())
+        row.addView(btnClip, chipLp())
+        row.addView(btnCmds, chipLp())
+        row.addView(View(context), LayoutParams(0, 1, 1f))
+        row.addView(btnSettings, chipLp())
+
+        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val divider = View(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#663DDC84"), Color.parseColor(BORDER), Color.TRANSPARENT),
+            )
+        }
+        addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)))
     }
 
     fun setListener(l: Listener?) {
@@ -67,34 +91,39 @@ class KaeruToolbarView @JvmOverloads constructor(
             TerminalOverride.FORCE_ON -> "Term:ON"
             TerminalOverride.FORCE_OFF -> "Term:OFF"
         }
-        styleChip(btnTerm, active = isTerminal)
-        styleChip(btnKaeru, active = panelOpen)
+        styleChip(btnTerm, active = isTerminal, accentHex = CYAN, fillHex = CYAN_DIM)
+        styleChip(btnKaeru, active = panelOpen, accentHex = EMERALD, fillHex = EMERALD_DIM)
     }
 
-    private fun makeChip(label: String, accent: Boolean, onClick: () -> Unit): TextView =
+    private fun makeChip(label: String, active: Boolean, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setPadding(dp(9), dp(4), dp(9), dp(4))
-            styleChip(this, active = accent)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            styleChip(this, active = active)
             setOnClickListener { onClick() }
         }
 
-    private fun styleChip(tv: TextView, active: Boolean) {
+    private fun styleChip(
+        tv: TextView,
+        active: Boolean,
+        accentHex: String = EMERALD,
+        fillHex: String = EMERALD_DIM,
+    ) {
         val bg = GradientDrawable().apply {
-            cornerRadius = dp(8).toFloat()
+            cornerRadius = dp(999).toFloat()
             if (active) {
-                setColor(Color.parseColor("#143524"))
-                setStroke(dp(1), Color.parseColor("#3DDC84"))
+                setColor(Color.parseColor(fillHex))
+                setStroke(dp(1), Color.parseColor(accentHex))
             } else {
-                setColor(Color.parseColor("#111822"))
-                setStroke(dp(1), Color.parseColor("#243242"))
+                setColor(Color.parseColor(SURFACE_CARD))
+                setStroke(dp(1), Color.parseColor(BORDER))
             }
         }
         tv.background = bg
-        tv.setTextColor(if (active) Color.parseColor("#3DDC84") else Color.parseColor("#EAEFF4"))
+        tv.setTextColor(Color.parseColor(if (active) accentHex else TEXT_PRIMARY))
     }
 
     private fun chipLp(): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {

@@ -14,6 +14,8 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +24,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,24 +37,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Nfc
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -73,22 +83,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.KvRow
 import org.froggerpro.common.SectionCard
-import androidx.compose.material3.AssistChip
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.SignalBars
+import org.froggerpro.common.StatusPill
 import org.froggerpro.common.copyText
 import java.nio.charset.StandardCharsets
 
@@ -110,6 +130,7 @@ class MainActivity : ComponentActivity() {
     private val pendingImportUri = mutableStateOf<Uri?>(null)
     private val pendingOpenFlipper = mutableStateOf(false)
     private val pendingTargetHost = mutableStateOf<String?>(null)
+    private val secureFlag = mutableStateOf(true)
     private var nfcAdapter: NfcAdapter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,6 +140,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         KaeruWindow.harden(this)
+        applyFlagSecure(true)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         handleIncomingIntent(intent)
 
@@ -134,10 +156,20 @@ class MainActivity : ComponentActivity() {
                         onConsumeOpenFlipper = { pendingOpenFlipper.value = false },
                         pendingTargetHost = pendingTargetHost.value,
                         onConsumeTargetHost = { pendingTargetHost.value = null },
+                        flagSecure = secureFlag.value,
+                        onToggleFlagSecure = { next ->
+                            secureFlag.value = next
+                            applyFlagSecure(next)
+                        },
                     )
                 }
             }
         }
+    }
+
+    private fun applyFlagSecure(enabled: Boolean) {
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -187,6 +219,8 @@ private fun KaeruDolphyApp(
     onConsumeOpenFlipper: () -> Unit,
     pendingTargetHost: String? = null,
     onConsumeTargetHost: () -> Unit = {},
+    flagSecure: Boolean = true,
+    onToggleFlagSecure: (Boolean) -> Unit = {},
 ) {
     var tab by remember { mutableStateOf(DolphyTab.HOME) }
     val ctx = LocalContext.current
@@ -196,6 +230,7 @@ private fun KaeruDolphyApp(
     var flipperSubMode by remember { mutableStateOf("OVERVIEW") }
     var pendingNfcHceText by remember { mutableStateOf<String?>(null) }
     var pendingBadUsbScript by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var forwardedHost by remember { mutableStateOf<String?>(null) }
 
     // Shared imported IR signals & pending plugin import dialog.
     val customIrSignals = remember { mutableStateListOf<IrSignal>() }
@@ -220,6 +255,7 @@ private fun KaeruDolphyApp(
     LaunchedEffect(pendingTargetHost) {
         val h = pendingTargetHost ?: return@LaunchedEffect
         onConsumeTargetHost()
+        forwardedHost = h
         globalBanner = "Target host from KaeruRecon: $h"
         tab = DolphyTab.NET
     }
@@ -290,42 +326,55 @@ private fun KaeruDolphyApp(
         )
     }
 
+    val topAccent = when (tab) {
+        DolphyTab.HOME, DolphyTab.FLIPPER -> KaeruTokens.Emerald
+        DolphyTab.NFC, DolphyTab.BLE -> KaeruTokens.Cyan
+        DolphyTab.IR, DolphyTab.NET -> KaeruTokens.Amber
+        DolphyTab.HID -> KaeruTokens.Crimson
+        DolphyTab.PLUGINS -> KaeruTokens.Violet
+    }
+
     Scaffold(
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                KaeruTopBar(
+                    title = "KaeruDolphy",
+                    subtitle = "Flipper Deck · NFC · IR · BadUSB · BLE · UART",
+                    icon = Icons.Filled.DeveloperBoard,
+                    accent = topAccent,
+                    liveDot = FlipperEngine.isUsbConnected() || KaeruHceService.isEnabled(),
+                    flagSecure = flagSecure,
+                    onToggleFlagSecure = onToggleFlagSecure,
+                    actions = {
+                        if (tab == DolphyTab.NET || tab == DolphyTab.PLUGINS) {
+                            TextButton(onClick = { tab = DolphyTab.HOME }) {
+                                Text("← Deck", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                            }
+                        }
+                    },
+                )
+                if (globalBanner.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusPill("INFO", KaeruTokens.Cyan)
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            "KaeruDolphy",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            globalBanner,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            "Flipper Zero Deck · BLE · IR · NFC · BadUSB · UART · LAN",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (tab == DolphyTab.NET || tab == DolphyTab.PLUGINS) {
-                        TextButton(onClick = { tab = DolphyTab.HOME }) {
-                            Text("← Home", fontSize = 12.sp)
+                        IconButton(onClick = { globalBanner = "" }, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Filled.Close, "Dismiss", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                }
-                if (globalBanner.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(globalBanner, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                 }
             }
         },
@@ -419,7 +468,10 @@ private fun KaeruDolphyApp(
                     onConsumePendingScript = { pendingBadUsbScript = null },
                     onVaultChanged = { vaultRevision++ },
                 )
-                DolphyTab.NET -> NetQrTabScreen()
+                DolphyTab.NET -> NetQrTabScreen(
+                    incomingHost = forwardedHost,
+                    onConsumeIncomingHost = { forwardedHost = null },
+                )
                 DolphyTab.PLUGINS -> PluginsTabScreen(onPreviewPlugin = { pendingPlugin = it })
             }
         }
@@ -438,6 +490,7 @@ private fun BleTabScreen() {
     var status by remember { mutableStateOf("Ready. Grant Bluetooth permissions to scan or advertise.") }
 
     val devices = remember { mutableStateListOf<BleDeviceInfo>() }
+    var deviceQuery by remember { mutableStateOf("") }
     var selectedGattAddr by remember { mutableStateOf<String?>(null) }
     var gattServices by remember { mutableStateOf<List<GattServiceEntry>>(emptyList()) }
 
@@ -490,7 +543,11 @@ private fun BleTabScreen() {
         when (subMode) {
             "SCAN" -> {
                 item {
-                    SectionCard("BLE & GATT Scanner") {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        SectionHeader("BLE & GATT Scanner", count = devices.size, accent = KaeruTokens.Cyan) {
+                            StatusPill(if (scanning) "LIVE" else "IDLE", if (scanning) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 if (scanning) {
@@ -515,22 +572,35 @@ private fun BleTabScreen() {
                                     if (scanning) status = "Scanning nearby BLE devices..."
                                 }
                             }) { Text(if (scanning) "Stop Scan" else "Start Scan") }
-                            OutlinedButton(onClick = { devices.clear(); gattServices = emptyList(); selectedGattAddr = null }) {
+                            OutlinedButton(onClick = { devices.clear(); gattServices = emptyList(); selectedGattAddr = null; deviceQuery = "" }) {
                                 Text("Clear")
                             }
+                        }
+                        if (devices.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = deviceQuery,
+                                onValueChange = { deviceQuery = it },
+                                placeholder = { Text("Filter by name, MAC, or vendor...", fontSize = 12.sp) },
+                                leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
                 if (selectedGattAddr != null) {
                     item {
-                        SectionCard("GATT Services: $selectedGattAddr") {
+                        KaeruCard(accent = KaeruTokens.Emerald) {
+                            SectionHeader("GATT Services · $selectedGattAddr", count = gattServices.size, accent = KaeruTokens.Emerald)
+                            Spacer(Modifier.height(6.dp))
                             if (gattServices.isEmpty()) {
-                                Text("Connecting / discovering GATT services...", fontSize = 12.sp)
+                                Text("Connecting / discovering GATT services...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 gattServices.forEach { svc ->
-                                    Text(svc.uuid, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                    Text(svc.uuid, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Emerald)
                                     svc.characteristics.forEach { ch ->
-                                        Text("  • ${ch.uuid} [${ch.properties}]", fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                        Text("  • ${ch.uuid} [${ch.properties}]", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                 }
@@ -538,26 +608,65 @@ private fun BleTabScreen() {
                         }
                     }
                 }
-                items(devices.sortedByDescending { it.rssi }, key = { it.address }) { d ->
-                    SectionCard("${d.name}  (${d.rssi} dBm)") {
-                        Text("${d.address}  |  ${d.manufacturerName}  |  ${if (d.connectable) "Connectable" else "Broadcast"}", fontSize = 12.sp)
+                val shownDevices = devices
+                    .filter { d ->
+                        val q = deviceQuery.trim().lowercase()
+                        q.isEmpty() || d.name.lowercase().contains(q) || d.address.lowercase().contains(q) || d.manufacturerName.lowercase().contains(q)
+                    }
+                    .sortedByDescending { it.rssi }
+                if (shownDevices.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Filled.BluetoothSearching,
+                            title = if (devices.isEmpty()) "No BLE devices scanned" else "No matching BLE devices",
+                            subtitle = if (devices.isEmpty()) "Tap Start Scan to discover nearby BLE peripherals and inspect connectable GATT services." else "Clear the filter to see all ${devices.size} discovered device(s).",
+                        )
+                    }
+                }
+                items(shownDevices, key = { it.address }) { d ->
+                    KaeruCard(accent = if (d.connectable) KaeruTokens.Cyan else null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(d.address, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            SignalBars(d.rssi)
+                            Spacer(Modifier.width(6.dp))
+                            Text("${d.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Emerald)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StatusPill(if (d.connectable) "CONNECTABLE" else "BROADCAST", if (d.connectable) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                            if (d.manufacturerName.isNotBlank()) StatusPill(d.manufacturerName, KaeruTokens.Cyan)
+                        }
                         if (d.manufacturerHex.isNotBlank()) {
-                            Text("Mfg: ${d.manufacturerHex}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            Spacer(Modifier.height(4.dp))
+                            KvRow("Manufacturer Hex", d.manufacturerHex, onCopy = { copyText(ctx, "BLE Mfg Hex", d.manufacturerHex) })
                         }
                         if (d.serviceUuids.isNotEmpty()) {
-                            Text("UUIDs: ${d.serviceUuids.joinToString()}", fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                            KvRow("Service UUIDs", d.serviceUuids.joinToString())
                         }
-                        if (d.connectable) {
-                            Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (d.connectable) {
+                                Button(onClick = {
+                                    selectedGattAddr = d.address
+                                    gattServices = emptyList()
+                                    status = "Inspecting GATT on ${d.address}..."
+                                    BleEngine.inspectGatt(ctx, d.address) { svcs, err ->
+                                        gattServices = svcs
+                                        status = err ?: "Discovered ${svcs.size} GATT service(s) on ${d.address}."
+                                    }
+                                }) { Text("Inspect GATT", fontSize = 11.sp) }
+                            }
                             OutlinedButton(onClick = {
-                                selectedGattAddr = d.address
-                                gattServices = emptyList()
-                                status = "Inspecting GATT on ${d.address}..."
-                                BleEngine.inspectGatt(ctx, d.address) { svcs, err ->
-                                    gattServices = svcs
-                                    status = err ?: "Discovered ${svcs.size} GATT service(s) on ${d.address}."
-                                }
-                            }) { Text("Inspect GATT") }
+                                copyText(ctx, "BLE MAC", d.address)
+                                Toast.makeText(ctx, "Copied ${d.address}", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("MAC", fontSize = 11.sp)
+                            }
                         }
                     }
                 }
@@ -734,15 +843,17 @@ private fun IrTabScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            SectionCard("Infrared Hardware & Flipper .ir Import") {
-                Text("Built-in IR emitter: ${if (hasIr) "Present" else "Not detected"}", fontSize = 13.sp)
-                Text(
-                    "USB host devices: ${if (usbDevs.isEmpty()) "None connected" else usbDevs.joinToString()}",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+            HeroPanel(
+                eyebrow = "INFRARED TRANSMITTER & .IR VAULT",
+                title = "Infrared Deck",
+                body = status,
+                accent = KaeruTokens.Amber,
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(if (hasIr) "BUILT-IN IR" else "NO BUILT-IN IR", if (hasIr) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                    StatusPill(if (FlipperEngine.isUsbConnected()) "FLIPPER IR BRIDGE" else "USB DEVS ${usbDevs.size}", if (FlipperEngine.isUsbConnected()) KaeruTokens.Emerald else KaeruTokens.Cyan)
+                    StatusPill("${allSignals.size} SIGNALS", KaeruTokens.Amber)
+                }
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
                     Text("Import Flipper .ir File")
@@ -765,18 +876,26 @@ private fun IrTabScreen(
             }
         }
         items(shown) { sig ->
-            SectionCard("${sig.brand} — ${sig.name}") {
+            KaeruCard(accent = KaeruTokens.Amber.copy(alpha = 0.55f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("${sig.protocol} • ${sig.frequencyHz} Hz • ${sig.patternUs.size} edges", fontSize = 12.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text("${sig.brand} — ${sig.name}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Spacer(Modifier.height(3.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StatusPill(sig.protocol, KaeruTokens.Amber)
+                            StatusPill("${sig.frequencyHz / 1000} kHz", KaeruTokens.Cyan)
+                            StatusPill("${sig.patternUs.size} edges", KaeruTokens.SlateMuted)
+                        }
+                    }
                     Button(onClick = {
                         // A Flipper fallback does blocking USB I/O for up to a few seconds.
                         scope.launch { status = withContext(Dispatchers.IO) { IrEngine.transmit(ctx, sig) }.second }
                     }) {
-                        Text("Send")
+                        Text("Send", fontSize = 12.sp)
                     }
                 }
             }
@@ -852,26 +971,34 @@ private fun NfcTabScreen(
             "READ" -> {
                 if (history.isEmpty()) {
                     item {
-                        SectionCard("Waiting for Tag") {
-                            Text("Tap any NFC-A/B/F/V, NDEF, or MIFARE tag to inspect UID, ATQA, SAK, and records.", fontSize = 13.sp)
-                        }
+                        EmptyStateCard(
+                            icon = Icons.Filled.Nfc,
+                            title = "Ready to Read NFC Tag",
+                            subtitle = "Hold any NFC-A/B/F/V, NDEF, or MIFARE tag against the back of the phone to inspect UID, ATQA, SAK, and records.",
+                        )
                     }
                 }
                 items(history) { r ->
-                    SectionCard("${r.tagTypeHint}  •  ${r.uidHex}") {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(r.tagTypeHint, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            StatusPill(if (r.writable) "WRITABLE" else "READ-ONLY", if (r.writable) KaeruTokens.Emerald else KaeruTokens.Amber)
+                        }
+                        Spacer(Modifier.height(4.dp))
                         SelectionContainer {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Techs: ${r.techs.joinToString()}", fontSize = 12.sp)
-                                Text("ATQA: ${r.atqa}  |  SAK: ${r.sak}  |  Max NDEF: ${r.maxNdefBytes} B  |  Writable: ${r.writable}", fontSize = 12.sp)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                KvRow("UID", r.uidHex, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "NFC UID", r.uidHex) })
+                                KvRow("Techs", r.techs.joinToString())
+                                KvRow("RF Parameters", "ATQA ${r.atqa} · SAK ${r.sak} · Max NDEF ${r.maxNdefBytes} B")
                                 r.records.forEachIndexed { idx, rec ->
-                                    Text("Record #${idx + 1} [${rec.tnf}/${rec.type}]: ${rec.payloadText}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                    KvRow("Record #${idx + 1} [${rec.tnf}/${rec.type}]", rec.payloadText, valueColor = KaeruTokens.Cyan, onCopy = { copyText(ctx, "NDEF Record", rec.payloadText) })
                                 }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { copyText(ctx, "NFC UID", r.uidHex) }) { Text("Copy UID") }
-                            OutlinedButton(onClick = {
+                            OutlinedButton(onClick = { copyText(ctx, "NFC UID", r.uidHex) }) { Text("Copy UID", fontSize = 11.sp) }
+                            Button(onClick = {
                                 val file = FlipperVault.save(
                                     ctx,
                                     VaultCategory.NFC,
@@ -880,7 +1007,7 @@ private fun NfcTabScreen(
                                 )
                                 onVaultChanged()
                                 status = "Saved ${file.name} to Flipper NFC Vault."
-                            }) { Text("Save .nfc to Vault") }
+                            }) { Text("Save .nfc to Vault", fontSize = 11.sp) }
                         }
                     }
                 }
@@ -1108,7 +1235,10 @@ private fun HidTabScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NetQrTabScreen() {
+private fun NetQrTabScreen(
+    incomingHost: String? = null,
+    onConsumeIncomingHost: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var sub by remember { mutableStateOf("LAN") } // LAN | PRINT | QR
@@ -1125,6 +1255,16 @@ private fun NetQrTabScreen() {
     var pageTitle by remember { mutableStateOf("KaeruDolphy Local Page") }
     var pageBody by remember { mutableStateOf("Served directly over local LAN from Ryū KaeruOS.") }
     var serverUp by remember { mutableStateOf(NetToolsEngine.isHttpServerRunning()) }
+
+    LaunchedEffect(incomingHost) {
+        val h = incomingHost?.trim().orEmpty()
+        if (h.isNotEmpty()) {
+            manualPrinterHost = h
+            qrInput = if (h.startsWith("http://") || h.startsWith("https://")) h else "http://$h"
+            status = "Focused target host: $h (ready for IPP print, QR, or LAN scan)"
+            onConsumeIncomingHost()
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose { NetToolsEngine.stopNsd(ctx, nsdListener) }

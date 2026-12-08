@@ -3,6 +3,8 @@
 package org.froggerpro.ryuheart
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import android.Manifest
 import android.content.Intent
@@ -17,7 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -60,7 +62,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -68,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -75,68 +77,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-
-/** Ryū KaeruOS tactical obsidian, emerald-frog & dragon-crimson palette. */
-object KaeruPalette {
-    val Obsidian = Color(0xFF070B0F)
-    val SurfaceDark = Color(0xFF0F151D)
-    val SurfaceElevated = Color(0xFF161F2A)
-    val Border = Color(0xFF243242)
-    val Emerald = Color(0xFF3DDC84)
-    val EmeraldDim = Color(0xFF143524)
-    val Crimson = Color(0xFFE83B30)
-    val CrimsonContainer = Color(0xFF3A1416)
-    val Steel = Color(0xFF8AB4F8)
-    val SteelContainer = Color(0xFF182A42)
-    val TextPrimary = Color(0xFFEAEFF4)
-    val TextMuted = Color(0xFF8C9BAE)
-}
-
-private val KaeruDarkColors = darkColorScheme(
-    primary = KaeruPalette.Emerald,
-    onPrimary = Color(0xFF041D10),
-    primaryContainer = KaeruPalette.EmeraldDim,
-    onPrimaryContainer = Color(0xFFA7F7C8),
-    secondary = KaeruPalette.Steel,
-    onSecondary = Color(0xFF081B33),
-    secondaryContainer = KaeruPalette.SteelContainer,
-    onSecondaryContainer = Color(0xFFD0E4FF),
-    tertiary = KaeruPalette.Crimson,
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = KaeruPalette.CrimsonContainer,
-    onTertiaryContainer = Color(0xFFFFDAD6),
-    background = KaeruPalette.Obsidian,
-    onBackground = KaeruPalette.TextPrimary,
-    surface = KaeruPalette.Obsidian,
-    onSurface = KaeruPalette.TextPrimary,
-    surfaceVariant = KaeruPalette.SurfaceElevated,
-    onSurfaceVariant = KaeruPalette.TextMuted,
-    surfaceContainerLowest = Color(0xFF05080B),
-    surfaceContainerLow = Color(0xFF0C1219),
-    surfaceContainer = KaeruPalette.SurfaceDark,
-    surfaceContainerHigh = KaeruPalette.SurfaceElevated,
-    surfaceContainerHighest = Color(0xFF1D2836),
-    outline = Color(0xFF3B4D61),
-    outlineVariant = KaeruPalette.Border,
-    error = KaeruPalette.Crimson,
-    onError = Color(0xFFFFFFFF),
-    errorContainer = KaeruPalette.CrimsonContainer,
-    onErrorContainer = Color(0xFFFFDAD6),
-)
-
-private val KaeruLightColors = lightColorScheme(
-    primary = Color(0xFF117A43),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFC8F5D8),
-    onPrimaryContainer = Color(0xFF00210E),
-    secondary = Color(0xFF28558A),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD6E4FF),
-    onSecondaryContainer = Color(0xFF001C3B),
-    tertiary = Color(0xFFB3261E),
-    onTertiary = Color(0xFFFFFFFF),
-    error = Color(0xFFB3261E),
-)
 
 class MainActivity : ComponentActivity() {
     /** Shortcut / tile / share intent waiting for the model. */
@@ -146,8 +86,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
@@ -184,8 +124,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ChrootsTheme(content: @Composable () -> Unit) {
-    val scheme = if (isSystemInDarkTheme()) KaeruDarkColors else KaeruLightColors
-    MaterialTheme(colorScheme = scheme) {
+    MaterialTheme(colorScheme = KaeruColors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }
@@ -302,7 +241,20 @@ private fun BrandHeader(
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            pillColor.copy(alpha = 0.55f),
+                            KaeruTokens.BorderSubtle,
+                            Color.Transparent,
+                        )
+                    )
+                ),
+        )
     }
 }
 

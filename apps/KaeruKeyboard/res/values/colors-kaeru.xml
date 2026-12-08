@@ -1,12 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
      SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Canonical Ryū KaeruOS Obsidian + Emerald + Dragon Crimson palette (synced with KaeruColors) -->
 <resources>
     <color name="keyboard_background_kaeru">#070B0F</color>
-    <color name="key_background_kaeru">#111822</color>
+    <color name="key_background_kaeru">#0F151D</color>
+    <color name="key_background_pressed_kaeru">#161F2A</color>
     <color name="key_functional_background_kaeru">#0C1219</color>
+    <color name="key_functional_background_pressed_kaeru">#161F2A</color>
+    <color name="key_border_kaeru">#243242</color>
+    <color name="key_border_subtle_kaeru">#1D2836</color>
     <color name="key_text_color_kaeru">#EAEFF4</color>
     <color name="key_text_inactive_color_kaeru">#8C9BAE</color>
     <color name="key_accent_kaeru">#3DDC84</color>
     <color name="key_accent_container_kaeru">#143524</color>
+    <color name="key_accent_pressed_kaeru">#1F4D34</color>
+    <color name="key_cyan_kaeru">#38BDF8</color>
+    <color name="key_crimson_kaeru">#E83B30</color>
+    <color name="gesture_floating_preview_color_kaeru">#F0161F2A</color>
+    <color name="sliding_key_input_preview_color_kaeru">#CC3DDC84</color>
+    <color name="suggested_word_background_selected_kaeru">#333DDC84</color>
 </resources>

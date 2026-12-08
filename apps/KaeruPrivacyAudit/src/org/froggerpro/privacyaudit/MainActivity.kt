@@ -4,6 +4,7 @@
 package org.froggerpro.privacyaudit
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StrengthMeter
@@ -316,6 +317,7 @@ private fun AppsAuditTab(initialQuery: String = "") {
     var includeSystem by remember { mutableStateOf(false) }
     var deepScan by remember { mutableStateOf(false) }
     var onlyTrackers by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf("RISK") } // RISK | TRACKERS | NAME
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var apps by remember { mutableStateOf<List<PrivacyAuditEngine.AppAudit>>(emptyList()) }
     var busy by remember { mutableStateOf(true) }
@@ -377,16 +379,50 @@ private fun AppsAuditTab(initialQuery: String = "") {
                 }
             }
         }) { Text(stringResource(R.string.rescan), fontSize = 11.sp) }
+        AssistChip(
+            onClick = {
+                sortMode = when (sortMode) {
+                    "RISK" -> "TRACKERS"
+                    "TRACKERS" -> "NAME"
+                    else -> "RISK"
+                }
+            },
+            label = { Text("Sort: $sortMode", fontSize = 11.sp) },
+        )
+        if (apps.isNotEmpty()) {
+            AssistChip(
+                onClick = {
+                    val md = buildString {
+                        appendLine("# Kaeru Privacy Audit Report")
+                        appendLine("Scanned: ${apps.size} apps · Trackers: ${apps.count { it.trackers.isNotEmpty() }} · High risk: ${apps.count { it.riskScore >= 40 }}")
+                        appendLine()
+                        apps.sortedByDescending { it.riskScore }.forEach { a ->
+                            appendLine("- **${a.label}** (`${a.pkg}`) — Risk ${a.riskScore} · ${if (a.hasInternet) "INTERNET" else "OFFLINE"} · SDK ${a.targetSdk}")
+                            if (a.trackers.isNotEmpty()) appendLine("  - Trackers: ${a.trackers.joinToString(", ")}")
+                            if (a.flags.isNotEmpty()) appendLine("  - Flags: ${a.flags.joinToString(", ")}")
+                        }
+                    }
+                    copySecret(ctx, "Privacy Audit MD", md, sensitive = true)
+                },
+                leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
+                label = { Text("Export MD", fontSize = 11.sp) },
+            )
+        }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
 
-    val filtered = remember(apps, query, onlyTrackers) {
-        apps.filter { a ->
+    val filtered = remember(apps, query, onlyTrackers, sortMode) {
+        val base = apps.filter { a ->
             if (onlyTrackers && a.trackers.isEmpty()) return@filter false
             if (query.isBlank()) return@filter true
             a.label.contains(query, true) ||
                 a.pkg.contains(query, true) ||
                 a.trackers.any { it.contains(query, true) }
+        }
+        when (sortMode) {
+            "TRACKERS" -> base.sortedWith(compareByDescending<PrivacyAuditEngine.AppAudit> { it.trackers.size }.thenByDescending { it.riskScore })
+            "NAME" -> base.sortedBy { it.label.lowercase() }
+            else -> base.sortedByDescending { it.riskScore }
         }
     }
     val trackerAppCount = apps.count { it.trackers.isNotEmpty() }
@@ -420,6 +456,20 @@ private fun AppsAuditTab(initialQuery: String = "") {
     Spacer(Modifier.height(4.dp))
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+        if (filtered.isEmpty() && !busy) {
+            item(key = "apps_empty") {
+                EmptyStateCard(
+                    icon = Icons.Filled.Apps,
+                    title = if (apps.isEmpty()) "No apps scanned" else "No apps match filter",
+                    subtitle = if (apps.isEmpty()) "Tap Rescan to audit installed packages and tracker SDKs." else "Adjust your search or tracker filter to view all ${apps.size} audited app(s).",
+                    actionLabel = if (apps.isEmpty()) stringResource(R.string.rescan) else "Reset Filters",
+                    onAction = {
+                        query = ""
+                        onlyTrackers = false
+                    },
+                )
+            }
+        }
         items(filtered, key = { it.pkg }) { a ->
             val riskColor = when {
                 a.riskScore >= 40 -> KaeruTokens.Crimson
@@ -491,12 +541,15 @@ private fun AppsAuditTab(initialQuery: String = "") {
                     confirmBatchHarden = false
                     scope.launch {
                         busy = true
-                        var ok = 0
-                        for (app in highRiskApps) {
-                            if (PrivacyAuditEngine.setAppSensorsBlock(app.pkg, true).first) ok++
+                        try {
+                            var ok = 0
+                            for (app in highRiskApps) {
+                                if (PrivacyAuditEngine.setAppSensorsBlock(app.pkg, true).first) ok++
+                            }
+                            Toast.makeText(ctx, "Hardened $ok / ${highRiskApps.size} high-risk apps", Toast.LENGTH_SHORT).show()
+                        } finally {
+                            busy = false
                         }
-                        busy = false
-                        Toast.makeText(ctx, "Hardened $ok / ${highRiskApps.size} high-risk apps", Toast.LENGTH_SHORT).show()
                     }
                 }) { Text("Apply") }
             },

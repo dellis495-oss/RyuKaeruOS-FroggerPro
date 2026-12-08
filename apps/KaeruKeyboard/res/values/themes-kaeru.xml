@@ -7,6 +7,9 @@
         <item name="keyboardStyle">@style/Keyboard.Kaeru</item>
         <item name="keyboardViewStyle">@style/KeyboardView.Kaeru</item>
         <item name="mainKeyboardViewStyle">@style/MainKeyboardView.Kaeru</item>
+        <item name="emojiPalettesViewStyle">@style/EmojiPalettesView.Kaeru</item>
+        <item name="moreKeysKeyboardStyle">@style/MoreKeysKeyboard.Kaeru</item>
+        <item name="moreKeysKeyboardViewStyle">@style/MoreKeysKeyboardView.Kaeru</item>
         <item name="suggestionStripViewStyle">@style/SuggestionStripView.Kaeru</item>
         <item name="suggestionWordStyle">@style/SuggestionWord.Kaeru</item>
     </style>
@@ -15,18 +18,36 @@
     </style>
     <style name="KeyboardView.Kaeru" parent="KeyboardView.OLED">
         <item name="android:background">@color/keyboard_background_kaeru</item>
+        <item name="keyBackground">@drawable/btn_keyboard_key_kaeru</item>
+        <item name="functionalKeyBackground">@drawable/btn_keyboard_key_functional_kaeru</item>
+        <item name="spacebarBackground">@drawable/btn_keyboard_key_functional_kaeru</item>
         <item name="keyTextColor">@color/key_text_color_kaeru</item>
         <item name="keyTextInactivatedColor">@color/key_text_inactive_color_kaeru</item>
         <item name="functionalTextColor">@color/key_accent_kaeru</item>
         <item name="keyHintLetterColor">@color/key_text_inactive_color_kaeru</item>
         <item name="keyHintLabelColor">@color/key_text_inactive_color_kaeru</item>
+        <item name="keyShiftedLetterHintInactivatedColor">@color/key_text_inactive_color_kaeru</item>
+        <item name="keyShiftedLetterHintActivatedColor">@color/key_accent_kaeru</item>
         <item name="keyPreviewTextColor">@color/key_accent_kaeru</item>
     </style>
     <style name="MainKeyboardView.Kaeru" parent="MainKeyboardView.OLED">
         <item name="android:background">@color/keyboard_background_kaeru</item>
+        <item name="keyPreviewBackground">@drawable/keyboard_key_feedback_kaeru</item>
+        <item name="gestureFloatingPreviewTextColor">@color/key_accent_kaeru</item>
+        <item name="gestureFloatingPreviewColor">@color/gesture_floating_preview_color_kaeru</item>
         <item name="gestureTrailColor">@color/key_accent_kaeru</item>
-        <item name="slidingKeyInputPreviewColor">@color/key_accent_kaeru</item>
+        <item name="slidingKeyInputPreviewColor">@color/sliding_key_input_preview_color_kaeru</item>
         <item name="languageOnSpacebarTextColor">@color/key_accent_kaeru</item>
+    </style>
+    <style name="EmojiPalettesView.Kaeru" parent="EmojiPalettesView.OLED">
+        <item name="android:background">@color/keyboard_background_kaeru</item>
+        <item name="categoryPageIndicatorColor">@color/key_accent_kaeru</item>
+        <item name="categoryPageIndicatorBackground">@color/key_functional_background_kaeru</item>
+    </style>
+    <style name="MoreKeysKeyboard.Kaeru" parent="MoreKeysKeyboard.OLED" />
+    <style name="MoreKeysKeyboardView.Kaeru" parent="MoreKeysKeyboardView.OLED">
+        <item name="android:background">@drawable/btn_keyboard_key_normal_kaeru</item>
+        <item name="keyBackground">@drawable/btn_keyboard_key_kaeru</item>
     </style>
     <style name="SuggestionStripView.Kaeru" parent="SuggestionStripView.OLED">
         <item name="android:background">@color/keyboard_background_kaeru</item>
@@ -36,6 +57,7 @@
         <item name="colorSuggested">@color/key_text_inactive_color_kaeru</item>
     </style>
     <style name="SuggestionWord.Kaeru" parent="SuggestionWord.OLED">
+        <item name="android:background">@drawable/btn_suggestion_kaeru</item>
         <item name="android:textColor">@color/key_text_color_kaeru</item>
     </style>
 </resources>

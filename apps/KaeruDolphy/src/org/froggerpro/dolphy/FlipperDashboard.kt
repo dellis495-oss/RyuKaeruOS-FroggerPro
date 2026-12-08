@@ -5,8 +5,11 @@ package org.froggerpro.dolphy
 
 import android.nfc.NfcAdapter
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,16 +19,36 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Nfc
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,20 +58,47 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.froggerpro.common.SectionCard
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.FeatureTile
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.StatusPill
 import org.froggerpro.common.copyText
 
-private data class TileSpec(
+private data class DeckModule(
     val title: String,
     val subtitle: String,
-    val badge: String,
+    val icon: ImageVector,
+    val accent: Color,
     val onClick: () -> Unit,
 )
+
+private fun categoryAccent(cat: VaultCategory): Color = when (cat) {
+    VaultCategory.NFC -> KaeruTokens.Cyan
+    VaultCategory.IR -> KaeruTokens.Amber
+    VaultCategory.SUBGHZ -> KaeruTokens.Violet
+    VaultCategory.BADUSB -> KaeruTokens.Crimson
+}
+
+private fun categoryIcon(cat: VaultCategory): ImageVector = when (cat) {
+    VaultCategory.NFC -> Icons.Filled.Nfc
+    VaultCategory.IR -> Icons.Filled.SettingsRemote
+    VaultCategory.SUBGHZ -> Icons.Filled.Radio
+    VaultCategory.BADUSB -> Icons.Filled.Keyboard
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,33 +113,87 @@ internal fun FlipperDashboardScreen(
 ) {
     val ctx = LocalContext.current
     var filterCat by remember { mutableStateOf<VaultCategory?>(null) }
+    var vaultQuery by remember { mutableStateOf("") }
     var inspectItem by remember { mutableStateOf<VaultItem?>(null) }
     var inspectContent by remember { mutableStateOf("") }
-    var dashStatus by remember { mutableStateOf("Ready. Select a hardware module or run an asset from your Vault.") }
+    var dashStatus by remember { mutableStateOf("Ready · Hardware deck online") }
 
     val flipUsb = FlipperEngine.isUsbConnected()
     val hasNfc = remember { NfcAdapter.getDefaultAdapter(ctx) != null }
     val hasHid = HidEngine.hasUsbHidGadget() || HidEngine.isBtConnected()
     val uartDevs = remember { UartEngine.detectAdapters(ctx) }
     val hasIr = remember { IrEngine.hasBuiltInIr(ctx) }
+    val hceActive = KaeruHceService.isEnabled()
 
     val counts = remember(vaultRevision) { FlipperVault.counts(ctx) }
     val totalVault = counts.values.sum()
-    val vaultItems = remember(vaultRevision, filterCat) {
-        if (filterCat == null) FlipperVault.listAll(ctx) else FlipperVault.list(ctx, filterCat!!)
+    val vaultItems = remember(vaultRevision, filterCat, vaultQuery) {
+        val base = if (filterCat == null) FlipperVault.listAll(ctx) else FlipperVault.list(ctx, filterCat!!)
+        val q = vaultQuery.trim().lowercase()
+        if (q.isEmpty()) base else base.filter { it.name.lowercase().contains(q) || it.category.label.lowercase().contains(q) }
     }
 
-    val tiles = listOf(
-        TileSpec("Flipper USB / BLE", if (flipUsb) "Connected (OTG)" else "qFlipper bridge", "QFL") { onOpenFlipperMode("OVERVIEW") },
-        TileSpec("NFC & HCE", if (hasNfc) "Reader / Emulate" else "No NFC radio", "NFC") { onOpenTab("NFC") },
-        TileSpec("Infrared", if (hasIr || flipUsb) "Tx Ready" else ".ir Parser", "IR") { onOpenTab("IR") },
-        TileSpec("BadUSB & HID", if (HidEngine.hasUsbHidGadget()) "/dev/hidg0" else "BT HID / Macro", "HID") { onOpenTab("HID") },
-        TileSpec("Sub-GHz", "${counts[VaultCategory.SUBGHZ] ?: 0} .sub files", "RF") { onOpenFlipperMode("SUBGHZ") },
-        TileSpec("UART Serial", "${uartDevs.size} adapter(s)", "TTY") { onOpenFlipperMode("UART") },
-        TileSpec("Bluetooth LE", "GATT / Beacon", "BLE") { onOpenTab("BLE") },
-        TileSpec("LAN & QR", "Discovery / IPP", "NET") { onOpenTab("NET") },
-        TileSpec("Plugins", "JSON / DEX / .py", "PLG") { onOpenTab("PLUGINS") },
-        TileSpec("Flipper App", "Official No-GMS", "APP") {
+    val modules = listOf(
+        DeckModule(
+            "Flipper Bridge",
+            if (flipUsb) "USB-C OTG connected" else "qFlipper CLI · SD · BLE",
+            Icons.Filled.Usb,
+            KaeruTokens.Emerald,
+        ) { onOpenFlipperMode("OVERVIEW") },
+        DeckModule(
+            "NFC & HCE",
+            if (hceActive) "HCE tag active" else if (hasNfc) "Read · Write · Emulate" else "No NFC radio",
+            Icons.Filled.Nfc,
+            KaeruTokens.Cyan,
+        ) { onOpenTab("NFC") },
+        DeckModule(
+            "Infrared Deck",
+            if (hasIr || flipUsb) "Tx ready · .ir vault" else "Universal remote · .ir",
+            Icons.Filled.SettingsRemote,
+            KaeruTokens.Amber,
+        ) { onOpenTab("IR") },
+        DeckModule(
+            "BadUSB & HID",
+            if (HidEngine.hasUsbHidGadget()) "/dev/hidg0 armed" else "BT HID · Trackpad · Ducky",
+            Icons.Filled.Keyboard,
+            KaeruTokens.Crimson,
+        ) { onOpenTab("HID") },
+        DeckModule(
+            "Sub-GHz RF",
+            "${counts[VaultCategory.SUBGHZ] ?: 0} saved .sub files",
+            Icons.Filled.Radio,
+            KaeruTokens.Violet,
+        ) { onOpenFlipperMode("SUBGHZ") },
+        DeckModule(
+            "UART Serial",
+            if (uartDevs.isEmpty()) "CP210x · CH340 · FTDI" else "${uartDevs.size} USB adapter(s)",
+            Icons.Filled.Memory,
+            KaeruTokens.Cyan,
+        ) { onOpenFlipperMode("UART") },
+        DeckModule(
+            "Bluetooth LE",
+            "GATT · Lab Beacon · Chat",
+            Icons.Filled.Bluetooth,
+            KaeruTokens.Emerald,
+        ) { onOpenTab("BLE") },
+        DeckModule(
+            "LAN · IPP · QR",
+            "Subnet · RTSP · Local Web",
+            Icons.Filled.Lan,
+            KaeruTokens.Amber,
+        ) { onOpenTab("NET") },
+        DeckModule(
+            "Plugin Engine",
+            "JSON · DEX · Safe Mode",
+            Icons.Filled.Extension,
+            KaeruTokens.Violet,
+        ) { onOpenTab("PLUGINS") },
+        DeckModule(
+            "Flipper App",
+            "Official No-GMS Companion",
+            Icons.Filled.PhoneAndroid,
+            KaeruTokens.SlateMuted,
+        ) {
             val launch = ctx.packageManager.getLaunchIntentForPackage("com.flipperdevices.app")
             if (launch != null) {
                 ctx.startActivity(launch)
@@ -101,6 +205,7 @@ internal fun FlipperDashboardScreen(
 
     if (inspectItem != null) {
         val item = inspectItem!!
+        val accent = categoryAccent(item.category)
         val subSummary = if (item.category == VaultCategory.SUBGHZ) {
             FlipperVault.parseFlipperSub(item.name, inspectContent)
         } else null
@@ -110,31 +215,44 @@ internal fun FlipperDashboardScreen(
 
         AlertDialog(
             onDismissRequest = { inspectItem = null },
-            title = { Text("${item.category.label}: ${item.name}") },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusPill(item.category.label, accent)
+                    Text(item.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (subSummary != null) {
-                        Text(
-                            "Freq: ${subSummary.frequencyMhzLabel()} · Preset: ${subSummary.preset}\n" +
-                                "Protocol: ${subSummary.protocol} (${subSummary.bits} bits)" +
-                                if (subSummary.keyHex.isNotBlank()) "\nKey: ${subSummary.keyHex}"
-                                else if (subSummary.rawSampleCount > 0) "\nRAW samples: ${subSummary.rawSampleCount}" else "",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        KaeruCard(accent = KaeruTokens.Violet) {
+                            KvRow("Frequency & Preset", "${subSummary.frequencyMhzLabel()} · ${subSummary.preset}")
+                            KvRow("Protocol", "${subSummary.protocol} (${subSummary.bits} bits)")
+                            if (subSummary.keyHex.isNotBlank()) {
+                                KvRow("Key", subSummary.keyHex, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "Sub-GHz Key", subSummary.keyHex) })
+                            } else if (subSummary.rawSampleCount > 0) {
+                                KvRow("RAW Samples", "${subSummary.rawSampleCount}")
+                            }
+                        }
                     }
                     if (nfcCard != null) {
-                        Text(
-                            "Type: ${nfcCard.deviceType}\nUID: ${nfcCard.uid} · ATQA: ${nfcCard.atqa} · SAK: ${nfcCard.sak}" +
-                                if (nfcCard.ndefText.isNotBlank()) "\nNDEF: ${nfcCard.ndefText}" else "",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        KaeruCard(accent = KaeruTokens.Cyan) {
+                            KvRow("Card Type", nfcCard.deviceType)
+                            KvRow("UID", nfcCard.uid, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "NFC UID", nfcCard.uid) })
+                            KvRow("ATQA / SAK", "${nfcCard.atqa} · ${nfcCard.sak}")
+                            if (nfcCard.ndefText.isNotBlank()) KvRow("NDEF", nfcCard.ndefText)
+                        }
                     }
-                    SelectionContainer {
-                        Text(inspectContent.take(5000), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                    ) {
+                        SelectionContainer {
+                            Text(inspectContent.take(5000), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        }
                     }
                 }
             },
@@ -164,14 +282,14 @@ internal fun FlipperDashboardScreen(
                 }
             },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { copyText(ctx, item.name, inspectContent) }) { Text("Copy") }
                     TextButton(onClick = {
                         FlipperVault.delete(ctx, item.category, item.name)
                         onVaultChanged()
                         inspectItem = null
                         dashStatus = "Deleted ${item.name} from Vault."
-                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }) { Text("Delete", color = KaeruTokens.Crimson) }
                     TextButton(onClick = { inspectItem = null }) { Text("Close") }
                 }
             },
@@ -179,60 +297,83 @@ internal fun FlipperDashboardScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
-            SectionCard(title = "KaeruDolphy Hardware Deck") {
+        item(key = "hero") {
+            HeroPanel(
+                eyebrow = "HARDWARE & RF CYBERDECK",
+                title = if (flipUsb) "Flipper Zero Online" else "KaeruDolphy Deck",
+                body = dashStatus,
+                accent = if (flipUsb) KaeruTokens.Emerald else KaeruTokens.Cyan,
+            ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill("Flipper USB", if (flipUsb) "ONLINE" else "STANDBY", flipUsb)
-                    StatusPill("NFC", if (hasNfc) "READY" else "NONE", hasNfc)
-                    StatusPill("HID", if (hasHid) "ARMED" else "IDLE", hasHid)
-                    StatusPill("UART", "${uartDevs.size} USB", uartDevs.isNotEmpty())
-                    StatusPill("Vault", "$totalVault FILES", totalVault > 0)
+                    StatusPill(if (flipUsb) "FLIPPER OTG" else "FLIPPER STANDBY", if (flipUsb) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                    StatusPill(if (hceActive) "HCE ACTIVE" else if (hasNfc) "NFC READY" else "NO NFC", if (hceActive) KaeruTokens.Crimson else if (hasNfc) KaeruTokens.Cyan else KaeruTokens.SlateMuted)
+                    StatusPill(if (hasHid) "HID ARMED" else "HID IDLE", if (hasHid) KaeruTokens.Crimson else KaeruTokens.SlateMuted)
+                    StatusPill("UART ${uartDevs.size}", if (uartDevs.isNotEmpty()) KaeruTokens.Amber else KaeruTokens.SlateMuted)
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(dashStatus, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
             }
         }
 
-        items(tiles.chunked(2)) { pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { t ->
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(onClick = t.onClick),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(t.title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text(
-                                    t.badge,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            Text(t.subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+        item(key = "kpis") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricTile("Vault", "$totalVault", KaeruTokens.Emerald, Icons.Filled.FolderSpecial, modifier = Modifier.weight(1f))
+                MetricTile("NFC", "${counts[VaultCategory.NFC] ?: 0}", KaeruTokens.Cyan, Icons.Filled.Nfc, modifier = Modifier.weight(1f)) {
+                    filterCat = if (filterCat == VaultCategory.NFC) null else VaultCategory.NFC
+                }
+                MetricTile("IR", "${counts[VaultCategory.IR] ?: 0}", KaeruTokens.Amber, Icons.Filled.SettingsRemote, modifier = Modifier.weight(1f)) {
+                    filterCat = if (filterCat == VaultCategory.IR) null else VaultCategory.IR
+                }
+                MetricTile("Ducky", "${counts[VaultCategory.BADUSB] ?: 0}", KaeruTokens.Crimson, Icons.Filled.Keyboard, modifier = Modifier.weight(1f)) {
+                    filterCat = if (filterCat == VaultCategory.BADUSB) null else VaultCategory.BADUSB
+                }
+            }
+        }
+
+        item(key = "modules_header") {
+            SectionHeader("Hardware Modules", count = modules.size, accent = KaeruTokens.Emerald)
+        }
+
+        items(modules.chunked(2)) { pair ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { m ->
+                    FeatureTile(
+                        icon = m.icon,
+                        title = m.title,
+                        subtitle = m.subtitle,
+                        accent = m.accent,
+                        modifier = Modifier.weight(1f),
+                        onClick = m.onClick,
+                    )
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
-        item {
-            SectionCard(title = "Flipper Asset Vault ($totalVault saved)") {
+        item(key = "vault_header") {
+            Spacer(Modifier.height(2.dp))
+            SectionHeader("Flipper Asset Vault", count = totalVault, accent = KaeruTokens.Cyan)
+        }
+
+        item(key = "vault_controls") {
+            KaeruCard(accent = KaeruTokens.Cyan) {
+                OutlinedTextField(
+                    value = vaultQuery,
+                    onValueChange = { vaultQuery = it },
+                    placeholder = { Text("Search .nfc, .ir, .sub, BadUSB assets...", fontSize = 12.sp) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (vaultQuery.isNotEmpty()) {
+                            IconButton(onClick = { vaultQuery = "" }) {
+                                Icon(Icons.Filled.Close, "Clear search", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterChip(
                         selected = filterCat == null,
@@ -243,7 +384,7 @@ internal fun FlipperDashboardScreen(
                         val cnt = counts[c] ?: 0
                         FilterChip(
                             selected = filterCat == c,
-                            onClick = { filterCat = c },
+                            onClick = { filterCat = if (filterCat == c) null else c },
                             label = { Text("${c.label} ($cnt)", fontSize = 11.sp) },
                         )
                     }
@@ -252,54 +393,68 @@ internal fun FlipperDashboardScreen(
         }
 
         if (vaultItems.isEmpty()) {
-            item {
-                SectionCard(title = "Vault Empty") {
-                    Text(
-                        "Save NFC scans, BadUSB macros, imported .ir remotes, or copy .sub/.nfc/.ir files from your Flipper's /ext SD card to build your persistent library.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            item(key = "vault_empty") {
+                EmptyStateCard(
+                    icon = Icons.Filled.DeveloperBoard,
+                    title = if (vaultQuery.isNotBlank() || filterCat != null) "No matching vault assets" else "Asset Vault is empty",
+                    subtitle = if (vaultQuery.isNotBlank() || filterCat != null) {
+                        "Clear your filter to view all $totalVault saved asset(s)."
+                    } else {
+                        "Save NFC scans, BadUSB scripts, imported .ir remotes, or pull .sub/.nfc/.ir files from Flipper's /ext SD card."
+                    },
+                    actionLabel = if (vaultQuery.isNotBlank() || filterCat != null) "Reset Filter" else "Open Flipper SD",
+                    onAction = {
+                        if (vaultQuery.isNotBlank() || filterCat != null) {
+                            vaultQuery = ""
+                            filterCat = null
+                        } else {
+                            onOpenFlipperMode("FILES")
+                        }
+                    },
+                )
             }
         } else {
             items(vaultItems, key = { "${it.category.name}:${it.name}" }) { item ->
-                SectionCard(title = "[${item.category.label}] ${item.name}") {
+                val accent = categoryAccent(item.category)
+                KaeruCard(
+                    accent = accent.copy(alpha = 0.65f),
+                    onClick = {
+                        inspectContent = FlipperVault.read(ctx, item.category, item.name)
+                        inspectItem = item
+                    },
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("${item.sizeBytes} bytes", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                inspectContent = FlipperVault.read(ctx, item.category, item.name)
-                                inspectItem = item
-                            }) { Text("Inspect / Run", fontSize = 12.sp) }
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(categoryIcon(item.category), null, tint = accent, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                StatusPill(item.category.label, accent)
+                                Text("${item.sizeBytes} B", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        OutlinedButton(onClick = {
+                            inspectContent = FlipperVault.read(ctx, item.category, item.name)
+                            inspectItem = item
+                        }) {
+                            Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Open", fontSize = 11.sp)
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StatusPill(label: String, state: String, active: Boolean) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            1.dp,
-            if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant,
-        ),
-    ) {
-        Text(
-            "$label: $state",
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

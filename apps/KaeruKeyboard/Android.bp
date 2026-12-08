@@ -8,8 +8,8 @@ java_library {
     sdk_version: "core_current",
 }
 
-android_app {
-    name: "KaeruKeyboard",
+java_defaults {
+    name: "kaeru_keyboard_defaults",
 
     srcs: [
         "src/**/*.java",
@@ -54,9 +54,39 @@ android_app {
     sdk_version: "35",
 
     system_ext_specific: true,
-    overrides: ["LatinIME"],
 
     optimize: {
         proguard_flags_files: ["proguard.flags"],
     },
+}
+
+android_app {
+    name: "KaeruKeyboard",
+    defaults: ["kaeru_keyboard_defaults"],
+    manifest: "AndroidManifest.xml",
+    overrides: ["LatinIME"],
+}
+
+android_app {
+    name: "KaeruKeyboardStandalone",
+    defaults: ["kaeru_keyboard_defaults"],
+    manifest: ":kaeru_keyboard_standalone_manifest",
+    package_name: "org.froggerpro.keyboard.standalone",
+}
+
+genrule {
+    name: "kaeru_keyboard_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaerukeyboard.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e 's|coreApp=\"true\"||' " +
+        "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|g' " +
+        "-e 's|org\\.froggerpro\\.ryuheart\\.favorites|org.froggerpro.ryuheart.standalone.favorites|g' " +
+        "-e 's|org\\.froggerpro\\.keyboard\\.HIDE_SOFT_INPUT|org.froggerpro.keyboard.standalone.HIDE_SOFT_INPUT|g' " +
+        "-e 's|org\\.froggerpro\\.keyboard\\.dictionarypack\\.UNKNOWN_CLIENT|org.froggerpro.keyboard.standalone.dictionarypack.UNKNOWN_CLIENT|g' " +
+        "-e 's|android:authorities=\"@string/authority\"|android:authorities=\"org.froggerpro.keyboard.standalone.dictionarypack\"|' " +
+        "-e 's|</queries>|<package android:name=\"org.froggerpro.ryuheart.standalone\" /><package android:name=\"org.froggerpro.files.standalone\" /><package android:name=\"org.froggerpro.dolphy.standalone\" /><package android:name=\"org.froggerpro.osint.standalone\" /><package android:name=\"org.froggerpro.privacyaudit.standalone\" /><package android:name=\"org.froggerpro.recon.standalone\" /></queries>|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.keyboard.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.keyboard.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.keyboard.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.keyboard.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.keyboard.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
 }
