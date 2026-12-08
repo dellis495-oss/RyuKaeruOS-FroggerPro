@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: GPL-3.0-only -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true"
+          android:drawable="@color/suggested_word_background_selected_kaeru" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

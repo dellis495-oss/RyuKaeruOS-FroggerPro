@@ -25,3 +25,6 @@ add_service(hal_fingerprint_default, vendor_frogger_goodix_service)
 type vendor_frogger_fingerprint_data, file_type, data_file_type;
 allow hal_fingerprint_default vendor_frogger_fingerprint_data:dir create_dir_perms;
 allow hal_fingerprint_default vendor_frogger_fingerprint_data:file create_file_perms;
+
+# Goodix HAL requests perf-lock boosts via Qualcomm's IPerf AIDL HAL during unlock.
+hal_client_domain(hal_fingerprint_default, vendor_hal_perf)

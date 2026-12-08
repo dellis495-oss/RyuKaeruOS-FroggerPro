@@ -84,7 +84,7 @@ fun HeroPanel(
                     listOf(accent.copy(alpha = 0.16f), MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.surfaceContainerLow),
                 )
             )
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+            .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(16.dp)),
     ) {
         DotMatrix(color = accent, modifier = Modifier.matchParentSize())
         Column(Modifier.padding(16.dp)) {
@@ -138,7 +138,7 @@ fun FeatureTile(
     val m = if (onClick != null) modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick) else modifier
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
         shape = RoundedCornerShape(12.dp),
         modifier = m,
     ) {

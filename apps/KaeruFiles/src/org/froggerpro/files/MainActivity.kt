@@ -115,11 +115,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import java.io.File
 
@@ -972,10 +977,12 @@ private fun KaeruFilesApp(
                         }
                         if (vaultEntries.isEmpty() && !busy) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    "Vault folder is empty. Copy a file in the Files tab (or tap 'Import into Vault') to add files here.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                EmptyStateCard(
+                                    icon = Icons.Default.LockOpen,
+                                    title = "Vault folder is empty",
+                                    subtitle = "Copy a file in the Files tab (or use Import into Vault) to store files inside this encrypted LUKS2 volume.",
+                                    actionLabel = "New Folder",
+                                    onAction = { showVaultNewFolder = true },
                                 )
                             }
                         } else {
@@ -1027,24 +1034,30 @@ private fun KaeruFilesApp(
                             }
                         }
                     } else {
+                        val openVaultCount = vaults.count { it.state == CryptoOps.Vault.State.OPEN }
+                        val lockedVaultCount = vaults.size - openVaultCount
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Card(
-                                Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            HeroPanel(
+                                eyebrow = "DM-CRYPT · AES-XTS-PLAIN64",
+                                title = stringResource(R.string.luks2_encrypted_vaults),
+                                body = stringResource(R.string.hardware_accelerated_dm_crypt_containers),
+                                accent = if (openVaultCount > 0) KaeruTokens.Amber else KaeruTokens.Emerald,
                             ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Shield, null, tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(stringResource(R.string.luks2_encrypted_vaults), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    }
-                                    Text(
-                                        stringResource(R.string.hardware_accelerated_dm_crypt_containers),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    StatusPill(if (rootOk) "ROOT OK" else "NO ROOT", if (rootOk) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                                    StatusPill(if (cryptsetupOk) "CRYPTSETUP OK" else "NO CRYPTSETUP", if (cryptsetupOk) KaeruTokens.Cyan else KaeruTokens.Crimson)
+                                    StatusPill("$openVaultCount UNLOCKED", if (openVaultCount > 0) KaeruTokens.Amber else KaeruTokens.SlateMuted)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MetricTile("Vaults", "${vaults.size}", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                                MetricTile("Unlocked", "$openVaultCount", if (openVaultCount > 0) KaeruTokens.Amber else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+                                MetricTile("Locked", "$lockedVaultCount", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+                            }
+                            KaeruCard(accent = KaeruTokens.Emerald) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Button(enabled = !busy && cryptsetupOk, onClick = { createVault = true }) { Text(stringResource(R.string.vault_create)) }
                                         OutlinedButton(enabled = !busy, onClick = { reloadVaults() }) { Text(stringResource(R.string.refresh)) }
                                         Button(
                                             enabled = !busy,
@@ -1058,7 +1071,6 @@ private fun KaeruFilesApp(
                                             },
                                         ) { Text(stringResource(R.string.lock_all_vaults)) }
                                     }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     if (!rootOk) {
                                         Text(
                                             "Root access is required for LUKS2 vaults. Grant root to Kaeru Files in KernelSU-Next and tap Refresh.",
@@ -1068,9 +1080,8 @@ private fun KaeruFilesApp(
                                     } else if (!cryptsetupOk) {
                                         Text(stringResource(R.string.vault_no_cryptsetup), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                                     }
-                                    Button(enabled = !busy && cryptsetupOk, onClick = { createVault = true }) { Text(stringResource(R.string.vault_create)) }
                                     if (vaults.isEmpty()) {
-                                        Text(stringResource(R.string.vault_none), style = MaterialTheme.typography.bodySmall)
+                                        Text(stringResource(R.string.vault_none), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     for (v in vaults) {
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1080,7 +1091,20 @@ private fun KaeruFilesApp(
                                                 CryptoOps.Vault.State.MAPPED -> stringResource(R.string.vault_state_mapped)
                                                 CryptoOps.Vault.State.LOCKED -> stringResource(R.string.vault_state_locked)
                                             }
-                                            Text(stringResource(R.string.vault_row_1_s_2_s_3_s, v.name, v.size, stateText), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                                            val stateColor = when (v.state) {
+                                                CryptoOps.Vault.State.OPEN -> KaeruTokens.Amber
+                                                CryptoOps.Vault.State.MAPPED -> KaeruTokens.Cyan
+                                                CryptoOps.Vault.State.LOCKED -> KaeruTokens.Emerald
+                                            }
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    stringResource(R.string.vault_row_1_s_2_s_3_s, v.name, v.size, stateText),
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                StatusPill(stateText.uppercase(), stateColor)
+                                            }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 if (v.state == CryptoOps.Vault.State.OPEN) {
                                                     AssistChip(
@@ -1217,48 +1241,51 @@ private fun KaeruFilesApp(
                         }
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Card(
-                                Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            HeroPanel(
+                                eyebrow = "STORAGE ACCESS FRAMEWORK",
+                                title = "Cloud & External Drives",
+                                body = "Attach Nextcloud, ownCloud, Syncthing, WebDAV/rclone SAF providers, USB OTG drives, or SD cards while keeping Kaeru Files 100% offline. Encrypt sensitive files to .kaeru before upload.",
+                                accent = KaeruTokens.Cyan,
                             ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Cloud & External Drives (Offline SAF)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    }
-                                    Text(
-                                        "Attach Nextcloud, ownCloud, Syncthing, Google Drive, OneDrive, WebDAV/rclone SAF providers, USB OTG drives, or SD cards via Android Storage Access Framework. Kaeru Files stays offline (zero INTERNET permission); encrypt sensitive files to .kaeru before uploading.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { safTreePicker.launch(null) }) { Text("Attach Cloud / Drive Folder") }
-                                        OutlinedButton(onClick = { safQuickImport.launch(arrayOf("*/*")) }) { Text("Pick Single Cloud File") }
-                                    }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    if (safMounts.isEmpty()) {
-                                        Text("No cloud or external folders attached yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    } else {
-                                        for (m in safMounts) {
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(m.label, fontWeight = FontWeight.Medium)
-                                                    Text(m.authority, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                }
-                                                TextButton(onClick = {
-                                                    activeSafMount = m
-                                                    val rootId = runCatching { DocumentsContract.getTreeDocumentId(m.treeUri) }.getOrNull() ?: ""
-                                                    safDocStack = listOf(rootId to m.label)
-                                                    reloadSafDir(m, rootId)
-                                                }) { Text("Open") }
-                                                TextButton(onClick = {
-                                                    CloudSafOps.releaseMount(ctx, m.treeUri)
-                                                    reloadSafMounts()
-                                                }) { Text("Detach", color = MaterialTheme.colorScheme.error) }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    StatusPill("ZERO INTERNET", KaeruTokens.Emerald)
+                                    StatusPill("${safMounts.size} ATTACHED", KaeruTokens.Cyan)
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(onClick = { safTreePicker.launch(null) }) { Text("Attach Cloud / Drive Folder") }
+                                    OutlinedButton(onClick = { safQuickImport.launch(arrayOf("*/*")) }) { Text("Pick Single Cloud File") }
+                                }
+                            }
+                            if (safMounts.isEmpty()) {
+                                EmptyStateCard(
+                                    icon = Icons.Default.Cloud,
+                                    title = "No external drives attached",
+                                    subtitle = "Tap Attach Cloud / Drive Folder to mount any SAF provider or USB-C drive.",
+                                    actionLabel = "Attach Folder",
+                                    onAction = { safTreePicker.launch(null) },
+                                )
+                            } else {
+                                SectionHeader("Attached Mounts", count = safMounts.size, accent = KaeruTokens.Cyan)
+                                for (m in safMounts) {
+                                    KaeruCard(accent = KaeruTokens.Cyan.copy(alpha = 0.55f)) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Cloud, null, tint = KaeruTokens.Cyan)
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(m.label, fontWeight = FontWeight.SemiBold)
+                                                Text(m.authority, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                            TextButton(onClick = {
+                                                activeSafMount = m
+                                                val rootId = runCatching { DocumentsContract.getTreeDocumentId(m.treeUri) }.getOrNull() ?: ""
+                                                safDocStack = listOf(rootId to m.label)
+                                                reloadSafDir(m, rootId)
+                                            }) { Text("Open") }
+                                            TextButton(onClick = {
+                                                CloudSafOps.releaseMount(ctx, m.treeUri)
+                                                reloadSafMounts()
+                                            }) { Text("Detach", color = MaterialTheme.colorScheme.error) }
                                         }
                                     }
                                 }
@@ -1269,30 +1296,36 @@ private fun KaeruFilesApp(
 
                 FilesTab.METADATA -> {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(stringResource(R.string.image_metadata_exif_gps_scrubber), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            stringResource(R.string.select_an_image_in_the_files_tab_or_shar),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        HeroPanel(
+                            eyebrow = "PRIVACY HYGIENE · EXIF / GPS",
+                            title = stringResource(R.string.image_metadata_exif_gps_scrubber),
+                            body = stringResource(R.string.select_an_image_in_the_files_tab_or_shar),
+                            accent = if (exifReport?.gps != null) KaeruTokens.Crimson else KaeruTokens.Violet,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusPill("OFFLINE SCRUB", KaeruTokens.Emerald)
+                                exifReport?.let { rep ->
+                                    StatusPill(
+                                        if (rep.gps != null) "GPS LEAK" else if (rep.tags.isEmpty()) "CLEAN" else "${rep.tags.size} TAGS",
+                                        if (rep.gps != null) KaeruTokens.Crimson else if (rep.tags.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber,
+                                    )
+                                }
+                            }
+                        }
                         val r = exifReport
                         if (r != null) {
-                            Card(
-                                Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                border = BorderStroke(1.dp, if (r.gps != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant),
-                            ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(r.label, fontWeight = FontWeight.Bold)
+                            KaeruCard(accent = if (r.gps != null) KaeruTokens.Crimson else KaeruTokens.Emerald) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(r.label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     if (r.gps != null) {
-                                        Text(stringResource(R.string.gps_leak_detected_1_s, r.gps), color = MaterialTheme.colorScheme.error, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                                        Text(stringResource(R.string.gps_leak_detected_1_s, r.gps), color = KaeruTokens.Crimson, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                                     }
                                     if (r.tags.isEmpty()) {
-                                        Text(stringResource(R.string.clean_no_exif_gps_metadata_found), color = MaterialTheme.colorScheme.primary)
+                                        Text(stringResource(R.string.clean_no_exif_gps_metadata_found), color = KaeruTokens.Emerald, fontWeight = FontWeight.SemiBold)
                                     } else {
                                         SelectionContainer {
                                             Column {
-                                                for ((k, v) in r.tags) Text("$k = $v", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                                for ((k, v) in r.tags) KvRow(k, v)
                                             }
                                         }
                                     }

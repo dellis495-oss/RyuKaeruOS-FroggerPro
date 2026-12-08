@@ -8,7 +8,11 @@
 package org.froggerpro.ryuheart
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.StatusPill
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -64,6 +68,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,8 +82,8 @@ import kotlinx.coroutines.launch
 class SecuritySettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
@@ -346,20 +352,26 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     fun refresh() {
         scope.launch {
             busy = true
-            snap = OsSecurityCtl.readSnapshot()
-            busy = false
+            try {
+                snap = OsSecurityCtl.readSnapshot()
+            } finally {
+                busy = false
+            }
         }
     }
 
     fun runAction(block: suspend () -> Root.Result) {
         scope.launch {
             busy = true
-            val r = block()
-            snap = OsSecurityCtl.readSnapshot()
-            busy = false
-            val txt = (r.out + "\n" + r.err).trim()
-            if (!r.ok) note = txt.ifBlank { "Operation failed (${r.code})" }
-            else if (txt.isNotBlank()) note = txt.lines().takeLast(3).joinToString("\n")
+            try {
+                val r = block()
+                snap = OsSecurityCtl.readSnapshot()
+                val txt = (r.out + "\n" + r.err).trim()
+                if (!r.ok) note = txt.ifBlank { "Operation failed (${r.code})" }
+                else if (txt.isNotBlank()) note = txt.lines().takeLast(3).joinToString("\n")
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -389,9 +401,26 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                         )
                     }
+                    val headerAccent = snap?.posture?.mode?.accentColor ?: KaeruTokens.Emerald
+                    snap?.let { st ->
+                        StatusPill(st.posture.mode.short, headerAccent)
+                    }
                     TextButton(enabled = !busy, onClick = { refresh() }) { Text(stringResource(R.string.refresh)) }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    (snap?.posture?.mode?.accentColor ?: KaeruTokens.Emerald).copy(alpha = 0.55f),
+                                    KaeruTokens.BorderSubtle,
+                                    Color.Transparent,
+                                )
+                            )
+                        ),
+                )
             }
         },
     ) { pad ->
@@ -424,43 +453,57 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 return@Column
             }
 
-            // 1. OS Security Posture
+            // 1. OS Security Posture Hero + KPI Telemetry
             val mode = s.posture.mode
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, mode.accentColor.copy(alpha = 0.55f)),
+            HeroPanel(
+                eyebrow = "RYŪ KAERUOS SECURITY CONTROL PLANE",
+                title = stringResource(R.string.os_security_posture_1_s_2, mode.label),
+                body = mode.blurb,
+                accent = mode.accentColor,
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(mode.accentColor))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.os_security_posture_1_s_2, mode.label), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    }
-                    Text(mode.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (m in OsMode.values()) {
-                            FilterChip(
-                                selected = mode == m,
-                                enabled = !busy,
-                                onClick = { runAction { KaeruMode.setMode(m) } },
-                                label = { Text("${m.tag} ${m.short}") },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!s.posture.selinuxEnforcing) {
-                            Button(enabled = !busy, onClick = { runAction { Blue.setSelinuxEnforcing() } }) {
-                                Text(stringResource(R.string.enforce_selinux))
-                            }
-                        }
-                        OutlinedButton(
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(
+                        if (s.posture.selinuxEnforcing) "SELINUX ENFORCING" else "SELINUX ${s.posture.selinux.uppercase()}",
+                        if (s.posture.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                    )
+                    StatusPill(
+                        if (s.usbLockdown) "USB LOCKDOWN" else "USB OPEN",
+                        if (s.usbLockdown) KaeruTokens.Cyan else KaeruTokens.Amber,
+                    )
+                    if (s.duressConfigured) StatusPill("DURESS ARMED", KaeruTokens.Crimson)
+                    if (s.buttonRunning) StatusPill("SIDE BTN LIVE", KaeruTokens.Violet)
+                }
+                Spacer(Modifier.height(10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (m in OsMode.values()) {
+                        FilterChip(
+                            selected = mode == m,
                             enabled = !busy,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            onClick = { confirmBurn = true },
-                        ) { Text(stringResource(R.string.burn_panic_lockdown)) }
+                            onClick = { runAction { KaeruMode.setMode(m) } },
+                            label = { Text("${m.tag} ${m.short}") },
+                        )
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!s.posture.selinuxEnforcing) {
+                        Button(enabled = !busy, onClick = { runAction { Blue.setSelinuxEnforcing() } }) {
+                            Text(stringResource(R.string.enforce_selinux))
+                        }
+                    }
+                    OutlinedButton(
+                        enabled = !busy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = KaeruTokens.Crimson),
+                        onClick = { confirmBurn = true },
+                    ) { Text(stringResource(R.string.burn_panic_lockdown)) }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricTile("SELinux", if (s.posture.selinuxEnforcing) "ENF" else "WARN", if (s.posture.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson, modifier = Modifier.weight(1f))
+                MetricTile("BFU", if (s.bfuHours == 0) "OFF" else "${s.bfuHours}h", if (s.bfuHours > 0) KaeruTokens.Cyan else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
+                MetricTile("Vaults", "${s.vaults.size}", KaeruTokens.Violet, modifier = Modifier.weight(1f))
+                MetricTile("Button", if (s.buttonRunning) "LIVE" else "OFF", if (s.buttonRunning) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
             }
 
             // 2. BFU Auto-Reboot & Lock-Screen USB Lockdown
@@ -634,6 +677,13 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot dcl ${if (on) "strict" else "normal"}") } },
                     )
+                    if (s.jitDisabled && s.dclRestricted) {
+                        Text(
+                            "Warning: enabling both disables AOT and JIT for 3rd-party apps (pure interpreter), which can cause severe slowdowns and excessive-CPU kills.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     SettingSwitchRow(
                         title = "Native heap zero-initialization",
                         subtitle = "Zeroes freshly allocated native memory to block infoleaks (default on)",

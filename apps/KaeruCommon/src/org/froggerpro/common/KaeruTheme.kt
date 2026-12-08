@@ -21,24 +21,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Obsidian + Emerald dark scheme shared by the Kaeru apps. */
+/**
+ * Obsidian + Emerald + Dragon Crimson dark scheme shared across all Ryū KaeruOS apps.
+ * The apps are dark-only by design; use this scheme in every app, including RyuHeart.
+ */
 val KaeruColors = darkColorScheme(
     primary = Color(0xFF3DDC84),
     onPrimary = Color(0xFF041D10),
     primaryContainer = Color(0xFF143524),
     onPrimaryContainer = Color(0xFFA7F7C8),
     secondary = Color(0xFF8AB4F8),
-    onSecondary = Color(0xFF061B33),
+    onSecondary = Color(0xFF081B33),
+    secondaryContainer = Color(0xFF182A42),
+    onSecondaryContainer = Color(0xFFD0E4FF),
     tertiary = Color(0xFFE83B30),
     onTertiary = Color.White,
+    tertiaryContainer = Color(0xFF3A1416),
+    onTertiaryContainer = Color(0xFFFFDAD6),
     background = Color(0xFF070B0F),
     onBackground = Color(0xFFEAEFF4),
     surface = Color(0xFF070B0F),
     onSurface = Color(0xFFEAEFF4),
+    surfaceVariant = Color(0xFF161F2A),
+    onSurfaceVariant = Color(0xFF8C9BAE),
+    surfaceContainerLowest = Color(0xFF05080B),
     surfaceContainerLow = Color(0xFF0C1219),
     surfaceContainer = Color(0xFF0F151D),
     surfaceContainerHigh = Color(0xFF161F2A),
-    onSurfaceVariant = Color(0xFF8C9BAE),
+    surfaceContainerHighest = Color(0xFF1D2836),
+    outline = Color(0xFF3B4D61),
     outlineVariant = Color(0xFF243242),
     error = Color(0xFFE83B30),
     onError = Color.White,
@@ -51,7 +62,7 @@ val KaeruColors = darkColorScheme(
 fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp)) {

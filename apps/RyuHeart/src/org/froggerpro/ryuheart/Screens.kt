@@ -4,6 +4,9 @@ package org.froggerpro.ryuheart
 
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.SectionHeader
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -120,7 +123,17 @@ fun ChrootsScreen(model: AppModel) {
             }
             TextButton(onClick = { model.refreshAll(); hwTick++ }) { Text(stringResource(R.string.refresh_all)) }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        val installedCount = Chroot.values().count { model.status[it]?.exists == true }
+        val mountedCount = Chroot.values().count { model.status[it]?.mounted == true }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile("Mounted", "$mountedCount/${Chroot.values().size}", if (mountedCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
+            MetricTile("Installed", "$installedCount", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+            MetricTile("Runtime", if (model.rootOk.value == true) "ROOT" else "PROOT", if (model.rootOk.value == true) KaeruTokens.Emerald else KaeruTokens.Amber, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        SectionHeader("Linux Environments", count = Chroot.values().size, accent = KaeruTokens.Emerald)
+        Spacer(Modifier.height(8.dp))
         if (model.rootOk.value == false) {
             NonRootShizukuCard(model)
         }

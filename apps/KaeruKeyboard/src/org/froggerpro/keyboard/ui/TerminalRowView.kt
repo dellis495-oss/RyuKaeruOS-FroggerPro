@@ -39,7 +39,7 @@ class TerminalRowView @JvmOverloads constructor(
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.parseColor("#0A1017"))
+        setBackgroundColor(Color.parseColor("#0C1219"))
         val padH = dp(3)
         val padV = dp(4)
         setPadding(padH, padV, padH, padV)
@@ -122,7 +122,7 @@ class TerminalRowView @JvmOverloads constructor(
             cornerRadius = dp(6).toFloat()
             when (level) {
                 ModLevel.OFF -> {
-                    setColor(Color.parseColor("#131C27"))
+                    setColor(Color.parseColor("#0F151D"))
                     setStroke(dp(1), Color.parseColor("#243242"))
                 }
                 ModLevel.ONE_SHOT -> {

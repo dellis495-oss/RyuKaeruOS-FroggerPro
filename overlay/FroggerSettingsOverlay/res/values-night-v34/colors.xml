@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Ryū KaeruOS Settings dark palette: RyuHeart deep midnight blue surfaces + Emerald outlining. -->
+<resources>
+    <!-- Primary accents: Emerald -->
+    <color name="settingslib_materialColorPrimary">#3DDC84</color>
+    <color name="settingslib_materialColorOnPrimary">#041D10</color>
+    <color name="settingslib_materialColorPrimaryContainer">#143524</color>
+    <color name="settingslib_materialColorOnPrimaryContainer">#A7F7C8</color>
+    <color name="settingslib_materialColorPrimaryInverse">#117A43</color>
+
+    <!-- Secondary accents: RyuHeart Steel / Midnight Blue -->
+    <color name="settingslib_materialColorSecondary">#8AB4F8</color>
+    <color name="settingslib_materialColorOnSecondary">#081B33</color>
+    <color name="settingslib_materialColorSecondaryContainer">#182A42</color>
+    <color name="settingslib_materialColorOnSecondaryContainer">#D0E4FF</color>
+
+    <!-- Tertiary & Error: Dragon Crimson -->
+    <color name="settingslib_materialColorTertiary">#E83B30</color>
+    <color name="settingslib_materialColorOnTertiary">#FFFFFF</color>
+    <color name="settingslib_materialColorTertiaryContainer">#3A1416</color>
+    <color name="settingslib_materialColorOnTertiaryContainer">#FFDAD6</color>
+    <color name="settingslib_materialColorError">#E83B30</color>
+    <color name="settingslib_materialColorOnError">#FFFFFF</color>
+    <color name="settingslib_materialColorErrorContainer">#3A1416</color>
+    <color name="settingslib_materialColorOnErrorContainer">#FFDAD6</color>
+
+    <!-- Outlines: crisp Emerald green outlining (also drives SearchBarStyle_v2 strokeColor) -->
+    <color name="settingslib_materialColorOutline">#3DDC84</color>
+    <color name="settingslib_materialColorOutlineVariant">#733DDC84</color>
+
+    <!-- Deep Navy Obsidian canvas + Midnight Blue cards (exact RyuHeart surface hierarchy) -->
+    <color name="settingslib_materialColorBackground">#070B0F</color>
+    <color name="settingslib_materialColorOnBackground">#EAEFF4</color>
+    <color name="settingslib_materialColorSurface">#070B0F</color>
+    <color name="settingslib_materialColorOnSurface">#EAEFF4</color>
+    <color name="settingslib_materialColorSurfaceDim">#070B0F</color>
+    <color name="settingslib_materialColorSurfaceVariant">#161F2A</color>
+    <color name="settingslib_materialColorOnSurfaceVariant">#8C9BAE</color>
+    <color name="settingslib_materialColorSurfaceInverse">#EAEFF4</color>
+    <color name="settingslib_materialColorOnSurfaceInverse">#070B0F</color>
+
+    <color name="settingslib_materialColorSurfaceContainerLowest">#05080B</color>
+    <color name="settingslib_materialColorSurfaceContainerLow">#0C1219</color>
+    <color name="settingslib_materialColorSurfaceContainer">#0F151D</color>
+    <color name="settingslib_materialColorSurfaceContainerHigh">#161F2A</color>
+    <color name="settingslib_materialColorSurfaceContainerHighest">#1D2836</color>
+    <color name="settingslib_materialColorSurfaceBright">#1D2836</color>
+
+    <!-- Switches & legacy SettingsLib aliases -->
+    <color name="settingslib_state_on_color">#143524</color>
+    <color name="settingslib_state_off_color">#182A42</color>
+    <color name="settingslib_thumb_on_color">#041D10</color>
+    <color name="settingslib_thumb_off_color">#8C9BAE</color>
+    <color name="settingslib_thumb_disabled_color">#3B4D61</color>
+    <color name="settingslib_track_on_color">#3DDC84</color>
+    <color name="settingslib_track_off_color">#1D2836</color>
+    <color name="settingslib_text_color_primary_device_default">#EAEFF4</color>
+    <color name="settingslib_text_color_secondary_device_default">#8C9BAE</color>
+    <color name="settingslib_text_color_preference_category_title">#3DDC84</color>
+    <color name="settingslib_dialog_accent">#3DDC84</color>
+    <color name="settingslib_dialog_background">#0F151D</color>
+    <color name="settingslib_surface_dark">#0F151D</color>
+    <color name="settingslib_colorSurface">#0F151D</color>
+    <color name="settingslib_colorSurfaceHeader">#0C1219</color>
+    <color name="settingslib_list_divider_color">#403DDC84</color>
+</resources>

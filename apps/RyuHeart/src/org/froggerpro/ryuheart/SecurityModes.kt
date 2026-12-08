@@ -70,10 +70,10 @@ enum class OsMode(
     val accentHex: Long,
 ) {
     OPS("ops", "🗡️", "Ops", "OPS", "Standard pentest posture; firewall guards off, chroots ready.", 0xFF3DDC84),
-    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Anonymity & deep web: radios/ADB off, RAM tmpfs, Tor kill-switch.", 0xFFB388FF),
-    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, strict DNS, inbound firewall.", 0xFF64B5F6),
-    LAB("lab", "🧪", "Lab", "LAB", "Sandbox/reversing workspace with optional OS-wide airgap.", 0xFF4DD0E1),
-    RF("rf", "📡", "RF Silent", "RF", "Phone radios silent; USB OTG ready for external Wi-Fi & SDR.", 0xFFFFB74D);
+    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Anonymity & deep web: radios/ADB off, RAM tmpfs, Tor kill-switch.", 0xFFA78BFA),
+    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, strict DNS, inbound firewall.", 0xFF38BDF8),
+    LAB("lab", "🧪", "Lab", "LAB", "Sandbox/reversing workspace with optional OS-wide airgap.", 0xFF8AB4F8),
+    RF("rf", "📡", "RF Silent", "RF", "Phone radios silent; USB OTG ready for external Wi-Fi & SDR.", 0xFFF59E0B);
 
     val accentColor get() = Color(accentHex)
 

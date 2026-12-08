@@ -187,6 +187,14 @@ PRODUCT_VENDOR_PROPERTIES += media.c2.hal.selection=aidl
 # crashes (null deref in libsfplugin_ccodec, seen with scrcpy 2026-11-22).
 PRODUCT_VENDOR_PROPERTIES += debug.stagefright.c2inputsurface=-1
 
+# FRP / PersistentDataBlockService & Developer Options "OEM unlocking" toggle:
+# lets Settings write the unlock-allowed bit to the frp partition (already 0600 system:system
+# in ueventd.qcom.rc and labeled frp_block_device by sepolicy_vndr/sm8750 sun).
+# Required before ever locking the bootloader so fastboot flashing unlock stays recoverable.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.frp.pst=/dev/block/bootdevice/by-name/frp \
+    ro.oem_unlock_supported=1
+
 # Nothing's charge HAL (vendor.noth.hardware.charge-service) logs "NtChgAidl: InGameStatus: 0"
 # at ERROR every 6 s because Nothing OS's game-mode service is absent. Silence just that tag.
 PRODUCT_SYSTEM_PROPERTIES += log.tag.NtChgAidl=S
@@ -565,7 +573,9 @@ PRODUCT_COPY_FILES += \
     device/nothing/FroggerPro/init/init.kernel.post_boot-memory.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.kernel.post_boot-memory.sh \
     device/nothing/FroggerPro/init/init.qti.write.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.qti.write.sh \
     device/nothing/FroggerPro/configs/public.libraries.txt:$(TARGET_COPY_OUT_VENDOR)/etc/public.libraries.txt \
-    device/nothing/FroggerPro/configs/gnss_antenna_info.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gnss_antenna_info.conf
+    device/nothing/FroggerPro/configs/gnss_antenna_info.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gnss_antenna_info.conf \
+    device/nothing/FroggerPro/configs/gps.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gps.conf \
+    device/nothing/FroggerPro/configs/izat.conf:$(TARGET_COPY_OUT_VENDOR)/etc/izat.conf
 
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/media,$(TARGET_COPY_OUT_VENDOR)/etc)
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/displayconfig,$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig)

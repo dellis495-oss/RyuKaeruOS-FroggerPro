@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: GPL-3.0-only -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Action keys (Enter / Go / Search) -->
+    <item android:state_active="true" android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_action_pressed_kaeru" />
+    <item android:state_active="true"
+          android:drawable="@drawable/btn_keyboard_key_action_normal_kaeru" />
+
+    <!-- Toggle keys -->
+    <item android:state_checkable="true" android:state_checked="true" android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_functional_pressed_kaeru" />
+    <item android:state_checkable="true" android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_functional_pressed_kaeru" />
+    <item android:state_checkable="true" android:state_checked="true"
+          android:drawable="@drawable/btn_keyboard_key_action_normal_kaeru" />
+    <item android:state_checkable="true"
+          android:drawable="@drawable/btn_keyboard_key_functional_normal_kaeru" />
+
+    <!-- Empty background keys -->
+    <item android:state_empty="true" android:state_pressed="true"
+          android:drawable="@color/key_background_pressed_kaeru" />
+    <item android:state_empty="true"
+          android:drawable="@android:color/transparent" />
+
+    <!-- Normal keys -->
+    <item android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_pressed_kaeru" />
+    <item android:drawable="@drawable/btn_keyboard_key_normal_kaeru" />
+</selector>
