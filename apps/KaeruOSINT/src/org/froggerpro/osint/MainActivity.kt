@@ -5,6 +5,23 @@
 package org.froggerpro.osint
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.FeatureTile
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.ScanPipeline
+import org.froggerpro.common.ScanStep
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.SegmentedBar
+import org.froggerpro.common.BarSegment
+import org.froggerpro.common.StepState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.Switch
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
@@ -287,8 +304,8 @@ private fun OsintApp(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             when (tab) {
-                OsintTab.DOMAIN -> DomainTab(target, { target = it }, useTor)
-                OsintTab.IDENTITY -> IdentityTab(target, { target = it }, useTor)
+                OsintTab.DOMAIN -> DomainTab(target, { target = it }, useTor, torUp, { tab = it })
+                OsintTab.IDENTITY -> IdentityTab(target, { target = it }, useTor, torUp)
                 OsintTab.URL_CODEC -> UrlCodecTab(target, { target = it }, useTor)
                 OsintTab.DORKS -> DorksCasebookTab(target, { target = it })
             }
@@ -296,20 +313,69 @@ private fun OsintApp(
     }
 }
 
+/** What a typed target most likely is, so the UI can offer the right module. */
+private enum class TargetKind(val labelRes: Int) {
+    URL(R.string.kind_url),
+    EMAIL(R.string.kind_email),
+    JWT(R.string.kind_jwt),
+    IPV4(R.string.kind_ipv4),
+    IPV6(R.string.kind_ipv6),
+    HASH(R.string.kind_hash),
+    DOMAIN(R.string.kind_domain),
+    HANDLE(R.string.kind_handle),
+}
+
+private val RE_EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+private val RE_IPV4 = Regex("^((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)$")
+private val RE_DOMAIN = Regex("^(?=.{3,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z][a-zA-Z0-9-]{1,62}\\.?$")
+private val RE_HEX = Regex("^[0-9a-fA-F]+$")
+private val RE_HANDLE = Regex("^@?[A-Za-z0-9_.-]{2,40}$")
+
+private fun detectTargetKind(raw: String): TargetKind? {
+    val t = raw.trim()
+    if (t.isEmpty()) return null
+    return when {
+        t.startsWith("http://", true) || t.startsWith("https://", true) -> TargetKind.URL
+        RE_EMAIL.matches(t) -> TargetKind.EMAIL
+        t.startsWith("eyJ") && t.count { it == '.' } == 2 -> TargetKind.JWT
+        RE_IPV4.matches(t) -> TargetKind.IPV4
+        t.contains(':') && t.count { it == ':' } >= 2 && t.all { it.isLetterOrDigit() || it == ':' || it == '.' } -> TargetKind.IPV6
+        RE_HEX.matches(t) && t.length in setOf(32, 40, 64, 128) -> TargetKind.HASH
+        RE_DOMAIN.matches(t) -> TargetKind.DOMAIN
+        RE_HANDLE.matches(t) -> TargetKind.HANDLE
+        else -> null
+    }
+}
+
+private const val STEP_DNS = "dns"
+private const val STEP_RDAP = "rdap"
+private const val STEP_CRT = "crt"
+private const val STEP_HTTP = "http"
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: Boolean) {
+private fun DomainTab(
+    target: String,
+    onTargetChange: (String) -> Unit,
+    useTor: Boolean,
+    torUp: Boolean?,
+    onSwitchTab: (OsintTab) -> Unit,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val histPrefs = remember { ctx.getSharedPreferences("kaeru_osint_hist", Context.MODE_PRIVATE) }
     var history by remember {
         mutableStateOf((histPrefs.getString("targets", "") ?: "").split("\n").filter { it.isNotBlank() })
     }
-    var busy by remember { mutableStateOf(false) }
+    var running by remember { mutableIntStateOf(0) }
+    val busy = running > 0
     var dns by remember { mutableStateOf<OsintEngine.DnsReport?>(null) }
     var rdap by remember { mutableStateOf<OsintEngine.RdapReport?>(null) }
     var crt by remember { mutableStateOf<OsintEngine.CrtReport?>(null) }
     var http by remember { mutableStateOf<OsintEngine.HttpAudit?>(null) }
+    var steps by remember { mutableStateOf<Map<String, StepState>>(emptyMap()) }
+    val kind = remember(target) { detectTargetKind(target) }
+    val hasResults = dns != null || rdap != null || http != null || crt != null
 
     fun recordTarget(t: String) {
         val clean = t.trim()
@@ -319,17 +385,39 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
         histPrefs.edit().putString("targets", next.joinToString("\n")).apply()
     }
 
+    fun clearResults() {
+        dns = null; rdap = null; crt = null; http = null; steps = emptyMap()
+    }
+
+    /** Runs one source, tracking its chip state; [failed] decides FAILED from the result. */
+    suspend fun <T> runStep(key: String, block: suspend () -> T, failed: (T) -> Boolean): T? {
+        steps = steps + (key to StepState.RUNNING)
+        running++
+        return try {
+            val r = block()
+            steps = steps + (key to if (failed(r)) StepState.FAILED else StepState.DONE)
+            r
+        } catch (e: Exception) {
+            steps = steps + (key to StepState.FAILED)
+            null
+        } finally {
+            running = (running - 1).coerceAtLeast(0)
+        }
+    }
+
+    fun launchDns(t: String) = scope.launch { dns = runStep(STEP_DNS, { OsintEngine.lookupDns(t, useTor) }) { it.error != null } }
+    fun launchRdap(t: String) = scope.launch { rdap = runStep(STEP_RDAP, { OsintEngine.lookupRdap(t, useTor) }) { it.error != null } }
+    fun launchCrt(t: String) = scope.launch { crt = runStep(STEP_CRT, { OsintEngine.lookupCrtSh(t, useTor) }) { it.error != null } }
+    fun launchHttp(t: String) = scope.launch { http = runStep(STEP_HTTP, { OsintEngine.auditHttpTls(t, useTor) }) { it.error != null } }
+
+    /** All four sources in parallel; previous target's results are cleared first. */
     fun runFullPassive(t: String) {
         val clean = t.trim()
         if (clean.isEmpty()) return
         recordTarget(clean)
-        scope.launch {
-            busy = true
-            dns = OsintEngine.lookupDns(clean, useTor)
-            rdap = OsintEngine.lookupRdap(clean, useTor)
-            http = OsintEngine.auditHttpTls(clean, useTor)
-            busy = false
-        }
+        clearResults()
+        steps = mapOf(STEP_DNS to StepState.PENDING, STEP_RDAP to StepState.PENDING, STEP_CRT to StepState.PENDING, STEP_HTTP to StepState.PENDING)
+        launchDns(clean); launchRdap(clean); launchCrt(clean); launchHttp(clean)
     }
 
     OutlinedTextField(
@@ -339,14 +427,23 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
-    if (history.isNotEmpty()) {
-        Spacer(Modifier.height(4.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            history.take(5).forEach { h ->
-                AssistChip(
-                    onClick = { onTargetChange(h) },
-                    label = { Text(h, fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
+    if (kind != null) {
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPill(stringResource(R.string.detected_as, stringResource(kind.labelRes)), KaeruTokens.Cyan)
+            val suggestion = when (kind) {
+                TargetKind.EMAIL, TargetKind.HANDLE, TargetKind.HASH, TargetKind.JWT -> R.string.suggest_identity to OsintTab.IDENTITY
+                TargetKind.URL -> R.string.suggest_url to OsintTab.URL_CODEC
+                else -> null
+            }
+            if (suggestion != null) {
+                Text(
+                    stringResource(suggestion.first),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
+                AssistChip(onClick = { onSwitchTab(suggestion.second) }, label = { Text(stringResource(R.string.go), fontSize = 11.sp) })
             }
         }
     }
@@ -358,21 +455,21 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
         ) { Text(stringResource(R.string.full_passive)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { recordTarget(target); scope.launch { busy = true; dns = OsintEngine.lookupDns(target, useTor); busy = false } },
+            onClick = { recordTarget(target); launchDns(target.trim()) },
         ) { Text(stringResource(R.string.doh_dns)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { recordTarget(target); scope.launch { busy = true; rdap = OsintEngine.lookupRdap(target, useTor); busy = false } },
+            onClick = { recordTarget(target); launchRdap(target.trim()) },
         ) { Text(stringResource(R.string.rdap)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { recordTarget(target); scope.launch { busy = true; crt = OsintEngine.lookupCrtSh(target, useTor); busy = false } },
+            onClick = { recordTarget(target); launchCrt(target.trim()) },
         ) { Text(stringResource(R.string.crt_sh)) }
         OutlinedButton(
             enabled = !busy && target.isNotBlank(),
-            onClick = { recordTarget(target); scope.launch { busy = true; http = OsintEngine.auditHttpTls(target, useTor); busy = false } },
+            onClick = { recordTarget(target); launchHttp(target.trim()) },
         ) { Text(stringResource(R.string.http_tls)) }
-        if (dns != null || rdap != null || http != null || crt != null) {
+        if (hasResults) {
             AssistChip(
                 onClick = {
                     val md = buildMarkdownDossier(target.ifBlank { "target" }, dns, rdap, http, crt)
@@ -390,6 +487,12 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                 label = { Text("Save Case", fontSize = 11.sp) },
                 leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
             )
+            AssistChip(
+                enabled = !busy,
+                onClick = { clearResults() },
+                label = { Text(stringResource(R.string.clear_results), fontSize = 11.sp) },
+                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+            )
         }
         if (target.isNotBlank()) {
             AssistChip(
@@ -399,14 +502,122 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
             )
         }
     }
-    if (busy) {
-        Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (steps.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        val labels = mapOf(
+            STEP_DNS to stringResource(R.string.step_dns),
+            STEP_RDAP to stringResource(R.string.step_rdap),
+            STEP_CRT to stringResource(R.string.step_crt),
+            STEP_HTTP to stringResource(R.string.step_http),
+        )
+        ScanPipeline(listOf(STEP_DNS, STEP_RDAP, STEP_CRT, STEP_HTTP).mapNotNull { k -> steps[k]?.let { ScanStep(labels.getValue(k), it) } })
     }
     Spacer(Modifier.height(8.dp))
     val graphNodes = remember(dns, crt) { extractEntityNodes(dns, crt) }
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            if (!hasResults && !busy) {
+                item(key = "hero") {
+                    HeroPanel(
+                        eyebrow = stringResource(R.string.hero_eyebrow),
+                        title = stringResource(R.string.hero_title),
+                        body = stringResource(R.string.hero_body),
+                        accent = if (useTor && torUp != false) KaeruTokens.Emerald else KaeruTokens.Cyan,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            when {
+                                useTor && torUp == false -> StatusPill(stringResource(R.string.route_tor_down), KaeruTokens.Crimson)
+                                useTor -> StatusPill(stringResource(R.string.route_tor), KaeruTokens.Emerald)
+                                else -> StatusPill(stringResource(R.string.route_direct), KaeruTokens.Amber)
+                            }
+                            StatusPill("DoH · Quad9", KaeruTokens.Cyan)
+                        }
+                    }
+                }
+                if (history.isNotEmpty()) {
+                    item(key = "recent_h") { SectionHeader(stringResource(R.string.recent_targets), count = history.size) }
+                    item(key = "recent") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            history.forEach { h ->
+                                AssistChip(
+                                    onClick = { onTargetChange(h); runFullPassive(h) },
+                                    label = { Text(h, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "modules_h") { SectionHeader(stringResource(R.string.modules)) }
+                item(key = "modules") {
+                    val tiles = listOf(
+                        Triple(Icons.Filled.Dns, R.string.feat_dns, R.string.feat_dns_sub),
+                        Triple(Icons.Filled.Badge, R.string.feat_rdap, R.string.feat_rdap_sub),
+                        Triple(Icons.Filled.VerifiedUser, R.string.feat_crt, R.string.feat_crt_sub),
+                        Triple(Icons.Filled.Lock, R.string.feat_http, R.string.feat_http_sub),
+                        Triple(Icons.Filled.PersonSearch, R.string.feat_identity, R.string.feat_identity_sub),
+                        Triple(Icons.Filled.Link, R.string.feat_url, R.string.feat_url_sub),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tiles.chunked(2).forEachIndexed { row, pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEachIndexed { col, (icon, title, sub) ->
+                                    val idx = row * 2 + col
+                                    FeatureTile(
+                                        icon = icon,
+                                        title = stringResource(title),
+                                        subtitle = stringResource(sub),
+                                        accent = if (idx >= 4) KaeruTokens.Violet else KaeruTokens.Emerald,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = when (idx) {
+                                            4 -> { { onSwitchTab(OsintTab.IDENTITY) } }
+                                            5 -> { { onSwitchTab(OsintTab.URL_CODEC) } }
+                                            else -> null
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (hasResults) {
+                item(key = "summary") {
+                    val recCount = dns?.records?.values?.sumOf { it.size } ?: 0
+                    val ipCount = (dns?.records?.get("A").orEmpty() + dns?.records?.get("AAAA").orEmpty()).size
+                    val hdr = http?.securityAudit.orEmpty()
+                    val hdrScore = if (hdr.isEmpty()) null else hdr.count { it.second } * 100 / hdr.size
+                    KaeruCard(accent = KaeruTokens.Emerald) {
+                        SectionHeader(stringResource(R.string.summary))
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (hdrScore != null) {
+                                ScoreRing(score = hdrScore, label = "HEADERS", subtitle = "${hdr.count { it.second }}/${hdr.size}", size = 88.dp)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    MetricTile(stringResource(R.string.m_records), "$recCount", KaeruTokens.Emerald, Icons.Filled.Dns, Modifier.weight(1f))
+                                    MetricTile(stringResource(R.string.m_ips), "$ipCount", KaeruTokens.Cyan, Icons.Filled.Language, Modifier.weight(1f))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    MetricTile(stringResource(R.string.m_subdomains), crt?.subdomains?.size?.toString() ?: "–", KaeruTokens.Violet, Icons.Filled.VerifiedUser, Modifier.weight(1f))
+                                    val code = http?.statusCode
+                                    MetricTile(
+                                        stringResource(R.string.m_http),
+                                        if (code == null || code <= 0) "–" else "$code",
+                                        when {
+                                            code == null || code <= 0 -> KaeruTokens.SlateMuted
+                                            code < 400 -> KaeruTokens.Emerald
+                                            else -> KaeruTokens.Amber
+                                        },
+                                        Icons.Filled.Lock,
+                                        Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (graphNodes.isNotEmpty()) {
                 item(key = "entity_graph") {
                     EntityGraphCard(
@@ -423,10 +634,14 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                 item {
                     SectionCard("DNS over HTTPS (${d.domain})") {
                         if (d.error != null) Text(d.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                        if (d.localIps.isNotEmpty()) KvLine("System Resolver", d.localIps.joinToString(", "))
+                        if (d.localIps.isNotEmpty()) KvRow("System Resolver", d.localIps.joinToString(", "))
                         if (d.records.isEmpty() && d.error == null) Text(stringResource(R.string.no_records_returned), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         d.records.forEach { (type, recs) ->
-                            KvLine(type, recs.joinToString("\n") { "${it.data} (TTL ${it.ttl})" })
+                            KvRow(
+                                key = "$type · ${recs.size}",
+                                value = recs.joinToString("\n") { "${it.data} (TTL ${it.ttl})" },
+                                onCopy = { copyText(ctx, "$type records", recs.joinToString("\n") { it.data }) },
+                            )
                         }
                     }
                 }
@@ -435,7 +650,7 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                 item {
                     SectionCard("RDAP / WHOIS (${r.target})") {
                         if (r.error != null) Text(r.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                        r.fields.forEach { (k, v) -> KvLine(k, v) }
+                        r.fields.forEach { (k, v) -> KvRow(k, v) }
                     }
                 }
             }
@@ -443,28 +658,21 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
                 item {
                     SectionCard("HTTP & TLS Audit (${h.statusCode} ${h.statusMsg})") {
                         if (h.error != null) Text(h.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                        KvLine("Final URL", h.finalUrl)
+                        KvRow("Final URL", h.finalUrl, onCopy = { copyText(ctx, "final URL", h.finalUrl, sensitive = false) })
                         if (h.securityAudit.isNotEmpty()) {
-                            val present = h.securityAudit.count { it.second }
-                            val hdrScore = (present * 100) / h.securityAudit.size
                             Spacer(Modifier.height(6.dp))
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                ScoreRing(score = hdrScore, max = 100, label = "HEADERS", subtitle = "$present/${h.securityAudit.size}", size = 84.dp)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(stringResource(R.string.security_headers), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
-                                    h.securityAudit.forEach { (name, ok) ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            StatusPill(if (ok) "OK" else "MISS", if (ok) KaeruTokens.Emerald else KaeruTokens.Crimson)
-                                            Text(name, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
-                                        }
-                                    }
+                            Text(stringResource(R.string.security_headers), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                h.securityAudit.forEach { (name, ok) ->
+                                    StatusPill((if (ok) "✓ " else "✗ ") + name, if (ok) KaeruTokens.Emerald else KaeruTokens.Crimson)
                                 }
                             }
                         }
                         if (h.tls.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
                             Text(stringResource(R.string.tls_certificate_chain), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
-                            h.tls.forEach { (k, v) -> KvLine(k, v) }
+                            h.tls.forEach { (k, v) -> KvRow(k, v) }
                         }
                     }
                 }
@@ -495,12 +703,28 @@ private fun DomainTab(target: String, onTargetChange: (String) -> Unit, useTor: 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor: Boolean) {
+private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor: Boolean, torUp: Boolean?) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf<List<OsintEngine.ProfileHit>>(emptyList()) }
     var emailIntel by remember { mutableStateOf<OsintEngine.EmailIntel?>(null) }
     var iocInfo by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var onlyFound by remember { mutableStateOf(false) }
+    val kind = remember(target) { detectTargetKind(target) }
+
+    fun work(block: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            try {
+                block()
+            } catch (e: Exception) {
+                Toast.makeText(ctx, e.message ?: "Lookup failed", Toast.LENGTH_SHORT).show()
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     OutlinedTextField(
         value = target,
@@ -509,59 +733,145 @@ private fun IdentityTab(target: String, onTargetChange: (String) -> Unit, useTor
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
+    if (kind != null) {
+        Spacer(Modifier.height(6.dp))
+        StatusPill(stringResource(R.string.detected_as, stringResource(kind.labelRes)), KaeruTokens.Violet)
+    }
     Spacer(Modifier.height(8.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(
-            enabled = !busy && target.isNotBlank(),
-            onClick = { scope.launch { busy = true; profiles = OsintEngine.checkUsername(target, useTor); busy = false } },
-        ) { Text(stringResource(R.string.username_check)) }
-        OutlinedButton(
-            enabled = !busy && target.contains('@'),
-            onClick = { scope.launch { busy = true; emailIntel = OsintEngine.inspectEmail(target, useTor); busy = false } },
-        ) { Text(stringResource(R.string.email_intel)) }
-        OutlinedButton(
-            enabled = target.isNotBlank(),
-            onClick = { iocInfo = OsintEngine.classifyIoc(target) },
-        ) { Text(stringResource(R.string.offline_ioc_jwt)) }
+        val emailFirst = kind == TargetKind.EMAIL
+        val offlineFirst = kind == TargetKind.HASH || kind == TargetKind.JWT || kind == TargetKind.IPV4 || kind == TargetKind.IPV6
+        val usernameAction = { work { profiles = OsintEngine.checkUsername(target, useTor) } }
+        val emailAction = { work { emailIntel = OsintEngine.inspectEmail(target, useTor) } }
+        val iocAction = { iocInfo = OsintEngine.classifyIoc(target) }
+        // The button that fits the detected target type is the filled one.
+        if (emailFirst) Button(enabled = !busy, onClick = emailAction) { Text(stringResource(R.string.email_intel)) }
+        if (offlineFirst) Button(enabled = target.isNotBlank(), onClick = iocAction) { Text(stringResource(R.string.offline_ioc_jwt)) }
+        if (!emailFirst && !offlineFirst) {
+            Button(enabled = !busy && target.isNotBlank(), onClick = usernameAction) { Text(stringResource(R.string.username_check)) }
+        } else {
+            OutlinedButton(enabled = !busy && target.isNotBlank(), onClick = usernameAction) { Text(stringResource(R.string.username_check)) }
+        }
+        if (!emailFirst) OutlinedButton(enabled = !busy && target.contains('@'), onClick = emailAction) { Text(stringResource(R.string.email_intel)) }
+        if (!offlineFirst) OutlinedButton(enabled = target.isNotBlank(), onClick = iocAction) { Text(stringResource(R.string.offline_ioc_jwt)) }
     }
     if (busy) {
         Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(Modifier.fillMaxWidth())
+        LinearProgressIndicator(Modifier.fillMaxWidth(), color = KaeruTokens.Violet)
     }
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+            if (iocInfo.isEmpty() && emailIntel == null && profiles.isEmpty() && !busy) {
+                item(key = "hero") {
+                    HeroPanel(
+                        eyebrow = stringResource(R.string.identity),
+                        title = stringResource(R.string.identity_hero_title),
+                        body = stringResource(R.string.identity_hero_body),
+                        accent = KaeruTokens.Violet,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            when {
+                                useTor && torUp == false -> StatusPill(stringResource(R.string.route_tor_down), KaeruTokens.Crimson)
+                                useTor -> StatusPill(stringResource(R.string.route_tor), KaeruTokens.Emerald)
+                                else -> StatusPill(stringResource(R.string.route_direct), KaeruTokens.Amber)
+                            }
+                        }
+                    }
+                }
+            }
             if (iocInfo.isNotEmpty()) {
                 item {
                     SectionCard("Offline IOC / Artifact Analysis") {
-                        iocInfo.forEach { (k, v) -> KvLine(k, v) }
+                        iocInfo.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                     }
                 }
             }
             emailIntel?.let { e ->
                 item {
                     SectionCard("Email Intelligence (${e.email})") {
-                        KvLine("Syntax", if (e.validSyntax) "Valid" else "Invalid")
-                        KvLine("Disposable domain", if (e.disposableHint) "YES (known disposable)" else "Not in disposable list")
-                        KvLine("Gravatar profile", if (e.gravatarFound) "FOUND" else "None")
-                        KvLine("SHA-256 (Gravatar)", e.gravatarHash)
-                        KvLine("MX records", e.mxRecords.ifEmpty { listOf("None") }.joinToString("\n"))
-                        KvLine("SPF", e.spfRecords.ifEmpty { listOf("None") }.joinToString("\n"))
-                        KvLine("DMARC", e.dmarcRecords.ifEmpty { listOf("None") }.joinToString("\n"))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StatusPill(if (e.validSyntax) "SYNTAX OK" else "BAD SYNTAX", if (e.validSyntax) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                            StatusPill(if (e.disposableHint) "DISPOSABLE" else "NOT DISPOSABLE", if (e.disposableHint) KaeruTokens.Amber else KaeruTokens.Emerald)
+                            StatusPill(if (e.gravatarFound) "GRAVATAR" else "NO GRAVATAR", if (e.gravatarFound) KaeruTokens.Violet else KaeruTokens.SlateMuted)
+                            StatusPill(if (e.spfRecords.isNotEmpty()) "SPF" else "NO SPF", if (e.spfRecords.isNotEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                            StatusPill(if (e.dmarcRecords.isNotEmpty()) "DMARC" else "NO DMARC", if (e.dmarcRecords.isNotEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        KvRow("SHA-256 (Gravatar)", e.gravatarHash, onCopy = { copyText(ctx, "gravatar hash", e.gravatarHash) })
+                        KvRow("MX records", e.mxRecords.ifEmpty { listOf("None") }.joinToString("\n"))
+                        KvRow("SPF", e.spfRecords.ifEmpty { listOf("None") }.joinToString("\n"))
+                        KvRow("DMARC", e.dmarcRecords.ifEmpty { listOf("None") }.joinToString("\n"))
                     }
                 }
             }
             if (profiles.isNotEmpty()) {
                 val hits = profiles.count { it.found }
-                item {
-                    SectionCard("Username Footprint ($hits / ${profiles.size} hits)") {
-                        profiles.forEach { p ->
-                            Text(
-                                "${when { p.found -> "[FOUND]"; p.unknown -> "[  ?  ]"; else -> "[  -  ]" }} ${p.platform.padEnd(16)} ${p.status}  ${if (p.found) p.url else ""}",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = if (p.found) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                val unknown = profiles.count { !it.found && it.unknown }
+                val absent = profiles.size - hits - unknown
+                item(key = "footprint") {
+                    KaeruCard(accent = KaeruTokens.Violet) {
+                        SectionHeader(stringResource(R.string.footprint), count = hits, accent = KaeruTokens.Violet) {
+                            Text(stringResource(R.string.only_found), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(6.dp))
+                            Switch(checked = onlyFound, onCheckedChange = { onlyFound = it })
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        SegmentedBar(
+                            listOf(
+                                BarSegment(stringResource(R.string.found), hits.toFloat(), KaeruTokens.Violet, "$hits"),
+                                BarSegment(stringResource(R.string.unknown), unknown.toFloat(), KaeruTokens.Amber, "$unknown"),
+                                BarSegment(stringResource(R.string.absent), absent.toFloat(), Color(0xFF2A3747), "$absent"),
                             )
+                        )
+                        if (hits > 0) {
+                            Spacer(Modifier.height(6.dp))
+                            AssistChip(
+                                onClick = { copyText(ctx, "profile URLs", profiles.filter { it.found }.joinToString("\n") { it.url }) },
+                                label = { Text(stringResource(R.string.copy_found_urls), fontSize = 11.sp) },
+                                leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                            )
+                        }
+                    }
+                }
+                val shown = profiles
+                    .filter { !onlyFound || it.found }
+                    .sortedWith(compareBy({ !it.found }, { !it.unknown }, { it.platform.lowercase() }))
+                items(shown, key = { "p_" + it.platform }) { p ->
+                    val color = when {
+                        p.found -> KaeruTokens.Violet
+                        p.unknown -> KaeruTokens.Amber
+                        else -> KaeruTokens.SlateMuted
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusPill(
+                            when {
+                                p.found -> "FOUND"
+                                p.unknown -> "  ?  "
+                                else -> "  -  "
+                            },
+                            color,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(p.platform, fontSize = 13.sp, fontWeight = if (p.found) FontWeight.SemiBold else FontWeight.Normal)
+                            Text(
+                                if (p.found) p.url else p.status,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        if (p.found) {
+                            IconButton(onClick = { openHttpUrl(ctx, p.url) }) {
+                                Icon(Icons.Filled.OpenInBrowser, "Open profile", tint = KaeruTokens.Violet)
+                            }
                         }
                     }
                 }
@@ -590,7 +900,7 @@ private fun UrlCodecTab(target: String, onTargetChange: (String) -> Unit, useTor
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Button(
             enabled = !busy && target.isNotBlank(),
-            onClick = { scope.launch { busy = true; trace = OsintEngine.traceUrl(target, useTor); busy = false } },
+            onClick = { scope.launch { busy = true; try { trace = OsintEngine.traceUrl(target, useTor) } finally { busy = false } } },
         ) { Text(stringResource(R.string.trace_redirects)) }
         OutlinedButton(
             enabled = target.isNotBlank(),

@@ -1,0 +1,6 @@
+// Adds Google Play services' AdvancedProtection source to the Safety Center config.
+runtime_resource_overlay {
+    name: "FroggerSafetyCenterOverlay",
+    product_specific: true,
+    sdk_version: "current",
+}

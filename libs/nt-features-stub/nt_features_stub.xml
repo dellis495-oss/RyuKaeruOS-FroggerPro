@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- com.nothing.NtFeaturesUtils stand-in for the stock qcrilmsgtunnel; see Android.bp. -->
+<permissions>
+    <library name="nt-features-stub"
+             file="/system_ext/framework/nt-features-stub.jar"/>
+</permissions>

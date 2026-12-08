@@ -326,6 +326,7 @@ fun ScoreRing(
         animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
         label = "scoreRing",
     )
+    val track = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
             val stroke = 9.dp.toPx()
@@ -333,7 +334,7 @@ fun ScoreRing(
             val topLeft = Offset(stroke / 2f, stroke / 2f)
             // Track
             drawArc(
-                color = Color(0xFF1B2634),
+                color = track,
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
@@ -402,6 +403,7 @@ fun SignalBars(
         2 -> KaeruTokens.Amber
         else -> KaeruTokens.Crimson
     }
+    val idle = MaterialTheme.colorScheme.outlineVariant
     Canvas(modifier = modifier) {
         val barCount = 4
         val gap = 2.dp.toPx()
@@ -412,7 +414,7 @@ fun SignalBars(
             val x = i * (barW + gap)
             val y = size.height - barH
             drawRoundRect(
-                color = if (i < level) activeColor else Color(0xFF243242),
+                color = if (i < level) activeColor else idle,
                 topLeft = Offset(x, y),
                 size = Size(barW, barH),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
@@ -490,7 +492,7 @@ fun SegmentedBar(
                 .fillMaxWidth()
                 .height(10.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xFF1A2431)),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             var x = 0f
             val gap = 1.5.dp.toPx()

@@ -187,6 +187,10 @@ PRODUCT_VENDOR_PROPERTIES += media.c2.hal.selection=aidl
 # crashes (null deref in libsfplugin_ccodec, seen with scrcpy 2026-11-22).
 PRODUCT_VENDOR_PROPERTIES += debug.stagefright.c2inputsurface=-1
 
+# Nothing's charge HAL (vendor.noth.hardware.charge-service) logs "NtChgAidl: InGameStatus: 0"
+# at ERROR every 6 s because Nothing OS's game-mode service is absent. Silence just that tag.
+PRODUCT_SYSTEM_PROPERTIES += log.tag.NtChgAidl=S
+
 # Inherit the platform's authenticated ADB and USB defaults. Production user
 # builds already emit ro.adb.secure=1; a device override conflicts with it.
 
@@ -333,6 +337,8 @@ PRODUCT_PACKAGES += \
     qti_telephony_utils_froggerpro.xml \
     nt-telephony-interface \
     nt_telephony_interface.xml \
+    nt-features-stub \
+    nt_features_stub.xml \
     qti_telephony_utils_prd.xml \
     qti-telephony-hidl-wrapper \
     qti-telephony-hidl-wrapper-prd \
@@ -433,6 +439,25 @@ PRODUCT_PACKAGES += FroggerTelephonyOverlay FroggerCarrierConfigOverlay
 
 # Captive-portal / connectivity checks off Google (NetworkStack overlay).
 PRODUCT_PACKAGES += FroggerNetworkStackOverlay
+
+# Safety Center: declare Google Play services' AdvancedProtection source so sideloaded GMS
+# doesn't crash posting it (overlay/FroggerSafetyCenterOverlay).
+PRODUCT_PACKAGES += FroggerSafetyCenterOverlay
+
+# Sandboxed Google Play (FROGGER_GAPPS=sandboxed): GrapheneOS-derived GmsCompat layer. Play
+# services and the Play Store are installed by the user as ordinary, unprivileged apps.
+# Needs frogger-build/patches-gmscompat/ applied and packages/apps/GmsCompat in place.
+ifeq ($(FROGGER_GAPPS),sandboxed)
+PRODUCT_PACKAGES += \
+    GmsCompat \
+    GmsCompatLib \
+    GmsCompatConfig
+# Keep compiled (OAT) code for the GMS packages when persist.kaeru.restrict_dcl is on
+# (frameworks/base Zygote, patch 0026 + gmscompat DCL exemption). Default only; a
+# "dcl=strict" line in /data/system/kaeru_exploit_prot.list still wins.
+PRODUCT_SYSTEM_PROPERTIES += \
+    persist.kaeru.dcl_exempt_pkgs=com.google.android.gms,com.android.vending,com.google.android.gsf
+endif
 
 # KeyMint 3.0 feature (android.hardware.hardware_keystore version 300), as stock declares it.
 # AOSP's module, not a copied blob: a PRODUCT_COPY_FILES copy collides with the

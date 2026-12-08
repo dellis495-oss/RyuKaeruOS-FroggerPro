@@ -300,9 +300,12 @@ DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/vintf/power.xml
 #                        sideloaded in recovery (vendor/odm/*_dlkm stay EROFS to fit in super)
 #   gms                - bake GApps at build time via vendor/partner_gms (WITH_GMS=true in
 #                        lineage_FroggerPro.mk); keeps EROFS and full AVB intact
+#   sandboxed          - GrapheneOS-style sandboxed Google Play: ships the GmsCompat apps
+#                        (device.mk); Play services/Store are installed by the user as ordinary
+#                        apps. Keeps EROFS and full AVB (same partition setup as none).
 FROGGER_GAPPS ?= none
-$(if $(filter-out none sideload gms,$(FROGGER_GAPPS)),\
-    $(error Invalid FROGGER_GAPPS='$(FROGGER_GAPPS)'; expected none, sideload, or gms))
+$(if $(filter-out none sideload gms sandboxed,$(FROGGER_GAPPS)),\
+    $(error Invalid FROGGER_GAPPS='$(FROGGER_GAPPS)'; expected none, sideload, gms, or sandboxed))
 
 # Missing Images & Partitions Filesystems
 BOARD_ODMIMAGE_FILE_SYSTEM_TYPE := erofs

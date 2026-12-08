@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -429,9 +430,30 @@ private fun Line(k: String, v: String) {
 // ---------------------------------------------------------------- Tools
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Picker state that starts on BlackArch but, until the user picks one, follows the first mounted
+ * chroot once statuses load, so Tools/Pkgs don't open on an empty, stopped chroot.
+ */
+@Composable
+private fun rememberActiveChroot(model: AppModel): androidx.compose.runtime.MutableState<Chroot> {
+    val chroot = rememberSaveable { mutableStateOf(Chroot.BLACKARCH) }
+    var userPicked by rememberSaveable { mutableStateOf(false) }
+    val mounted = Chroot.values().filter { model.status[it]?.mounted == true }
+    androidx.compose.runtime.LaunchedEffect(mounted) {
+        if (!userPicked && mounted.isNotEmpty() && chroot.value !in mounted) chroot.value = mounted.first()
+    }
+    return remember {
+        object : androidx.compose.runtime.MutableState<Chroot> by chroot {
+            override var value: Chroot
+                get() = chroot.value
+                set(v) { userPicked = true; chroot.value = v }
+        }
+    }
+}
+
 @Composable
 fun ToolsScreen(model: AppModel) {
-    var chroot by rememberSaveable { mutableStateOf(Chroot.BLACKARCH) }
+    var chroot by rememberActiveChroot(model)
     var query by rememberSaveable { mutableStateOf("") }
     var runTool by remember { mutableStateOf<Tool?>(null) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
@@ -446,7 +468,9 @@ fun ToolsScreen(model: AppModel) {
                 placeholder = { Text(stringResource(R.string.search_1_s_tools, list.size)) },
                 singleLine = true, modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { model.indexTools(chroot) }) { Text(if (list.isEmpty()) "Index" else "Re-index") }
+            TextButton(onClick = { model.indexTools(chroot) }) {
+                Text(stringResource(if (list.isEmpty()) R.string.tools_index else R.string.tools_reindex))
+            }
         }
         model.busy[chroot]?.let {
             Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
@@ -454,8 +478,16 @@ fun ToolsScreen(model: AppModel) {
         }
         model.toolsError[chroot]?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         if (list.isEmpty() && model.busy[chroot] == null) {
-            Text(stringResource(R.string.no_tool_index_yet_tap_index_to_read_the, chroot.label),
-                Modifier.padding(16.dp),
+            // A stopped chroot can't be indexed: offer Mount first instead of a dead-end Index.
+            val mounted = model.status[chroot]?.mounted == true
+            org.froggerpro.common.EmptyStateCard(
+                icon = if (mounted) Icons.Default.Search else Icons.Default.Storage,
+                title = stringResource(if (mounted) R.string.tools_empty_title else R.string.tools_not_mounted_title, chroot.label),
+                subtitle = if (mounted) stringResource(R.string.no_tool_index_yet_tap_index_to_read_the, chroot.label)
+                           else stringResource(R.string.tools_not_mounted_body, chroot.label),
+                actionLabel = stringResource(if (mounted) R.string.tools_index else R.string.mount),
+                onAction = { if (mounted) model.indexTools(chroot) else model.mount(chroot) },
+                modifier = Modifier.padding(16.dp),
             )
         }
 
@@ -677,7 +709,7 @@ private fun ExampleRow(ex: TldrExample, onPick: () -> Unit) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun PackagesScreen(model: AppModel) {
-    var chroot by rememberSaveable { mutableStateOf(Chroot.BLACKARCH) }
+    var chroot by rememberActiveChroot(model)
     var names by rememberSaveable { mutableStateOf("") }
     var pickCategory by remember { mutableStateOf(false) }
 

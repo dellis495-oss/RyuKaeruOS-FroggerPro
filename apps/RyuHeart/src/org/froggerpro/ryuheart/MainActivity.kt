@@ -351,15 +351,15 @@ fun App(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
                         NavigationBarItem(tab == Tab.QUICK, { model.tab.value = Tab.QUICK },
-                            { Icon(Icons.Default.Bolt, null) }, label = { NavLabel("Quick") }, colors = navColors)
+                            { Icon(Icons.Default.Bolt, null) }, label = { NavLabel(stringResource(R.string.nav_quick)) }, colors = navColors)
                         NavigationBarItem(tab == Tab.CHROOTS, { model.tab.value = Tab.CHROOTS },
-                            { Icon(Icons.Default.Storage, null) }, label = { NavLabel("Chroots") }, colors = navColors)
+                            { Icon(Icons.Default.Storage, null) }, label = { NavLabel(stringResource(R.string.nav_chroots)) }, colors = navColors)
                         NavigationBarItem(tab == Tab.TOOLS, { model.tab.value = Tab.TOOLS },
-                            { Icon(Icons.Default.Build, null) }, label = { NavLabel("Tools") }, colors = navColors)
+                            { Icon(Icons.Default.Build, null) }, label = { NavLabel(stringResource(R.string.nav_tools)) }, colors = navColors)
                         NavigationBarItem(tab == Tab.RECON, { model.tab.value = Tab.RECON },
-                            { Icon(Icons.Default.TravelExplore, null) }, label = { NavLabel("Recon") }, colors = navColors)
+                            { Icon(Icons.Default.TravelExplore, null) }, label = { NavLabel(stringResource(R.string.nav_recon)) }, colors = navColors)
                         NavigationBarItem(tab == Tab.PACKAGES, { model.tab.value = Tab.PACKAGES },
-                            { Icon(Icons.Default.Inventory2, null) }, label = { NavLabel("Pkgs") }, colors = navColors)
+                            { Icon(Icons.Default.Inventory2, null) }, label = { NavLabel(stringResource(R.string.nav_pkgs)) }, colors = navColors)
                         NavigationBarItem(
                             tab == Tab.TERMINAL,
                             { model.tab.value = Tab.TERMINAL },
@@ -371,7 +371,7 @@ fun App(
                                     ) { Text(sessionCount.toString()) }
                                 }) { Icon(Icons.Default.Terminal, null) }
                             },
-                            label = { NavLabel("Term") },
+                            label = { NavLabel(stringResource(R.string.nav_term)) },
                             colors = navColors,
                         )
                     }
@@ -407,9 +407,9 @@ fun App(
                         MaterialTheme.colorScheme.onSurface
                     }
                     val bannerMsg = if (shizSt.state == ShizukuState.READY) {
-                        "Rootless PRoot + Shizuku (uid=${shizSt.uid}) active \u00b7 Alpine, Kali & BlackArch shells run natively; Shizuku & USB OTG ready in Chroots."
+                        stringResource(R.string.banner_proot_shizuku, shizSt.uid.toString())
                     } else {
-                        "Rootless PRoot mode \u00b7 Tap Chroots to bootstrap Alpine/Kali/BlackArch (no root needed), scan USB OTG, or connect Shizuku."
+                        stringResource(R.string.banner_proot)
                     }
                     Box(
                         Modifier

@@ -29,4 +29,25 @@
     <string name="showing_1_s_2_s_apps_3_s_with_embedded_t">Showing %1$s / %2$s apps · %3$s with embedded tracker SDKs</string>
     <string name="risk_1_s">Risk %1$s</string>
     <string name="removed_1_s_invisible_zero_width_char_s">Removed %1$s invisible/zero-width char(s)</string>
+    <string name="posture_eyebrow">Device posture</string>
+    <string name="posture_all_clear">All checks pass</string>
+    <string name="posture_n_to_fix">%1$s setting(s) to fix</string>
+    <string name="posture_body">Live read of the settings that decide what this phone leaks over the network and over the air. Nothing leaves the device.</string>
+    <string name="fix">Fix</string>
+    <string name="needs_attention">Needs attention</string>
+    <string name="passing">Passing</string>
+    <string name="why_private_dns">Without strict Private DNS every hostname you look up is visible to the network you are on.</string>
+    <string name="why_vpn">No tunnel: your carrier or Wi-Fi operator sees every destination IP.</string>
+    <string name="why_adb">USB debugging lets any trusted computer read and install apps; turn it off when you are not flashing.</string>
+    <string name="why_wifi_scan">Wi-Fi scanning keeps reporting nearby networks to location services even with Wi-Fi off.</string>
+    <string name="why_ble_scan">Bluetooth scanning keeps the radio listening for location beacons even with Bluetooth off.</string>
+    <string name="length_1_s">Length: %1$s</string>
+    <string name="symbols">Symbols</string>
+    <string name="generate">Generate</string>
+    <string name="tier_0">Weak</string>
+    <string name="tier_1">Fair</string>
+    <string name="tier_2">Strong</string>
+    <string name="tier_3">Very strong</string>
+    <string name="tier_4">Overkill</string>
+    <string name="strength_1_s_2_s_bits">%1$s · %2$s bits</string>
 </resources>

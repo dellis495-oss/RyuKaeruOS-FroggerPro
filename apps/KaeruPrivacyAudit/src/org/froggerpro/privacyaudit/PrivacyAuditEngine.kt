@@ -246,8 +246,10 @@ object PrivacyAuditEngine {
         val dnsHost = runCatching { Settings.Global.getString(cr, "private_dns_specifier") }.getOrNull().orEmpty()
         items += PostureItem(
             "Private DNS",
-            if (dnsHost.isNotBlank()) "$dnsMode ($dnsHost)" else dnsMode,
-            dnsMode == "off",
+            if (dnsHost.isNotBlank()) "$dnsMode ($dnsHost)" else "$dnsMode, falls back to plaintext DNS",
+            // Only strict mode ("hostname") guarantees encrypted DNS; opportunistic silently
+            // downgrades to the network's plaintext resolver.
+            dnsMode != "hostname",
         )
 
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
