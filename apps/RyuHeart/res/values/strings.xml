@@ -293,4 +293,35 @@
     <string name="parrot_mode_unknown">OS mode is unknown; AnonSurf is unavailable.</string>
     <string name="parrot_tor_state">Tor: %1$s</string>
     <string name="parrot_state_unknown">AnonSurf state is unknown (iptables unavailable).</string>
+    <!-- Navigation and Quick workspace -->
+    <string name="nav_quick">Quick</string>
+    <string name="nav_chroots">Chroots</string>
+    <string name="nav_tools">Tools</string>
+    <string name="nav_recon">Recon</string>
+    <string name="nav_pkgs">Pkgs</string>
+    <string name="nav_term">Term</string>
+    <string name="banner_proot_shizuku">Rootless PRoot + Shizuku (uid=%1$s) active · Alpine, Kali &amp; BlackArch shells run natively; Shizuku &amp; USB OTG ready in Chroots.</string>
+    <string name="banner_proot">Rootless PRoot mode · Tap Chroots to bootstrap Alpine/Kali/BlackArch (no root needed), scan USB OTG, or connect Shizuku.</string>
+    <string name="sec_favorites">Favorites</string>
+    <string name="sec_graphical_tools">Graphical tools</string>
+    <string name="sec_recent">Recent</string>
+    <string name="sec_variables">Variables</string>
+    <string name="fav_empty_title">No favorites yet</string>
+    <string name="fav_empty_body">Star a command in a tool\'s Run dialog or in Recent, or tap Add. The first three also appear when you long-press the RyuHeart icon, and any of them can be pinned to the home screen.</string>
+    <string name="gui_x11_hint">Termux:X11 shows the chroot\'s X display natively (touch, keyboard, full speed). Its socket stays inside the chroot\'s /tmp, out of other apps\' reach.</string>
+    <string name="gui_vnc_hint">Runs on a VNC display inside the chroot (127.0.0.1:%1$s, password protected) and opens it in your VNC viewer (AVNC from F-Droid works).</string>
+    <string name="vars_hint">Exported into every command you run from here (use \"$TARGET\" in saved commands). In a tool\'s Run dialog, Fill replaces matching &lt;placeholders&gt; with them.</string>
+    <string name="recon_hero_eyebrow">Quick recon</string>
+    <string name="recon_hero_title">Resolve, fingerprint, then go deeper</string>
+    <string name="recon_hero_body">DNS + HTTP/TLS runs from the phone itself. whois and nmap open in a Kali terminal tab. For certificate transparency, RDAP and identity footprinting, hand the target to Kaeru OSINT.</string>
+    <string name="recon_osint_title">Deep passive dive in Kaeru OSINT</string>
+    <string name="recon_osint_sub">DoH, RDAP, crt.sh, header score, optional Tor</string>
+    <string name="recon_osint_missing">Kaeru OSINT is not installed.</string>
+    <string name="recon_open_osint">Open in OSINT</string>
+    <string name="recon_n_addresses">%1$d addr</string>
+    <string name="tools_index">Index</string>
+    <string name="tools_reindex">Re-index</string>
+    <string name="tools_empty_title">%1$s has no tool index yet</string>
+    <string name="tools_not_mounted_title">%1$s is not mounted</string>
+    <string name="tools_not_mounted_body">Mount %1$s to browse and run its tools. Indexing reads the installed packages, so it needs the chroot running.</string>
 </resources>

@@ -4,6 +4,12 @@
 package org.froggerpro.privacyaudit
 
 import androidx.compose.ui.res.stringResource
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.StrengthMeter
+import org.froggerpro.common.entropyTier
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.DisposableEffect
 import org.froggerpro.common.BarSegment
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
@@ -626,82 +632,123 @@ private fun AppsAuditTab(initialQuery: String = "") {
     }
 }
 
+/** Why a failing check matters, and which Settings screen fixes it. */
+private fun postureAdvice(label: String): Pair<Int, List<String>>? = when {
+    label.startsWith("Private DNS") -> R.string.why_private_dns to listOf(Settings.ACTION_WIRELESS_SETTINGS)
+    label.startsWith("VPN") -> R.string.why_vpn to listOf(Settings.ACTION_VPN_SETTINGS)
+    label.startsWith("USB Debugging") -> R.string.why_adb to listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+    label.contains("Wi-Fi Scanning") -> R.string.why_wifi_scan to listOf("android.settings.LOCATION_SCANNING_SETTINGS", Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+    label.contains("BLE Scanning") -> R.string.why_ble_scan to listOf("android.settings.LOCATION_SCANNING_SETTINGS", Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+    else -> null
+}
+
+private fun openFirstSetting(ctx: Context, actions: List<String>) {
+    for (a in actions) {
+        if (runCatching { ctx.startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PostureTab() {
     val ctx = LocalContext.current
-    var items by remember { mutableStateOf(PrivacyAuditEngine.readPosture(ctx)) }
+    var items by remember { mutableStateOf<List<PrivacyAuditEngine.PostureItem>>(emptyList()) }
+    var nonce by remember { mutableStateOf(0) }
+    // Settings and interface reads happen off the main thread; re-read on every resume-driven
+    // refresh so returning from a Fix screen updates the score.
+    LaunchedEffect(nonce) {
+        items = withContext(Dispatchers.IO) { PrivacyAuditEngine.readPosture(ctx) }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) nonce++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val passCount = items.count { !it.warn }
     val warnCount = items.count { it.warn }
     val postureScore = if (items.isEmpty()) 0 else ((passCount * 100) / items.size)
+    val accent = if (postureScore >= 80) KaeruTokens.Emerald else if (postureScore >= 55) KaeruTokens.Amber else KaeruTokens.Crimson
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { items = PrivacyAuditEngine.readPosture(ctx) }) { Text(stringResource(R.string.refresh_posture)) }
-        OutlinedButton(onClick = { wipeClipboard(ctx) }) {
-            Icon(Icons.Filled.CleaningServices, null)
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.wipe_clipboard))
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-        item(key = "posture_ring") {
-            KaeruCard(accent = if (postureScore >= 80) KaeruTokens.Emerald else if (postureScore >= 55) KaeruTokens.Amber else KaeruTokens.Crimson) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+        item(key = "posture_hero") {
+            HeroPanel(
+                eyebrow = stringResource(R.string.posture_eyebrow),
+                title = if (warnCount == 0) stringResource(R.string.posture_all_clear) else stringResource(R.string.posture_n_to_fix, warnCount),
+                body = stringResource(R.string.posture_body),
+                accent = accent,
+            ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ScoreRing(
-                        score = postureScore,
-                        max = 100,
-                        label = "POSTURE",
-                        subtitle = "$passCount/${items.size} OK",
-                    )
+                    ScoreRing(score = postureScore, max = 100, label = "POSTURE", subtitle = "$passCount/${items.size} OK", color = accent)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MetricTile("Passed Checks", "$passCount", KaeruTokens.Emerald, modifier = Modifier.fillMaxWidth())
-                        MetricTile("Warnings", "$warnCount", if (warnCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.fillMaxWidth())
+                        MetricTile("Passed", "$passCount", KaeruTokens.Emerald, Icons.Filled.Shield, Modifier.fillMaxWidth())
+                        MetricTile("To fix", "$warnCount", if (warnCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.PrivacyTip, Modifier.fillMaxWidth())
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { nonce++ }, label = { Text(stringResource(R.string.refresh_posture)) })
+                    AssistChip(
+                        onClick = { wipeClipboard(ctx) },
+                        label = { Text(stringResource(R.string.wipe_clipboard)) },
+                        leadingIcon = { Icon(Icons.Filled.CleaningServices, null) },
+                    )
                 }
             }
         }
-        items(items) { it ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, if (it.warn) KaeruTokens.Crimson.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(10.dp)) {
+        val warns = items.filter { it.warn }
+        val passes = items.filterNot { it.warn }
+        if (warns.isNotEmpty()) {
+            item(key = "h_warn") { SectionHeader(stringResource(R.string.needs_attention), count = warns.size, accent = KaeruTokens.Crimson) }
+            items(warns, key = { "w_" + it.label }) { it ->
+                val advice = postureAdvice(it.label)
+                KaeruCard(accent = KaeruTokens.Crimson) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(it.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
-                        StatusPill(if (it.warn) "WARN" else "PASS", if (it.warn) KaeruTokens.Crimson else KaeruTokens.Emerald)
+                        Column(Modifier.weight(1f)) {
+                            Text(it.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(it.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
+                        }
+                        if (advice != null) {
+                            Button(onClick = { openFirstSetting(ctx, advice.second) }) { Text(stringResource(R.string.fix)) }
+                        }
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        it.value,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = if (it.warn) KaeruTokens.Crimson else KaeruTokens.Emerald,
-                    )
+                    if (advice != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(stringResource(advice.first), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+        if (passes.isNotEmpty()) {
+            item(key = "h_pass") { SectionHeader(stringResource(R.string.passing), count = passes.size) }
+            items(passes, key = { "p_" + it.label }) { it ->
                 Row(
-                    modifier = Modifier.padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistChip(
-                        onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } },
-                        label = { Text(stringResource(R.string.privacy_settings)) },
-                        leadingIcon = { Icon(Icons.Filled.Settings, null) },
-                    )
-                    AssistChip(
-                        onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } },
-                        label = { Text(stringResource(R.string.vpn_settings)) },
-                        leadingIcon = { Icon(Icons.Filled.Shield, null) },
-                    )
+                    StatusPill("PASS", KaeruTokens.Emerald)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(it.label, fontSize = 13.sp)
+                        Text(it.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
+            }
+        }
+        item(key = "links") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } },
+                    label = { Text(stringResource(R.string.privacy_settings)) },
+                    leadingIcon = { Icon(Icons.Filled.Settings, null) },
+                )
+                AssistChip(
+                    onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } },
+                    label = { Text(stringResource(R.string.vpn_settings)) },
+                    leadingIcon = { Icon(Icons.Filled.Shield, null) },
+                )
             }
         }
     }
@@ -712,6 +759,8 @@ private fun PostureTab() {
 private fun HygieneTab() {
     val ctx = LocalContext.current
     var secret by remember { mutableStateOf("") }
+    var pwLen by remember { mutableStateOf(24f) }
+    var pwSymbols by remember { mutableStateOf(true) }
     var entropy by remember { mutableStateOf(0.0) }
     var rawText by remember { mutableStateOf("") }
     var sanitizeRes by remember { mutableStateOf<PrivacyAuditEngine.SanitizeResult?>(null) }
@@ -726,15 +775,25 @@ private fun HygieneTab() {
                 Column(Modifier.padding(12.dp)) {
                     Text(stringResource(R.string.offline_csprng_password_passphrase), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.length_1_s, pwLen.toInt()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Slider(
+                            value = pwLen,
+                            onValueChange = { pwLen = it },
+                            valueRange = 12f..64f,
+                            steps = 51,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.symbols), fontSize = 12.sp)
+                        Spacer(Modifier.width(4.dp))
+                        Switch(checked = pwSymbols, onCheckedChange = { pwSymbols = it })
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = {
-                            val (p, e) = PrivacyAuditEngine.generatePassword(24, true)
+                            val (p, e) = PrivacyAuditEngine.generatePassword(pwLen.toInt(), pwSymbols)
                             secret = p; entropy = e
-                        }) { Text(stringResource(R.string.s_24_char_strong)) }
-                        OutlinedButton(onClick = {
-                            val (p, e) = PrivacyAuditEngine.generatePassword(32, false)
-                            secret = p; entropy = e
-                        }) { Text(stringResource(R.string.s_32_char_alnum)) }
+                        }) { Text(stringResource(R.string.generate)) }
                         OutlinedButton(onClick = {
                             val (p, e) = PrivacyAuditEngine.generateStrongPassphrase(ctx)
                             secret = p; entropy = e
@@ -745,7 +804,15 @@ private fun HygieneTab() {
                         SelectionContainer {
                             Text(secret, fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
                         }
-                        Text("Estimated entropy: %.1f bits (SecureRandom)".format(entropy), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                        StrengthMeter(
+                            bits = entropy,
+                            label = stringResource(
+                                R.string.strength_1_s_2_s_bits,
+                                stringResource(listOf(R.string.tier_0, R.string.tier_1, R.string.tier_2, R.string.tier_3, R.string.tier_4)[entropyTier(entropy)]),
+                                "%.0f".format(entropy),
+                            ),
+                        )
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AssistChip(

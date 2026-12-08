@@ -19,7 +19,7 @@ endif
 # 24.0-<date>-UNOFFICIAL-RyuKaeruOS-FroggerPro
 TARGET_UNOFFICIAL_BUILD_ID := RyuKaeruOS
 
-# GApps build selector (shared with BoardConfig.mk): none | sideload | gms.
+# GApps build selector (shared with BoardConfig.mk): none | sideload | gms | sandboxed.
 # Must run before common_full_phone.mk so vendor/lineage/config/partner_gms.mk sees WITH_GMS.
 FROGGER_GAPPS ?= none
 ifeq ($(FROGGER_GAPPS),gms)

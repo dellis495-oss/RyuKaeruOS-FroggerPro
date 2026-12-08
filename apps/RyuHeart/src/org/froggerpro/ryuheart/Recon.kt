@@ -5,6 +5,15 @@
 // Ported from the RyuKaeruOS app (com.OSINT.ryukaeruos) into RyuHeart.
 package org.froggerpro.ryuheart
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import org.froggerpro.common.FeatureTile
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 import androidx.compose.ui.res.stringResource
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -355,9 +364,14 @@ private fun DomainTab(model: AppModel) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(enabled = !busy && target.isNotEmpty(), modifier = Modifier.weight(1f), onClick = {
             busy = true
+            dns = null; http = null
             scope.launch {
-                val d = async { Recon.dns(target) }; val h = async { Recon.http(target) }
-                dns = d.await(); http = h.await(); busy = false
+                try {
+                    val d = async { Recon.dns(target) }; val h = async { Recon.http(target) }
+                    dns = d.await(); http = h.await()
+                } finally {
+                    busy = false
+                }
             }
         }) { Text(stringResource(R.string.dns_http_tls)) }
         OutlinedButton(enabled = target.isNotEmpty(), onClick = {
@@ -369,8 +383,43 @@ private fun DomainTab(model: AppModel) {
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     Spacer(Modifier.height(8.dp))
+    val ctx = LocalContext.current
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (dns == null && http == null && !busy) {
+                item(key = "hero") {
+                    HeroPanel(
+                        eyebrow = stringResource(R.string.recon_hero_eyebrow),
+                        title = stringResource(R.string.recon_hero_title),
+                        body = stringResource(R.string.recon_hero_body),
+                        accent = MaterialTheme.colorScheme.primary,
+                    ) {
+                        FeatureTile(
+                            icon = Icons.Default.TravelExplore,
+                            title = stringResource(R.string.recon_osint_title),
+                            subtitle = stringResource(R.string.recon_osint_sub),
+                            accent = KaeruTokens.Violet,
+                            onClick = {
+                                if (!KaeruIntents.openInOsint(ctx, target)) {
+                                    model.message.value = ctx.getString(R.string.recon_osint_missing)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            if (dns != null || http != null) {
+                item(key = "osint_handoff") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        dns?.addresses?.size?.let { n -> StatusPill(stringResource(R.string.recon_n_addresses, n), MaterialTheme.colorScheme.primary) }
+                        http?.takeIf { it.error == null }?.let { h -> StatusPill("HTTP ${h.code}", if (h.code in 200..399) KaeruTokens.Emerald else KaeruTokens.Amber) }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            if (!KaeruIntents.openInOsint(ctx, target)) model.message.value = ctx.getString(R.string.recon_osint_missing)
+                        }) { Text(stringResource(R.string.recon_open_osint)) }
+                    }
+                }
+            }
             dns?.let { d -> item { InfoCard("DNS") {
                 Text(stringResource(R.string.host_1_s, d.host))
                 d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: run {

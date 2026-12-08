@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.StatusPill
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -63,11 +67,41 @@ private fun Picker(selected: Chroot, onSelect: (Chroot) -> Unit) {
     }
 }
 
+/** Workspace section title: accent bar, small caps, optional count and trailing action. */
 @Composable
-private fun Section(title: String, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+private fun Section(title: String, count: Int? = null, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.width(3.dp).height(14.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            title.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = androidx.compose.ui.unit.TextUnit(1f, androidx.compose.ui.unit.TextUnitType.Sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (count != null && count > 0) {
+            Spacer(Modifier.width(6.dp))
+            StatusPill("$count", MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.weight(1f))
         action?.invoke()
+    }
+}
+
+/** "now", "5m", "3h", "2d" for the Recent list. */
+private fun ago(at: Long): String {
+    val d = System.currentTimeMillis() - at
+    return when {
+        at <= 0L || d < 0 -> ""
+        d < 60_000L -> "now"
+        d < 3_600_000L -> "${d / 60_000L}m"
+        d < 86_400_000L -> "${d / 3_600_000L}h"
+        else -> "${d / 86_400_000L}d"
     }
 }
 
@@ -107,12 +141,16 @@ fun QuickScreen(model: AppModel) {
         }
         if (wsExpanded) {
         // ------------------------------------------------------------ favorites
-        Section("Favorites") { TextButton(onClick = { adding = true }) { Text(stringResource(R.string.add)) } }
+        Section(stringResource(R.string.sec_favorites), count = model.favorites.size) {
+            TextButton(onClick = { adding = true }) { Text(stringResource(R.string.add)) }
+        }
         if (model.favorites.isEmpty()) {
-            Text(
-                "Star a command in a tool's Run dialog or in Recent, or tap Add. The first three also appear when you " +
-                    "long-press the RyuHeart icon, and any of them can be pinned to the home screen.",
-                style = MaterialTheme.typography.bodySmall,
+            EmptyStateCard(
+                icon = Icons.Default.StarBorder,
+                title = stringResource(R.string.fav_empty_title),
+                subtitle = stringResource(R.string.fav_empty_body),
+                actionLabel = stringResource(R.string.add),
+                onAction = { adding = true },
             )
         }
         for ((i, f) in model.favorites.withIndex()) {
@@ -125,12 +163,7 @@ fun QuickScreen(model: AppModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (f.gui) Icon(Icons.Default.DesktopWindows, "GUI", Modifier.padding(end = 6.dp), tint = MaterialTheme.colorScheme.secondary)
                         Text(f.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(
-                            f.chroot.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp),
-                        )
+                        StatusPill(f.chroot.label, MaterialTheme.colorScheme.primary, Modifier.padding(horizontal = 6.dp))
                     }
                     Spacer(Modifier.height(4.dp))
                     Mono(f.command)
@@ -152,7 +185,7 @@ fun QuickScreen(model: AppModel) {
         }
 
         // ------------------------------------------------------------ GUI tools
-        Section("Graphical tools")
+        Section(stringResource(R.string.sec_graphical_tools))
         val backend = model.guiBackend.value
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.display), style = MaterialTheme.typography.labelMedium)
@@ -161,12 +194,8 @@ fun QuickScreen(model: AppModel) {
             }
         }
         Text(
-            if (backend == GuiBackend.X11)
-                "Termux:X11 shows the chroot's X display natively (touch, keyboard, full speed). Its socket stays " +
-                    "inside the chroot's /tmp, out of other apps' reach."
-            else
-                "Runs on a VNC display inside the chroot (127.0.0.1:${Gui.port(guiChroot)}, password protected) and " +
-                    "opens it in your VNC viewer (AVNC from F-Droid works).",
+            if (backend == GuiBackend.X11) stringResource(R.string.gui_x11_hint)
+            else stringResource(R.string.gui_vnc_hint, Gui.port(guiChroot).toString()),
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(4.dp))
@@ -190,7 +219,9 @@ fun QuickScreen(model: AppModel) {
         }
 
         // ------------------------------------------------------------ recent
-        Section("Recent") { if (model.recent.isNotEmpty()) TextButton(onClick = { model.clearRecent() }) { Text(stringResource(R.string.clear)) } }
+        Section(stringResource(R.string.sec_recent), count = model.recent.size.coerceAtMost(15)) {
+            if (model.recent.isNotEmpty()) TextButton(onClick = { model.clearRecent() }) { Text(stringResource(R.string.clear)) }
+        }
         if (model.recent.isEmpty()) Text(stringResource(R.string.commands_you_run_from_tools_quick_or_sha), style = MaterialTheme.typography.bodySmall)
         for (r in model.recent.take(15)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -200,7 +231,13 @@ fun QuickScreen(model: AppModel) {
                         else model.run(r.chroot, r.command.substringBefore(' '), r.command)
                     }.padding(vertical = 6.dp)
                 ) {
-                    Text((if (r.gui) "GUI · " else "") + r.chroot.label, style = MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusPill(r.chroot.label, MaterialTheme.colorScheme.primary)
+                        if (r.gui) StatusPill("GUI", MaterialTheme.colorScheme.secondary)
+                        val age = ago(r.at)
+                        if (age.isNotEmpty()) Text(age, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(3.dp))
                     Mono(r.command)
                 }
                 IconButton(onClick = { model.addFavorite(r.chroot, r.command.substringBefore(' '), r.command, r.gui) }) {
@@ -211,12 +248,8 @@ fun QuickScreen(model: AppModel) {
         }
 
         // ------------------------------------------------------------ variables
-        Section("Variables")
-        Text(
-            "Exported into every command you run from here (use \"\$TARGET\" in saved commands). " +
-                "In a tool's Run dialog, Fill replaces matching <placeholders> with them.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Section(stringResource(R.string.sec_variables), count = model.vars.values.count { it.isNotEmpty() })
+        Text(stringResource(R.string.vars_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (name in model.vars.keys.sortedWith(compareBy({ it !in Vars.DEFAULTS }, { Vars.DEFAULTS.keys.indexOf(it) }, { it }))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.width(96.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

@@ -128,6 +128,9 @@ private enum class SortMode(val label: String) { NAME("Name"), SIZE("Size"), DAT
 
 private data class SharedImageEvent(val uri: Uri, val seq: Long)
 
+/** Deep link from another Kaeru app: open a folder/file or jump to the Vaults tab. */
+private data class OpenRequest(val path: String?, val vaults: Boolean, val seq: Long)
+
 private data class DirEntry(
     val file: File,
     val isDir: Boolean,
@@ -139,6 +142,7 @@ private data class ClipboardFile(val file: File, val move: Boolean)
 
 class MainActivity : ComponentActivity() {
     private val sharedImage: MutableState<SharedImageEvent?> = mutableStateOf(null)
+    private val openRequest: MutableState<OpenRequest?> = mutableStateOf(null)
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
     private var shareSeq = 0L
 
@@ -158,6 +162,7 @@ class MainActivity : ComponentActivity() {
                     KaeruFilesApp(
                         lifecycle = this@MainActivity.lifecycle,
                         sharedImage = sharedImage,
+                        openRequest = openRequest,
                         secureScreen = secureFlag.value,
                         onToggleSecure = { on ->
                             secureFlag.value = on
@@ -176,6 +181,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShare(i: Intent?) {
+        val openPath = i?.getStringExtra("kaeru_open_path")?.takeIf { it.isNotBlank() }
+        val openVaults = i?.getBooleanExtra("kaeru_open_vaults", false) == true
+        if (openPath != null || openVaults) openRequest.value = OpenRequest(openPath, openVaults, ++shareSeq)
         if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("image/") == true) {
             val u = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
@@ -189,6 +197,7 @@ class MainActivity : ComponentActivity() {
 private fun KaeruFilesApp(
     lifecycle: Lifecycle,
     sharedImage: MutableState<SharedImageEvent?>,
+    openRequest: MutableState<OpenRequest?>,
     secureScreen: Boolean,
     onToggleSecure: (Boolean) -> Unit,
 ) {
@@ -379,6 +388,34 @@ private fun KaeruFilesApp(
         exifSharedUri = ev.uri
         exifReport = CryptoOps.readExifUri(ctx, ev.uri)
             .getOrElse { CryptoOps.ExifReport("Shared image", null, listOf("Error" to (it.message ?: "failed"))) }
+    }
+
+    // Deep links from other Kaeru apps. Only paths inside shared storage are honoured: the
+    // launcher activity is exported, so any app can send these extras.
+    LaunchedEffect(openRequest.value) {
+        val req = openRequest.value ?: return@LaunchedEffect
+        openRequest.value = null
+        if (req.vaults) {
+            tab = FilesTab.VAULTS
+            return@LaunchedEffect
+        }
+        val target = withContext(Dispatchers.IO) {
+            runCatching { File(req.path!!).canonicalFile }.getOrNull()
+                ?.takeIf { f -> f.exists() && (f == storageRoot.canonicalFile || f.path.startsWith(storageRoot.canonicalPath + "/")) }
+        }
+        if (target == null) {
+            msg = "Cannot open ${req.path}"
+            return@LaunchedEffect
+        }
+        tab = FilesTab.FILES
+        deepSearch = false
+        query = ""
+        if (target.isDirectory) {
+            curDir = target
+        } else {
+            target.parentFile?.let { curDir = it }
+            selected = target
+        }
     }
 
     var hasAllFiles by remember {
@@ -850,7 +887,8 @@ private fun KaeruFilesApp(
                                                 Text(f.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                                     Text(
-                                                        if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes),
+                                                        (if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes)) +
+                                                            " · " + relativeAge(entry.lastModified),
                                                         fontSize = 11.sp,
                                                         fontFamily = FontFamily.Monospace,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1893,5 +1931,19 @@ private fun KaeruFilesApp(
             confirmButton = { TextButton(onClick = { msg = null }) { Text(stringResource(R.string.ok)) } },
             text = { SelectionContainer { Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp) } },
         )
+    }
+}
+
+/** Compact "3m", "5h", "2d", or a date for anything older than a month. */
+private fun relativeAge(ms: Long): String {
+    if (ms <= 0L) return "–"
+    val d = System.currentTimeMillis() - ms
+    return when {
+        d < 0 -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(ms))
+        d < 60_000L -> "now"
+        d < 3_600_000L -> "${d / 60_000L}m ago"
+        d < 86_400_000L -> "${d / 3_600_000L}h ago"
+        d < 30L * 86_400_000L -> "${d / 86_400_000L}d ago"
+        else -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(ms))
     }
 }
