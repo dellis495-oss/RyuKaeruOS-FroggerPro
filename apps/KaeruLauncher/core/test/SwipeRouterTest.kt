@@ -30,10 +30,23 @@ object SwipeRouterTest {
         eqS(HomePanel.DRAWER_LEFT, r.route(100f, 0f, startedOnItem = false, panelOpen = false), "100px > 96px")
         eqS(HomePanel.NONE, r.route(90f, 0f, startedOnItem = false, panelOpen = false), "90px < 96px")
     }
+
+    fun oppositeSwipeCloses() {
+        val r = SwipeRouter(touchSlopPx = 8f, minFlingPx = 32f)
+        eqS(true, r.closes(HomePanel.DRAWER_LEFT, -100f, 0f), "drawer (from left) closes on swipe left")
+        eqS(false, r.closes(HomePanel.DRAWER_LEFT, 100f, 0f), "drawer: same direction does not close")
+        eqS(true, r.closes(HomePanel.KAERU_RIGHT, 100f, 0f), "kaeru panel closes on swipe right")
+        eqS(true, r.closes(HomePanel.TERMINAL_BOTTOM, 0f, 100f), "terminal closes on swipe down")
+        eqS(false, r.closes(HomePanel.TERMINAL_BOTTOM, 0f, -100f), "terminal: swipe up does not close")
+        eqS(false, r.closes(HomePanel.KAERU_RIGHT, 20f, 0f), "under min fling")
+        eqS(false, r.closes(HomePanel.KAERU_RIGHT, 100f, 80f), "diagonal")
+        eqS(false, r.closes(HomePanel.NONE, 100f, 0f), "nothing open")
+    }
 }
 
 fun main() {
     SwipeRouterTest.directions()
     SwipeRouterTest.ambiguousAndIconDrags()
     SwipeRouterTest.slopFromViewConfig()
+    SwipeRouterTest.oppositeSwipeCloses()
 }

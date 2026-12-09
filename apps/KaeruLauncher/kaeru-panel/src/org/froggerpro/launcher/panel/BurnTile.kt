@@ -69,7 +69,10 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                             val c = ev.changes.firstOrNull { it.id == down.id } ?: break
                             val outside = c.position.x < 0 || c.position.y < 0 ||
                                 c.position.x > size.width || c.position.y > size.height
-                            if (!c.pressed || outside || ev.changes.size > 1) break
+                            // A parent scroll that took the drag, or any drag past touch slop, is not a hold.
+                            hold.move((c.position - down.position).getDistance(), viewConfiguration.touchSlop)
+                            if (!c.pressed || outside || c.isConsumed || ev.changes.size > 1 || !hold.fired && !hold.isHeld) break
+                            c.consume()
                         }
                         if (!hold.fired) hold.cancel()
                         ticker.cancel()
@@ -98,3 +101,4 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 const val HOLD_MS = 1500L
+

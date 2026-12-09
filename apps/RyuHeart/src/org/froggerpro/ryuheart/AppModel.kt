@@ -41,6 +41,33 @@ private var activeAppModel: WeakReference<AppModel>? = null
  * session, wipes persisted Recent history and all saved variables (default + custom), and
  * resets in-memory target/image/dialog state.
  */
+/**
+ * The one Burn path (RyuHeart button and the launcher bridge): wipe traces, then root → kaeru-mode burn,
+ * no root → stop PRoot desktops; reset the role to BLUE. Runs on Main; blocking work hops to IO inside.
+ */
+suspend fun burnSession(ctx: Context, root: Boolean, model: AppModel? = activeAppModel?.get()): String = withContext(Dispatchers.Main) {
+    wipeRyuHeartTraces(ctx, model)
+    val text = if (root) {
+        val r = withContext(Dispatchers.IO) { KaeruMode.burn() }
+        model?.osModeStatus?.value = withContext(Dispatchers.IO) { KaeruMode.readStatus() }
+        (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+    } else {
+        withContext(Dispatchers.IO) {
+            for (c in Chroot.values()) {
+                if (ProotRuntime.isInstalled(ctx, c)) runCatching { ProotRuntime.runInProot(ctx, c, Gui.vncStopScript(c), 15) }
+            }
+        }
+        "Session burned: terminals closed, engagements, history, variables, shared files, PRoot shell history & clipboard wiped."
+    }
+    if (model != null) {
+        for (c in Chroot.values()) model.refresh(c)
+        model.setRole(Role.BLUE)
+    } else {
+        Store.setLastRole(ctx, Role.BLUE)
+    }
+    text
+}
+
 suspend fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.get()) {
     Sessions.closeAll()
     org.froggerpro.ryuheart.red.RedController.wipeAll(ctx)
@@ -252,25 +279,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun burnDarkSession() = viewModelScope.launch {
         osModeBusy.value = true
-        wipeRyuHeartTraces(ctx, this@AppModel)
-        if (rootOk.value == true) {
-            val r = KaeruMode.burn()
-            osModeStatus.value = KaeruMode.readStatus()
-            osModeBusy.value = false
-            for (c in Chroot.values()) refresh(c)
-            setRole(Role.BLUE)
-            message.value = (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
-        } else {
-            for (c in Chroot.values()) {
-                if (ProotRuntime.isInstalled(ctx, c)) {
-                    runCatching { ProotRuntime.runInProot(ctx, c, Gui.vncStopScript(c), 15) }
-                }
-            }
-            osModeBusy.value = false
-            for (c in Chroot.values()) refresh(c)
-            setRole(Role.BLUE)
-            message.value = "Session burned: terminals closed, engagements, history, variables, shared files, PRoot shell history & clipboard wiped."
-        }
+        val text = burnSession(ctx, rootOk.value == true, this@AppModel)
+        osModeBusy.value = false
+        message.value = text
     }
 
     fun refreshAll() = viewModelScope.launch {

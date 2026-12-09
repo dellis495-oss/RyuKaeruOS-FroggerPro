@@ -64,6 +64,12 @@ object PrefsCodec {
         "double_tap" to s.doubleTap,
     )
 
+    /** Storage keys whose values differ between [a] and [b]. */
+    fun changed(a: LauncherSettings, b: LauncherSettings): Set<String> {
+        val ea = encode(a)
+        return encode(b).filter { (k, v) -> ea[k] != v }.keys
+    }
+
     /** One folder per line: name<TAB>key<TAB>key…, fields escaped. */
     fun encodeFolders(m: Map<String, List<String>>): String =
         m.entries.joinToString("\n") { (name, keys) -> (listOf(name) + keys).joinToString("\t") { Tsv.esc(it) } }

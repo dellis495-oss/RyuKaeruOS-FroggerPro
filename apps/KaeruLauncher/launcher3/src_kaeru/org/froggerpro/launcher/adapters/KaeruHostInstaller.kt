@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.launcher.adapters
 
+import android.app.Activity
 import android.content.Context
+import com.android.launcher3.LauncherState
+import com.android.launcher3.statemanager.StateManager
+import com.android.launcher3.util.ActivityLifecycleCallbacksAdapter
+import org.froggerpro.launcher.core.HomePanel
 import com.android.launcher3.Launcher
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.api.SystemAppCatalog
@@ -22,14 +27,34 @@ object KaeruHostInstaller {
         KaeruLauncherHost.layout = L3HomeLayoutStore(app)
         KaeruLauncherHost.icons = L3IconProvider(app)
         Prefs.Applier.apply = KaeruGrid::apply
+        Prefs.seedIfEmpty(app, KaeruGrid.current(app))
         panels?.destroy()
-        val host = PanelHostImpl(launcher)
+        val host = PanelHostImpl(launcher) { launcher.updateDisallowBack() }
         panels = host
         KaeruLauncherHost.panels = host
+        watch(launcher, host)
         launcher.addBackAnimationCallback(KaeruBackHandler(host))
         KaeruPanelRegistration.register()
         TerminalRegistration.register(host)
     }
+
+    /** Panels close when home leaves NORMAL (overview, all apps…) and when the launcher stops. */
+    private fun watch(launcher: Launcher, host: PanelHostImpl) {
+        launcher.stateManager.addStateListener(object : StateManager.StateListener<LauncherState> {
+            override fun onStateTransitionStart(toState: LauncherState) {
+                if (toState != LauncherState.NORMAL) host.close()
+            }
+        })
+        launcher.registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacksAdapter {
+            override fun onActivityStopped(activity: Activity) { host.close() }
+        })
+    }
+
+    @JvmStatic
+    fun panelOpen(): Boolean = panels?.current?.let { it != HomePanel.NONE } ?: false
+
+    @JvmStatic
+    fun closePanels() { panels?.close() }
 
     @JvmStatic
     fun uninstall() {

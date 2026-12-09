@@ -1416,6 +1416,7 @@ public class Launcher extends StatefulActivity<LauncherState>
 
     @Override
     protected void onNewIntent(Intent intent) {
+        org.froggerpro.launcher.adapters.KaeruHostInstaller.closePanels(); // KAERU: home closes panels
         if (Utilities.isRunningInTestHarness()) {
             Log.d(TestProtocol.PERMANENT_DIAG_TAG, "Launcher.onNewIntent: " + intent);
         }
@@ -2468,6 +2469,7 @@ public class Launcher extends StatefulActivity<LauncherState>
         boolean isSplitSelectionEnabled = isSplitSelectionActive();
         View topOpenFloatingView = AbstractFloatingView.getTopOpenView(this);
 
+        if (org.froggerpro.launcher.adapters.KaeruHostInstaller.panelOpen()) return false; // KAERU: back closes panels
         return getStateManager().getState() == NORMAL
                 && (topOpenFloatingView == null || topOpenFloatingView instanceof ListenerView)
                 && !isSplitSelectionEnabled;

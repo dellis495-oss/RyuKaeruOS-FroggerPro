@@ -4,7 +4,14 @@ package org.froggerpro.launcher.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import android.content.ComponentName
 import android.content.Context
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.froggerpro.launcher.settings.IconPacks
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -48,10 +55,12 @@ fun KaeruDrawer(close: () -> Unit) {
     val ctx = LocalContext.current
     val catalog = KaeruLauncherHost.apps
     val settings = remember { Prefs.get(ctx) }
-    var apps by remember { mutableStateOf(load(ctx)) }
+    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(reload) { apps = withContext(Dispatchers.IO) { load(ctx) } }
     var folder by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
-        val l = { apps = load(ctx) }
+        val l = { reload++ }
         catalog.addListener(l)
         onDispose { catalog.removeListener(l) }
     }
@@ -82,7 +91,7 @@ fun KaeruDrawer(close: () -> Unit) {
             if (open != null) {
                 item(key = "folder:back") { FolderCell("← $open", onClick = { folder = null }) }
             }
-            items(folderNames, key = { "folder:\$it" }) { name -> FolderCell(name, onClick = { folder = name }) }
+            items(folderNames, key = { "folder:$it" }) { name -> FolderCell(name, onClick = { folder = name }) }
             items(shown, key = { it.key }) { app ->
                 AppCell(
                     app,
@@ -114,7 +123,15 @@ private fun FolderCell(name: String, onClick: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppCell(app: AppEntry, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val icon = remember(app.key) { KaeruLauncherHost.apps.icon(app.key)?.toBitmap(144, 144)?.asImageBitmap() }
+    val ctx = LocalContext.current
+    val icon by produceState<ImageBitmap?>(null, app.key) {
+        value = withContext(Dispatchers.IO) {
+            val d = ComponentName.unflattenFromString(app.key)
+                ?.let { IconPacks.iconFor(ctx, it, ctx.resources.displayMetrics.densityDpi) }
+                ?: KaeruLauncherHost.apps.icon(app.key)
+            d?.toBitmap(144, 144)?.asImageBitmap()
+        }
+    }
     Column(
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
         horizontalAlignment = Alignment.CenterHorizontally,

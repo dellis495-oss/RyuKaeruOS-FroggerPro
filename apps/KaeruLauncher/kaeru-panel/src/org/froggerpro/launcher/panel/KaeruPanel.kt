@@ -173,12 +173,18 @@ private fun ShortcutChips(list: List<Shortcut>, onRun: (Shortcut) -> Unit, onRem
 @Composable
 private fun AddShortcutDialog(bridge: RyuBridge, onPick: (Shortcut) -> Unit, onDismiss: () -> Unit) {
     var favs by remember { mutableStateOf<List<RyuFavorite>>(emptyList()) }
-    LaunchedEffect(Unit) { favs = bridge.favorites() }
+    var apps by remember { mutableStateOf<List<org.froggerpro.launcher.core.AppEntry>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        favs = bridge.favorites()
+        apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            KaeruLauncherHost.apps.apps().sortedBy { it.label.lowercase() }
+        }
+    }
     val options = buildList {
         add(Shortcut("$ parrot", "shell:parrot"))
         for (p in POSTURES) add(Shortcut("posture $p", "osmode:$p"))
         for (f in favs) add(Shortcut("★ ${f.title}", "fav:${f.id}"))
-        for (app in KaeruLauncherHost.apps.apps().sortedBy { it.label.lowercase() }) add(Shortcut(app.label, "app:${app.key}"))
+        for (app in apps) add(Shortcut(app.label, "app:${app.key}"))
     }
     AlertDialog(
         onDismissRequest = onDismiss,

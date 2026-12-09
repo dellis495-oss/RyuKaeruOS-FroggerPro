@@ -27,12 +27,17 @@ import androidx.compose.ui.platform.ComposeView
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.launcher.api.PanelHost
 import org.froggerpro.launcher.core.HomePanel
+import org.froggerpro.launcher.core.SwipeRouter
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 
 /**
  * Hosts the home panels in a full-screen Compose overlay above the launcher's content view.
  * Closes everything when the screen turns off, then runs [onScreenOff] callbacks.
  */
-class PanelHostImpl(private val activity: Activity) : PanelHost {
+class PanelHostImpl(private val activity: Activity, private val onChanged: () -> Unit = {}) : PanelHost {
     private var state by mutableStateOf(HomePanel.NONE)
     private var overlay: ComposeView? = null
     override val current: HomePanel get() = state
@@ -53,10 +58,13 @@ class PanelHostImpl(private val activity: Activity) : PanelHost {
         if (panel == HomePanel.NONE || panel == HomePanel.NOTIFICATIONS || KaeruPanels.content[panel] == null) return
         ensureOverlay()
         state = panel
+        onChanged()
     }
 
     override fun close() {
+        if (state == HomePanel.NONE) return
         state = HomePanel.NONE
+        onChanged()
     }
 
     /** Call from the activity's onDestroy. */
@@ -75,9 +83,34 @@ class PanelHostImpl(private val activity: Activity) : PanelHost {
         }
     }
 
+    private val slop = android.view.ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
+    private val router = SwipeRouter(slop, slop * SwipeRouter.DEFAULT_FLING_MULTIPLIER)
+
+    /**
+     * Opposite swipe closes the open panel. Observes the Initial pass without consuming, so panel
+     * content still scrolls; the terminal only closes on a downward swipe starting in its top fifth
+     * (elsewhere a downward drag scrolls the log).
+     */
+    private fun Modifier.swipeToClose(): Modifier = pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val start = down.position
+            var last = start
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                last = c.position
+                if (!c.pressed) break
+            }
+            val open = state
+            if (open == HomePanel.TERMINAL_BOTTOM && start.y > size.height / 5f) return@awaitEachGesture
+            if (router.closes(open, last.x - start.x, last.y - start.y)) close()
+        }
+    }
+
     @androidx.compose.runtime.Composable
     private fun Panels() {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().swipeToClose()) {
             for ((slot, body) in KaeruPanels.content) {
                 AnimatedVisibility(
                     visible = state == slot,
