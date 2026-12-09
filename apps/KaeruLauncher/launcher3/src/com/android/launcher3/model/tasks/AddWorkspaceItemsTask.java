@@ -119,6 +119,13 @@ public class AddWorkspaceItemsTask implements ModelUpdateTask {
                 // Find appropriate space for the item.
                 WorkspaceItemCoordinates coords = mItemSpaceFinder.findSpaceForItem(addedItemsFinal,
                         item.spanX, item.spanY, excludedScreens);
+                // Kaeru: home is one page. If it is full, skip home placement; the app
+                // stays reachable in the drawer.
+                if (coords.getScreenId()
+                        != com.android.launcher3.WorkspaceLayoutManager.FIRST_SCREEN_ID) {
+                    FileLog.d(TAG, "Home page full, not adding to workspace: " + item);
+                    continue;
+                }
 
                 // Save the WorkspaceItemInfo for binding in the workspace
                 coords.applyTo(item);
