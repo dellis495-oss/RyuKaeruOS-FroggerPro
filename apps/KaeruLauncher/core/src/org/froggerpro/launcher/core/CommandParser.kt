@@ -36,13 +36,13 @@ class CommandParser(val aliases: Map<String, String>) {
             "status" -> if (args.size == 1) Command.Status else bad
             "shell" -> when {
                 args.size == 1 -> Command.Bridge("shell")
-                args.size == 2 && args[1] in CHROOTS -> Command.Bridge("shell:" + args[1])
+                args.size == 2 && args[1] in BridgeSyntax.CHROOTS -> Command.Bridge("shell:" + args[1])
                 else -> bad
             }
-            "role" -> arg(args, ROLE)?.let { Command.Bridge("role:$it") } ?: bad
-            "mode" -> arg(args, MODE)?.let { Command.Bridge("osmode:$it") } ?: bad
-            "tool" -> arg(args, TOOL)?.let { Command.Bridge("tool:$it") } ?: bad
-            "fav" -> arg(args, FAV)?.let { Command.Bridge("fav:$it") } ?: bad
+            "role" -> arg(args, BridgeSyntax.ROLE)?.let { Command.Bridge("role:$it") } ?: bad
+            "mode" -> arg(args, BridgeSyntax.MODE)?.let { Command.Bridge("osmode:$it") } ?: bad
+            "tool" -> arg(args, BridgeSyntax.TOOL)?.let { Command.Bridge("tool:$it") } ?: bad
+            "fav" -> arg(args, BridgeSyntax.FAV)?.let { Command.Bridge("fav:$it") } ?: bad
             else -> bad
         }
     }
@@ -59,12 +59,7 @@ class CommandParser(val aliases: Map<String, String>) {
 
     companion object {
         const val MAX_ALIAS_DEPTH = 5
-        val CHROOTS = setOf("kali", "blackarch", "alpine", "parrot")
         private val WS = Regex("\\s+")
         private val ALIAS_NAME = Regex("^[a-z0-9_-]{1,32}$")
-        private val ROLE = Regex("^[A-Z][A-Z_]{0,31}$")
-        private val MODE = Regex("^[a-z0-9_-]{1,32}$")
-        private val TOOL = Regex("^[a-z0-9][a-z0-9._+-]{0,63}$")
-        private val FAV = Regex("^[A-Za-z0-9_-]{1,64}$")
     }
 }
