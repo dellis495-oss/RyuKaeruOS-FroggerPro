@@ -58,6 +58,15 @@ object CommandParserTest {
         eqC(Command.Unknown("a"), p("a", mapOf("a" to "b", "b" to "a")), "two-cycle")
         eqC(Command.Unknown("a"), p("a", mapOf("a" to "a")), "self alias")
     }
+
+    fun helpListsEveryCommand() {
+        val text = CommandParser.HELP_LINES.joinToString("\n")
+        for (k in listOf("burn", "alias", "unalias", "aliases", "settings", "wifi", "bt", "torch", "clear", "help",
+            "ryu status", "ryu shell", "ryu role", "ryu mode", "ryu tool", "ryu fav")) {
+            if (!Regex("(^|\\s)" + Regex.escape(k) + "(\\s|$)", RegexOption.MULTILINE).containsMatchIn(text))
+                throw AssertionError("help missing '$k'")
+        }
+    }
 }
 
 fun main() {
@@ -65,4 +74,5 @@ fun main() {
     CommandParserTest.builtins()
     CommandParserTest.aliasCannotBurn()
     CommandParserTest.aliasCycleStops()
+    CommandParserTest.helpListsEveryCommand()
 }

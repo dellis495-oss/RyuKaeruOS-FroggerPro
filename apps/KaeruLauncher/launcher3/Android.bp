@@ -288,6 +288,7 @@ android_library {
         "kaeru-launcher-api", // KAERU: Kaeru-owned interfaces
         "kaeru-launcher-home", // KAERU: home panels
         "kaeru-launcher-panel", // KAERU: Kaeru panel
+        "kaeru-launcher-terminal", // KAERU: terminal panel
         "workspace-functions",
         "org.lineageos.platform",
         // Compose dependencies

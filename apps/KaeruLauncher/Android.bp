@@ -68,3 +68,20 @@ android_library {
     sdk_version: "current",
     min_sdk_version: "31",
 }
+
+// The swipe-up terminal: T-UI style prompt over CommandParser, aliases, ryu bridge commands.
+android_library {
+    name: "kaeru-launcher-terminal",
+    srcs: ["kaeru-terminal/src/**/*.kt"],
+    static_libs: [
+        "kaeru-launcher-panel",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+    ],
+    manifest: "kaeru-terminal/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
