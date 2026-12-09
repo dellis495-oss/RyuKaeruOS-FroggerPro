@@ -60,7 +60,7 @@ fun KaeruDrawer(close: () -> Unit) {
     LaunchedEffect(reload) { apps = withContext(Dispatchers.IO) { load(ctx) } }
     var folder by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
-        val l = { reload++ }
+        val l: () -> Unit = { reload++ }
         catalog.addListener(l)
         onDispose { catalog.removeListener(l) }
     }
@@ -136,8 +136,9 @@ private fun AppCell(app: AppEntry, onClick: () -> Unit, onLongClick: () -> Unit)
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (icon != null) {
-            Image(icon, contentDescription = null, modifier = Modifier.size(48.dp))
+        val bmp = icon
+        if (bmp != null) {
+            Image(bmp, contentDescription = null, modifier = Modifier.size(48.dp))
         } else {
             Column(Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))) {}
         }
