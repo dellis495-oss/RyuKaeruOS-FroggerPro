@@ -763,7 +763,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             tab.value = Tab.QUICK
             return
         }
+        if (i.component?.className?.endsWith(".MobileLauncher") == true) {
+            role.value = Role.MOBILE
+            tab.value = Tab.QUICK
+            return
+        }
         when (i.action) {
+            Launch.ACTION_MOBILE_ADB -> {
+                role.value = Role.MOBILE
+                tab.value = Tab.QUICK
+            }
             Launch.ACTION_SHELL -> {
                 val c = Store.chroot(i.getStringExtra(Launch.EXTRA_CHROOT)) ?: return
                 if (Launch.trusted(ctx, i)) {

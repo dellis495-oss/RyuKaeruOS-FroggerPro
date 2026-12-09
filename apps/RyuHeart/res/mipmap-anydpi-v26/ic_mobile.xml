@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mobile ADB launcher alias icon (RyuHeart → Mobile Analyst & ADB workbench). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_mobile_background" />
+    <foreground android:drawable="@drawable/ic_mobile_foreground" />
+    <monochrome android:drawable="@drawable/ic_mobile_foreground" />
+</adaptive-icon>

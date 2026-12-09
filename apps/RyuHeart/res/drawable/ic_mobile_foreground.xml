@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Emerald outer ring matching Kaeru Suite badge language -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#CC3DDC84"
+        android:strokeWidth="2.2"
+        android:pathData="M54,20 a34,34 0 1,0 0,68 a34,34 0 1,0 0,-68 z" />
+    <!-- Mobile ADB: Cyan smartphone chassis + midnight screen + emerald >_ prompt -->
+    <path
+        android:fillColor="#FF142A3D"
+        android:strokeColor="#FF38BDF8"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M41,30 H67 C69.2,30 71,31.8 71,34 V74 C71,76.2 69.2,78 67,78 H41 C38.8,78 37,76.2 37,74 V34 C37,31.8 38.8,30 41,30 Z" />
+    <!-- Top speaker & bottom USB-C indicator -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF8AB4F8"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M49,35.5 H59 M50,73 H58" />
+    <!-- Emerald ADB shell prompt >_ -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF3DDC84"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M45,48 L51.5,54 L45,60 M54.5,60 H63" />
+</vector>

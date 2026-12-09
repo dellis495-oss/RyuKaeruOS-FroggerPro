@@ -21,6 +21,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 import java.io.File
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -244,7 +247,69 @@ enum class Role(
             "recon-ng"),
     ), listOf("DOMAIN", "TARGET", "USERNAME", "EMAIL", "PHONE", "FILE")),
 
-    MOBILE("📱", "Mobile Analyst", "Proxy/ADB toggles, pull installed APKs, decompile and inspect.", listOf(
+    MOBILE("📱", "Mobile Analyst", "ADB target control (USB-OTG & Wi-Fi), Fastboot, APK pull/decompile & proxy.", listOf(
+        Blue.Tool("ADB devices & USB info", "List connected USB-OTG & TCP ADB targets with transport details", "adb", "adb", "android-tools",
+            "adb devices -l"),
+        Blue.Tool("ADB connect (\$ADB_TARGET)", "Connect chroot adb to \$ADB_TARGET (default 127.0.0.1:5555)", "adb", "adb", "android-tools",
+            "t=\"\${ADB_TARGET:-127.0.0.1:5555}\"; adb connect \"\$t\" && adb devices -l"),
+        Blue.Tool("ADB interactive shell", "Open interactive shell on \$ADB_TARGET (or sole USB-OTG device)", "adb", "adb", "android-tools",
+            "if [ -n \"\${ADB_TARGET:-}\" ]; then adb -s \"\$ADB_TARGET\" shell; else adb shell; fi"),
+        Blue.Tool("ADB device fingerprint", "Inspect model, Android/patch, SELinux, verified boot, battery & IPs on target", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
+                "adb \$s shell 'echo \"=== Device ===\"; " +
+                "echo \"Model: \$(getprop ro.product.manufacturer) \$(getprop ro.product.model) (\$(getprop ro.product.device))\"; " +
+                "echo \"Android: \$(getprop ro.build.version.release) (API \$(getprop ro.build.version.sdk)) Patch: \$(getprop ro.build.version.security_patch)\"; " +
+                "echo \"Build: \$(getprop ro.build.display.id) ABI: \$(getprop ro.product.cpu.abi)\"; " +
+                "echo \"SELinux: \$(getenforce 2>/dev/null) VerifiedBoot: \$(getprop ro.boot.verifiedbootstate) Slot: \$(getprop ro.boot.slot_suffix)\"; " +
+                "echo \"FRP: \$(getprop ro.frp.pst) OEMUnlockSupported: \$(getprop ro.oem_unlock_supported)\"; " +
+                "echo; echo \"=== Battery ===\"; dumpsys battery | grep -E \"level:|status:|temperature:|AC|USB\"; " +
+                "echo; echo \"=== Network ===\"; ip -brief addr 2>/dev/null || ifconfig 2>/dev/null | head -n 30'"),
+        Blue.Tool("ADB install APK (\$APK)", "Sideload \$APK onto target (-r replace, -d allow downgrade)", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; adb \$s install -r -d \"\${APK:?set APK to an .apk path}\""),
+        Blue.Tool("ADB pull APK + splits (\$PKG)", "Pull base and split APKs for \$PKG from target into Download/\$PKG-apks", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
+                "p=\"\${PKG:?set PKG}\"; out=\"/mnt/sdcard/Download/\$p-apks\"; mkdir -p \"\$out\"; " +
+                "adb \$s shell pm path \"\$p\" | tr -d '\\r' | sed 's/^package://' | while read -r f; do " +
+                "[ -n \"\$f\" ] && echo \"Pulling \$f\" && adb \$s pull \"\$f\" \"\$out/\"; done && ls -lh \"\$out\""),
+        Blue.Tool("ADB permissions & appops", "Inspect granted permissions, runtime ops and exported components of \$PKG on target", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; p=\"\${PKG:?set PKG}\"; " +
+                "echo '=== AppOps ==='; adb \$s shell cmd appops get \"\$p\" 2>/dev/null | head -n 60; " +
+                "echo; echo '=== Package ==='; adb \$s shell dumpsys package \"\$p\" | grep -E 'versionName=|userId=|granted=true|exported=true' | head -n 100"),
+        Blue.Tool("ADB live logcat (\$PKG)", "Stream live logcat from target filtered to \$PKG (Ctrl-C to stop)", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; p=\"\${PKG:?set PKG}\"; " +
+                "pid=\$(adb \$s shell pidof \"\$p\" 2>/dev/null | tr -d '\\r'); " +
+                "if [ -n \"\$pid\" ]; then adb \$s logcat -v time --pid=\"\$pid\"; else adb \$s logcat -v time | grep --line-buffered -F \"\$p\"; fi"),
+        Blue.Tool("ADB crash & ANR dump", "Dump crash buffer and recent FATAL/ANR entries from target", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
+                "echo '=== Crash buffer ==='; adb \$s logcat -d -b crash -v time | tail -n 120; " +
+                "echo; echo '=== Recent FATAL / ANR ==='; adb \$s logcat -d -v time | grep -E 'FATAL EXCEPTION|ANR in|avc: denied' | tail -n 60"),
+        Blue.Tool("ADB reverse proxy (:8080)", "Forward target TCP \$PROXY port back to this device's mitmproxy/Burp", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
+                "p=\"\${PROXY:-127.0.0.1:8080}\"; port=\"\${p##*:}\"; " +
+                "adb \$s reverse \"tcp:\$port\" \"tcp:\$port\" && adb \$s reverse --list"),
+        Blue.Tool("ADB screenshot -> Download", "Capture PNG screenshot from target into /mnt/sdcard/Download", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
+                "f=\"/mnt/sdcard/Download/adb-shot-\$(date +%Y%m%d-%H%M%S).png\"; " +
+                "adb \$s exec-out screencap -p > \"\$f\" && ls -lh \"\$f\""),
+        Blue.Tool("ADB screenrecord (30s)", "Record 30s MP4 video on target and pull to /mnt/sdcard/Download", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
+                "f=\"/mnt/sdcard/Download/adb-rec-\$(date +%Y%m%d-%H%M%S).mp4\"; " +
+                "echo 'Recording 30s (Ctrl-C stops early)...'; adb \$s shell screenrecord --time-limit 30 /data/local/tmp/kaeru-rec.mp4 || true; " +
+                "adb \$s pull /data/local/tmp/kaeru-rec.mp4 \"\$f\" && adb \$s shell rm -f /data/local/tmp/kaeru-rec.mp4 && ls -lh \"\$f\""),
+        Blue.Tool("ADB triage bundle (lite)", "Save compact props, packages, net & crash log from target to Download", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
+                "out=\"/mnt/sdcard/Download/adb-triage-\$(date +%Y%m%d-%H%M%S).txt\"; " +
+                "{ echo '=== PROPS ==='; adb \$s shell getprop | grep -E 'ro\\.product|ro\\.build|ro\\.boot|selinux|frp|oem'; " +
+                "echo; echo '=== 3RD-PARTY APPS ==='; adb \$s shell pm list packages -3 -f; " +
+                "echo; echo '=== SOCKETS ==='; adb \$s shell ss -tulpan 2>/dev/null || adb \$s shell netstat -tulpan 2>/dev/null; " +
+                "echo; echo '=== CRASHES ==='; adb \$s logcat -d -b crash -v time | tail -n 120; } > \"\$out\" && ls -lh \"\$out\""),
+        Blue.Tool("ADB freeze / debloat (\$PKG)", "Disable \$PKG for user 0 on target without uninstalling system files", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; p=\"\${PKG:?set PKG}\"; " +
+                "adb \$s shell pm disable-user --user 0 \"\$p\" && echo \"Re-enable later with: adb shell pm enable \$p\""),
+        Blue.Tool("Fastboot devices & vars", "Inspect USB-OTG fastboot target and dump getvar all", "fastboot", "fastboot", "android-tools",
+            "fastboot devices -l && fastboot getvar all 2>&1 | head -n 90"),
+        Blue.Tool("Fastboot unlock & slots", "Check active slot, get_unlock_ability and bootloader lock state via OTG", "fastboot", "fastboot", "android-tools",
+            "fastboot getvar current-slot 2>&1; fastboot getvar unlocked 2>&1; fastboot flashing get_unlock_ability 2>&1; fastboot oem device-info 2>&1 || true"),
         Blue.Tool("Decode APK", "apktool: manifest, resources and smali of \$APK into \$APK.out", "apktool", "apktool", "android-apktool",
             "apktool d -f \"\${APK:?set APK to an .apk path}\" -o \"\${APK}.out\" && echo \"Decoded to \${APK}.out\""),
         Blue.Tool("Manifest + components", "aapt: permissions, package info and launchable activity of \$APK", "aapt", "aapt", "android-sdk-build-tools",
@@ -266,8 +331,6 @@ enum class Role(
             "unzip -l \"\${APK:?set APK}\" 'lib/*/*.so'"),
         Blue.Tool("mitmproxy (intercept)", "Intercept proxy on \$PROXY port (pair with HTTP proxy toggle above)", "mitmproxy", "mitmproxy", "mitmproxy",
             "p=\"\${PROXY:-127.0.0.1:8080}\"; port=\"\${p##*:}\"; echo \"Listening on port \$port (Ctrl-C to stop)\"; mitmproxy -p \"\$port\""),
-        Blue.Tool("ADB connect local", "Connect chroot adb to 127.0.0.1:5555 (enable ADB TCP toggle first)", "adb", "adb", "android-tools",
-            "adb connect 127.0.0.1:5555 && adb devices -l"),
         Blue.Tool("Frida processes", "List installed apps and PIDs via Frida (requires frida-server on device)", "frida-ps", "pipx:frida-tools", "python-frida-tools",
             "frida-ps -Uai"),
         Blue.Tool("Burp Suite", "Open Burp Suite on the display for mobile traffic interception", "burpsuite", "burpsuite", "burpsuite",
@@ -278,7 +341,7 @@ enum class Role(
             "d=\"\${APK:?set APK}.out\"; [ -d \"\$d\" ] || { echo 'Run Decode APK first'; exit 1; }; grep -rhoE 'https?://[^\"<> ]+|[0-9]{1,3}(\\.[0-9]{1,3}){3}' \"\$d/smali\"* 2>/dev/null | sort -u | head -n 200"),
         Blue.Tool("Objection (patch/explore)", "Explore \$PKG at runtime with objection (needs Frida on device)", "objection", "pipx:objection", "python-objection",
             "objection -g \"\${PKG:?set PKG}\" explore"),
-    ), listOf("APK", "PKG", "PROXY")),
+    ), listOf("APK", "PKG", "PROXY", "ADB_TARGET")),
 
     CRACKER("🔓", "Cracker Specialist", "Recover passwords from a hash file in \$HASHFILE with \$WORDLIST.", listOf(
         Blue.Tool("Identify hash", "Guess the hash type of the first line of \$HASHFILE", "hashid", "hashid", "hashid",
@@ -776,6 +839,11 @@ fun MobileQuick(model: AppModel) {
     var installedPkgs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pkgQuery by remember { mutableStateOf("") }
     var inspectOutput by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var usbDevices by remember { mutableStateOf<List<UsbOtgInfo>>(emptyList()) }
+    var pairOpen by rememberSaveable { mutableStateOf(false) }
+    var pairAddr by rememberSaveable { mutableStateOf("") }
+    var pairCode by rememberSaveable { mutableStateOf("") }
+    var adbInput by rememberSaveable { mutableStateOf("") }
     val isRoot = model.rootOk.value == true
     val shizukuReady = !isRoot && ShizukuBridge.cachedStatus(ctx).state == ShizukuState.READY
 
@@ -783,6 +851,7 @@ fun MobileQuick(model: AppModel) {
         scope.launch {
             busySetting = true
             state = Blue.readDeviceState(ctx)
+            usbDevices = UsbOtgBridge.scan(ctx)
             busySetting = false
         }
     }
@@ -804,19 +873,59 @@ fun MobileQuick(model: AppModel) {
 
     val pkg = model.vars["PKG"].orEmpty().trim()
     val proxyTarget = model.vars["PROXY"].orEmpty().trim().ifBlank { "127.0.0.1:8080" }
+    val adbTarget = model.vars["ADB_TARGET"].orEmpty().trim()
+    val adbSerialArg = if (adbTarget.isNotBlank()) "-s ${Root.q(adbTarget)} " else ""
+    val usbAdbCount = usbDevices.count { it.isAdbTarget }
+
+    fun runAdbTool(title: String, adbCmd: String) {
+        val tool = Blue.Tool(title, title, "adb", "adb", "android-tools", adbCmd)
+        model.run(chroot, title, Blue.wrapped(chroot, tool))
+    }
 
     Card(
         Modifier.fillMaxWidth().padding(top = 10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                Text("MOBILE ADB · QUICK SETTINGS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = {
+                        val ok = Launch.pinMobileAdbShortcut(ctx)
+                        model.message.value = if (ok) "Pin Mobile ADB shortcut requested." else "Launcher does not support pinned shortcuts (use Mobile ADB icon in KAERU SUITE)."
+                    },
+                ) { Text("Pin Shortcut") }
                 TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
             }
-            if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             val st = state
+            if (st != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusPill(
+                        text = if (st.adbUsb) "USB ADB: ON" else "USB ADB: OFF",
+                        color = if (st.adbUsb) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                    )
+                    StatusPill(
+                        text = if (st.adbWifi) "WI-FI ADB: ON" else "WI-FI ADB: OFF",
+                        color = if (st.adbWifi) KaeruTokens.Cyan else KaeruTokens.SlateMuted,
+                    )
+                    if (st.adbTcpActive) {
+                        StatusPill(text = "TCP :${st.adbTcpPort}", color = KaeruTokens.Amber)
+                    }
+                    StatusPill(
+                        text = if (st.proxyActive) "PROXY: ${st.httpProxy}" else "PROXY: OFF",
+                        color = if (st.proxyActive) KaeruTokens.Violet else KaeruTokens.SlateMuted,
+                    )
+                    StatusPill(
+                        text = if (usbAdbCount > 0) "OTG ADB: $usbAdbCount" else "OTG: ${usbDevices.size}",
+                        color = if (usbAdbCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                    )
+                }
+            }
+            if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (st != null) {
                 SettingSwitchRow(
                     title = "Global HTTP proxy",
@@ -831,6 +940,13 @@ fun MobileQuick(model: AppModel) {
                     checked = st.adbUsb,
                     enabled = !busySetting,
                     onCheckedChange = { on -> applySetting({ Blue.setAdbUsb(on) }) },
+                )
+                SettingSwitchRow(
+                    title = "Wireless debugging (Wi-Fi ADB)",
+                    subtitle = if (st.adbWifi) "On — pair/connect over Wi-Fi" else "Off",
+                    checked = st.adbWifi,
+                    enabled = !busySetting,
+                    onCheckedChange = { on -> applySetting({ Blue.setAdbWifi(on) }) },
                 )
                 if (isRoot) {
                     SettingSwitchRow(
@@ -856,8 +972,184 @@ fun MobileQuick(model: AppModel) {
                     onCheckedChange = { on -> applySetting({ Blue.setVerifyAdb(on) }) },
                 )
             }
+        }
+    }
+
+    Card(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("ADB TARGET WORKBENCH (USB-OTG & WI-FI)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = {
+                        usbDevices = UsbOtgBridge.scan(ctx)
+                        model.message.value = if (usbDevices.isEmpty()) "No USB-OTG devices attached." else "Found ${usbDevices.size} USB-OTG device(s)."
+                    },
+                ) { Text("Scan OTG") }
+            }
+            if (usbDevices.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    usbDevices.forEach { dev ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(dev.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                                Text("${dev.category} · ${dev.vidPid} · ${if (dev.hasPermission) "granted" else "needs USB perm"}", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = if (dev.isAdbTarget) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (!dev.hasPermission) {
+                                TextButton(onClick = {
+                                    UsbOtgBridge.requestPermission(ctx, dev.device) { granted ->
+                                        usbDevices = UsbOtgBridge.scan(ctx)
+                                        model.message.value = if (granted) "USB permission granted for ${dev.title}." else "USB permission denied."
+                                    }
+                                }) { Text("Grant") }
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = adbTarget,
+                onValueChange = { model.setVar("ADB_TARGET", it) },
+                singleLine = true,
+                label = { Text("ADB Target (\$ADB_TARGET — ip:port or serial, empty = USB/default)") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AssistChip(onClick = { model.setVar("ADB_TARGET", "127.0.0.1:5555") }, label = { Text("127.0.0.1:5555") })
+                AssistChip(onClick = { pairOpen = !pairOpen }, label = { Text(if (pairOpen) "Hide Pair" else "Pair Wi-Fi ADB") })
+                AssistChip(
+                    onClick = {
+                        val t = adbTarget.ifBlank { "127.0.0.1:5555" }
+                        runAdbTool("ADB connect $t", "adb connect ${Root.q(t)} && adb devices -l")
+                    },
+                    label = { Text("Connect") },
+                )
+                AssistChip(onClick = { runAdbTool("ADB devices", "adb devices -l") }, label = { Text("Devices") })
+                AssistChip(onClick = { runAdbTool("ADB disconnect", "adb disconnect && adb devices -l") }, label = { Text("Disconnect") })
+                AssistChip(onClick = { runAdbTool("ADB shell", "adb ${adbSerialArg}shell") }, label = { Text("ADB Shell") })
+                AssistChip(
+                    onClick = {
+                        runAdbTool(
+                            "ADB screenshot",
+                            "f=\"/mnt/sdcard/Download/adb-shot-\$(date +%Y%m%d-%H%M%S).png\"; adb ${adbSerialArg}exec-out screencap -p > \"\$f\" && ls -lh \"\$f\"",
+                        )
+                    },
+                    label = { Text("Screenshot") },
+                )
+                AssistChip(
+                    onClick = {
+                        runAdbTool(
+                            "ADB crash log",
+                            "echo '=== Crash buffer ==='; adb ${adbSerialArg}logcat -d -b crash -v time | tail -n 120; echo; echo '=== FATAL / ANR ==='; adb ${adbSerialArg}logcat -d -v time | grep -E 'FATAL EXCEPTION|ANR in' | tail -n 50",
+                        )
+                    },
+                    label = { Text("Crash Log") },
+                )
+                AssistChip(
+                    onClick = {
+                        val port = proxyTarget.substringAfterLast(':').ifBlank { "8080" }
+                        runAdbTool("ADB reverse :$port", "adb ${adbSerialArg}reverse tcp:$port tcp:$port && adb ${adbSerialArg}reverse --list")
+                    },
+                    label = { Text("Reverse Proxy") },
+                )
+                AssistChip(
+                    onClick = {
+                        val apkPath = model.vars["APK"].orEmpty().trim()
+                        if (apkPath.isBlank()) {
+                            model.message.value = "Set \$APK first (or pull an APK below)."
+                        } else {
+                            runAdbTool("ADB install APK", "adb ${adbSerialArg}install -r -d ${Root.q(apkPath)}")
+                        }
+                    },
+                    label = { Text("Install \$APK") },
+                )
+            }
+            if (pairOpen) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pairAddr,
+                        onValueChange = { pairAddr = it },
+                        singleLine = true,
+                        label = { Text("Pair ip:port") },
+                        modifier = Modifier.weight(1.4f),
+                    )
+                    OutlinedTextField(
+                        value = pairCode,
+                        onValueChange = { pairCode = it },
+                        singleLine = true,
+                        label = { Text("6-digit code") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = {
+                            val a = pairAddr.trim()
+                            val c = pairCode.trim()
+                            if (a.isBlank() || c.isBlank()) {
+                                model.message.value = "Enter both wireless pairing ip:port and 6-digit pairing code."
+                            } else {
+                                runAdbTool("ADB pair $a", "adb pair ${Root.q(a)} ${Root.q(c)} && adb devices -l")
+                            }
+                        },
+                    ) { Text("Run adb pair") }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = adbInput,
+                    onValueChange = { adbInput = it },
+                    singleLine = true,
+                    label = { Text("Send text to target (adb shell input text)") },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = {
+                        val txt = adbInput.trim()
+                        if (txt.isBlank()) {
+                            model.message.value = "Type text to inject via ADB."
+                        } else {
+                            val escaped = txt.replace(" ", "%s")
+                            runAdbTool("ADB input text", "adb ${adbSerialArg}shell input text ${Root.q(escaped)}")
+                        }
+                    },
+                ) { Text("Type") }
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(stringResource(R.string.on_device_app_helpers), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Target reboot & Fastboot OTG", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AssistChip(onClick = { runAdbTool("ADB reboot", "adb ${adbSerialArg}reboot") }, label = { Text("Reboot") })
+                AssistChip(onClick = { runAdbTool("ADB recovery", "adb ${adbSerialArg}reboot recovery") }, label = { Text("Recovery") })
+                AssistChip(onClick = { runAdbTool("ADB bootloader", "adb ${adbSerialArg}reboot bootloader") }, label = { Text("Bootloader") })
+                AssistChip(onClick = { runAdbTool("ADB fastbootd", "adb ${adbSerialArg}reboot fastboot") }, label = { Text("Fastbootd") })
+                AssistChip(
+                    onClick = {
+                        val tool = Blue.Tool("Fastboot info", "Fastboot devices & slots", "fastboot", "fastboot", "android-tools",
+                            "fastboot devices -l && fastboot getvar current-slot 2>&1; fastboot flashing get_unlock_ability 2>&1")
+                        model.run(chroot, "Fastboot info", Blue.wrapped(chroot, tool))
+                    },
+                    label = { Text("Fastboot Info") },
+                )
+            }
+        }
+    }
+
+    Card(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.on_device_app_helpers), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(
                     onClick = {
@@ -1045,6 +1337,58 @@ fun MobileQuick(model: AppModel) {
                         }
                     },
                     label = { Text("Launch \$PKG") },
+                )
+                AssistChip(
+                    enabled = !busySetting,
+                    onClick = {
+                        if (!PKG_RE.matches(pkg)) {
+                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                            return@AssistChip
+                        }
+                        if (isRoot || shizukuReady) {
+                            applySetting({ Root.runHost("am force-stop ${Root.q(pkg)}", 15) }, "Force-stopped $pkg.")
+                        } else {
+                            model.message.value = "Force-stop requires root or Shizuku."
+                        }
+                    },
+                    label = { Text("Force-Stop") },
+                )
+                AssistChip(
+                    enabled = !busySetting,
+                    onClick = {
+                        if (!PKG_RE.matches(pkg)) {
+                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                            return@AssistChip
+                        }
+                        if (isRoot || shizukuReady) {
+                            applySetting({ Root.runHost("pm clear ${Root.q(pkg)}", 20) }, "Cleared data & cache for $pkg.")
+                        } else {
+                            model.message.value = "Clear data requires root or Shizuku."
+                        }
+                    },
+                    label = { Text("Clear Data") },
+                )
+                AssistChip(
+                    enabled = !busySetting,
+                    onClick = {
+                        if (!PKG_RE.matches(pkg)) {
+                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                            return@AssistChip
+                        }
+                        if (!KaeruIntents.openInPrivacyAudit(ctx, pkg)) {
+                            model.message.value = "Kaeru Privacy Audit is not installed."
+                        }
+                    },
+                    label = { Text("Privacy Audit") },
+                )
+                AssistChip(
+                    enabled = !busySetting,
+                    onClick = {
+                        if (!KaeruIntents.openInFiles(ctx, "/storage/emulated/0/Download")) {
+                            model.message.value = "Kaeru Files is not installed."
+                        }
+                    },
+                    label = { Text("Open Downloads") },
                 )
             }
         }
