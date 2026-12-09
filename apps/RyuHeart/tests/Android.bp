@@ -8,6 +8,7 @@ android_test {
     static_libs: [
         "androidx.test.runner",
         "androidx.test.ext.junit",
+        "kaeru-bridge-core",
     ],
     sdk_version: "current",
     min_sdk_version: "26",
