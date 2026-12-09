@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// KaeruLauncher Kaeru-owned modules. The app itself is in launcher3/Android.bp (forked Launcher3).
+
+// Android-free decision logic (swipe routing, hold-to-fire, terminal parsing), host-tested by
+// tests/run-host-tests.sh.
+java_library {
+    name: "kaeru-launcher-core",
+    srcs: ["core/src/**/*.kt"],
+    sdk_version: "core_current",
+}
