@@ -18,6 +18,7 @@ object Launch {
     const val ACTION_SHELL = "org.froggerpro.ryuheart.action.SHELL"
     const val ACTION_FAVORITE = "org.froggerpro.ryuheart.action.FAVORITE"
     const val ACTION_ROLE = "org.froggerpro.ryuheart.action.ROLE"
+    const val ACTION_TOOL = "org.froggerpro.ryuheart.action.TOOL"
     const val ACTION_OS_MODE = "org.froggerpro.ryuheart.action.OS_MODE"
     const val ACTION_MOBILE_ADB = "org.froggerpro.ryuheart.action.MOBILE_ADB"
     const val EXTRA_CHROOT = "chroot"
@@ -65,7 +66,14 @@ object Launch {
         return sm.requestPinShortcut(info, null)
     }
 
-    private fun favoriteIntent(ctx: Context, f: Fav): Intent = Intent(ACTION_FAVORITE)
+    /** Opens the tool browser with its search set to [name]; carries the per-install token. */
+    fun toolIntent(ctx: Context, name: String): Intent = Intent(ACTION_TOOL)
+        .setClass(ctx, MainActivity::class.java)
+        .putExtra(EXTRA_ID, name)
+        .putExtra(EXTRA_TOKEN, token(ctx))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    internal fun favoriteIntent(ctx: Context, f: Fav): Intent = Intent(ACTION_FAVORITE)
         .setClass(ctx, MainActivity::class.java)
         .putExtra(EXTRA_ID, f.id)
         .putExtra(EXTRA_TOKEN, token(ctx))

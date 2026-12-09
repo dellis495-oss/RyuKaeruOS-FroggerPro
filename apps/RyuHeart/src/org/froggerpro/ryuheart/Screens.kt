@@ -467,7 +467,7 @@ private fun rememberActiveChroot(model: AppModel): androidx.compose.runtime.Muta
 @Composable
 fun ToolsScreen(model: AppModel) {
     var chroot by rememberActiveChroot(model)
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by model.toolQuery // KAERU bridge: hoisted so ACTION_TOOL can preset it
     var runTool by remember { mutableStateOf<Tool?>(null) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val list = model.tools[chroot].orEmpty()
