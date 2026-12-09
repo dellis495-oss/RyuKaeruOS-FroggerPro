@@ -15,7 +15,20 @@ object Prefs {
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    /**
+     * True once [get] has answered with defaults because the user had not unlocked yet (Direct Boot:
+     * Quickstep's gesture service builds the device profile before first unlock, when this storage is
+     * locked). The launcher reloads its profile on start so real settings apply.
+     */
+    @Volatile
+    @JvmStatic
+    var servedLockedDefaults = false
+
     fun get(ctx: Context): LauncherSettings {
+        if (!unlocked(ctx)) {
+            servedLockedDefaults = true
+            return LauncherSettings()
+        }
         val p = prefs(ctx)
         return PrefsCodec.decode(KEYS.associateWith { k -> runCatching { p.getString(k, null) }.getOrNull() })
     }
@@ -38,6 +51,9 @@ object Prefs {
         for ((k, v) in PrefsCodec.encode(current)) if (v != null && !p.contains(k)) e.putString(k, v)
         e.apply()
     }
+
+    private fun unlocked(ctx: Context): Boolean =
+        ctx.getSystemService(android.os.UserManager::class.java)?.isUserUnlocked ?: true
 
     /** Launcher-side side effects of a settings change (grid, labels, shape, icon pack); set by the adapters. */
     object Applier {

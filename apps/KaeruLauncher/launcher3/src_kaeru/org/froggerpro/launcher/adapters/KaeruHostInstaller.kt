@@ -28,6 +28,11 @@ object KaeruHostInstaller {
         KaeruLauncherHost.icons = L3IconProvider(app)
         Prefs.Applier.apply = KaeruGrid::apply
         Prefs.seedIfEmpty(app, KaeruGrid.current(app))
+        if (Prefs.servedLockedDefaults) {
+            // The device profile was built before unlock with default settings; rebuild it with the real ones.
+            Prefs.servedLockedDefaults = false
+            com.android.launcher3.InvariantDeviceProfile.INSTANCE.get(app).kaeruReload()
+        }
         panels?.destroy()
         val host = PanelHostImpl(launcher) { launcher.updateDisallowBack() }
         panels = host
