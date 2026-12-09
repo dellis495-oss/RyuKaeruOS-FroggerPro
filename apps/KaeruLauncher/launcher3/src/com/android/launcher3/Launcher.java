@@ -417,6 +417,7 @@ public class Launcher extends StatefulActivity<LauncherState>
 
         LauncherAppState app = LauncherAppState.getInstance(this);
         mModel = app.getModel();
+        org.froggerpro.launcher.adapters.KaeruHostInstaller.install(this); // KAERU: Kaeru services
 
         mRotationHelper = new RotationHelper(this);
         InvariantDeviceProfile idp = app.getInvariantDeviceProfile();

@@ -9,3 +9,13 @@ java_library {
     srcs: ["core/src/**/*.kt"],
     sdk_version: "core_current",
 }
+
+// Kaeru-owned interfaces the Kaeru modules use instead of Launcher3 internals, plus
+// implementations that need no Launcher3 code (SystemAppCatalog).
+android_library {
+    name: "kaeru-launcher-api",
+    srcs: ["kaeru-api/src/**/*.kt"],
+    static_libs: ["kaeru-launcher-core"],
+    sdk_version: "current",
+    min_sdk_version: "31",
+}

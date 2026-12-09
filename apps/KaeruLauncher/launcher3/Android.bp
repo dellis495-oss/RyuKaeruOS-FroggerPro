@@ -41,6 +41,9 @@ filegroup {
     srcs: [
         "src/**/*.java",
         "src/**/*.kt",
+        // Kaeru adapters onto Launcher3 internals (the only Kaeru code allowed to import them).
+        "src_kaeru/**/*.java",
+        "src_kaeru/**/*.kt",
     ],
 }
 
@@ -282,6 +285,7 @@ android_library {
         "kaeru-libGoogleFeed",
         "mediaprovider_exported_aconfig_flag_lib",
         "widget_picker_component",
+        "kaeru-launcher-api", // KAERU: Kaeru-owned interfaces
         "workspace-functions",
         "org.lineageos.platform",
         // Compose dependencies
@@ -408,11 +412,6 @@ android_library {
 android_app {
     name: "KaeruLauncher",
     package_name: "org.froggerpro.launcher",
-    // Kaeru adapters onto the forked Launcher3 code (see ../kaeru-api).
-    srcs: [
-        "src_kaeru/**/*.java",
-        "src_kaeru/**/*.kt",
-    ],
     static_libs: ["KaeruLauncher3QuickStepLib"],
     optimize: {
         proguard_flags_files: [":kaeru-launcher-proguard-rules"],
