@@ -34,8 +34,7 @@ object IconPacks {
     /** The current pack's drawable for [component], or null (no pack, not themed, or pack broken). */
     @JvmStatic
     fun iconFor(ctx: Context, component: ComponentName, dpi: Int): Drawable? {
-        val pkg = ctx.applicationContext.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-            .getString("icon_pack", null)?.takeIf { it.isNotBlank() } ?: return null
+        val pkg = Prefs.get(ctx).iconPack?.takeIf { it.isNotBlank() } ?: return null
         val l = load(ctx, pkg) ?: return null
         val name = l.map[component] ?: return null
         @SuppressLint("DiscouragedApi")
