@@ -19,3 +19,21 @@ android_library {
     sdk_version: "current",
     min_sdk_version: "31",
 }
+
+// Home page panels, swipe routing and the all-apps drawer (Compose, KaeruColors).
+android_library {
+    name: "kaeru-launcher-home",
+    srcs: ["kaeru-home/src/**/*.kt"],
+    static_libs: [
+        "kaeru-launcher-api",
+        "kaeru-common",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+    ],
+    manifest: "kaeru-home/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}

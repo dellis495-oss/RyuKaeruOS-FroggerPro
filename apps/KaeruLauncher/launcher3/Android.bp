@@ -286,6 +286,7 @@ android_library {
         "mediaprovider_exported_aconfig_flag_lib",
         "widget_picker_component",
         "kaeru-launcher-api", // KAERU: Kaeru-owned interfaces
+        "kaeru-launcher-home", // KAERU: home panels
         "workspace-functions",
         "org.lineageos.platform",
         // Compose dependencies

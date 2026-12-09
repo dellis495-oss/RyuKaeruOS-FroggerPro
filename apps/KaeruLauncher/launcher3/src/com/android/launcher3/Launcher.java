@@ -1580,6 +1580,7 @@ public class Launcher extends StatefulActivity<LauncherState>
     @Override
     public void onDestroy() {
         super.onDestroy();
+        org.froggerpro.launcher.adapters.KaeruHostInstaller.uninstall(); // KAERU: Kaeru services
         ACTIVITY_TRACKER.onContextDestroyed(this);
 
         if (mNaturalScrollingChangedSafeCloseable != null) {
@@ -2455,7 +2456,7 @@ public class Launcher extends StatefulActivity<LauncherState>
         }
     }
 
-    protected void addBackAnimationCallback(BackPressHandler callback) {
+    public void addBackAnimationCallback(BackPressHandler callback) { // KAERU: public for Kaeru back handler
         mBackPressedHandlers.add(callback);
     }
 
