@@ -57,6 +57,9 @@ class PanelHostImpl(private val activity: Activity, private val onChanged: () ->
     override fun open(panel: HomePanel) {
         if (panel == HomePanel.NONE || panel == HomePanel.NOTIFICATIONS || KaeruPanels.content[panel] == null) return
         ensureOverlay()
+        val view = overlay ?: return
+        view.removeCallbacks(hideOverlay)
+        view.visibility = android.view.View.VISIBLE
         state = panel
         onChanged()
     }
@@ -65,7 +68,11 @@ class PanelHostImpl(private val activity: Activity, private val onChanged: () ->
         if (state == HomePanel.NONE) return
         state = HomePanel.NONE
         onChanged()
+        // After the exit animation, take the overlay out of touch dispatch so home gets every touch again.
+        overlay?.postDelayed(hideOverlay, HIDE_AFTER_MS)
     }
+
+    private val hideOverlay = Runnable { if (state == HomePanel.NONE) overlay?.visibility = android.view.View.GONE }
 
     /** Call from the activity's onDestroy. */
     fun destroy() {
@@ -76,7 +83,8 @@ class PanelHostImpl(private val activity: Activity, private val onChanged: () ->
 
     private fun ensureOverlay() {
         if (overlay != null) return
-        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        // Launcher3's window has no android.R.id.content frame; the decor view (a FrameLayout) always exists.
+        val root = activity.window?.decorView as? ViewGroup ?: return
         overlay = ComposeView(activity).apply {
             setContent { MaterialTheme(colorScheme = KaeruColors) { Panels() } }
             root.addView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -127,5 +135,9 @@ class PanelHostImpl(private val activity: Activity, private val onChanged: () ->
                 ) { body { close() } }
             }
         }
+    }
+
+    private companion object {
+        const val HIDE_AFTER_MS = 400L
     }
 }
