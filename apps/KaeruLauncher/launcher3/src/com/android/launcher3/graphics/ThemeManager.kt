@@ -101,12 +101,12 @@ constructor(
         lifecycle.addCloseable(overlayChangeHandler.addCallback { verifyIconState() })
 
         val prefListener = LauncherPrefChangeListener {
-            if (it == PREF_ICON_SHAPE.sharedPrefKey) verifyIconState()
+            if (it == PREF_ICON_SHAPE.sharedPrefKey || it == KAERU_ICON_PACK.sharedPrefKey) verifyIconState() // KAERU: icon packs
         }
-        prefs.addListener(prefListener, PREF_ICON_SHAPE)
+        prefs.addListener(prefListener, PREF_ICON_SHAPE, KAERU_ICON_PACK) // KAERU: icon packs
         lifecycle.addCloseable(themePreference.forEach(mainExecutor) { verifyIconState() })
         lifecycle.addCloseable {
-            prefs.removeListener(prefListener, PREF_ICON_SHAPE)
+            prefs.removeListener(prefListener, PREF_ICON_SHAPE, KAERU_ICON_PACK) // KAERU: icon packs
             iconState.closeController()
         }
     }
@@ -182,7 +182,7 @@ constructor(
                 }
 
         val themeKey = themePreference.value
-        val themeCode = themeKey?.toString() ?: "no-theme"
+        val themeCode = (themeKey?.toString() ?: "no-theme") + "|pack:" + prefs.get(KAERU_ICON_PACK) // KAERU: icon packs
 
         val iconControllerFactory =
             if (oldState?.themeCode == themeCode) {
@@ -234,6 +234,8 @@ constructor(
 
         @JvmField val INSTANCE = DaggerSingletonObject(LauncherAppComponent::getThemeManager)
         @JvmField val PREF_ICON_SHAPE = backedUpItem("icon_shape_model", "")
+        /** KAERU: selected icon pack package ("" = system icons), mirrored from Kaeru settings. */
+        @JvmField val KAERU_ICON_PACK = backedUpItem("kaeru_icon_pack", "")
 
         @JvmField val DEFAULT_SHAPE_DELEGATE = pickBestShape(shapeStr = "")
 

@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.launcher.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.froggerpro.launcher.core.LauncherSettings
+import org.froggerpro.launcher.core.PrefsCodec
+
+/** Kaeru Launcher settings in launcher-private prefs ("kaeru_launcher"), decoded through [PrefsCodec]. */
+object Prefs {
+    const val FILE = "kaeru_launcher"
+    private val KEYS = PrefsCodec.encode(LauncherSettings()).keys
+
+    private fun prefs(ctx: Context): SharedPreferences =
+        ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun get(ctx: Context): LauncherSettings {
+        val p = prefs(ctx)
+        return PrefsCodec.decode(KEYS.associateWith { k -> runCatching { p.getString(k, null) }.getOrNull() })
+    }
+
+    fun update(ctx: Context, change: (LauncherSettings) -> LauncherSettings): LauncherSettings {
+        val next = change(get(ctx))
+        val e = prefs(ctx).edit()
+        for ((k, v) in PrefsCodec.encode(next)) if (v == null) e.remove(k) else e.putString(k, v)
+        e.apply()
+        Applier.apply(ctx, next)
+        return next
+    }
+
+    /** Launcher-side side effects of a settings change (grid, labels, shape, icon pack); set by the adapters. */
+    object Applier {
+        var apply: (Context, LauncherSettings) -> Unit = { _, _ -> }
+    }
+
+    /** Most-used sort: launch counts recorded by Kaeru surfaces (drawer, terminal, panel). */
+    fun recordLaunch(ctx: Context, key: String) {
+        val p = ctx.applicationContext.getSharedPreferences(USAGE_FILE, Context.MODE_PRIVATE)
+        p.edit().putInt(key, p.getInt(key, 0) + 1).apply()
+    }
+
+    fun launchCounts(ctx: Context): Map<String, Int> =
+        ctx.applicationContext.getSharedPreferences(USAGE_FILE, Context.MODE_PRIVATE).all
+            .mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.toMap()
+
+    private const val USAGE_FILE = "kaeru_launcher_usage"
+}

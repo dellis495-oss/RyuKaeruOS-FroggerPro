@@ -441,7 +441,7 @@ public class InvariantDeviceProfile {
 
         inlineNavButtonsEndSpacing = closestProfile.inlineNavButtonsEndSpacing;
 
-        iconSize = displayOption.iconSizes;
+        iconSize = org.froggerpro.launcher.adapters.KaeruGrid.scaledIconSizes(context, displayOption.iconSizes); // KAERU: icon size
         float maxIconSize = iconSize[0];
         for (int i = 1; i < iconSize.length; i++) {
             maxIconSize = Math.max(maxIconSize, iconSize[i]);
@@ -461,6 +461,7 @@ public class InvariantDeviceProfile {
         numShownHotseatIcons = closestProfile.numHotseatIcons;
         numDatabaseHotseatIcons = deviceType == TYPE_MULTI_DISPLAY || deviceType == TYPE_DESKTOP
                 ? closestProfile.numDatabaseHotseatIcons : closestProfile.numHotseatIcons;
+        numShownHotseatIcons = org.froggerpro.launcher.adapters.KaeruGrid.dockSize(context, numShownHotseatIcons, numDatabaseHotseatIcons); // KAERU: dock size
 
         hotseatBarBottomSpace = displayOption.hotseatBarBottomSpace;
         hotseatQsbSpace = displayOption.hotseatQsbSpace;

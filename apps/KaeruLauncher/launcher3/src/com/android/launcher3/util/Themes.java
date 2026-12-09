@@ -49,6 +49,7 @@ public class Themes {
     public static int getActivityThemeRes(Context context, int wallpaperColorHints) {
         boolean supportsDarkText = (wallpaperColorHints & HINT_SUPPORTS_DARK_TEXT) != 0;
         boolean isMainColorDark = (wallpaperColorHints & HINT_SUPPORTS_DARK_THEME) != 0;
+        if (true) return R.style.AppTheme_Dark; // KAERU: dark only, no wallpaper colour variants
 
         if (Utilities.isDarkTheme(context)) {
             return supportsDarkText ? R.style.AppTheme_Dark_DarkText

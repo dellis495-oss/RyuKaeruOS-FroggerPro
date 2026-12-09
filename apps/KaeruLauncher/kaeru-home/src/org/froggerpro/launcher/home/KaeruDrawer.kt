@@ -4,7 +4,9 @@ package org.froggerpro.launcher.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,25 +39,31 @@ import androidx.core.graphics.drawable.toBitmap
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.core.AppEntry
 import org.froggerpro.launcher.core.FuzzyMatcher
-
-/** Hidden-app filter; Task 10 settings replace this with the user's set. */
-object DrawerFilter {
-    var hidden: () -> Set<String> = { emptySet() }
-}
+import org.froggerpro.launcher.settings.Prefs
 
 /** All-apps drawer (swipe right): A–Z grid with search. Tap launches; long-press pins to home. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun KaeruDrawer(close: () -> Unit) {
+    val ctx = LocalContext.current
     val catalog = KaeruLauncherHost.apps
-    var apps by remember { mutableStateOf(load()) }
+    val settings = remember { Prefs.get(ctx) }
+    var apps by remember { mutableStateOf(load(ctx)) }
+    var folder by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
-        val l = { apps = load() }
+        val l = { apps = load(ctx) }
         catalog.addListener(l)
         onDispose { catalog.removeListener(l) }
     }
     var query by remember { mutableStateOf("") }
-    val shown = if (query.isBlank()) apps else FuzzyMatcher.rank(query, apps, limit = apps.size)
+    val open = folder
+    val inFolders = settings.drawerFolders.values.flatten().toSet()
+    val shown = when {
+        query.isNotBlank() -> FuzzyMatcher.rank(query, apps, limit = apps.size)
+        open != null -> settings.drawerFolders[open].orEmpty().let { keys -> apps.filter { it.key in keys } }
+        else -> apps.filter { it.key !in inFolders }
+    }
+    val folderNames = if (query.isBlank() && open == null) settings.drawerFolders.keys.sorted() else emptyList()
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().padding(12.dp),
     ) {
@@ -70,10 +79,14 @@ fun KaeruDrawer(close: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (open != null) {
+                item(key = "folder:back") { FolderCell("← $open", onClick = { folder = null }) }
+            }
+            items(folderNames, key = { "folder:\$it" }) { name -> FolderCell(name, onClick = { folder = name }) }
             items(shown, key = { it.key }) { app ->
                 AppCell(
                     app,
-                    onClick = { if (catalog.launch(app.key)) close() },
+                    onClick = { if (catalog.launch(app.key)) { Prefs.recordLaunch(ctx, app.key); close() } },
                     onLongClick = { KaeruLauncherHost.layout.pinToHome(app.key); close() },
                 )
             }
@@ -81,9 +94,21 @@ fun KaeruDrawer(close: () -> Unit) {
     }
 }
 
-private fun load(): List<AppEntry> {
-    val hidden = DrawerFilter.hidden()
-    return KaeruLauncherHost.apps.apps().filter { it.key !in hidden }.sortedWith(compareBy({ it.label.lowercase() }, { it.key }))
+private fun load(ctx: Context): List<AppEntry> {
+    val s = Prefs.get(ctx)
+    val az = KaeruLauncherHost.apps.apps().filter { it.key !in s.hiddenApps }
+        .sortedWith(compareBy({ it.label.lowercase() }, { it.key }))
+    if (s.drawerSort != "usage") return az
+    val counts = Prefs.launchCounts(ctx)
+    return az.sortedByDescending { counts[it.key] ?: 0 } // stable: ties stay A–Z
+}
+
+@Composable
+private fun FolderCell(name: String, onClick: () -> Unit) {
+    Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp))) {}
+        Text(name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

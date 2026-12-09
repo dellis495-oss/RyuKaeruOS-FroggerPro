@@ -33,7 +33,7 @@ class CommandRunner(
     fun run(cmd: Command) {
         when (cmd) {
             is Command.Launch ->
-                if (KaeruLauncherHost.apps.launch(cmd.app.key)) close() else err("can't launch ${cmd.app.label}")
+                if (KaeruLauncherHost.apps.launch(cmd.app.key)) { org.froggerpro.launcher.settings.Prefs.recordLaunch(ctx, cmd.app.key); close() } else err("can't launch ${cmd.app.label}")
             is Command.Bridge ->
                 if (bridge.send(cmd.action)) out("→ ryu ${cmd.action}") else err("RyuHeart bridge unavailable")
             Command.ShowBurnButton -> TerminalSession.append(LogLine("hold to burn", LineKind.BURN))
