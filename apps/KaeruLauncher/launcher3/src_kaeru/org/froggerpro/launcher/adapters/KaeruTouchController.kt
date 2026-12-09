@@ -13,7 +13,6 @@ import org.froggerpro.launcher.home.HomeGestureController
 
 /** Launcher3 [TouchController] that feeds home-page swipes to Kaeru's [HomeGestureController]. */
 class KaeruTouchController(launcher: Launcher) : TouchController {
-    private val decor = launcher.window.decorView
     private val fallbackInset = (48 * launcher.resources.displayMetrics.density).toInt()
     private val gestures = HomeGestureController(
         launcher,
@@ -24,8 +23,10 @@ class KaeruTouchController(launcher: Launcher) : TouchController {
                 !launcher.dragController.isDragging
         },
         inBottomGestureArea = { rawY ->
-            val inset = decor.rootWindowInsets?.getInsets(WindowInsets.Type.mandatorySystemGestures())?.bottom ?: fallbackInset
-            rawY >= decor.height - maxOf(inset, fallbackInset)
+            // No window yet: treat every touch as system-gesture area (never take it).
+            val decor = launcher.window?.decorView
+            val inset = decor?.rootWindowInsets?.getInsets(WindowInsets.Type.mandatorySystemGestures())?.bottom ?: fallbackInset
+            decor == null || rawY >= decor.height - maxOf(inset, fallbackInset)
         },
     )
 
