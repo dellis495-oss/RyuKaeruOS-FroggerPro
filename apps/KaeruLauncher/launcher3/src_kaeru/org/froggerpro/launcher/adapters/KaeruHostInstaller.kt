@@ -32,21 +32,22 @@ object KaeruHostInstaller {
         val host = PanelHostImpl(launcher) { launcher.updateDisallowBack() }
         panels = host
         KaeruLauncherHost.panels = host
-        watch(launcher, host)
+        launcher.registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacksAdapter {
+            override fun onActivityStopped(activity: Activity) { host.close() }
+        })
         launcher.addBackAnimationCallback(KaeruBackHandler(host))
         KaeruPanelRegistration.register()
         TerminalRegistration.register(host)
     }
 
-    /** Panels close when home leaves NORMAL (overview, all apps…) and when the launcher stops. */
-    private fun watch(launcher: Launcher, host: PanelHostImpl) {
+    /** Called from Launcher.onCreate once its StateManager exists: panels close when home leaves NORMAL. */
+    @JvmStatic
+    fun watchState(launcher: Launcher) {
+        val host = panels ?: return
         launcher.stateManager.addStateListener(object : StateManager.StateListener<LauncherState> {
             override fun onStateTransitionStart(toState: LauncherState) {
                 if (toState != LauncherState.NORMAL) host.close()
             }
-        })
-        launcher.registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacksAdapter {
-            override fun onActivityStopped(activity: Activity) { host.close() }
         })
     }
 
