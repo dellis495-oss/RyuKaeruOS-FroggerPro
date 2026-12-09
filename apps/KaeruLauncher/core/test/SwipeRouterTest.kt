@@ -23,9 +23,17 @@ object SwipeRouterTest {
         eqS(HomePanel.NONE, r.route(200f, 0f, startedOnItem = false, panelOpen = true), "panel open")
         eqS(HomePanel.DRAWER_LEFT, r.route(200f, 100f, startedOnItem = false, panelOpen = false), "exactly 2:1 is horizontal")
     }
+
+    fun slopFromViewConfig() {
+        val slop = 24f
+        val r = SwipeRouter(touchSlopPx = slop, minFlingPx = slop * SwipeRouter.DEFAULT_FLING_MULTIPLIER)
+        eqS(HomePanel.DRAWER_LEFT, r.route(100f, 0f, startedOnItem = false, panelOpen = false), "100px > 96px")
+        eqS(HomePanel.NONE, r.route(90f, 0f, startedOnItem = false, panelOpen = false), "90px < 96px")
+    }
 }
 
 fun main() {
     SwipeRouterTest.directions()
     SwipeRouterTest.ambiguousAndIconDrags()
+    SwipeRouterTest.slopFromViewConfig()
 }

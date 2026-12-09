@@ -187,6 +187,9 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
         implements DropTarget, DragSource, View.OnTouchListener, CellLayoutContainer,
         DragController.DragListener, Insettable, StateHandler<LauncherState>,
         WorkspaceLayoutManager, LauncherBindableItemsContainer, LauncherOverlayCallbacks {
+    /** KAERU: Kaeru home is a single page (left/right swipes open panels). */
+    private static final boolean KAERU_SINGLE_PAGE = true;
+
 
     /**
      * The value that {@link #mTransitionProgress} must be greater than for
@@ -790,6 +793,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
     }
 
     private void addExtraEmptyScreenOnDrag(DragObject dragObject) {
+        if (KAERU_SINGLE_PAGE) return; // KAERU: one home page
         boolean lastChildOnScreen = false;
         boolean childOnFinalScreen = false;
 
@@ -847,6 +851,7 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
      * two extra screens.
      **/
     public void addExtraEmptyScreens() {
+        if (KAERU_SINGLE_PAGE) return; // KAERU: one home page
         forEachExtraEmptyPageId(extraEmptyPageId -> {
             if (!mWorkspaceScreens.containsKey(extraEmptyPageId)) {
                 insertNewWorkspaceScreen(extraEmptyPageId);

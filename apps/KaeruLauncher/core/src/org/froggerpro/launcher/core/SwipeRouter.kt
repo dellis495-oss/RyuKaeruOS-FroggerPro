@@ -14,6 +14,11 @@ enum class HomePanel { NONE, DRAWER_LEFT, KAERU_RIGHT, TERMINAL_BOTTOM, NOTIFICA
  * happen while a panel is open are never routed.
  */
 class SwipeRouter(private val touchSlopPx: Float, private val minFlingPx: Float) {
+    companion object {
+        /** Home swipes must travel this many touch slops to open a panel. */
+        const val DEFAULT_FLING_MULTIPLIER = 4
+    }
+
     fun route(dx: Float, dy: Float, startedOnItem: Boolean, panelOpen: Boolean): HomePanel {
         if (startedOnItem || panelOpen) return HomePanel.NONE
         val ax = abs(dx)
