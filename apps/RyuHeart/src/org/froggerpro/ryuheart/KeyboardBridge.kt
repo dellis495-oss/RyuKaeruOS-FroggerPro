@@ -13,7 +13,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
-import org.froggerpro.keyboard.core.BridgeAction
+import org.froggerpro.common.bridge.BridgeAction
 
 class KeyboardBridgeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,7 +21,8 @@ class KeyboardBridgeActivity : Activity() {
         val raw = intent?.getStringExtra("action")
         val roles = Role.values().map { it.name }.toSet()
         val modes = OsMode.values().map { it.id }.toSet()
-        val parsed = BridgeAction.Parser.parse(raw, roles, modes)
+        val chroots = Chroot.values().map { it.id }.toSet()
+        val parsed = BridgeAction.Parser.parse(raw, roles, modes, chroots)
         if (parsed == null) {
             finish()
             return
@@ -31,6 +32,8 @@ class KeyboardBridgeActivity : Activity() {
             BridgeAction.Shell -> Launch.shellIntent(this, Store.lastChroot(this))
             is BridgeAction.Role -> Role.values().firstOrNull { it.name == parsed.name }?.let { Launch.roleIntent(this, it) }
             is BridgeAction.OsMode -> OsMode.values().firstOrNull { it.id == parsed.id }?.let { Launch.osModeIntent(this, it) }
+            // Task 2 implements Tool/Fav/Burn/ShellIn; until then they are ignored.
+            is BridgeAction.Tool, is BridgeAction.Fav, BridgeAction.Burn, is BridgeAction.ShellIn -> null
         }
         if (target == null) {
             finish()
