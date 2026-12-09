@@ -430,6 +430,7 @@ public class Launcher extends StatefulActivity<LauncherState>
         mAllAppsController = new AllAppsTransitionController(this);
         mStateManager = new StateManager<>(this, NORMAL);
         mStateManager.setLauncherUiState(mLauncherUiState);
+        org.froggerpro.launcher.adapters.KaeruHostInstaller.watchState(this); // KAERU: close panels off NORMAL
 
         mAppWidgetManager = new WidgetManagerHelper(this);
         mAppWidgetHolder = LauncherWidgetHolder.newInstance(this);
