@@ -13,6 +13,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.os.PersistableBundle
@@ -22,9 +25,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** One terminal tab: a root shell (or command) inside a chroot, run through su on a pty. */
-class TermSession(val title: String, val session: TerminalSession) {
+class TermSession(val title: String, val session: TerminalSession, val isRoot: Boolean = false) {
     val finished = mutableStateOf(false)
     val exitCode = mutableStateOf<Int?>(null)
 }
@@ -103,7 +108,7 @@ object Sessions {
             arrayOf("su", "-c", Root.global(command)),
             env, 4000, client,
         )
-        val t = TermSession(title, ts)
+        val t = TermSession(title, ts, isRoot = true)
         sessions.add(t)
         current.value = t
         SessionService.update(app)
@@ -124,7 +129,7 @@ object Sessions {
             arrayOf("sh", "-c", command),
             env, 4000, client,
         )
-        val t = TermSession(title, ts)
+        val t = TermSession(title, ts, isRoot = true)
         sessions.add(t)
         current.value = t
         SessionService.update(app)
@@ -132,7 +137,9 @@ object Sessions {
     }
 
     fun close(t: TermSession) {
+        val pid = t.session.pid
         t.session.finishIfRunning()
+        if (t.isRoot && pid > 1) killRootProcessTree(pid)
         sessions.remove(t)
         if (current.value === t) current.value = sessions.lastOrNull()
         if (::app.isInitialized) SessionService.update(app)
@@ -142,11 +149,42 @@ object Sessions {
     fun closeAll() {
         val list = sessions.toList()
         for (t in list) {
+            val pid = t.session.pid
             runCatching { t.session.finishIfRunning() }
+            if (t.isRoot && pid > 1) killRootProcessTree(pid)
         }
         sessions.clear()
         current.value = null
         if (::app.isInitialized) SessionService.update(app)
+    }
+
+    /**
+     * TerminalSession.finishIfRunning() signals the child as the app UID, which gets EPERM on
+     * uid-0 `su` / `nsenter` / chroot children and leaks orphaned pacman/apt/bash processes.
+     * Terminate the process group and descendant tree via root.
+     */
+    private fun killRootProcessTree(pid: Int) {
+        Thread {
+            runCatching {
+                val cmd = """
+                    kill_tree() {
+                        local p=${'$'}1 sig=${'$'}2 c
+                        for c in ${'$'}(ps -o PID= --ppid "${'$'}p" 2>/dev/null); do
+                            kill_tree "${'$'}c" "${'$'}sig"
+                        done
+                        kill -"${'$'}sig" "${'$'}p" 2>/dev/null || true
+                    }
+                    kill -HUP -"$pid" 2>/dev/null || true
+                    kill_tree "$pid" TERM
+                    sleep 0.2
+                    kill -KILL -"$pid" 2>/dev/null || true
+                    kill_tree "$pid" KILL
+                """.trimIndent()
+                val proc = ProcessBuilder("su", "-c", Root.global(cmd)).start()
+                proc.waitFor(5, TimeUnit.SECONDS)
+                proc.destroyForcibly()
+            }
+        }.apply { isDaemon = true; start() }
     }
 
     val running get() = sessions.count { !it.finished.value }
@@ -155,8 +193,65 @@ object Sessions {
 /** Foreground service: keeps root sessions (long package installs) alive in the background. */
 class SessionService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private val dnsExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var lastDnsServers: List<String>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        registerDnsSync()
+    }
+
+    /**
+     * Keep mounted chroots' /etc/resolv.conf in sync whenever the phone switches networks
+     * (e.g. cellular <-> Wi-Fi <-> VPN) so long-running chroot sessions never get stuck on
+     * an unreachable carrier/LAN DNS IP.
+     */
+    private fun registerDnsSync() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                val servers = lp.dnsServers
+                    .mapNotNull { it.hostAddress?.substringBefore('%') }
+                    .filter { it.matches(DNS_ADDR_RE) }
+                    .distinct()
+                    .ifEmpty { listOf("1.1.1.1", "9.9.9.9") }
+                if (servers == lastDnsServers) return
+                lastDnsServers = servers
+                dnsExecutor.execute { syncMountedChrootDns(servers) }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        }.onFailure { e ->
+            Log.w("RyuHeart", "Could not register chroot DNS network callback: ${e.message}")
+        }
+    }
+
+    private fun syncMountedChrootDns(servers: List<String>) {
+        if (!Root.isRootCached() && Sessions.sessions.none { it.isRoot }) return
+        val content = buildString {
+            append("# Written by RyuHeart on network change\n")
+            for (s in servers) append("nameserver ").append(s).append('\n')
+        }
+        val cmd = """
+            for m in /data/local/chroots/blackarch /data/local/nhsystem/kali-arm64 /data/local/chroots/alpine /data/local/chroots/parrot; do
+                if awk -v p="${'$'}m/proc" '${'$'}2 == p { found = 1 } END { exit !found }' /proc/mounts 2>/dev/null && [ -d "${'$'}m/etc" ]; then
+                    r="${'$'}m/etc/resolv.conf"
+                    [ -L "${'$'}r" ] && rm -f "${'$'}r"
+                    printf '%s' ${Root.q(content)} > "${'$'}r" 2>/dev/null || true
+                fi
+            done
+        """.trimIndent()
+        runCatching {
+            val proc = ProcessBuilder("su", "-c", Root.global(cmd)).start()
+            proc.waitFor(10, TimeUnit.SECONDS)
+            proc.destroyForcibly()
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Always call startForeground() first: startForegroundService() obliges us to do so within
@@ -187,6 +282,11 @@ class SessionService : Service() {
     }
 
     override fun onDestroy() {
+        netCallback?.let { cb ->
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
+        }
+        netCallback = null
+        dnsExecutor.shutdownNow()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         super.onDestroy()
@@ -196,6 +296,7 @@ class SessionService : Service() {
         private const val CHANNEL = "sessions"
         private const val NOTIF_ID = 1
         private const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+        private val DNS_ADDR_RE = Regex("^[0-9a-fA-F.:]+$")
 
         fun update(context: Context) {
             val i = Intent(context, SessionService::class.java)

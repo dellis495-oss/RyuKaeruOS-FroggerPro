@@ -15,6 +15,8 @@
     <string name="sc_kali_long">Root shell in Kali</string>
     <string name="sc_blackarch">BlackArch shell</string>
     <string name="sc_blackarch_long">Root shell in BlackArch</string>
+    <string name="sc_mobile_adb">Mobile ADB</string>
+    <string name="sc_mobile_adb_long">Open Mobile ADB workbench</string>
     <string name="quick_settings">Quick settings</string>
     <string name="refresh">Refresh</string>
     <string name="selinux">SELinux</string>
@@ -262,6 +264,7 @@
     <string name="darktor_launcher">Dark / Tor</string>
     <string name="rf_launcher">RF / SDR</string>
     <string name="lab_launcher">Lab</string>
+    <string name="mobile_launcher">Mobile ADB</string>
     <string name="new_dark_container">New Dark container</string>
     <string name="lab_container_title">Lab container (compartment)</string>
     <string name="lab_container_blurb">Create an isolated secondary-user compartment to install and detonate untrusted apps away from your main profile.</string>

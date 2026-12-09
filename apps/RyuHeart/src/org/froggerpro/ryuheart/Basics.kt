@@ -70,9 +70,14 @@ object Basics {
             else -> "apt-cache show -- \"\$p\" >/dev/null 2>&1"
         }
         val install = when {
-            c.usesPacman -> "pacman -S --needed --noconfirm -- \$ok"
+            c.usesPacman -> "yes \"\" | pacman -S --needed --noconfirm -- \$ok"
             c.usesApk -> "apk add -- \$ok"
-            else -> "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- \$ok"
+            else -> "DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --no-install-recommends -- \$ok"
+        }
+        val installOne = when {
+            c.usesPacman -> "yes \"\" | pacman -S --needed --noconfirm -- \"\$p\""
+            c.usesApk -> "apk add -- \"\$p\""
+            else -> "DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --no-install-recommends -- \"\$p\""
         }
         val pipx = pipxPackages(c).joinToString(" ") { q(it) }
         val pipxBlock = if (pipx.isEmpty()) "" else """
@@ -92,7 +97,12 @@ object Basics {
             ok=''; skip=''
             for p in $pkgs; do if $have; then ok="${'$'}ok ${'$'}p"; else skip="${'$'}skip ${'$'}p"; fi; done
             [ -n "${'$'}skip" ] && echo "[basics] not in this repo, skipped:${'$'}skip"
-            $install || echo '[basics] some packages failed to install; use the tool buttons to retry'
+            if [ -n "${'$'}ok" ] && ! ($install); then
+                echo "[basics] bulk install hit a conflict; retrying packages one by one..."
+                for p in ${'$'}ok; do
+                    $installOne || echo "[basics] failed: ${'$'}p"
+                done
+            fi
         """.trimIndent() + "\n" + pipxBlock + "\n" + recipeBlock + "\n" + aliasBlock + "\necho '[basics] done.'"
     }
 }

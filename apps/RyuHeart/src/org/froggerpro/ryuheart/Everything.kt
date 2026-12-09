@@ -24,13 +24,14 @@ object Everything {
     val FALLBACK_MINUTES: Map<Chroot, Int> = mapOf(Chroot.KALI to 240, Chroot.BLACKARCH to 180, Chroot.PARROT to 90, Chroot.ALPINE to 10)
 
     /** A shell command that prints the estimated download size in bytes (0/empty on failure). */
-    fun sizeQuery(c: Chroot): String {
-        val pkg = Pkg.everything(c).substringAfterLast("-- ").substringBefore(" &&").trim()
-        return when {
-            c.usesPacman -> "pacman -Sp --print-format %s -- blackarch 2>/dev/null | awk '{s+=\$1} END{print s}'"
-            c.usesApk -> "apk -s add -- $pkg 2>/dev/null | awk '/Installing|installed size/{n++} END{print n}'"
-            else -> "apt-get --print-uris -qq install -- $pkg 2>/dev/null | awk '{s+=\$3} END{print s}'"
+    fun sizeQuery(c: Chroot): String = when (c) {
+        Chroot.BLACKARCH -> "pacman -Sp --print-format %s -- blackarch 2>/dev/null | awk '{s+=\$1} END{print s}'"
+        Chroot.ALPINE -> {
+            val all = ChrootTools.ALPINE_BUNDLES.values.joinToString(" ").split(' ').filter { it.isNotBlank() }.distinct().joinToString(" ")
+            "apk -s add -- $all 2>/dev/null | awk '/Installing|installed size/{n++} END{print n}'"
         }
+        Chroot.PARROT -> "apt-get --print-uris -qq install -- parrot-tools-full parrot-meta-privacy parrot-meta-crypto 2>/dev/null | awk '{s+=\$3} END{print s}'"
+        Chroot.KALI -> "apt-get --print-uris -qq install -- kali-linux-everything 2>/dev/null | awk '{s+=\$3} END{print s}'"
     }
 
     /** Parses the byte count printed by [sizeQuery]; null when empty or not a positive number. */
@@ -56,7 +57,13 @@ fun EverythingButton(model: AppModel, c: Chroot) {
 
     val gb = Everything.FALLBACK_GB[c] ?: 10
     val mins = Everything.FALLBACK_MINUTES[c] ?: 60
-    val detail = stringResource(R.string.everything_detail, gb, mins)
+    val curGb = (status?.imageBytes ?: 0L) / (1024L * 1024L * 1024L)
+    val baseDetail = stringResource(R.string.everything_detail, gb, mins)
+    val detail = if (curGb in 1L until gb.toLong()) {
+        "$baseDetail\n\nWarning: your ${c.label} image is ${curGb} GB (< ${gb} GB needed). Tap Expand first so the install does not run out of space."
+    } else {
+        baseDetail
+    }
 
     Button(
         enabled = reason == null,

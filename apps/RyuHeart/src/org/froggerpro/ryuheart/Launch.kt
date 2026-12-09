@@ -19,6 +19,7 @@ object Launch {
     const val ACTION_FAVORITE = "org.froggerpro.ryuheart.action.FAVORITE"
     const val ACTION_ROLE = "org.froggerpro.ryuheart.action.ROLE"
     const val ACTION_OS_MODE = "org.froggerpro.ryuheart.action.OS_MODE"
+    const val ACTION_MOBILE_ADB = "org.froggerpro.ryuheart.action.MOBILE_ADB"
     const val EXTRA_CHROOT = "chroot"
     const val EXTRA_ROLE = "role"
     const val EXTRA_OS_MODE = "os_mode"
@@ -48,6 +49,21 @@ object Launch {
         .putExtra(EXTRA_OS_MODE, m.id)
         .putExtra(EXTRA_TOKEN, token(ctx))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    fun pinMobileAdbShortcut(ctx: Context): Boolean {
+        val sm = ctx.getSystemService(ShortcutManager::class.java) ?: return false
+        if (!sm.isRequestPinShortcutSupported) return false
+        val intent = Intent(ACTION_MOBILE_ADB)
+            .setClass(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val info = ShortcutInfo.Builder(ctx, "pin-mobile-adb")
+            .setShortLabel("Mobile ADB")
+            .setLongLabel("Mobile ADB workbench")
+            .setIcon(Icon.createWithResource(ctx, R.mipmap.ic_mobile))
+            .setIntent(intent)
+            .build()
+        return sm.requestPinShortcut(info, null)
+    }
 
     private fun favoriteIntent(ctx: Context, f: Fav): Intent = Intent(ACTION_FAVORITE)
         .setClass(ctx, MainActivity::class.java)

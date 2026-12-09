@@ -487,15 +487,56 @@ object Pkg {
         }
     }
 
-    /** "Everything" bundle: install the chroot's full tool set in one go. */
+    /** "Everything" bundle: install the chroot's full tool set noninteractively with fallbacks. */
     fun everything(c: Chroot): String = when (c) {
-        Chroot.KALI -> "apt update && apt install -y -- kali-linux-everything"
-        Chroot.PARROT -> "apt update && apt install -y -- parrot-tools-full"
-        Chroot.BLACKARCH -> "if command -v ba-resolve >/dev/null 2>&1; then ba-resolve blackarch && ba-install; else pacman -S --needed -- blackarch; fi"
+        Chroot.KALI -> """
+            export DEBIAN_FRONTEND=noninteractive
+            APT_OPTS="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+            apt-get update
+            if ! apt-get ${'$'}APT_OPTS install -- kali-linux-everything; then
+                echo "[everything] kali-linux-everything had broken deps; installing kali-linux-default, kali-linux-large, and each kali-tools-* individually..."
+                for mp in kali-linux-default kali-linux-large ${'$'}(apt-cache pkgnames kali-tools- 2>/dev/null | sort -u); do
+                    echo "== installing ${'$'}mp =="
+                    apt-get ${'$'}APT_OPTS install -- "${'$'}mp" || echo "!! skipped ${'$'}mp"
+                    apt-get clean
+                done
+            fi
+            apt-get clean
+        """.trimIndent() + "\n" + Basics.installScript(Chroot.KALI)
+        Chroot.PARROT -> """
+            export DEBIAN_FRONTEND=noninteractive
+            APT_OPTS="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+            apt-get update
+            if ! apt-get ${'$'}APT_OPTS install -- parrot-tools-full parrot-meta-privacy parrot-meta-crypto; then
+                echo "[everything] combined Parrot install had broken deps; installing each parrot-tools-* plus privacy/crypto metas individually..."
+                for mp in ${'$'}(apt-cache pkgnames parrot-tools- 2>/dev/null | grep -vx parrot-tools-full | sort -u) parrot-meta-privacy parrot-meta-crypto; do
+                    echo "== installing ${'$'}mp =="
+                    apt-get ${'$'}APT_OPTS install -- "${'$'}mp" || echo "!! skipped ${'$'}mp"
+                    apt-get clean
+                done
+            fi
+            apt-get clean
+        """.trimIndent() + "\n" + Basics.installScript(Chroot.PARROT)
+        Chroot.BLACKARCH -> """
+            yes "" | pacman -Syu --noconfirm || echo "[everything] warning: base pacman -Syu reported errors; continuing..."
+            if command -v ba-resolve >/dev/null 2>&1; then
+                ba-resolve blackarch && ba-install
+            else
+                yes "" | pacman -S --needed --noconfirm -- blackarch
+            fi
+        """.trimIndent() + "\n" + Basics.installScript(Chroot.BLACKARCH)
         Chroot.ALPINE -> {
             val all = ChrootTools.ALPINE_BUNDLES.values.joinToString(" ").split(' ').filter { it.isNotBlank() }.distinct().joinToString(" ")
-            "apk update && apk add -- $all && " +
-                "PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install -- sqlmap"
+            """
+                apk update && apk upgrade
+                if ! apk add -- $all; then
+                    echo "[everything] bulk apk add failed; retrying packages individually..."
+                    for p in $all; do
+                        apk add -- "${'$'}p" || echo "!! skipped ${'$'}p"
+                    done
+                fi
+            """.trimIndent() + "\n" + Basics.installScript(Chroot.ALPINE) +
+                "\nPIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install -- sqlmap || echo '!! pipx sqlmap failed'"
         }
     }
 

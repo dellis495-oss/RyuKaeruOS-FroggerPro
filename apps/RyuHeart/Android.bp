@@ -205,6 +205,7 @@ genrule {
         "-e '/darktor-alias:begin/,/darktor-alias:end/d' " +
         "-e '/rf-alias:begin/,/rf-alias:end/d' " +
         "-e '/lab-alias:begin/,/lab-alias:end/d' " +
+        "-e '/mobile-alias:begin/,/mobile-alias:end/d' " +
         "-e 's|@xml/shortcuts|@xml/shortcuts_standalone|' " +
         "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.ryuheart.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.ryuheart.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.ryuheart.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
         "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.ryuheart.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +

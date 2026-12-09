@@ -27,4 +27,15 @@
             <extra android:name="chroot" android:value="blackarch" />
         </intent>
     </shortcut>
+    <shortcut
+        android:shortcutId="mobile-adb"
+        android:enabled="true"
+        android:icon="@mipmap/ic_mobile"
+        android:shortcutShortLabel="@string/sc_mobile_adb"
+        android:shortcutLongLabel="@string/sc_mobile_adb_long">
+        <intent
+            android:action="org.froggerpro.ryuheart.action.MOBILE_ADB"
+            android:targetPackage="org.froggerpro.ryuheart"
+            android:targetClass="org.froggerpro.ryuheart.MainActivity" />
+    </shortcut>
 </shortcuts>
