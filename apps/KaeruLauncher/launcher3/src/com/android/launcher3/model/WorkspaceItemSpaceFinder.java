@@ -136,7 +136,8 @@ public class WorkspaceItemSpaceFinder {
                 screenIndex < screenItems.size();
                 screenIndex++) {
             screenId = screenItems.keyAt(screenIndex);
-            if (!excludedScreens.contains(screenId)
+            // Kaeru: home is one page, never place new items on later screens.
+            if (screenId == FIRST_SCREEN_ID && !excludedScreens.contains(screenId)
                     && findNextAvailableIconSpaceInScreen(
                             screenItems.get(screenId), startingFromCellX, startingFromCellY, spanX,
                             spanY, cellXY)) {

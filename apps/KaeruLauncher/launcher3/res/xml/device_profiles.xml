@@ -178,7 +178,7 @@
         launcher:numExtendedHotseatIcons="6"
         launcher:dbFile="launcher.db"
         launcher:inlineNavButtonsEndSpacing="@dimen/taskbar_button_margin_split"
-        launcher:defaultLayoutId="@xml/default_workspace_5x5"
+        launcher:defaultLayoutId="@xml/default_workspace_kaeru_5col"
         launcher:deviceCategory="phone|multi_display" >
 
         <display-option
@@ -227,7 +227,7 @@
         launcher:numFolderColumns="4"
         launcher:numHotseatIcons="5"
         launcher:dbFile="launcher_5_by_6.db"
-        launcher:defaultLayoutId="@xml/default_workspace_5x6"
+        launcher:defaultLayoutId="@xml/default_workspace_kaeru_5col"
         launcher:deviceCategory="phone|multi_display" >
 
         <display-option
@@ -252,7 +252,7 @@
         launcher:numFolderColumns="4"
         launcher:numHotseatIcons="5"
         launcher:dbFile="launcher_5_by_7.db"
-        launcher:defaultLayoutId="@xml/default_workspace_5x7"
+        launcher:defaultLayoutId="@xml/default_workspace_kaeru_5col"
         launcher:deviceCategory="phone|multi_display" >
 
         <display-option

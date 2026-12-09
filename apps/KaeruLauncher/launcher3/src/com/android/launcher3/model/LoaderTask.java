@@ -473,6 +473,12 @@ public class LoaderTask implements Runnable {
         if (dbController.loadDefaultFavoritesIfNecessary()) {
             mPrefs.put(PREF_MIGRATION_PENDING, true);
         }
+        try {
+            // Kaeru: home is one page; pull later-page items onto page 0 where they fit.
+            org.froggerpro.launcher.adapters.KaeruOnePage.relocate(dbController, mIDP);
+        } catch (Exception e) {
+            FileLog.e(TAG, "Kaeru one-page relocation failed", e);
+        }
 
         synchronized (mBgDataModel) {
             mBgDataModel.clear();
