@@ -137,7 +137,7 @@ java_defaults {
     static_libs: [
         "ryuheart-termux",
         "kaeru-common",
-        "kaeru-keyboard-core",
+        "kaeru-bridge-core",
         "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",
