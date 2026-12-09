@@ -68,6 +68,8 @@ suspend fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     val tab = mutableStateOf(Tab.QUICK)
+    /** Search text of the tool browser; hoisted here so the launcher bridge can set it. */
+    val toolQuery = mutableStateOf("")
     val rootOk = mutableStateOf<Boolean?>(null)
     val toolsDir = mutableStateOf<String?>(null)
     val status = mutableStateMapOf<Chroot, ChrootStatus>()
@@ -811,6 +813,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 if (!Launch.trusted(ctx, i)) { message.value = "Ignored a favorite shortcut that did not come from this app."; return }
                 val f = favorites.firstOrNull { it.id == i.getStringExtra(Launch.EXTRA_ID) }
                 if (f == null) message.value = "That favorite was deleted." else runFavorite(f)
+            }
+            Launch.ACTION_TOOL -> {
+                if (!Launch.trusted(ctx, i)) { message.value = "Ignored a tool intent that did not come from this app."; return }
+                toolQuery.value = i.getStringExtra(Launch.EXTRA_ID).orEmpty().take(100)
+                tab.value = Tab.TOOLS
             }
             Intent.ACTION_SEND -> {
                 if (i.type?.startsWith("image/") == true) {

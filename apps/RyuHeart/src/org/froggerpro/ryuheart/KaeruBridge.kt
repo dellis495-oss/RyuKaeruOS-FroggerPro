@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Signature-guarded bridge allowing KaeruKeyboard (signed with the same release key) to launch
-// RyuHeart shell/roles/postures and read saved favorite commands without exposing Launch.token.
+// RyuHeart shell/roles/postures/tools/favorites/burn and read saved favorite commands without exposing Launch.token.
 package org.froggerpro.ryuheart
 
 import android.app.Activity
@@ -13,9 +13,24 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.froggerpro.common.bridge.BridgeAction
 
-class KeyboardBridgeActivity : Activity() {
+/** Process-wide scope for bridge work that must outlive the (NoDisplay) activity, e.g. Burn. */
+object BridgeScope : CoroutineScope by CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+object KaeruBridge {
+    /** Pure gate: Burn is never run over the lock screen; everything else is gated elsewhere. */
+    fun shouldRun(action: BridgeAction, locked: Boolean): Boolean =
+        !(action == BridgeAction.Burn && locked)
+}
+
+class KaeruBridgeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val raw = intent?.getStringExtra("action")
@@ -23,7 +38,15 @@ class KeyboardBridgeActivity : Activity() {
         val modes = OsMode.values().map { it.id }.toSet()
         val chroots = Chroot.values().map { it.id }.toSet()
         val parsed = BridgeAction.Parser.parse(raw, roles, modes, chroots)
-        if (parsed == null) {
+        val km = getSystemService(KeyguardManager::class.java)
+        val locked = km != null && km.isKeyguardLocked
+        if (parsed == null || !KaeruBridge.shouldRun(parsed, locked)) {
+            finish()
+            return
+        }
+
+        if (parsed == BridgeAction.Burn) {
+            burn()
             finish()
             return
         }
@@ -32,16 +55,17 @@ class KeyboardBridgeActivity : Activity() {
             BridgeAction.Shell -> Launch.shellIntent(this, Store.lastChroot(this))
             is BridgeAction.Role -> Role.values().firstOrNull { it.name == parsed.name }?.let { Launch.roleIntent(this, it) }
             is BridgeAction.OsMode -> OsMode.values().firstOrNull { it.id == parsed.id }?.let { Launch.osModeIntent(this, it) }
-            // Task 2 implements Tool/Fav/Burn/ShellIn; until then they are ignored.
-            is BridgeAction.Tool, is BridgeAction.Fav, BridgeAction.Burn, is BridgeAction.ShellIn -> null
+            is BridgeAction.Tool -> Launch.toolIntent(this, parsed.name)
+            is BridgeAction.Fav -> Store.favorites(this).firstOrNull { it.id == parsed.id }?.let { Launch.favoriteIntent(this, it) }
+            is BridgeAction.ShellIn -> Chroot.values().firstOrNull { it.id == parsed.chroot }?.let { Launch.shellIntent(this, it) }
+            BridgeAction.Burn -> null
         }
         if (target == null) {
             finish()
             return
         }
 
-        val km = getSystemService(KeyguardManager::class.java)
-        if (km != null && km.isKeyguardLocked) {
+        if (locked && km != null) {
             km.requestDismissKeyguard(
                 this,
                 object : KeyguardManager.KeyguardDismissCallback() {
@@ -57,6 +81,19 @@ class KeyboardBridgeActivity : Activity() {
         } else {
             runCatching { startActivity(target) }
             finish()
+        }
+    }
+
+    /** Wipe RyuHeart traces and burn the dark session without needing an AppModel or this activity. */
+    private fun burn() {
+        val app = applicationContext
+        BridgeScope.launch {
+            val text = runCatching {
+                wipeRyuHeartTraces(app)
+                val r = KaeruMode.burn()
+                (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+            }.getOrElse { "Burn failed: ${it.message ?: it.javaClass.simpleName}" }
+            withContext(Dispatchers.Main) { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
         }
     }
 }
