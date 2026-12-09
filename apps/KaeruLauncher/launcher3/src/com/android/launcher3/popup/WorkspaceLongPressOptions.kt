@@ -155,6 +155,23 @@ object WorkspaceLongPressOptions {
             }
         )
 
+        // KAERU: Kaeru Launcher settings
+        add(
+            PopupData(
+                R.drawable.ic_setting,
+                R.string.kaeru_settings_button_text,
+                SYSTEM_SHORTCUT,
+                LAUNCHER_SETTINGS_BUTTON_TAP_OR_LONGPRESS,
+            ) { ac, _, _ ->
+                ac.asContext()
+                    .startActivity(
+                        Intent()
+                            .setClassName(ac.asContext(), "org.froggerpro.launcher.settings.KaeruSettingsActivity")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+            }
+        )
+
         if (HomeScreenFilesProvider.INSTANCE[ctx].canCreateNewFolder()) {
             add(
                 PopupData(

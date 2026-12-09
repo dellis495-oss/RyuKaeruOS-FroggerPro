@@ -15,9 +15,12 @@
  */
 package com.android.launcher3.icons;
 
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.ComponentInfo;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.Log;
@@ -59,6 +62,13 @@ public class LauncherIconProvider extends IconProvider {
         super(context);
         mThemeManager = themeManager;
         mThemedIconMap = FeatureFlags.USE_LOCAL_ICON_OVERRIDES.get() ? null : DISABLED_MAP;
+    }
+
+    @Override // KAERU: icon packs
+    public Drawable getIcon(ComponentInfo info, int iconDpi) {
+        Drawable packed = org.froggerpro.launcher.settings.IconPacks.iconFor(
+                mContext, new ComponentName(info.packageName, info.name), iconDpi);
+        return packed != null ? packed : super.getIcon(info, iconDpi);
     }
 
     @Override

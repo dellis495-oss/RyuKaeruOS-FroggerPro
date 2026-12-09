@@ -236,6 +236,13 @@ public class WorkspaceTouchListener extends GestureDetector.SimpleOnGestureListe
 
     @Override
     public boolean onDoubleTap(MotionEvent event) {
+        String kaeru = org.froggerpro.launcher.adapters.KaeruGrid.doubleTap(mWorkspace.getContext()); // KAERU: double-tap action
+        if ("terminal".equals(kaeru)) {
+            org.froggerpro.launcher.api.KaeruLauncherHost.INSTANCE.getPanels()
+                    .open(org.froggerpro.launcher.core.HomePanel.TERMINAL_BOTTOM);
+            return true;
+        }
+        if ("none".equals(kaeru)) return false;
         if (LauncherPrefs.SLEEP_GESTURE.get(mWorkspace.getContext())) {
             mLauncher.onSleepEvent(event);
             return true;

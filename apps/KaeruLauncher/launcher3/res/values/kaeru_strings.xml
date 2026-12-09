@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- KAERU: Kaeru Launcher strings -->
+<resources>
+    <string name="kaeru_settings_button_text">Kaeru Launcher settings</string>
+</resources>

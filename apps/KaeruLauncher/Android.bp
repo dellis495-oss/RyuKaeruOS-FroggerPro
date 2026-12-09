@@ -26,6 +26,7 @@ android_library {
     srcs: ["kaeru-home/src/**/*.kt"],
     static_libs: [
         "kaeru-launcher-api",
+        "kaeru-launcher-settings",
         "kaeru-common",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",
@@ -82,6 +83,25 @@ android_library {
         "androidx.core_core-ktx",
     ],
     manifest: "kaeru-terminal/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
+
+// Nova-style settings: grid, dock, icons and icon packs, drawer, double-tap (KaeruColors).
+android_library {
+    name: "kaeru-launcher-settings",
+    srcs: ["kaeru-settings/src/**/*.kt"],
+    static_libs: [
+        "kaeru-launcher-api",
+        "kaeru-common",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+    ],
+    manifest: "kaeru-settings/AndroidManifest.xml",
     sdk_version: "current",
     min_sdk_version: "31",
 }
