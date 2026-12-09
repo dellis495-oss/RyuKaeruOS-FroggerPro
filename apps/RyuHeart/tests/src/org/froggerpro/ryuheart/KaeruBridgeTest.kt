@@ -38,4 +38,19 @@ class KaeruBridgeTest {
         assertTrue(KaeruBridge.shouldRun(BridgeAction.Burn, locked = false))
         assertTrue(KaeruBridge.shouldRun(BridgeAction.Shell, locked = true))
     }
+
+    @Test fun completedWithinReturnsOnlyFinishedAndDoesNotCancel() {
+        val gate = kotlinx.coroutines.CompletableDeferred<String?>()
+        val done = kotlinx.coroutines.CompletableDeferred<String?>().apply { complete("a") }
+        val failed = kotlinx.coroutines.CompletableDeferred<String?>().apply { complete(null) }
+        val t0 = System.nanoTime()
+        val got = kotlinx.coroutines.runBlocking {
+            StatusProvider.completedWithin(mapOf(1 to done, 2 to gate, 3 to failed), 100)
+        }
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 2_000)
+        assertEquals(mapOf(1 to "a"), got)
+        assertFalse(gate.isCancelled)
+        gate.complete("late")
+        assertEquals("late", kotlinx.coroutines.runBlocking { gate.await() })
+    }
 }
