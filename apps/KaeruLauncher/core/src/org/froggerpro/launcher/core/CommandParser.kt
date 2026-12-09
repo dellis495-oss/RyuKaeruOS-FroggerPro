@@ -59,6 +59,23 @@ class CommandParser(val aliases: Map<String, String>) {
 
     companion object {
         const val MAX_ALIAS_DEPTH = 5
+        val HELP_LINES = listOf(
+            "<app name>              fuzzy-launch an app",
+            "ryu status              chroots, posture, tor",
+            "ryu shell [kali|blackarch|alpine|parrot]",
+            "ryu role <ROLE>         open a RyuHeart role board",
+            "ryu mode <posture>      switch OS posture",
+            "ryu tool <name>         RyuHeart tool search",
+            "ryu fav <id>            run a saved favorite",
+            "alias <name>=<text>     define an alias",
+            "unalias <name>          remove an alias",
+            "aliases                 list aliases",
+            "settings | wifi | bt    open settings panels",
+            "torch                   toggle the flashlight",
+            "clear                   clear this session",
+            "burn                    show the hold-to-burn button",
+            "help                    this list",
+        )
         private val WS = Regex("\\s+")
         private val ALIAS_NAME = Regex("^[a-z0-9_-]{1,32}$")
     }

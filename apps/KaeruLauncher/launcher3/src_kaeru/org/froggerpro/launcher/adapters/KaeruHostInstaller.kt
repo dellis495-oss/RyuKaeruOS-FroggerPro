@@ -8,6 +8,7 @@ import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.api.SystemAppCatalog
 import org.froggerpro.launcher.home.PanelHostImpl
 import org.froggerpro.launcher.panel.KaeruPanelRegistration
+import org.froggerpro.launcher.terminal.TerminalRegistration
 
 /** Wires [KaeruLauncherHost] to its implementations; called from Launcher.onCreate / onDestroy. */
 object KaeruHostInstaller {
@@ -25,6 +26,7 @@ object KaeruHostInstaller {
         KaeruLauncherHost.panels = host
         launcher.addBackAnimationCallback(KaeruBackHandler(host))
         KaeruPanelRegistration.register()
+        TerminalRegistration.register(host)
     }
 
     @JvmStatic
