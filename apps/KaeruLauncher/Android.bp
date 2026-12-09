@@ -16,6 +16,7 @@ android_library {
     name: "kaeru-launcher-api",
     srcs: ["kaeru-api/src/**/*.kt"],
     static_libs: ["kaeru-launcher-core"],
+    manifest: "kaeru-api/AndroidManifest.xml",
     sdk_version: "current",
     min_sdk_version: "31",
 }

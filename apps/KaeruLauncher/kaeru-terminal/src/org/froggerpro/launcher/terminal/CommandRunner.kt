@@ -26,6 +26,7 @@ class CommandRunner(
 
     fun submit(line: String) {
         if (line.isBlank()) return
+        TerminalSession.log.removeAll { it.kind == LineKind.BURN } // a burn tile lives only until the next command
         TerminalSession.append(LogLine("$ $line", LineKind.INPUT))
         run(CommandParser(aliases.all()).parse(line, KaeruLauncherHost.apps.apps()))
     }
@@ -55,6 +56,7 @@ class CommandRunner(
 
     /** Hold-to-burn fired from a "burn" line: RyuHeart wipe + launcher traces, then close. */
     fun burn() {
+        TerminalSession.log.removeAll { it.kind == LineKind.BURN }
         val sent = bridge.sendBurn()
         org.froggerpro.launcher.api.SessionWipe.wipe()
         if (!sent) err("burn failed: RyuHeart bridge unavailable")

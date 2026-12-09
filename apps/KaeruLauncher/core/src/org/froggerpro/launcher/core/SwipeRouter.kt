@@ -14,6 +14,19 @@ enum class HomePanel { NONE, DRAWER_LEFT, KAERU_RIGHT, TERMINAL_BOTTOM, NOTIFICA
  * happen while a panel is open are never routed.
  */
 class SwipeRouter(private val touchSlopPx: Float, private val minFlingPx: Float) {
+    /** Whether a swipe opposite to the open panel's entry direction closes it. */
+    fun closes(open: HomePanel, dx: Float, dy: Float): Boolean {
+        if (kotlin.math.hypot(dx, dy) < maxOf(touchSlopPx, minFlingPx)) return false
+        val horizontal = kotlin.math.abs(dx) >= 2 * kotlin.math.abs(dy)
+        val vertical = kotlin.math.abs(dy) >= 2 * kotlin.math.abs(dx)
+        return when (open) {
+            HomePanel.DRAWER_LEFT -> horizontal && dx < 0
+            HomePanel.KAERU_RIGHT -> horizontal && dx > 0
+            HomePanel.TERMINAL_BOTTOM -> vertical && dy > 0
+            else -> false
+        }
+    }
+
     companion object {
         /** Home swipes must travel this many touch slops to open a panel. */
         const val DEFAULT_FLING_MULTIPLIER = 4

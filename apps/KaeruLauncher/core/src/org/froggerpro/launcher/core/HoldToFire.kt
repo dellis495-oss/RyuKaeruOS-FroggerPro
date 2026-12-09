@@ -11,6 +11,9 @@ class HoldToFire(private val holdMs: Long = 1500) {
     var fired = false
         private set
 
+    /** A press is in progress and has not fired or been cancelled. */
+    val isHeld: Boolean get() = downAt >= 0
+
     fun down(nowMs: Long) {
         downAt = nowMs
         fired = false
@@ -33,6 +36,11 @@ class HoldToFire(private val holdMs: Long = 1500) {
         if (downAt >= 0) tick(nowMs)
         downAt = -1L
         return fired
+    }
+
+    /** Pointer moved [movedPx] from its down position; past [slopPx] it is a drag/scroll, not a hold. */
+    fun move(movedPx: Float, slopPx: Float) {
+        if (!fired && movedPx > slopPx) cancel()
     }
 
     fun cancel() {

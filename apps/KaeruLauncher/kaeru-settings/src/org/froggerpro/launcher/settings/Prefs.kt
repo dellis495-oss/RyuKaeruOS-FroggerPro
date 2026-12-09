@@ -21,17 +21,27 @@ object Prefs {
     }
 
     fun update(ctx: Context, change: (LauncherSettings) -> LauncherSettings): LauncherSettings {
-        val next = change(get(ctx))
+        val prev = get(ctx)
+        val next = change(prev)
         val e = prefs(ctx).edit()
         for ((k, v) in PrefsCodec.encode(next)) if (v == null) e.remove(k) else e.putString(k, v)
         e.apply()
-        Applier.apply(ctx, next)
+        Applier.apply(ctx, prev, next)
         return next
+    }
+
+    /** First run: store the device's current values so settings start from what home shows. */
+    fun seedIfEmpty(ctx: Context, current: LauncherSettings) {
+        val p = prefs(ctx)
+        if (p.contains("grid_cols")) return
+        val e = p.edit()
+        for ((k, v) in PrefsCodec.encode(current)) if (v != null && !p.contains(k)) e.putString(k, v)
+        e.apply()
     }
 
     /** Launcher-side side effects of a settings change (grid, labels, shape, icon pack); set by the adapters. */
     object Applier {
-        var apply: (Context, LauncherSettings) -> Unit = { _, _ -> }
+        var apply: (Context, LauncherSettings, LauncherSettings) -> Unit = { _, _, _ -> }
     }
 
     /** Most-used sort: launch counts recorded by Kaeru surfaces (drawer, terminal, panel). */

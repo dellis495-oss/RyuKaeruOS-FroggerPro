@@ -47,10 +47,26 @@ object HoldToFireTest {
         for (t in listOf(1500L, 1600L, 2000L)) { val before = h.fired; h.tick(t); if (!before && h.fired) fires++ }
         eqH(1, fires, "single fire")
     }
+
+    fun dragCancels() {
+        val h = HoldToFire(1500)
+        h.down(0)
+        h.move(movedPx = 5f, slopPx = 8f)
+        h.tick(800)
+        h.move(movedPx = 9f, slopPx = 8f) // scroll took the drag
+        eqH(0f, h.tick(1600), "drag past slop cancels")
+        eqH(false, h.fired, "never fires after drag")
+        eqH(false, h.isHeld, "drag ends the hold")
+        h.down(2000)
+        h.move(movedPx = 3f, slopPx = 8f)
+        h.tick(3500)
+        eqH(true, h.fired, "jitter within slop still fires")
+    }
 }
 
 fun main() {
     HoldToFireTest.firesAtThreshold()
     HoldToFireTest.cancelPaths()
     HoldToFireTest.firesOnlyOnce()
+    HoldToFireTest.dragCancels()
 }

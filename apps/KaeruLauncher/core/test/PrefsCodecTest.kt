@@ -38,10 +38,18 @@ object PrefsCodecTest {
         )
         eqP(s, PrefsCodec.decode(PrefsCodec.encode(s)), "full round trip incl. folders")
     }
+
+    fun changedKeys() {
+        val a = LauncherSettings()
+        eqP(emptySet<String>(), PrefsCodec.changed(a, a), "no change")
+        eqP(setOf("hidden_apps"), PrefsCodec.changed(a, a.copy(hiddenApps = setOf("x/y"))), "hide app touches only hidden_apps")
+        eqP(setOf("icon_scale", "dock_size"), PrefsCodec.changed(a, a.copy(iconScale = 1.1f, dockSize = 4)), "two fields")
+    }
 }
 
 fun main() {
     PrefsCodecTest.defaults()
     PrefsCodecTest.clampsAndUnknowns()
     PrefsCodecTest.roundTrip()
+    PrefsCodecTest.changedKeys()
 }

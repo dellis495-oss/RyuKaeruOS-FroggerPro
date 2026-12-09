@@ -554,6 +554,11 @@ public class InvariantDeviceProfile {
      * Updates the current grid, this triggers a new IDP, reloads the database and triggers a grid
      * migration.
      */
+    /** KAERU: rebuild the profile in place (Kaeru icon size / dock size changed). */
+    public void kaeruReload() {
+        mMainExecutor.execute(this::onConfigChanged);
+    }
+
     public void setCurrentGrid(String newGridName) {
         if (TextUtils.equals(mPrefs.get(GRID_NAME), newGridName)) return;
         mPrefs.put(GRID_NAME, newGridName);

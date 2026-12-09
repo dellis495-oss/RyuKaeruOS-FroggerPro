@@ -64,16 +64,20 @@ fun TerminalPanel(close: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val mono = FontFamily.Monospace
 
+    var appList by remember { mutableStateOf<List<org.froggerpro.launcher.core.AppEntry>>(emptyList()) }
+    var aliasNames by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(Unit) { appList = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { KaeruLauncherHost.apps.apps() } }
+    LaunchedEffect(TerminalSession.log.size) { aliasNames = aliases.all().keys }
     LaunchedEffect(Unit) { status = bridge.status() }
     LaunchedEffect(TerminalSession.log.size) {
         if (TerminalSession.log.isNotEmpty()) listState.scrollToItem(TerminalSession.log.size - 1)
     }
 
-    val suggestions = remember(text) {
+    val suggestions = remember(text, appList, aliasNames) {
         val q = text.trim()
         if (q.isEmpty()) emptyList() else {
-            val apps = FuzzyMatcher.rank(q, KaeruLauncherHost.apps.apps()).map { it.label }
-            val al = aliases.all().keys.filter { it.startsWith(q, ignoreCase = true) }
+            val apps = FuzzyMatcher.rank(q, appList).map { it.label }
+            val al = aliasNames.filter { it.startsWith(q, ignoreCase = true) }
             val cmds = COMMAND_NAMES.filter { it.startsWith(q, ignoreCase = true) && it != q }
             (cmds + al + apps).distinct().take(8)
         }

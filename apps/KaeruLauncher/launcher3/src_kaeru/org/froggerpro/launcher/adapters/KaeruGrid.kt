@@ -8,6 +8,7 @@ import com.android.launcher3.LauncherPrefs
 import com.android.launcher3.graphics.ThemeManager
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
 import org.froggerpro.launcher.core.LauncherSettings
+import org.froggerpro.launcher.core.PrefsCodec
 import org.froggerpro.launcher.settings.Prefs
 import kotlin.math.abs
 
@@ -27,16 +28,37 @@ object KaeruGrid {
     @JvmStatic
     fun doubleTap(ctx: Context): String = Prefs.get(ctx).doubleTap
 
-    /** Installed as [Prefs.Applier.apply]. */
-    fun apply(ctx: Context, s: LauncherSettings) {
+    /** Installed as [Prefs.Applier.apply]: pushes only the settings that changed into Launcher3. */
+    fun apply(ctx: Context, old: LauncherSettings, s: LauncherSettings) {
+        val changed = PrefsCodec.changed(old, s)
         val prefs = LauncherPrefs.get(ctx)
-        prefs.put(LauncherPrefs.SHOW_DESKTOP_LABELS to s.showLabels, LauncherPrefs.SHOW_DRAWER_LABELS to s.showLabels)
-        prefs.put(ThemeManager.PREF_ICON_SHAPE to s.iconShape)
-        prefs.put(ThemeManager.KAERU_ICON_PACK to (s.iconPack ?: ""))
+        if ("show_labels" in changed) {
+            prefs.put(LauncherPrefs.SHOW_DESKTOP_LABELS to s.showLabels, LauncherPrefs.SHOW_DRAWER_LABELS to s.showLabels)
+        }
+        if ("icon_shape" in changed) prefs.put(ThemeManager.PREF_ICON_SHAPE to s.iconShape)
+        if ("icon_pack" in changed) prefs.put(ThemeManager.KAERU_ICON_PACK to (s.iconPack ?: ""))
+        val grid = "grid_cols" in changed || "grid_rows" in changed
+        val profile = "icon_scale" in changed || "dock_size" in changed
+        if (!grid && !profile) return
         MAIN_EXECUTOR.execute {
             val idp = InvariantDeviceProfile.INSTANCE.get(ctx)
-            closestGrid(idp, ctx, s.gridCols, s.gridRows)?.let { idp.setCurrentGrid(it) }
+            val name = if (grid) closestGrid(idp, ctx, s.gridCols, s.gridRows) else null
+            if (name != null && name != LauncherPrefs.get(ctx).get(LauncherPrefs.GRID_NAME)) idp.setCurrentGrid(name)
+            else idp.kaeruReload()
         }
+    }
+
+    /** What home shows now, for [Prefs.seedIfEmpty]. */
+    fun current(ctx: Context): LauncherSettings {
+        val idp = InvariantDeviceProfile.INSTANCE.get(ctx)
+        val shape = LauncherPrefs.get(ctx).get(ThemeManager.PREF_ICON_SHAPE)
+        val d = LauncherSettings()
+        return d.copy(
+            gridCols = idp.numColumns.coerceIn(PrefsCodec.GRID_RANGE),
+            gridRows = idp.numRows.coerceIn(PrefsCodec.GRID_RANGE),
+            dockSize = idp.numShownHotseatIcons.coerceIn(PrefsCodec.DOCK_RANGE),
+            iconShape = shape.takeIf { it in PrefsCodec.SHAPES } ?: d.iconShape,
+        )
     }
 
     /** The fork's defined grid option nearest to cols×rows (Launcher3 migrates items between grids). */

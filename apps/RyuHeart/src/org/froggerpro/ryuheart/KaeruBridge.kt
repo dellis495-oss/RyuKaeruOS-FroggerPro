@@ -89,9 +89,7 @@ class KaeruBridgeActivity : Activity() {
         val app = applicationContext
         BridgeScope.launch {
             val text = runCatching {
-                wipeRyuHeartTraces(app)
-                val r = KaeruMode.burn()
-                (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+                burnSession(app, root = Root.available())
             }.getOrElse { "Burn failed: ${it.message ?: it.javaClass.simpleName}" }
             withContext(Dispatchers.Main) { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
         }
