@@ -78,8 +78,12 @@ object HidEngine {
             postStatus(onStatus, "Bluetooth is disabled.")
             return
         }
+        if (hidProfile != null) {
+            postStatus(onStatus, "BT HID already registered. Select a paired host to connect.")
+            return
+        }
         runCatching {
-            adapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
+            val bound = adapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                     if (profile != BluetoothProfile.HID_DEVICE) return
                     val hid = proxy as BluetoothHidDevice
@@ -92,7 +96,7 @@ object HidEngine {
                         HID_DESCRIPTOR,
                     )
                     runCatching {
-                        hid.registerApp(sdp, null, null, executor, object : BluetoothHidDevice.Callback() {
+                        val accepted = hid.registerApp(sdp, null, null, executor, object : BluetoothHidDevice.Callback() {
                             override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
                                 postStatus(onStatus, if (registered) "BT HID profile registered. Select a paired host to connect." else "BT HID unregistered.")
                             }
@@ -111,6 +115,10 @@ object HidEngine {
                                 }
                             }
                         })
+                        if (!accepted) {
+                            hidProfile = null // allow a retry
+                            postStatus(onStatus, "BT HID registration refused — another app may already be acting as a Bluetooth keyboard. Close it (or toggle Bluetooth) and retry.")
+                        }
                     }.onFailure { e ->
                         postStatus(onStatus, "BT HID registration failed: ${e.message}")
                     }
@@ -124,6 +132,9 @@ object HidEngine {
                     }
                 }
             }, BluetoothProfile.HID_DEVICE)
+            if (!bound) {
+                postStatus(onStatus, "This build has the Bluetooth HID Device profile disabled (bluetooth.profile.hid.device.enabled).")
+            }
         }.onFailure { e ->
             postStatus(onStatus, "BT HID unavailable: ${e.message}")
         }
