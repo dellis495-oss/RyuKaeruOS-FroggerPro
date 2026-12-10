@@ -15,10 +15,16 @@ object TerminalRegistration {
     @JvmStatic
     fun register(panels: PanelHost) {
         panels.onScreenOff += TerminalSession::clear
+        panels.onScreenOff += HomeShell::clear
+        panels.onScreenOff += TermuxShell::clear
+        panels.onScreenOff += TermuxBridge::wipe
         KaeruPanels.content[HomePanel.TERMINAL_BOTTOM] = @Composable { close: () -> Unit -> TerminalPanel(close) }
         if (!wiped) {
             wiped = true
             SessionWipe.listeners += TerminalSession::clear
+            SessionWipe.listeners += HomeShell::clear
+            SessionWipe.listeners += TermuxShell::clear
+            SessionWipe.listeners += TermuxBridge::wipe
         }
     }
 }

@@ -182,7 +182,7 @@ android_app {
 // with its own key (not the ROM releasekey). Not in PRODUCT_PACKAGES.
 android_app {
     name: "RyuHeartStandalone",
-    defaults: ["ryuheart_defaults"],
+    defaults: ["kaeru_standalone_release_version", "ryuheart_defaults"],
     manifest: ":ryuheart_standalone_manifest",
     package_name: "org.froggerpro.ryuheart.standalone",
 }

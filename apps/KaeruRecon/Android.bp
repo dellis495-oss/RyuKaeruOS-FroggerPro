@@ -37,7 +37,7 @@ android_app {
 
 android_app {
     name: "KaeruReconStandalone",
-    defaults: ["kaeru_recon_defaults"],
+    defaults: ["kaeru_standalone_release_version", "kaeru_recon_defaults"],
     manifest: ":kaeru_recon_standalone_manifest",
     package_name: "org.froggerpro.recon.standalone",
 }

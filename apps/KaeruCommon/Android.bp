@@ -24,3 +24,9 @@ java_library {
     srcs: ["bridge-core/src/**/*.kt"],
     sdk_version: "core_current",
 }
+
+// Keep Play-style Android update ordering and the standalone release labels in sync.
+java_defaults {
+    name: "kaeru_standalone_release_version",
+    aaptflags: ["--replace-version", "--version-code", "38", "--version-name", "1.0.1"],
+}
