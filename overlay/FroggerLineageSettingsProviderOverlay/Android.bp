@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: Apache-2.0
+// Renames "Lineage Settings Storage" in the app list.
+runtime_resource_overlay {
+    name: "FroggerLineageSettingsProviderOverlay",
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
