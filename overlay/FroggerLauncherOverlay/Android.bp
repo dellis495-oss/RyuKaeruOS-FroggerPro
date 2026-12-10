@@ -1,8 +1,0 @@
-// SPDX-License-Identifier: Apache-2.0
-// Ryū KaeruOS default first-boot Launcher3 workspace & dock layout.
-runtime_resource_overlay {
-    name: "FroggerLauncherOverlay",
-    product_specific: true,
-    certificate: "platform",
-    sdk_version: "current",
-}

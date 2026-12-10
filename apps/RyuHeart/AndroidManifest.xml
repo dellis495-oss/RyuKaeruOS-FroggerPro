@@ -311,8 +311,15 @@
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <!-- Signature-guarded bridge for KaeruKeyboard (same release key only). -->
         <activity
-            android:name=".KeyboardBridgeActivity"
+            android:name=".KaeruBridgeActivity"
             android:theme="@android:style/Theme.NoDisplay"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="org.froggerpro.permission.KAERU_BRIDGE" />
+        <!-- Kept for KaeruKeyboard/KaeruLauncher callers; same permission gate. -->
+        <activity-alias
+            android:name=".KeyboardBridgeActivity"
+            android:targetActivity=".KaeruBridgeActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:permission="org.froggerpro.permission.KAERU_BRIDGE" />
@@ -320,6 +327,11 @@
         <provider
             android:name=".FavoritesProvider"
             android:authorities="org.froggerpro.ryuheart.favorites"
+            android:exported="true"
+            android:readPermission="org.froggerpro.permission.KAERU_BRIDGE" />
+        <provider
+            android:name=".StatusProvider"
+            android:authorities="org.froggerpro.ryuheart.status"
             android:exported="true"
             android:readPermission="org.froggerpro.permission.KAERU_BRIDGE" />
     </application>
