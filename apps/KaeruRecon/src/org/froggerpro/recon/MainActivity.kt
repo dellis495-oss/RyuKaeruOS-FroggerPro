@@ -44,7 +44,12 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.wifi.WifiManager
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.location.GnssStatus
 import android.location.LocationManager
@@ -126,6 +131,9 @@ import kotlinx.coroutines.launch
 private enum class ReconTab { WIFI, BLE, CELL_GNSS, LAN }
 private const val MAX_BLE_DEVICES = 256
 private const val BLE_UI_THROTTLE_MS = 500L
+/** Foreground apps get 4 scans per 2 minutes; 30 s keeps Live mode just inside that budget. */
+private const val WIFI_LIVE_INTERVAL_MS = 30_000L
+private const val WIFI_SCAN_TIMEOUT_MS = 15_000L
 
 class MainActivity : ComponentActivity() {
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
@@ -250,33 +258,107 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
 private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) {
     var aps by remember { mutableStateOf<List<ReconEngine.WifiAp>>(emptyList()) }
     var err by remember { mutableStateOf<String?>(null) }
-    var bandFilter by remember { mutableStateOf("2.4 GHz") }
+    var status by remember { mutableStateOf<String?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf(false) }
+    var scanSeq by remember { mutableStateOf(0) }
+    var blocker by remember { mutableStateOf(ReconEngine.WifiBlocker.NONE) }
+    var bandFilter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     var selectedBssid by remember { mutableStateOf<String?>(null) }
     val rssiHistory = remember { LinkedHashMap<String, MutableList<Float>>() }
+    val hasLoc = hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun refresh(trigger: Boolean) {
-        val r = ReconEngine.scanWifi(ctx, trigger)
+    fun load(fresh: Boolean) {
+        val r = ReconEngine.readWifiCache(ctx)
         val list = r.getOrDefault(emptyList())
         aps = list
-        list.forEach { ap ->
-            val hist = rssiHistory.getOrPut(ap.bssid) { mutableListOf() }
-            hist.add(ap.rssi.toFloat())
-            if (hist.size > 24) hist.removeAt(0)
+        if (fresh) {
+            list.forEach { ap ->
+                val hist = rssiHistory.getOrPut(ap.bssid) { mutableListOf() }
+                hist.add(ap.rssi.toFloat())
+                if (hist.size > 24) hist.removeAt(0)
+            }
         }
         err = r.exceptionOrNull()?.message
     }
 
-    LaunchedEffect(permVersion) {
-        if (hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) refresh(false)
+    fun scan() {
+        if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) { onRequestPerms(); return }
+        blocker = ReconEngine.wifiBlocker(ctx)
+        if (blocker != ReconEngine.WifiBlocker.NONE) { load(false); return }
+        if (ReconEngine.requestWifiScan(ctx)) {
+            scanning = true
+            scanSeq++
+            status = "Scanning… results land when the radio finishes a sweep"
+        } else {
+            load(false)
+            status = "Android throttled this scan (4 per 2 min). Showing the cached survey; it refreshes " +
+                "by itself when the next scan lands. Turn off Developer options › Wi-Fi scan throttling for continuous surveys."
+        }
     }
 
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Button(onClick = {
-            if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(true)
-        }) { Text(stringResource(R.string.scan_wi_fi)) }
+    // Results come from the framework's broadcast, not from startScan(). Listening here also picks up
+    // scans that other apps or the system run, which do not count against our throttle budget.
+    DisposableEffect(permVersion) {
+        if (!hasLoc) return@DisposableEffect onDispose { }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                val updated = intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, true)
+                val wasScanning = scanning
+                scanning = false
+                load(updated)
+                status = when {
+                    updated -> "Fresh survey · ${aps.size} APs · ${java.text.DateFormat.getTimeInstance().format(java.util.Date())}"
+                    wasScanning -> "The radio could not complete the scan; showing the cached survey."
+                    else -> status
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            ctx, receiver, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        blocker = ReconEngine.wifiBlocker(ctx)
+        load(false)
+        if (aps.isEmpty() && blocker == ReconEngine.WifiBlocker.NONE) scan()
+        onDispose { runCatching { ctx.unregisterReceiver(receiver) } }
+    }
+
+    // A sweep that never reports back (driver hiccup, radio busy) must not leave the UI spinning.
+    LaunchedEffect(scanSeq) {
+        if (scanSeq == 0) return@LaunchedEffect
+        delay(WIFI_SCAN_TIMEOUT_MS)
+        if (scanning) {
+            scanning = false
+            load(false)
+            status = "No scan result after ${WIFI_SCAN_TIMEOUT_MS / 1000}s; showing the cached survey."
+        }
+    }
+
+    LaunchedEffect(live) {
+        while (live) {
+            if (!scanning) scan()
+            delay(WIFI_LIVE_INTERVAL_MS)
+        }
+    }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Button(onClick = { scan() }, enabled = !scanning) {
+            Text(if (scanning) "Scanning…" else stringResource(R.string.scan_wi_fi))
+        }
+        FilterChip(
+            selected = live,
+            onClick = { if (!hasLoc) onRequestPerms() else live = !live },
+            label = { Text("Live 30s", fontSize = 11.sp) },
+        )
         OutlinedButton(onClick = {
-            if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(false)
+            if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else {
+                load(false)
+                status = "Cached survey · ${aps.size} APs"
+            }
         }) { Text(stringResource(R.string.read_cache)) }
         if (aps.isNotEmpty()) {
             OutlinedButton(onClick = {
@@ -291,9 +373,32 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
             }) { Text("CSV", fontSize = 11.sp) }
         }
     }
-    if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) {
+    if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    if (!hasLoc) {
         Text(stringResource(R.string.grant_location_permission_to_read_wi_fi), fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
     }
+    when (blocker) {
+        ReconEngine.WifiBlocker.LOCATION_OFF -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Location is off — Android hides all Wi-Fi scan results until it is on.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(onClick = {
+                runCatching { ctx.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) { Text("Location", fontSize = 11.sp) }
+        }
+        ReconEngine.WifiBlocker.WIFI_AND_SCANNING_OFF -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Wi-Fi is off and Wi-Fi scanning is disabled — the radio cannot survey.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(onClick = {
+                runCatching { ctx.startActivity(Intent(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) { Text("Wi-Fi", fontSize = 11.sp) }
+        }
+        ReconEngine.WifiBlocker.NONE -> Unit
+    }
+    status?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     err?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
     Spacer(Modifier.height(6.dp))
 
@@ -365,9 +470,7 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
                         body = "Scan nearby 2.4 / 5 / 6 GHz access points to visualize channel overlap, flag open/WEP/WPS risks, inspect OUI vendors, and track live RSSI sparklines.",
                         accent = KaeruTokens.Emerald,
                     ) {
-                        Button(onClick = {
-                            if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else refresh(true)
-                        }) { Text(stringResource(R.string.scan_wi_fi)) }
+                        Button(onClick = { scan() }, enabled = !scanning) { Text(stringResource(R.string.scan_wi_fi)) }
                     }
                 }
             }
@@ -546,8 +649,10 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
         }
     }
 
+    // BLUETOOTH_SCAN is declared without neverForLocation so beacon frames (AirTag/Tile/FindMy)
+    // are delivered; that makes location permission a requirement for results on 31+ too.
     fun canScanNow(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
-        hasPerm(ctx, Manifest.permission.BLUETOOTH_SCAN)
+        hasPerm(ctx, Manifest.permission.BLUETOOTH_SCAN) && hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
     } else {
         hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
     }
@@ -555,7 +660,7 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
     fun startHardwareScan() {
         val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val scanner = bm?.adapter?.bluetoothLeScanner
-        if (scanner == null) {
+        if (scanner == null || bm.adapter?.isEnabled != true) {
             statusMsg = "Bluetooth is off or BLE scanner unavailable"
             scanning = false
             userWantedScan = false
@@ -568,7 +673,11 @@ private fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
             scanner.startScan(null, settings, callback)
             scanning = true
             userWantedScan = true
-            statusMsg = "Scanning BLE spectrum..."
+            statusMsg = if (ReconEngine.wifiBlocker(ctx) == ReconEngine.WifiBlocker.LOCATION_OFF) {
+                "Scanning… Location is off, so Android may deliver no BLE results until it is on."
+            } else {
+                "Scanning BLE spectrum..."
+            }
         }.onFailure {
             scanning = false
             userWantedScan = false
@@ -869,6 +978,18 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
         val r = ReconEngine.inspectCells(ctx)
         cells = r.getOrDefault(emptyList())
         cellErr = r.exceptionOrNull()?.message
+        // getAllCellInfo() is the modem's last cached report; ask for a fresh one and redraw when it lands.
+        if (Build.VERSION.SDK_INT >= 29) {
+            runCatching {
+                val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+                tm.requestCellInfoUpdate(ctx.mainExecutor, object : android.telephony.TelephonyManager.CellInfoCallback() {
+                    override fun onCellInfo(cellInfo: MutableList<android.telephony.CellInfo>) {
+                        val fresh = ReconEngine.inspectCells(ctx)
+                        fresh.getOrNull()?.let { cells = it }
+                    }
+                })
+            }
+        }
     }
 
     LaunchedEffect(permVersion) {
@@ -927,10 +1048,22 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
             }
         } else null
 
+        // The GNSS engine only reports satellites while something holds a GPS request, so keep one
+        // open while this tab is visible; otherwise the panel stays empty unless another app uses GPS.
+        val fixListener = android.location.LocationListener { }
+
         fun registerGnss() {
             if (cb != null && lm != null && !registered) {
                 if (runCatching { lm.registerGnssStatusCallback(ctx.mainExecutor, cb) }.getOrDefault(false)) {
                     registered = true
+                    runCatching {
+                        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, fixListener, android.os.Looper.getMainLooper())
+                    }
+                    if (Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled) {
+                        gnssSummary = "Location is off — turn it on to see GNSS satellites."
+                    } else if (gnssBlips.isEmpty()) {
+                        gnssSummary = "Waiting for the GNSS engine… (first satellites can take 5–30 s, faster outdoors)"
+                    }
                 }
             }
         }
@@ -938,6 +1071,7 @@ private fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, on
         fun unregisterGnss() {
             if (cb != null && lm != null && registered) {
                 runCatching { lm.unregisterGnssStatusCallback(cb) }
+                runCatching { lm.removeUpdates(fixListener) }
                 registered = false
             }
         }
