@@ -94,6 +94,7 @@ endif
 PRODUCT_PACKAGES += \
     FroggerFrameworkOverlay \
     FroggerLineageOverlay \
+    FroggerLineageSettingsProviderOverlay \
     FroggerSystemUIOverlay \
     FroggerSettingsOverlay \
     FroggerLineagePartsOverlay \
