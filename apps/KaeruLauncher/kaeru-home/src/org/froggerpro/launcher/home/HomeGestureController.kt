@@ -61,7 +61,7 @@ class HomeGestureController(
                 }
                 tracking = false
             }
-            MotionEvent.ACTION_CANCEL -> tracking = false
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tracking = false
         }
         return true
     }

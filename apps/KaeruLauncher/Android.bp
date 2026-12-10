@@ -25,6 +25,7 @@ android_library {
 android_library {
     name: "kaeru-launcher-home",
     srcs: ["kaeru-home/src/**/*.kt"],
+    resource_dirs: ["kaeru-home/res"],
     static_libs: [
         "kaeru-launcher-api",
         "kaeru-launcher-settings",
@@ -75,8 +76,10 @@ android_library {
 android_library {
     name: "kaeru-launcher-terminal",
     srcs: ["kaeru-terminal/src/**/*.kt"],
+    resource_dirs: ["kaeru-terminal/res"],
     static_libs: [
         "kaeru-launcher-panel",
+        "ryuheart-termux",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",
         "androidx.compose.runtime_runtime",

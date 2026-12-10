@@ -1,0 +1,15 @@
+# Apps removed from Ryū KaeruOS builds
+BookmarkProvider            com.android.bookmarkprovider
+DeviceDiagnostics           com.android.devicediagnostics
+EyeDropper                  com.android.eyedropper
+PrintRecommendationService  com.android.printservice.recommendation
+Backgrounds                 org.lineageos.backgrounds
+Camelot                     org.lineageos.camelot
+Etar                        org.lineageos.etar
+Recorder                    org.lineageos.recorder
+Twelve                      org.lineageos.twelve
+NothingEngineerService      com.nothing.engineerservice
+Aperture                    org.lineageos.aperture
+ApertureLensLauncher        com.google.android.apps.googlecamera.fishfood
+GlyphBridge                 com.nothing.thirdparty
+KaeruGPSTest                com.android.gpstest.osmdroid

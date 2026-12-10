@@ -129,6 +129,11 @@ private data class OsSecuritySnapshot(
     val heapZeroInit: Boolean = true,
     val nativeDebugEnabled: Boolean = false,
     val exploitAppOverrides: List<String> = emptyList(),
+    // Network compatibility switches (kaeru-mode net-compat)
+    val netcDnsRestore: Boolean = true,
+    val netcDarkIms: Boolean = true,
+    val netcHardenedIms: Boolean = true,
+    val imsIfaces: String = "",
     // Privacy & network telemetry controls (folded from FroggerProPrivacy)
     val assistedGpsEnabled: Boolean = false,
     val wifiScanAlwaysEnabled: Boolean = false,
@@ -191,6 +196,7 @@ private object OsSecurityCtl {
         val durJob = async { runBin("kaeru-duress", "status", 10) }
         val epJob = async { runTool("kaeru-mode", "exploit-prot status", 10) }
         val epAppsJob = async { runTool("kaeru-mode", "exploit-prot apps", 10) }
+        val netcJob = async { runTool("kaeru-mode", "net-compat status", 15) }
         val privJob = async {
             Root.run(
                 "echo \"agps=\$(settings get global assisted_gps_enabled 2>/dev/null)\"; " +
@@ -244,6 +250,7 @@ private object OsSecurityCtl {
         val btnKv = parseKv(btnJob.await().out)
         val durKv = parseKv(durJob.await().out)
         val epKv = parseKv(epJob.await().out)
+        val netcKv = parseKv(netcJob.await().out)
         val epOverrides = epAppsJob.await().out
             .lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         val privKv = parseKv(privJob.await().out)
@@ -281,6 +288,10 @@ private object OsSecurityCtl {
             heapZeroInit = epKv["heap_zero_init"] != "0",
             nativeDebugEnabled = epKv["native_debug"] == "1",
             exploitAppOverrides = epOverrides,
+            netcDnsRestore = netcKv["netc_dns_restore"] != "0",
+            netcDarkIms = netcKv["netc_dark_ims"] != "0",
+            netcHardenedIms = netcKv["netc_hardened_ims"] != "0",
+            imsIfaces = netcKv["ims_ifaces"].orEmpty(),
             assistedGpsEnabled = pClean("agps") == "1",
             wifiScanAlwaysEnabled = pClean("wifi_scan") == "1",
             bleScanAlwaysEnabled = pClean("ble_scan") == "1",
@@ -712,6 +723,53 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+                }
+            }
+
+            // 2d-bis. Network compatibility for OS mode switches (kaeru-mode net-compat)
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Mode Switch Network Compatibility", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Keeps calls, SMS and DNS working across Hardened and Dark. Firewall changes apply at once if a guard is active.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingSwitchRow(
+                        title = "Restore Private DNS after Hardened/Dark",
+                        subtitle = "Saves your DNS setting before Hardened forces strict Quad9; Ops and Lab put it back",
+                        checked = s.netcDnsRestore,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat dns-restore ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Keep carrier calls & SMS in Dark",
+                        subtitle = "Allows IPv6 link upkeep and the carrier voice (IMS) network past the Tor kill-switch; all other traffic stays Tor-only",
+                        checked = s.netcDarkIms,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat dark-ims ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Allow incoming calls in Hardened",
+                        subtitle = "Accepts inbound traffic on the carrier voice (IMS) network only",
+                        checked = s.netcHardenedIms,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat hardened-ims ${if (on) "on" else "off"}") } },
+                    )
+                    Text(
+                        "Carrier voice network: ${s.imsIfaces.ifBlank { "not connected" }}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat refresh") } },
+                    ) { Text("Re-apply after the carrier network reconnects") }
                 }
             }
 

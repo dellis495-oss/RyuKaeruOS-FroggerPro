@@ -34,7 +34,9 @@ object KaeruHostInstaller {
             com.android.launcher3.InvariantDeviceProfile.INSTANCE.get(app).kaeruReload()
         }
         panels?.destroy()
-        val host = PanelHostImpl(launcher) { launcher.updateDisallowBack() }
+        val host = PanelHostImpl(launcher, homeView = { launcher.rootView }) {
+            launcher.updateDisallowBack()
+        }
         panels = host
         KaeruLauncherHost.panels = host
         launcher.registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacksAdapter {

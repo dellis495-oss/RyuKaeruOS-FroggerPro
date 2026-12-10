@@ -133,7 +133,13 @@ public class ItemInstallQueue {
         if (mItems.isEmpty()) return;
 
         List<Supplier<ItemInfo>> itemSuppliers = new ArrayList<>();
-        mItems.forEach(it -> itemSuppliers.add(() -> mPendingItemParser.decode(it)));
+        List<Supplier<ItemInfo>> explicitPins = new ArrayList<>();
+        for (SerializedItemItem item : mItems) {
+            boolean explicitPin = item.itemType
+                    == com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
+                    && item.getIntent().getComponent() != null;
+            (explicitPin ? explicitPins : itemSuppliers).add(() -> mPendingItemParser.decode(item));
+        }
         MAIN_EXECUTOR.execute(() -> {
             ActivityContext uiSurface = mIconUISurface.get();
             // Launcher not loaded
@@ -152,6 +158,8 @@ public class ItemInstallQueue {
                 mStorage.getFile(mContext).delete();
                 mModelProvider.get().enqueueModelUpdateTask(
                         new AddWorkspaceItemsTask(itemSuppliers, mSpaceFinderProvider.get()));
+                mModelProvider.get().enqueueModelUpdateTask(
+                        new AddWorkspaceItemsTask(explicitPins, mSpaceFinderProvider.get(), true));
             });
         });
     }

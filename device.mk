@@ -63,8 +63,8 @@ else
 KAERU_RELEASE_HARDEN ?= false
 endif
 ifeq ($(KAERU_RELEASE_HARDEN),true)
-FROGGER_BAKE_ADB_KEYS := false
-FROGGER_INIT_DIAGNOSTICS := false
+override FROGGER_BAKE_ADB_KEYS := false
+override FROGGER_INIT_DIAGNOSTICS := false
 PRODUCT_SYSTEM_PROPERTIES += ro.kaeru.release_hardened=1
 endif
 
@@ -82,16 +82,9 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.frogger-lastkmsg.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.frogger-lastkmsg.rc
 endif
 
-# Diagnostic adb authentication: covered by the unconditional PRODUCT_COPY_FILES
-# of adb_keys below. Don't also set PRODUCT_ADB_KEYS: the adb_keys Soong module
-# installs the same path and kati fails with "overriding commands".
-
-# Source bring-up: bake the host adb public key straight into the product
-# partition (the /adb_keys symlink points here). PRODUCT_ADB_KEYS is both gated
-# on FROGGER_INIT_DIAGNOSTICS and purged by the cp2a release config, which leaves
-# the device unauthorized with no way to tap "Allow" while touch/display are down.
-# Set FROGGER_BAKE_ADB_KEYS=false when building images intended to be shared.
-FROGGER_BAKE_ADB_KEYS ?= true
+# Bring-up builds may opt into a baked ADB key when the authorization UI is
+# unavailable. Do not also set PRODUCT_ADB_KEYS, which installs the same path.
+FROGGER_BAKE_ADB_KEYS ?= false
 ifeq ($(FROGGER_BAKE_ADB_KEYS),true)
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilts/adb_keys.pub:$(TARGET_COPY_OUT_PRODUCT)/etc/security/adb_keys
@@ -104,12 +97,14 @@ PRODUCT_PACKAGES += \
     FroggerSystemUIOverlay \
     FroggerSettingsOverlay \
     FroggerLineagePartsOverlay \
-    FroggerUpdaterOverlay
+    FroggerUpdaterOverlay \
+    FroggerWallpapers
 
 # Ryū KaeruOS high-res SetupWizard animated hero & still artwork.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/branding/welcome-hero.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
-    $(LOCAL_PATH)/branding/welcome-hero.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
+    $(LOCAL_PATH)/branding/ryu-kaeruos-reference.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
+    $(LOCAL_PATH)/branding/art/ryu-kaeruos-art-2000.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
+    $(LOCAL_PATH)/branding/kaeru-wallpaper-1260x2800.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/wallpaper-preview.jpg \
     $(LOCAL_PATH)/branding/contributors-sri.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/contributors-sri.jpg
 
 # Password-gated SELinux enforcing/permissive switch (selinux-switch/).
@@ -117,6 +112,9 @@ PRODUCT_PACKAGES += selinux-switch
 
 # System-wide Ryū KaeruOS security posture & isolation controller (security-modes/).
 PRODUCT_PACKAGES += kaeru_mode
+
+# Debloat: drops unneeded stock/LineageOS apps via overrides (see debloat/)
+PRODUCT_PACKAGES += kaeru_debloat
 
 # Ryū KaeruOS AERA recovery plugins (aera-plugins/): shipped in /system_ext/etc/aera-plugins and
 # copied into /sdcard/AERA/plugins at boot, so they survive a clean flash. Rebuild and stage them

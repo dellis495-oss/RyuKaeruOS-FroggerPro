@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+android_app {
+    name: "FroggerWallpapers",
+    srcs: ["src/**/*.java"],
+    product_specific: true,
+    sdk_version: "current",
+}

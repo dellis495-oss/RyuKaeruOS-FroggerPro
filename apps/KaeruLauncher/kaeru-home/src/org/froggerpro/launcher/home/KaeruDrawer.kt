@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +84,13 @@ fun KaeruDrawer(close: () -> Unit) {
             placeholder = { Text("Search apps") },
             modifier = Modifier.fillMaxWidth(),
         )
+        if (query.isNotBlank() && shown.isEmpty()) {
+            Text(
+                stringResource(R.string.kaeru_drawer_empty_search),
+                modifier = Modifier.padding(top = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier.fillMaxSize().padding(top = 12.dp),
