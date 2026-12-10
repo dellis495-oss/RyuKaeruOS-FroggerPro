@@ -6,6 +6,7 @@ package org.froggerpro.recon
 import android.annotation.SuppressLint
 import android.bluetooth.le.ScanResult as BleScanResult
 import android.content.Context
+import android.location.LocationManager
 import android.net.wifi.ScanResult as WifiScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -137,43 +138,86 @@ object ReconEngine {
         return sec to risk
     }
 
+    /** Why a Wi-Fi survey can come back empty even with the permission granted. */
+    enum class WifiBlocker { NONE, LOCATION_OFF, WIFI_AND_SCANNING_OFF }
+
+    fun wifiBlocker(ctx: Context): WifiBlocker {
+        val app = ctx.applicationContext
+        val lm = app.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm != null && Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled) return WifiBlocker.LOCATION_OFF
+        val wm = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        if (wm != null && !wm.isWifiEnabled && !wm.isScanAlwaysAvailable) return WifiBlocker.WIFI_AND_SCANNING_OFF
+        return WifiBlocker.NONE
+    }
+
+    /**
+     * Asks the framework for a fresh scan. Returns false when the request was refused, which on
+     * Android 9+ almost always means foreground scan throttling (4 scans / 2 min per app). The
+     * results arrive later through [WifiManager.SCAN_RESULTS_AVAILABLE_ACTION]; read them with
+     * [readWifiCache] from that broadcast, never straight after this call.
+     */
+    fun requestWifiScan(ctx: Context): Boolean = runCatching {
+        val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        wm.startScan()
+    }.getOrDefault(false)
+
+    /** Current scan cache, newest framework results, strongest first. */
     @SuppressLint("MissingPermission")
-    fun scanWifi(ctx: Context, triggerScan: Boolean): Result<List<WifiAp>> {
+    fun readWifiCache(ctx: Context): Result<List<WifiAp>> {
         return try {
             val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            if (triggerScan) {
-                @Suppress("DEPRECATION")
-                wm.startScan()
-            }
-            val list = wm.scanResults.orEmpty().map { sr ->
-                val rawSsid = if (Build.VERSION.SDK_INT >= 33) {
-                    sr.wifiSsid?.toString()?.trim('"').orEmpty()
-                } else {
-                    @Suppress("DEPRECATION")
-                    sr.SSID.orEmpty()
-                }
-                val hidden = rawSsid.isBlank()
-                val caps = sr.capabilities.orEmpty()
-                val (sec, risk) = classifySecurity(caps)
-                val (ch, band) = freqToChannel(sr.frequency)
-                WifiAp(
-                    ssid = if (hidden) "<Hidden SSID>" else rawSsid,
-                    bssid = sr.BSSID.orEmpty().uppercase(Locale.US),
-                    vendor = lookupOui(sr.BSSID.orEmpty()),
-                    freqMhz = sr.frequency,
-                    channel = ch,
-                    band = band,
-                    widthMhz = widthMhz(sr.channelWidth),
-                    rssi = sr.level,
-                    security = sec,
-                    riskFlag = risk,
-                    hidden = hidden,
-                )
-            }.sortedByDescending { it.rssi }
+            val list = wm.scanResults.orEmpty().map { sr -> toWifiAp(sr) }
+                // Same BSSID can be reported twice (MLO links / duplicate cache entries): keep the strongest.
+                .groupBy { "${it.bssid}|${it.freqMhz}" }.values.map { dupes -> dupes.maxBy { it.rssi } }
+                .sortedByDescending { it.rssi }
             Result.success(list)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun toWifiAp(sr: WifiScanResult): WifiAp {
+        val rawSsid = if (Build.VERSION.SDK_INT >= 33) {
+            decodeSsid(sr.wifiSsid?.toString(), fromWifiSsid = true)
+        } else {
+            @Suppress("DEPRECATION")
+            decodeSsid(sr.SSID, fromWifiSsid = false)
+        }
+        val hidden = rawSsid.isBlank()
+        val caps = sr.capabilities.orEmpty()
+        val (sec, risk) = classifySecurity(caps)
+        val (ch, band) = freqToChannel(sr.frequency)
+        return WifiAp(
+            ssid = if (hidden) "<Hidden SSID>" else rawSsid,
+            bssid = sr.BSSID.orEmpty().uppercase(Locale.US),
+            vendor = lookupOui(sr.BSSID.orEmpty()),
+            freqMhz = sr.frequency,
+            channel = ch,
+            band = band,
+            widthMhz = widthMhz(sr.channelWidth),
+            rssi = sr.level,
+            security = sec,
+            riskFlag = risk,
+            hidden = hidden,
+        )
+    }
+
+    /**
+     * WifiSsid.toString() quotes UTF-8 names and gives bare hex for anything else; the legacy
+     * SSID field uses "<unknown ssid>" for hidden networks. Pure, for tests.
+     */
+    fun decodeSsid(raw: String?, fromWifiSsid: Boolean): String {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty() || s == WifiManager.UNKNOWN_SSID) return ""
+        if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) return s.substring(1, s.length - 1)
+        // WifiSsid reports non-UTF-8 names as bare hex: show them readably instead.
+        if (fromWifiSsid && s.length % 2 == 0 && s.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+            val bytes = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            if (bytes.all { it == 0.toByte() }) return ""
+            return String(bytes, Charsets.ISO_8859_1).filter { it.code in 0x20..0x7E }.ifBlank { "0x$s" }
+        }
+        return s
     }
 
     // ----------------------------- BLE & Tracker Radar -----------------------------
@@ -371,9 +415,19 @@ object ReconEngine {
         6379 to "Redis", 8080 to "HTTP-Alt", 8443 to "HTTPS-Alt", 9100 to "Printer",
     )
 
+    /** LAN-facing interfaces first: Wi-Fi, Ethernet, hotspot/tether, then anything else non-VPN. */
+    fun lanPriority(name: String): Int = when {
+        name.startsWith("wlan") -> 0
+        name.startsWith("eth") -> 1
+        name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("rndis") || name.startsWith("usb") -> 2
+        name.startsWith("tun") || name.startsWith("wg") || name.startsWith("ppp") -> 9
+        name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("dummy") -> 8
+        else -> 5
+    }
+
     fun listInterfaces(): Pair<List<NetIface>, String?> {
         val list = mutableListOf<NetIface>()
-        var localV4Prefix: String? = null
+        val v4ByIface = mutableListOf<Pair<String, String>>()
         runCatching {
             val en = NetworkInterface.getNetworkInterfaces()
             while (en.hasMoreElements()) {
@@ -381,10 +435,7 @@ object ReconEngine {
                 if (!ni.isUp || ni.isLoopback) continue
                 val ips = ni.inetAddresses.toList().mapNotNull { addr ->
                     val s = addr.hostAddress?.substringBefore('%') ?: return@mapNotNull null
-                    if (addr is Inet4Address && localV4Prefix == null && !ni.name.startsWith("tun") && !ni.name.startsWith("wg")) {
-                        val parts = s.split('.')
-                        if (parts.size == 4) localV4Prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
-                    }
+                    if (addr is Inet4Address && !addr.isLinkLocalAddress) v4ByIface += ni.name to s
                     s
                 }
                 if (ips.isNotEmpty()) {
@@ -393,7 +444,12 @@ object ReconEngine {
                 }
             }
         }
-        return list.sortedBy { it.name } to localV4Prefix
+        val localV4Prefix = v4ByIface
+            .filter { lanPriority(it.first) < 8 }
+            .minByOrNull { lanPriority(it.first) }
+            ?.second?.split('.')?.takeIf { it.size == 4 }
+            ?.let { "${it[0]}.${it[1]}.${it[2]}" }
+        return list.sortedWith(compareBy<NetIface> { lanPriority(it.name) }.thenBy { it.name }) to localV4Prefix
     }
 
     /** Parses /proc/net/arp. Pure, for tests. */

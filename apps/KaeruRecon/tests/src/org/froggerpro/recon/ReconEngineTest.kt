@@ -28,6 +28,21 @@ class ReconEngineTest {
         assertEquals("WPA3-Enterprise 192-bit", sec("[RSN-EAP_SUITE_B_192-GCMP-256][ESS]"))
     }
 
+    @Test fun ssidDecoding() {
+        assertEquals("Home", ReconEngine.decodeSsid("\"Home\"", fromWifiSsid = true))
+        assertEquals("", ReconEngine.decodeSsid("<unknown ssid>", fromWifiSsid = true))
+        assertEquals("", ReconEngine.decodeSsid("000000", fromWifiSsid = true))
+        assertEquals("ABC", ReconEngine.decodeSsid("414243", fromWifiSsid = true))
+        // Legacy SSID field is plain text: a name that looks like hex must stay as-is.
+        assertEquals("cafe", ReconEngine.decodeSsid("cafe", fromWifiSsid = false))
+        assertEquals("", ReconEngine.decodeSsid(null, fromWifiSsid = false))
+    }
+
+    @Test fun lanPrefersWifiOverCellular() {
+        assertTrue(ReconEngine.lanPriority("wlan0") < ReconEngine.lanPriority("rmnet_data0"))
+        assertTrue(ReconEngine.lanPriority("eth0") < ReconEngine.lanPriority("tun0"))
+    }
+
     @Test fun transitionModeIsFlagged() {
         assertNotNull(ReconEngine.classifySecurity("[RSN-PSK+SAE-CCMP][ESS]").second)
     }
