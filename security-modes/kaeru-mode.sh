@@ -19,6 +19,7 @@
 #   kaeru-mode tor-newnym
 #   kaeru-mode tor-guard <on|off>
 #   kaeru-mode airgap <on|off>
+#   kaeru-mode net-compat <status|refresh|dns-restore|dark-ims|hardened-ims> [on|off]
 #   kaeru-mode dark-overlay-mount <kali|blackarch|alpine|parrot>
 #   kaeru-mode dark-overlay-enter <kali|blackarch|alpine|parrot> [cmd...]
 #   kaeru-mode dark-overlay-umount [kali|blackarch|alpine|parrot|all]
@@ -292,9 +293,78 @@ fw_clear_all() {
     echo "off" > "$GUARD_FILE"
 }
 
+# --- Network compatibility switches (each is on unless its property is set to 0) -------------
+#   persist.kaeru.netc_dns_restore   Hardened/Dark save the Private DNS setting, Ops/Lab restore it.
+#   persist.kaeru.netc_dark_ims      Dark keeps IPv6 router/neighbour discovery, DHCPv6 and the
+#                                    carrier voice (IMS) network open, so calls and SMS still work.
+#   persist.kaeru.netc_hardened_ims  Hardened accepts inbound traffic on the carrier voice (IMS)
+#                                    network, so incoming calls still work.
+# The IMS exemptions match the IMS network's interface, never a UID: the phone process also makes
+# ordinary internet requests, which must stay behind the Dark kill-switch.
+NETC_KEYS="netc_dns_restore netc_dark_ims netc_hardened_ims"
+DNS_SAVED="$STATE_DIR/dns.saved"
+
+netc_on() {
+    v=$(getprop "persist.kaeru.$1" 2>/dev/null)
+    [ "${v:-1}" != 0 ]
+}
+
+# Interfaces of connected networks that carry the IMS capability (VoLTE / SMS over IMS), including
+# their stacked 464xlat interfaces. Read when a guard is applied: if the IMS network reconnects
+# while a guard is on, run `kaeru-mode net-compat refresh`.
+ims_ifaces() {
+    dumpsys connectivity 2>/dev/null \
+        | grep -E '^ *NetworkAgentInfo\{' \
+        | grep -E '(Capabilities: |&)IMS(&| )' \
+        | grep -oE 'InterfaceName: [A-Za-z0-9._-]+' \
+        | sed 's/^InterfaceName: //' | sort -u \
+        | while read -r i; do valid_iface "$i" && echo "$i"; done
+}
+
+dns_save() {
+    netc_on netc_dns_restore || return 0
+    [ -f "$DNS_SAVED" ] && return 0
+    mkdir -p "$STATE_DIR"
+    {
+        echo "mode=$(settings get global private_dns_mode 2>/dev/null)"
+        echo "host=$(settings get global private_dns_specifier 2>/dev/null)"
+    } > "$DNS_SAVED" 2>/dev/null && chmod 600 "$DNS_SAVED"
+}
+
+dns_restore() {
+    [ -f "$DNS_SAVED" ] || return 0
+    m=$(sed -n 's/^mode=//p' "$DNS_SAVED")
+    h=$(sed -n 's/^host=//p' "$DNS_SAVED")
+    case "$h" in
+        ""|null) ;;
+        *[!A-Za-z0-9.-]*) log "WARNING: ignoring saved Private DNS host with unexpected characters." ;;
+        *) settings put global private_dns_specifier "$h" 2>/dev/null || true ;;
+    esac
+    case "$m" in
+        off|opportunistic|hostname) settings put global private_dns_mode "$m" 2>/dev/null || true ;;
+        ""|null) settings delete global private_dns_mode >/dev/null 2>&1 || true ;;
+    esac
+    rm -f "$DNS_SAVED"
+    log "Private DNS restored to its state before Hardened/Dark (mode=${m:-default})."
+}
+
+# Re-apply the active firewall guard so switch changes (or a reconnected IMS network) take effect.
+net_compat_refresh() {
+    g=$(cat "$GUARD_FILE" 2>/dev/null)
+    case "$g" in
+        dark_tor) fw_tor_guard on ;;
+        hardened) fw_hardened_on ;;
+        *) log "No Hardened/Dark guard active; switches apply on the next mode switch." ;;
+    esac
+}
+
 # Inbound unsolicited-connection drop (keeps loopback + established).
 # Called by Hardened mode, Dark mode, and Dark+Tor kill-switch.
+# $1: the switch that controls the IMS inbound exemption (netc_hardened_ims or netc_dark_ims).
 fw_hardened_in_apply() {
+    ims_toggle="${1:-netc_hardened_ims}"
+    ims_in=""
+    netc_on "$ims_toggle" && ims_in=$(ims_ifaces)
     for bin in iptables ip6tables; do
         command -v "$bin" >/dev/null 2>&1 || continue
         "$bin" -w -N KAERU_HARDENED_IN 2>/dev/null || true
@@ -307,6 +377,9 @@ fw_hardened_in_apply() {
         else
             "$bin" -w -A KAERU_HARDENED_IN -p udp --sport 67 --dport 68 -j RETURN
         fi
+        for i in $ims_in; do
+            "$bin" -w -A KAERU_HARDENED_IN -i "$i" -j RETURN
+        done
         "$bin" -w -A KAERU_HARDENED_IN -j DROP
         "$bin" -w -I INPUT 1 -j KAERU_HARDENED_IN
     done
@@ -349,12 +422,25 @@ fw_tor_guard() {
     case "$1" in
         on)
             fw_clear_all
-            fw_hardened_in_apply
+            fw_hardened_in_apply netc_dark_ims
             tor_uids=$(detect_tor_uids)
+            ims_out=""
+            netc_on netc_dark_ims && ims_out=$(ims_ifaces)
             if command -v ip6tables >/dev/null 2>&1; then
                 ip6tables -w -N KAERU_DARK_OUT 2>/dev/null || true
                 ip6tables -w -F KAERU_DARK_OUT
                 ip6tables -w -A KAERU_DARK_OUT -o lo -j RETURN
+                if netc_on netc_dark_ims; then
+                    # Link upkeep only: these carry no app data, but without them IPv6 networks
+                    # (IPv6-only carriers, 464xlat) lose their address and router.
+                    for t in router-solicitation neighbour-solicitation neighbour-advertisement; do
+                        ip6tables -w -A KAERU_DARK_OUT -p ipv6-icmp --icmpv6-type "$t" -j RETURN
+                    done
+                    ip6tables -w -A KAERU_DARK_OUT -p udp --sport 546 --dport 547 -j RETURN
+                fi
+                for i in $ims_out; do
+                    ip6tables -w -A KAERU_DARK_OUT -o "$i" -j RETURN
+                done
                 ip6tables -w -A KAERU_DARK_OUT -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || \
                     ip6tables -w -A KAERU_DARK_OUT -j DROP
                 ip6tables -w -I OUTPUT 1 -j KAERU_DARK_OUT
@@ -366,6 +452,9 @@ fw_tor_guard() {
                 iptables -w -A KAERU_DARK_OUT -o tun+ -j RETURN
                 iptables -w -A KAERU_DARK_OUT -o wg+ -j RETURN
                 iptables -w -A KAERU_DARK_OUT -p udp --sport 68 --dport 67 -j RETURN
+                for i in $ims_out; do
+                    iptables -w -A KAERU_DARK_OUT -o "$i" -j RETURN
+                done
                 for u in $tor_uids; do
                     iptables -w -A KAERU_DARK_OUT -m owner --uid-owner "$u" -j RETURN 2>/dev/null || true
                 done
@@ -376,6 +465,13 @@ fw_tor_guard() {
                 iptables -w -I OUTPUT 1 -j KAERU_DARK_OUT
             fi
             echo "dark_tor" > "$GUARD_FILE"
+            if netc_on netc_dark_ims; then
+                if [ -n "$ims_out" ]; then
+                    log "Carrier voice (IMS) kept open on: $(echo "$ims_out" | tr '\n' ' ')"
+                else
+                    log "WARNING: no IMS network found; calls/SMS over IMS may fail. Run 'kaeru-mode net-compat refresh' once it connects."
+                fi
+            fi
             if [ -z "$tor_uids" ]; then
                 log "Tor kill-switch ON (no running Tor UID detected yet: only loopback + tun/wg allowed; start Tor before enabling or re-run tor-guard on)."
             else
@@ -878,6 +974,7 @@ set_mode() {
         ops)
             fw_clear_all
             radios_restore
+            dns_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
             settings put global airplane_mode_on 0 2>/dev/null || true
@@ -894,6 +991,7 @@ set_mode() {
             setenforce 1 2>/dev/null || true
             disable_adb_all
             clear_http_proxy
+            dns_save
             # Set strict Quad9 Private DNS if currently off or opportunistic.
             cur_dns=$(settings get global private_dns_mode 2>/dev/null)
             if [ "$cur_dns" != "hostname" ]; then
@@ -927,6 +1025,7 @@ set_mode() {
                 log "WARNING: could not determine AnonSurf state (iptables unavailable); entering Dark anyway."
             fi
             radios_save
+            dns_save
             # DARK enforces the outbound Tor kill-switch: clearnet is dropped unless it goes via
             # Tor (loopback SOCKS, Orbot/Tor Browser UIDs), a VPN tunnel, or DHCP.
             fw_tor_guard on
@@ -949,6 +1048,7 @@ set_mode() {
         lab)
             fw_clear_all
             radios_restore
+            dns_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
             mkdir -p "$LAB_DIR" 2>/dev/null || true
@@ -1714,6 +1814,32 @@ case "$cmd" in
     duress)
         [ -x /system_ext/bin/kaeru-duress ] || die "kaeru-duress not installed"
         /system_ext/bin/kaeru-duress "$@"
+        ;;
+    net-compat)
+        sub="${1:-status}"
+        [ $# -gt 0 ] && shift
+        case "$sub" in
+            status)
+                for k in $NETC_KEYS; do
+                    v=$(getprop "persist.kaeru.$k" 2>/dev/null); echo "$k=${v:-1}"
+                done
+                echo "dns_saved=$([ -f "$DNS_SAVED" ] && echo 1 || echo 0)"
+                echo "ims_ifaces=$(ims_ifaces | tr '\n' ' ' | sed 's/ $//')"
+                ;;
+            refresh)
+                net_compat_refresh ;;
+            dns-restore|dark-ims|hardened-ims)
+                k="netc_$(echo "$sub" | tr '-' '_')"
+                case "${1:-}" in
+                    on|1)  setprop "persist.kaeru.$k" 1; log "$sub switch ON." ;;
+                    off|0) setprop "persist.kaeru.$k" 0; log "$sub switch OFF." ;;
+                    *) die "usage: kaeru-mode net-compat $sub <on|off>" ;;
+                esac
+                # Firewall switches take effect now if their guard is active.
+                [ "$k" != netc_dns_restore ] && net_compat_refresh
+                ;;
+            *) die "usage: kaeru-mode net-compat <status|refresh|dns-restore|dark-ims|hardened-ims> [on|off]" ;;
+        esac
         ;;
     exploit-prot)
         sub="${1:-status}"

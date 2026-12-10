@@ -113,6 +113,9 @@ PRODUCT_PACKAGES += selinux-switch
 # System-wide Ryū KaeruOS security posture & isolation controller (security-modes/).
 PRODUCT_PACKAGES += kaeru_mode
 
+# Debloat: drops unneeded stock/LineageOS apps via overrides (see debloat/)
+PRODUCT_PACKAGES += kaeru_debloat
+
 # Ryū KaeruOS AERA recovery plugins (aera-plugins/): shipped in /system_ext/etc/aera-plugins and
 # copied into /sdcard/AERA/plugins at boot, so they survive a clean flash. Rebuild and stage them
 # with `frogger-build/aera-plugins.sh build`.
