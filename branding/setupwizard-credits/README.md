@@ -13,4 +13,6 @@ Apply: `cp -r branding/setupwizard-credits/res/. $ANDROID_BUILD_TOP/packages/app
 | Athena OS | char-white icon theme, `athena-symbolic.svg` | icon theme artwork |
 
 All logos are trademarks of their respective projects and appear only to credit them.
-`tools/make_logos.py source-logos <out>` regenerates the drawables.
+`tools/make_logos.py source-logos <out>` regenerates the drawables; then run
+`tools/expand_arcs.py` on each vector: Android cannot parse the compact arc flags
+(`a1 1 0 011 1`) web SVGs use, and a bad path crashes the credits screen.
