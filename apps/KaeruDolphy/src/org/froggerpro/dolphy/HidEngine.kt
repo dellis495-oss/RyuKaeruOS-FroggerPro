@@ -177,23 +177,60 @@ object HidEngine {
         }
     }
 
-    private fun writeUsbHidg0(report: ByteArray): Boolean {
-        val hex = report.joinToString("") { "\\x%02x".format(it) }
-        return try {
-            val p = ProcessBuilder("su", "-c", "printf '$hex' > /dev/hidg0").redirectErrorStream(true).start()
-            runCatching { p.outputStream.close() }
-            val finished = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
-            if (!finished) {
-                p.destroyForcibly()
-                false
-            } else {
-                p.exitValue() == 0
-            }.also {
-                runCatching { p.inputStream.close() }
+    // ---- USB gadget keyboard (/dev/hidg0) ----
+    // One root process for the whole session instead of `su -c printf` per key event (two su
+    // spawns per keystroke made typing crawl). `dd bs=8` hands each 8-byte report to the kernel
+    // as its own write: f_hid truncates a longer write to report_length, so two reports that
+    // reached it together would lose the second (typically the key-up, leaving a key stuck).
+    private val gadgetLock = Any()
+    private var gadgetProc: Process? = null
+
+    private fun ensureGadgetWriter(): Process? {
+        gadgetProc?.let { if (it.isAlive) return it }
+        gadgetProc = null
+        if (!hasUsbHidGadget()) return null
+        return runCatching {
+            val p = ProcessBuilder("su", "-c", "exec dd of=/dev/hidg0 bs=8 conv=notrunc 2>/dev/null")
+                .redirectErrorStream(true)
+                .start()
+            // Drain anything su prints so it can never block on a full pipe.
+            Thread {
+                runCatching { p.inputStream.use { inp -> val b = ByteArray(256); while (inp.read(b) >= 0) Unit } }
+            }.apply { isDaemon = true; start() }
+            // Root denied or /dev/hidg0 unopenable makes su/dd exit at once; catch that before
+            // reporting the first keystroke as sent.
+            if (p.waitFor(150, java.util.concurrent.TimeUnit.MILLISECONDS)) null else p
+        }.getOrNull().also { gadgetProc = it }
+    }
+
+    private fun writeUsbHidg0(report: ByteArray): Boolean = synchronized(gadgetLock) {
+        repeat(2) {
+            val p = ensureGadgetWriter() ?: return false
+            try {
+                p.outputStream.write(report)
+                p.outputStream.flush()
+                return true
+            } catch (_: java.io.IOException) {
+                // Writer died (cable pulled, gadget switched away): restart it once.
+                runCatching { p.destroyForcibly() }
+                gadgetProc = null
             }
-        } catch (_: Throwable) {
-            false
         }
+        false
+    }
+
+    /** Release /dev/hidg0 (leaving the HID screen, switching gadget mode). Sends key-up first. */
+    fun closeUsbGadget(): Unit = synchronized(gadgetLock) {
+        val p = gadgetProc ?: return
+        runCatching {
+            p.outputStream.write(ByteArray(8))
+            p.outputStream.flush()
+            p.outputStream.close()
+        }
+        if (runCatching { !p.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(true)) {
+            runCatching { p.destroyForcibly() }
+        }
+        gadgetProc = null
     }
 
     suspend fun tapKey(modifier: Int, keycode: Int, useUsbGadget: Boolean, holdMs: Long = 22) {

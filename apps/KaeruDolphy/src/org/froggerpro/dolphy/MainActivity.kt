@@ -1094,6 +1094,7 @@ private fun HidTabScreen(
     var scriptName by remember { mutableStateOf("custom_badusb") }
     var scriptText by remember { mutableStateOf(HidEngine.SAMPLE_MACROS.first().second) }
     var running by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { Thread { HidEngine.closeUsbGadget() }.start() } }
 
     val savedScripts = remember(vaultRevision) { FlipperVault.list(ctx, VaultCategory.BADUSB) }
     val bonded = remember(status) { HidEngine.bondedDevices(ctx) }
