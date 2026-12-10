@@ -101,16 +101,23 @@ constructor(
     private val packageInstaller: InstallSessionHelper,
 ) {
 
-    private fun createAppTarget(packageName: String, user: UserHandle): WorkspaceItemInfo? {
+    private fun createAppTarget(
+        packageName: String,
+        user: UserHandle,
+        component: ComponentName?,
+    ): WorkspaceItemInfo? {
         val laiList =
             context.getSystemService(LauncherApps::class.java)!!.getActivityList(packageName, user)
 
-        val lai = laiList.getOrNull(0)
+        val lai = if (component == null) laiList.firstOrNull()
+                  else laiList.firstOrNull { it.componentName == component }
         if (lai != null) {
             val si = AppInfo(context, lai, user).makeWorkspaceItem(context)
             iconCache.getTitleAndIcon(si, DESKTOP_ICON_FLAG)
             return si
         }
+
+        if (component != null) return null
 
         // Create a pending icon
         val sessionInfo = packageInstaller.getActiveSessionInfo(user, packageName) ?: return null
@@ -139,7 +146,7 @@ constructor(
         when (item.itemType) {
             ITEM_TYPE_APPLICATION -> {
                 val packageName = item.intent.getPackage() ?: return null
-                return createAppTarget(packageName, item.user)
+                return createAppTarget(packageName, item.user, item.intent.component)
             }
 
             ITEM_TYPE_DEEP_SHORTCUT ->

@@ -21,10 +21,12 @@ import static com.android.launcher3.WorkspaceLayoutManager.TAG;
 
 import android.content.Context;
 import android.os.UserHandle;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 
 import com.android.launcher3.LauncherModel.ModelUpdateTask;
+import com.android.launcher3.R;
 import com.android.launcher3.logging.FileLog;
 import com.android.launcher3.model.AllAppsList;
 import com.android.launcher3.model.BgDataModel;
@@ -43,6 +45,7 @@ import com.android.launcher3.util.IntSet;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.stream.StreamSupport;
 
@@ -58,6 +61,7 @@ public class AddWorkspaceItemsTask implements ModelUpdateTask {
 
     @NonNull
     private final WorkspaceItemSpaceFinder mItemSpaceFinder;
+    private final boolean mExplicitPin;
 
     /**
      * @param itemList items to add on the workspace
@@ -65,8 +69,14 @@ public class AddWorkspaceItemsTask implements ModelUpdateTask {
      */
     public AddWorkspaceItemsTask(@NonNull final List<Supplier<ItemInfo>> itemList,
             @NonNull final WorkspaceItemSpaceFinder itemSpaceFinder) {
+        this(itemList, itemSpaceFinder, false);
+    }
+
+    public AddWorkspaceItemsTask(@NonNull final List<Supplier<ItemInfo>> itemList,
+            @NonNull final WorkspaceItemSpaceFinder itemSpaceFinder, boolean explicitPin) {
         mItemList = itemList;
         mItemSpaceFinder = itemSpaceFinder;
+        mExplicitPin = explicitPin;
     }
 
 
@@ -89,7 +99,13 @@ public class AddWorkspaceItemsTask implements ModelUpdateTask {
                     item = factory.makeWorkspaceItem(context);
                 }
                 if (item == null) continue;
-                if (item.itemType == ITEM_TYPE_APPLICATION) {
+                if (mExplicitPin) {
+                    if (containsComponent(dataModel.itemsIdMap, item)
+                            || containsComponent(addedItemsFinal, item)) {
+                        showPinMessage(context, R.string.kaeru_pin_already_present);
+                        continue;
+                    }
+                } else if (item.itemType == ITEM_TYPE_APPLICATION) {
                     var targetPackage = item.getTargetPackage();
                     if (targetPackage == null) continue;
 
@@ -117,13 +133,16 @@ public class AddWorkspaceItemsTask implements ModelUpdateTask {
                 }
 
                 // Find appropriate space for the item.
-                WorkspaceItemCoordinates coords = mItemSpaceFinder.findSpaceForItem(addedItemsFinal,
-                        item.spanX, item.spanY, excludedScreens);
-                // Kaeru: home is one page. If it is full, skip home placement; the app
-                // stays reachable in the drawer.
-                if (coords.getScreenId()
-                        != com.android.launcher3.WorkspaceLayoutManager.FIRST_SCREEN_ID) {
-                    FileLog.d(TAG, "Home page full, not adding to workspace: " + item);
+                WorkspaceItemCoordinates coords = mExplicitPin
+                        ? mItemSpaceFinder.findSpaceOnHome(addedItemsFinal, item.spanX, item.spanY)
+                        : mItemSpaceFinder.findSpaceForItem(addedItemsFinal,
+                                item.spanX, item.spanY, excludedScreens);
+                if (coords == null) {
+                    showPinMessage(context, R.string.kaeru_pin_no_space);
+                    continue;
+                }
+                if (coords.getScreenId() != FIRST_SCREEN_ID) {
+                    FileLog.d(TAG, "Skipping automatic placement outside Home: " + item);
                     continue;
                 }
 
@@ -148,5 +167,16 @@ public class AddWorkspaceItemsTask implements ModelUpdateTask {
         return StreamSupport.stream(container.spliterator(), false).anyMatch(i ->
                 i.itemType == ITEM_TYPE_APPLICATION
                         && user.equals(i.user) && pkg.equals(i.getTargetPackage()));
+    }
+
+    private static boolean containsComponent(Iterable<ItemInfo> items, ItemInfo target) {
+        return StreamSupport.stream(items.spliterator(), false).anyMatch(item ->
+                item.itemType == ITEM_TYPE_APPLICATION && target.user.equals(item.user)
+                        && Objects.equals(target.getTargetComponent(), item.getTargetComponent()));
+    }
+
+    private static void showPinMessage(Context context, int message) {
+        context.getMainExecutor().execute(() ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show());
     }
 }

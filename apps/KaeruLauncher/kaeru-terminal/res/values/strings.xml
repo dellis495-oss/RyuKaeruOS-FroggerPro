@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kaeru_terminal_shell">Android shell</string>
+    <string name="kaeru_terminal_commands">Commands (Termux)</string>
+    <string name="kaeru_terminal_launcher_actions">Launcher actions</string>
+    <string name="kaeru_terminal_open_termux">Open Termux</string>
+    <string name="kaeru_terminal_install_termux">Get Termux from F-Droid</string>
+    <string name="kaeru_terminal_termux_unavailable">Could not open Termux or F-Droid</string>
+    <string name="kaeru_terminal_termux_setup">Install Termux to use its package manager and Linux tools.</string>
+    <string name="kaeru_terminal_ryuheart">RyuHeart shell</string>
+    <string name="kaeru_terminal_ryuheart_unavailable">RyuHeart shell unavailable</string>
+    <string name="kaeru_terminal_restart">New shell</string>
+    <string name="kaeru_terminal_shell_tab">Shell %1$d</string>
+    <string name="kaeru_terminal_close_shell">Close shell</string>
+    <string name="kaeru_terminal_exit_status">Shell exited (%1$d)</string>
+    <string name="kaeru_terminal_keyboard">Keyboard</string>
+    <string name="kaeru_terminal_interrupt">Interrupt</string>
+    <string name="kaeru_terminal_paste">Paste</string>
+    <string name="kaeru_terminal_termux_grant">Allow the launcher to run Termux commands. In Termux, also add "allow-external-apps = true" to ~/.termux/termux.properties and run termux-reload-settings.</string>
+    <string name="kaeru_terminal_termux_allow">Grant Termux permission</string>
+    <string name="kaeru_terminal_run">Run</string>
+    <string name="kaeru_terminal_termux_live">Live</string>
+    <string name="kaeru_terminal_termux_quick">Quick run</string>
+    <string name="kaeru_terminal_clear">Clear</string>
+    <string name="kaeru_terminal_running">%1$d running…</string>
+</resources>

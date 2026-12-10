@@ -7,6 +7,7 @@
     <string name="grant_all_files_access_to_browse_encrypt">Grant All-Files access to browse &amp; encrypt storage.</string>
     <string name="grant">Grant</string>
     <string name="filter_files">Filter files</string>
+    <string name="cannot_open_path">Cannot open %1$s</string>
     <string name="luks2_encrypted_vaults">LUKS2 Encrypted Vaults</string>
     <string name="hardware_accelerated_dm_crypt_containers">Hardware-accelerated dm-crypt containers under /data/local/kaeru/vaults/ independent of Android FBE.</string>
     <string name="refresh">Refresh</string>
