@@ -977,11 +977,39 @@ private fun TriggersTab(uiState: GlyphUiState) {
             }
 
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.grant_notification_listener_access), fontSize = 12.sp)
+            // Notification cues need listener access; re-check whenever we come back from Settings.
+            val listenerCn = remember { android.content.ComponentName(ctx, GlyphNotificationListener::class.java) }
+            fun listenerGranted(): Boolean = runCatching {
+                ctx.getSystemService(android.app.NotificationManager::class.java)
+                    .isNotificationListenerAccessGranted(listenerCn)
+            }.getOrDefault(false)
+            var listenerOn by remember { mutableStateOf(listenerGranted()) }
+            val hostLifecycle = (ctx as? androidx.activity.ComponentActivity)?.lifecycle
+            androidx.compose.runtime.DisposableEffect(hostLifecycle) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                    if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) listenerOn = listenerGranted()
+                }
+                hostLifecycle?.addObserver(obs)
+                onDispose { hostLifecycle?.removeObserver(obs) }
+            }
+            if (listenerOn) {
+                Text("Notification access granted — notification cues are live.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            } else {
+                Text("Notification cues are off until Kaeru Glyph has notification access.", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = {
+                        val detail = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listenerCn.flattenToString())
+                        } else null
+                        val ok = detail != null && runCatching { ctx.startActivity(detail) }.isSuccess
+                        if (!ok) runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.grant_notification_listener_access), fontSize = 12.sp)
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
