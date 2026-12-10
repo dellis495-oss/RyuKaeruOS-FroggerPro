@@ -417,6 +417,8 @@ android_app {
     name: "KaeruLauncher",
     package_name: "org.froggerpro.launcher",
     static_libs: ["KaeruLauncher3QuickStepLib"],
+    jni_libs: ["libtermux"],
+    use_embedded_native_libs: true,
     optimize: {
         proguard_flags_files: [":kaeru-launcher-proguard-rules"],
         enabled: true,

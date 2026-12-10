@@ -1,3 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.froggerpro.launcher.terminal" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.froggerpro.launcher.terminal">
+    <!-- Termux's dangerous permission for its RUN_COMMAND service (in-launcher Termux tab). -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <!-- Loopback-only: the live Termux tab connects to the socat helper on 127.0.0.1. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
+</manifest>

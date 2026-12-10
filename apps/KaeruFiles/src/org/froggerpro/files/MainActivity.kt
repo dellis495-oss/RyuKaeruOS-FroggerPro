@@ -399,22 +399,31 @@ private fun KaeruFilesApp(
     // launcher activity is exported, so any app can send these extras.
     LaunchedEffect(openRequest.value) {
         val req = openRequest.value ?: return@LaunchedEffect
-        openRequest.value = null
         if (req.vaults) {
             tab = FilesTab.VAULTS
+            selected = null
+            openRequest.value = null
             return@LaunchedEffect
         }
+        val path = checkNotNull(req.path)
         val target = withContext(Dispatchers.IO) {
-            runCatching { File(req.path!!).canonicalFile }.getOrNull()
-                ?.takeIf { f -> f.exists() && (f == storageRoot.canonicalFile || f.path.startsWith(storageRoot.canonicalPath + "/")) }
+            runCatching {
+                val root = storageRoot.canonicalFile
+                val file = File(path).canonicalFile
+                file.takeIf { (it == root || it.path.startsWith(root.path + "/")) && it.exists() }
+            }.getOrNull()
         }
+        if (openRequest.value != req) return@LaunchedEffect
+        openRequest.value = null
         if (target == null) {
-            msg = "Cannot open ${req.path}"
+            msg = ctx.getString(R.string.cannot_open_path, path)
             return@LaunchedEffect
         }
         tab = FilesTab.FILES
         deepSearch = false
         query = ""
+        multiSelected = emptySet()
+        selected = null
         if (target.isDirectory) {
             curDir = target
         } else {

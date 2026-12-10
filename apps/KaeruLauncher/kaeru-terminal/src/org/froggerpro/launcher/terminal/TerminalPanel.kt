@@ -51,7 +51,7 @@ private val COMMAND_NAMES = listOf("ryu status", "ryu shell", "ryu role", "ryu m
 
 /** The swipe-up T-UI-style terminal: status header, scrollback, suggestion chips, prompt. */
 @Composable
-fun TerminalPanel(close: () -> Unit) {
+internal fun LauncherCommandPanel(close: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val aliases = remember { AliasStore(ctx) }
@@ -119,7 +119,7 @@ fun TerminalPanel(close: () -> Unit) {
                     EditText(c).apply {
                         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
                             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                        imeOptions = EditorInfo.IME_ACTION_GO
+                        imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                         typeface = Typeface.MONOSPACE
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                         setTextColor(colors.onSurface.toArgb())
