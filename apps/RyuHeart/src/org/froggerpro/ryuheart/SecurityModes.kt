@@ -104,6 +104,10 @@ data class OsModeStatus(
     val sysctlFailed: String = "",
     val sysctlNa: String = "",
     val selinuxReenforced: Int = 0,
+    val intrusionMonitor: String = "",
+    val intrusionEvents: Set<String> = emptySet(),
+    /** What each recorded alert found (for example the package that was added), by event id. */
+    val intrusionDetails: Map<String, String> = emptyMap(),
     val ifaces: List<String> = emptyList(),
     val usbUdc: String = "",
     val usbFuncs: String = "",
@@ -148,7 +152,7 @@ object KaeruMode {
 
     suspend fun readStatus(): OsModeStatus {
         val r = exec("status", 25)
-        if (!r.ok && r.code == 127) return OsModeStatus(available = false)
+        if (!r.ok) return OsModeStatus(available = false)
         val kv = r.out.lines().mapNotNull { l ->
             l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it) to l.substring(it + 1).trim() }
         }.toMap()
@@ -175,6 +179,12 @@ object KaeruMode {
             sysctlFailed = clean("sysctl_failed"),
             sysctlNa = clean("sysctl_na"),
             selinuxReenforced = clean("selinux_reenforced").toIntOrNull() ?: 0,
+            intrusionMonitor = clean("intrusion_monitor"),
+            intrusionEvents = clean("intrusion_events").split(' ').filter { it.isNotEmpty() }.toSet(),
+            intrusionDetails = kv.filterKeys { it.startsWith("intrusion_detail_") }
+                .mapKeys { it.key.removePrefix("intrusion_detail_") }
+                .mapValues { it.value.take(300) }
+                .filterValues { it.isNotBlank() },
             ifaces = clean("ifaces").split(' ').filter { it.isNotBlank() },
             usbUdc = clean("usb_udc"),
             usbFuncs = clean("usb_funcs"),

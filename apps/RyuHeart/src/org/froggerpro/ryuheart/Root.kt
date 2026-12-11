@@ -16,7 +16,7 @@ object Root {
     }
 
     /** Single-quote a string for /system/bin/sh. */
-    fun q(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+    fun q(s: String): String = org.froggerpro.common.KaeruRoot.q(s)
 
     /**
      * su may give apps a private mount namespace; chroot mounts made or checked there would

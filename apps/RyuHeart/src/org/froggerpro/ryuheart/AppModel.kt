@@ -839,9 +839,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     else { reconImage.value = uri; reconTab.value = RECON_EXIF; tab.value = Tab.RECON }
                     return
                 }
-                val t = ShareParse.parse(i.getStringExtra(Intent.EXTRA_TEXT))
+                val text = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(4096)?.toString()?.trim()
+                val t = ShareParse.parse(text)
                 if (t == null) message.value = "No URL, hostname or IP address found in the shared text."
-                else { shared.value = t; reconTarget.value = i.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty(); tab.value = Tab.QUICK }
+                else { shared.value = t; reconTarget.value = text.orEmpty(); tab.value = Tab.QUICK }
             }
         }
     }

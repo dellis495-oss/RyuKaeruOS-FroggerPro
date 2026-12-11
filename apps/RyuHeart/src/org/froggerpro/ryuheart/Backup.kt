@@ -124,11 +124,14 @@ object UsbBackup {
         val script = sh(
             """
             BK=$bk
+            [ ! -L "§BK" ] || exit 1
             key() { sed -n "s/^§1=//p" "§2" | head -n 1; }
-            for f in "§BK"/chroots/*.info; do [ -f "§f" ] || continue
+            for f in "§BK"/chroots/*.info; do
+                [ ! -L "§BK/chroots" ] && [ ! -L "§f" ] && [ -f "§f" ] || continue
                 echo "C|§(basename "§f" .info)|§(key CHROOT "§f")|§(key SRC_BYTES "§f")|§(key STAMP "§f")"
             done
-            for m in "§BK"/phone-*/MANIFEST; do [ -f "§m" ] || continue
+            for m in "§BK"/phone-*/MANIFEST; do
+                [ ! -L "§{m%/*}" ] && [ ! -L "§m" ] && [ -f "§m" ] || continue
                 echo "P|§(basename "§(dirname "§m")")|§(key COMPONENTS "§m")|§(key STAMP "§m")"
             done
             """.trimIndent()
@@ -309,8 +312,10 @@ object UsbBackup {
             [ -n "§FST" ] || die "§USB is not a mounted volume"
             case "§FST" in vfat|msdos|fat|fat32) FAT=1 ;; *) FAT=0 ;; esac
             BK="§USB/KaeruBackup"
+            [ ! -L "§BK" ] || die "backup folder is a symbolic link"
             ${if (write) """
-            touch "§USB/.kaeru-w" 2>/dev/null && rm -f "§USB/.kaeru-w" || die "§USB is read-only"
+            probe=§(mktemp "§USB/.kaeru-w.XXXXXX") || die "§USB is read-only"
+            rm -f "§probe" || die "cannot remove the writability check file"
             mkdir -p "§BK" || die "cannot create §BK"
             """.trimIndent() else ""}
             STAMP=§(date +%Y%m%d-%H%M%S)
@@ -326,25 +331,41 @@ object UsbBackup {
                     cat > "§1"
                 fi
             }
-            readback() { if [ -f "§1" ]; then cat "§1"; else cat "§1".part.*; fi; }
-            plain() { readback "§1" | decomp; }
+            readback() {
+                if [ -e "§1" ] || [ -L "§1" ]; then set -- "§1"; else set -- "§1".part.*; fi
+                for part do [ -f "§part" ] && [ ! -L "§part" ] || return 1; done
+                cat "§@"
+            }
+            plain() (set -o pipefail; readback "§1" | decomp)
             ticker() {
                 while sleep 10; do
                     kb=§(du -ck "§1"* 2>/dev/null | tail -n 1 | cut -f1)
                     echo "[backup] written so far: §(awk -v k="§kb" 'BEGIN { printf "%.0f", k / 1024 }') MiB"
                 done
             }
-            hashes() {
-                (cd "§1" && for f in "§2" "§2".part.*; do [ -f "§f" ] && sha256sum "§f"; done > "§2.sha256")
-            }
-            verify_hashes() { (cd "§1" && sha256sum -c "§2.sha256"); }
+            archive_hashes() (
+                cd "§1" || exit 1
+                found=0
+                for f in "§2" "§2".part.*; do
+                    [ -e "§f" ] || [ -L "§f" ] || continue
+                    [ -f "§f" ] && [ ! -L "§f" ] || exit 1
+                    sha256sum "§f" || exit 1
+                    found=1
+                done
+                [ "§found" = 1 ]
+            )
+            hashes() { archive_hashes "§1" "§2" > "§1/§2.sha256"; }
+            verify_hashes() (
+                set -o pipefail
+                manifest="§1/§2.sha256"
+                [ -f "§manifest" ] && [ ! -L "§manifest" ] || exit 1
+                archive_hashes "§1" "§2" | cmp -s - "§manifest"
+            )
             # verify_tar <file>: the archive reads back, decompresses and lists cleanly.
-            verify_tar() {
-                RCF=/data/local/tmp/.kbrc.§§
-                ( readback "§1" | decomp; echo "§?" > "§RCF" ) | tar -tf - >/dev/null
-                T=§?; G=§(cat "§RCF" 2>/dev/null); rm -f "§RCF"
-                [ "§T" = 0 ] && [ "§G" = 0 ]
-            }
+            verify_tar() (
+                set -o pipefail
+                readback "§1" | decomp | tar -tf - >/dev/null
+            )
             """.trimIndent()
         )
     }
@@ -376,28 +397,35 @@ object UsbBackup {
             if [ "§COMPRESS" = 1 ]; then NEEDKB="§IMGKB"; else NEEDKB=§(awk -v s="§SRC" 'BEGIN { printf "%.0f", (s + 1023) / 1024 }'); fi
             echo "[backup] §ID: image §SRC bytes (§IMGKB KiB on disk), need ~§NEEDKB KiB, drive §FST with §FREEKB KiB free"
             awk -v n="§NEEDKB" -v f="§FREEKB" 'BEGIN { exit !(f > n) }' || die "not enough space on the drive for §NEEDKB KiB"
+            D="§BK/chroots"
+            [ ! -L "§D" ] && mkdir -p "§D" || die "cannot use §D"
+            NAME="§ID-§STAMP.img§EXT"; OUT="§D/§NAME"
+            for existing in "§OUT" "§OUT".part.* "§OUT.sha256" "§OUT.info"; do
+                [ ! -e "§existing" ] && [ ! -L "§existing" ] || die "backup destination already exists"
+            done
             WAS=0
             if awk -v m="§BA_MNT" '§2 == m { f = 1 } END { exit !f }' /proc/mounts; then
                 WAS=1
                 ${confirm("The chroot is mounted. It must be stopped for a consistent copy and programs running in it are killed. Continue?")}
                 CHROOT="§ID" sh "§DIR/ba-umount.sh" || die "could not stop §ID (use Unbind / force on the Chroots tab)"
             fi
-            D="§BK/chroots"; mkdir -p "§D" || die "cannot create §D"
-            NAME="§ID-§STAMP.img§EXT"; OUT="§D/§NAME"
             echo "[backup] writing §OUT"
             ticker "§OUT" & TK=§!
             comp < "§BA_IMG" | emit "§OUT"
             kill §TK 2>/dev/null; wait §TK 2>/dev/null
             sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
             echo "[backup] verifying (reading everything back)..."
-            GOT=§(plain "§OUT" | wc -c | tr -d ' ')
+            GOT=§(set -o pipefail; plain "§OUT" | wc -c | tr -d ' ') || GOT=unreadable
             if [ "§GOT" != "§SRC" ]; then
                 echo "[backup] FAILED: read back §GOT bytes, expected §SRC. Removing the incomplete backup." >&2
                 rm -f "§OUT" "§OUT".part.*
                 [ "§WAS" = 1 ] && CHROOT="§ID" sh "§DIR/ba-mount.sh"
                 exit 1
             fi
-            hashes "§D" "§NAME"
+            if ! hashes "§D" "§NAME"; then
+                [ "§WAS" = 1 ] && CHROOT="§ID" sh "§DIR/ba-mount.sh"
+                die "could not write the backup checksum"
+            fi
             {
                 echo "KIND=chroot"; echo "CHROOT=§ID"; echo "STAMP=§STAMP"; echo "FILE=§NAME"
                 echo "SRC_BYTES=§SRC"; echo "COMPRESSED=§COMPRESS"; echo "FS=§FST"
@@ -422,6 +450,7 @@ object UsbBackup {
             """
             ID=${Root.q(c.id)}; DIR=${Root.q(toolsDir)}; NAME=${Root.q(b.name)}
             D="§BK/chroots"; F="§D/§NAME"
+            [ ! -L "§D" ] && [ ! -L "§D/§NAME.info" ] || die "backup metadata is a symbolic link"
             info() { sed -n "s/^§1=//p" "§D/§NAME.info" | head -n 1; }
             [ -f "§D/§NAME.info" ] || die "no §NAME.info on the drive"
             [ "§(info CHROOT)" = "§ID" ] || die "this backup is of §(info CHROOT), not §ID"
@@ -461,7 +490,7 @@ object UsbBackup {
         val files = FILES in parts; val apps = APPS in parts; val settings = SETTINGS in parts
         return prelude(volume, compress, write = true) + "\n" + sh(
             """
-            P="§BK/phone-§STAMP"; mkdir -p "§P" || die "cannot create §P"
+            P="§BK/phone-§STAMP"; mkdir "§P" || die "cannot create new backup folder §P"
             echo "[backup] phone backup -> §P (fs §FST, compress §COMPRESS)"
             ${if (volume.encrypted) """echo "[backup] drive is encrypted (LUKS2)"""" else """echo "[backup] WARNING: this copy is not encrypted. Keep the drive safe.""""}
             FREEKB=§(df -k "§USB" | tail -n 1 | awk '{ print §4 }')
@@ -483,7 +512,7 @@ object UsbBackup {
             tar -cf - -C /data/media/0 --exclude='./Android/data/*/cache' . | comp | emit "§OUT"
             kill §TK 2>/dev/null; wait §TK 2>/dev/null
             sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
-            if verify_tar "§OUT"; then hashes "§P" "files.tar§EXT"; echo "[files] verified"; else echo "[files] FAILED verification" >&2; FAILED="§FAILED files"; fi
+            if verify_tar "§OUT" && hashes "§P" "files.tar§EXT"; then echo "[files] verified"; else echo "[files] FAILED verification" >&2; FAILED="§FAILED files"; fi
             """.trimIndent() else ""}
             ${if (apps) """
             echo; echo "[apps] user apps: APKs and data ..."
@@ -541,6 +570,7 @@ object UsbBackup {
         return prelude(volume, compress = false, write = false) + "\n" + sh(
             """
             P="§BK/${b.dir}"
+            [ ! -L "§P" ] && [ ! -L "§P/MANIFEST" ] || die "backup metadata is a symbolic link"
             [ -f "§P/MANIFEST" ] || die "no MANIFEST in §P"
             COMPRESS=§(sed -n 's/^COMPRESSED=//p' "§P/MANIFEST" | head -n 1); [ "§COMPRESS" = 1 ] || COMPRESS=0
             EXT=; [ "§COMPRESS" = 1 ] && EXT=.gz
@@ -551,19 +581,25 @@ object UsbBackup {
             ${if (files) """
             echo; echo "[files] checking and restoring to /data/media/0 ..."
             if [ -f "§P/files.tar§EXT.sha256" ]; then verify_hashes "§P" "files.tar§EXT" >/dev/null 2>&1 || die "files archive checksum mismatch"; fi
-            plain "§P/files.tar§EXT" | tar -xf - -C /data/media/0 || FAILED="§FAILED files"
+            (set -o pipefail; readback "§P/files.tar§EXT" | decomp | tar -xf - -C /data/media/0) || FAILED="§FAILED files"
             restorecon -RF /data/media/0 2>/dev/null
             """.trimIndent() else ""}
             ${if (apps) """
             echo; echo "[apps] reinstalling missing apps and restoring their data ..."
+            [ ! -L "§P/apps" ] || die "app backup folder is a symbolic link"
             # restore_dir <base> <pkg> <archive>: replace the app's data dir, keep its uid and SELinux label.
             restore_dir() {
                 dd="§1/§2"
+                [ ! -L "§dd" ] || return 1
                 [ -d "§dd" ] || return 0
+                (set -o pipefail
+                    readback "§3" | decomp | tar -tf - --anchored --no-wildcards "§2" |
+                        awk -v dir="§2/" '§0 == dir { found = 1 } END { exit !found }'
+                ) || return 1
                 UIDN=§(stat -c %u "§dd"); CTX=§(ls -dZ "§dd" | awk '{ print §1 }')
-                am force-stop "§2" 2>/dev/null
+                am force-stop --user 0 "§2" 2>/dev/null || return 1
                 find "§dd" -mindepth 1 -maxdepth 1 ! -name cache ! -name code_cache -exec rm -rf {} + 2>/dev/null
-                plain "§3" | tar -xf - -C "§1" || return 1
+                (set -o pipefail; readback "§3" | decomp | tar -oxf - -C "§1" --anchored --no-wildcards "§2") || return 1
                 chown -R "§UIDN:§UIDN" "§dd"
                 for c in cache code_cache; do [ -d "§dd/§c" ] && chown -R "§UIDN:§((UIDN + 10000))" "§dd/§c"; done
                 [ -n "§CTX" ] && chcon -hR "§CTX" "§dd" 2>/dev/null
@@ -571,16 +607,25 @@ object UsbBackup {
             }
             for d in "§P/apps"/*/; do
                 [ -d "§d" ] || continue
+                [ ! -L "§{d%/}" ] && [ ! -L "§{d}apks" ] || { FAILED="§FAILED linked-package-folder"; continue; }
                 pkg=§(basename "§d")
-                case "§pkg" in *[!A-Za-z0-9._]*|"") continue ;; esac
-                [ "§pkg" = org.froggerpro.ryuheart ] && { echo "[apps] skipping §pkg (this app, restore its data by hand)"; continue; }
-                if ! pm path "§pkg" >/dev/null 2>&1; then
+                printf '%s\n' "§pkg" | grep -Eq '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+§' || continue
+                case "§pkg" in org.froggerpro.ryuheart|org.froggerpro.ryuheart.standalone)
+                    echo "[apps] skipping §pkg (this app, restore its data by hand)"; continue ;;
+                esac
+                if ! pm path --user 0 "§pkg" >/dev/null 2>&1; then
                     set -- "§d"apks/*.apk
-                    [ -f "§1" ] || { echo "[apps] §pkg: no APK in the backup"; FAILED="§FAILED §pkg"; continue; }
-                    if [ "§#" = 1 ]; then pm install -r -d "§1" >/dev/null 2>&1; else pm install-multiple -r -d "§@" >/dev/null 2>&1; fi
-                    pm path "§pkg" >/dev/null 2>&1 || { echo "[apps] §pkg: install failed"; FAILED="§FAILED §pkg"; continue; }
+                    for apk do
+                        [ -f "§apk" ] && [ ! -L "§apk" ] ||
+                            { echo "[apps] §pkg: invalid APK input"; FAILED="§FAILED §pkg"; continue 2; }
+                    done
+                    if [ "§#" = 1 ]; then installer=install; else installer=install-multiple; fi
+                    pm "§installer" --user 0 --pkg "§pkg" "§@" >/dev/null 2>&1 ||
+                        { echo "[apps] §pkg: install failed"; FAILED="§FAILED §pkg"; continue; }
                     echo "[apps] §pkg installed"
                 fi
+                pm list packages -3 --user 0 "§pkg" | grep -Fxq "package:§pkg" ||
+                    { echo "[apps] §pkg: skipping system or unavailable package"; continue; }
                 ok=1
                 for f in data.tar de.tar; do
                     if [ -f "§d§f§EXT" ] || ls "§d§f§EXT".part.* >/dev/null 2>&1; then

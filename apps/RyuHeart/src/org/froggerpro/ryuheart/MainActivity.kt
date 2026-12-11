@@ -8,6 +8,7 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import android.Manifest
 import android.content.Intent
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -279,7 +280,13 @@ fun App(
     LaunchedEffect(incoming) {
         if (incoming != null) {
             pending.value = null
-            model.handleIntent(incoming)
+            try {
+                model.handleIntent(incoming)
+            } catch (_: BadParcelableException) {
+                model.message.value = "RyuHeart could not read the incoming content."
+            } catch (_: ClassCastException) {
+                model.message.value = "RyuHeart could not read the incoming content."
+            }
         }
     }
     val tab = model.tab.value
