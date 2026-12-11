@@ -2,3 +2,7 @@
 -keep class org.froggerpro.dolphy.KaeruPluginBridge { public *; }
 -keep interface org.froggerpro.dolphy.KaeruDexPlugin { public *; }
 -keep class org.froggerpro.dolphy.KaeruHceService { public *; }
+# Keep the network and plugin APIs the instrumentation tests in tests/ call on the R8-optimized APK.
+-keep class org.froggerpro.dolphy.NetToolsEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.PluginEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.InstalledPlugin { public *; }

@@ -71,10 +71,16 @@ object FlipperVault {
         else -> null
     }
 
-    fun save(context: Context, category: VaultCategory, rawName: String, content: String): File {
+    fun save(context: Context, category: VaultCategory, rawName: String, content: String, replaceExisting: Boolean = true): File {
         val file = File(categoryDir(context, category), sanitizeName(rawName, category.ext))
-        file.writeText(content, StandardCharsets.UTF_8)
-        return file
+        if (!replaceExisting && !file.createNewFile()) throw java.io.IOException("Vault file already exists")
+        return try {
+            file.writeText(content, StandardCharsets.UTF_8)
+            file
+        } catch (e: java.io.IOException) {
+            if (!replaceExisting) file.delete()
+            throw e
+        }
     }
 
     fun list(context: Context, category: VaultCategory): List<VaultItem> {

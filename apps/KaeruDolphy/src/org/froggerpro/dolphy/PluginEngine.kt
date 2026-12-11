@@ -284,6 +284,34 @@ object PluginEngine {
         return f1.delete() || f2.delete()
     }
 
+    private const val KEY_ROOT_OK_PREFIX = "root_ok_"
+
+    /** SHA-256 over everything that runs: the source and any embedded DEX. */
+    fun contentHash(plugin: InstalledPlugin): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(plugin.sourceText.toByteArray(StandardCharsets.UTF_8))
+        md.update(0)
+        md.update(plugin.dexBase64.toByteArray(StandardCharsets.US_ASCII))
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun wantsRoot(plugin: InstalledPlugin): Boolean =
+        plugin.permissions.any { it.trim().equals("root", ignoreCase = true) }
+
+    /**
+     * A user plugin that asks for root runs as root only after the owner approves this exact
+     * content. Editing or replacing the plugin changes the hash and asks again.
+     */
+    fun needsRootApproval(context: Context, plugin: InstalledPlugin): Boolean =
+        !plugin.builtIn && wantsRoot(plugin) &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("$KEY_ROOT_OK_PREFIX${plugin.id}", null) != contentHash(plugin)
+
+    fun approveRoot(context: Context, plugin: InstalledPlugin) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("$KEY_ROOT_OK_PREFIX${plugin.id}", contentHash(plugin)).apply()
+    }
+
     suspend fun executeAction(
         context: Context,
         plugin: InstalledPlugin,
@@ -291,6 +319,9 @@ object PluginEngine {
     ): String = withContext(Dispatchers.IO) {
         if (isSafeMode(context) && !plugin.builtIn) {
             return@withContext "Safe Mode is enabled. Disable Safe Mode to run user plugins."
+        }
+        if (needsRootApproval(context, plugin)) {
+            return@withContext "Refused: '${plugin.name}' asks for root and this version has not been approved."
         }
         val bridge = KaeruPluginBridge(context)
         when (action.kind) {
