@@ -34,7 +34,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.KaeruDolphy"
         android:allowBackup="false"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true">
 
         <activity

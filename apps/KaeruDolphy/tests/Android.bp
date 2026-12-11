@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Instrumentation tests for KaeruDolphy's pure logic. Run: atest KaeruDolphyTests
+android_test {
+    name: "KaeruDolphyTests",
+    srcs: ["src/**/*.kt"],
+    manifest: "AndroidManifest.xml",
+    instrumentation_for: "KaeruDolphy",
+    static_libs: [
+        "androidx.test.runner",
+        "androidx.test.ext.junit",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    test_suites: ["device-tests"],
+}

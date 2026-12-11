@@ -12,6 +12,7 @@ import android.net.Uri
 import android.net.nsd.NsdManager
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -178,11 +179,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        intent?.getStringExtra("kaeru_target_host")?.takeIf { it.isNotBlank() }?.let {
-            pendingTargetHost.value = it.trim()
+        if (intent == null) return
+        try {
+            intent.getStringExtra("kaeru_target_host")?.trim()
+                ?.takeIf { it.isNotEmpty() && it.length <= 4096 }?.let { pendingTargetHost.value = it }
+        } catch (_: BadParcelableException) {
+            return
         }
-        when (intent?.action) {
-            Intent.ACTION_VIEW -> intent.data?.let { pendingImportUri.value = it }
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.takeIf {
+                it.scheme == android.content.ContentResolver.SCHEME_CONTENT && !it.authority.isNullOrEmpty()
+            }?.let { pendingImportUri.value = it }
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> pendingOpenFlipper.value = true
         }
     }
@@ -263,14 +270,32 @@ private fun KaeruDolphyApp(
     // Handle VIEW intents for .ir / .dolphyplugin / .kaeruplugin
     LaunchedEffect(pendingImportUri) {
         val uri = pendingImportUri ?: return@LaunchedEffect
-        val raw = runCatching {
-            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(StandardCharsets.UTF_8) }
-        }.getOrNull()
+        val raw = withContext(Dispatchers.IO) {
+            runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = ByteArray(1024 * 1024 + 1)
+                    var size = 0
+                    while (size < bytes.size) {
+                        val read = input.read(bytes, size, bytes.size - size)
+                        if (read <= 0) break
+                        size += read
+                    }
+                    bytes.takeIf { size < bytes.size }?.let { String(it, 0, size, StandardCharsets.UTF_8) }
+                }
+            }.getOrNull()
+        }
         onConsumeImportUri()
-        if (raw.isNullOrBlank()) return@LaunchedEffect
+        if (raw.isNullOrBlank()) {
+            globalBanner = "Could not read the import. Use a non-empty file of at most 1 MiB."
+            return@LaunchedEffect
+        }
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "imported"
         if (name.endsWith(".ir", ignoreCase = true)) {
-            FlipperVault.save(ctx, VaultCategory.IR, name, raw)
+            val saved = runCatching { FlipperVault.save(ctx, VaultCategory.IR, name, raw, replaceExisting = false) }
+            if (saved.isFailure) {
+                globalBanner = "Could not import $name. Check whether the IR vault already contains that name."
+                return@LaunchedEffect
+            }
             vaultRevision++
             val parsed = IrEngine.parseFlipperIr(raw, name.removeSuffix(".ir"))
             customIrSignals.addAll(parsed)
@@ -1256,6 +1281,7 @@ private fun NetQrTabScreen(
     var pageTitle by remember { mutableStateOf("KaeruDolphy Local Page") }
     var pageBody by remember { mutableStateOf("Served directly over local LAN from Ryū KaeruOS.") }
     var serverUp by remember { mutableStateOf(NetToolsEngine.isHttpServerRunning()) }
+    var serverStarting by remember { mutableStateOf(false) }
 
     LaunchedEffect(incomingHost) {
         val h = incomingHost?.trim().orEmpty()
@@ -1268,7 +1294,10 @@ private fun NetQrTabScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { NetToolsEngine.stopNsd(ctx, nsdListener) }
+        onDispose {
+            NetToolsEngine.stopNsd(ctx, nsdListener)
+            NetToolsEngine.stopHttpServer()
+        }
     }
 
     LazyColumn(
@@ -1379,20 +1408,25 @@ private fun NetQrTabScreen(
                 item {
                     SectionCard("Local HTTP Page Server (8080–8110)") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Anyone on the selected local network can read this page over HTTP.")
                             OutlinedTextField(value = pageTitle, onValueChange = { pageTitle = it }, label = { Text("Page title") }, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = pageBody, onValueChange = { pageBody = it }, label = { Text("Page body") }, modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
+                                Button(enabled = !serverStarting, onClick = {
                                     if (serverUp) {
                                         NetToolsEngine.stopHttpServer()
                                         serverUp = false
                                         status = "Local HTTP server stopped."
                                     } else {
-                                        NetToolsEngine.startHttpServer(NetToolsEngine.defaultHtml(pageTitle, pageBody)) { status = it }
-                                        serverUp = NetToolsEngine.isHttpServerRunning()
-                                        if (serverUp) qrInput = NetToolsEngine.httpServerUrl()
+                                        serverStarting = true
+                                        NetToolsEngine.startHttpServer(NetToolsEngine.defaultHtml(pageTitle, pageBody)) { result ->
+                                            serverStarting = false
+                                            serverUp = NetToolsEngine.isHttpServerRunning()
+                                            if (serverUp) qrInput = NetToolsEngine.httpServerUrl()
+                                            status = result
+                                        }
                                     }
-                                }) { Text(if (serverUp) "Stop Server" else "Start Server") }
+                                }) { Text(if (serverStarting) "Starting…" else if (serverUp) "Stop Server" else "Start Server") }
                                 if (serverUp) {
                                     OutlinedButton(onClick = {
                                         val u = NetToolsEngine.httpServerUrl()
@@ -1455,6 +1489,29 @@ private fun PluginsTabScreen(onPreviewPlugin: (InstalledPlugin) -> Unit) {
     var reloadTick by remember { mutableStateOf(0) }
     var safeMode by remember { mutableStateOf(PluginEngine.isSafeMode(ctx)) }
     var output by remember { mutableStateOf("Ready. Built-in plugins and .kaeruplugin / .dolphyplugin packages run here.") }
+    var rootAsk by remember { mutableStateOf<Pair<InstalledPlugin, PluginAction>?>(null) }
+    rootAsk?.let { (rp, ra) ->
+        AlertDialog(
+            onDismissRequest = { rootAsk = null },
+            title = { Text("Run '${rp.name}' as root?") },
+            text = {
+                Text(
+                    "This plugin by ${rp.author} asks for root. Root code can read and change anything " +
+                        "on the phone. Approval covers this exact version (SHA-256 " +
+                        "${PluginEngine.contentHash(rp).take(16)}…); any change asks again.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    PluginEngine.approveRoot(ctx, rp)
+                    rootAsk = null
+                    output = "Running ${rp.name} -> ${ra.label}..."
+                    scope.launch { output = PluginEngine.executeAction(ctx, rp, ra) }
+                }) { Text("Approve and run") }
+            },
+            dismissButton = { TextButton(onClick = { rootAsk = null }) { Text("Cancel") } },
+        )
+    }
     val plugins = remember(reloadTick) { PluginEngine.loadAll(ctx) }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1515,8 +1572,12 @@ private fun PluginsTabScreen(onPreviewPlugin: (InstalledPlugin) -> Unit) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             p.actions.forEach { act ->
                                 Button(onClick = {
-                                    output = "Running ${p.name} -> ${act.label}..."
-                                    scope.launch { output = PluginEngine.executeAction(ctx, p, act) }
+                                    if (PluginEngine.needsRootApproval(ctx, p)) {
+                                        rootAsk = p to act
+                                    } else {
+                                        output = "Running ${p.name} -> ${act.label}..."
+                                        scope.launch { output = PluginEngine.executeAction(ctx, p, act) }
+                                    }
                                 }) { Text(act.label, fontSize = 12.sp) }
                             }
                             if (!p.builtIn) {
