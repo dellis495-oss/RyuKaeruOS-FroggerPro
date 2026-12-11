@@ -699,12 +699,23 @@ object KaeruIntents {
         return runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
     }
 
-    /** Launch KaeruPrivacyAudit focused on a package or APK path. */
-    fun openInPrivacyAudit(ctx: Context, packageOrApk: String): Boolean {
+    /** Launch KaeruPrivacyAudit focused on an installed package. */
+    fun openInPrivacyAudit(ctx: Context, packageName: String): Boolean {
         val pkg = resolvePackage(ctx, "org.froggerpro.privacyaudit") ?: return false
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-            putExtra("kaeru_audit_target", packageOrApk)
+            putExtra("kaeru_audit_target", packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } ?: return false
+        return runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
+    }
+
+    /** Grant the auditor temporary read access to one APK selected in the file manager. */
+    fun openApkInPrivacyAudit(ctx: Context, uri: android.net.Uri): Boolean {
+        val pkg = resolvePackage(ctx, "org.froggerpro.privacyaudit") ?: return false
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            clipData = android.content.ClipData.newRawUri("APK", uri)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } ?: return false
         return runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
     }

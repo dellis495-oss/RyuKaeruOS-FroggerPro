@@ -38,6 +38,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
@@ -119,6 +120,7 @@ private enum class PrivacyTab { APPS, POSTURE, HYGIENE }
 class MainActivity : ComponentActivity() {
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
     private val incomingTarget: MutableState<String?> = mutableStateOf(null)
+    private val incomingApk: MutableState<Uri?> = mutableStateOf(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -128,13 +130,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
         applyFlagSecure(true)
-        incomingTarget.value = intent?.getStringExtra("kaeru_audit_target")
+        handleAuditIntent(intent)
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     PrivacyApp(
                         incomingTarget = incomingTarget.value,
-                        onConsumeTarget = { incomingTarget.value = null },
+                        incomingApk = incomingApk.value,
+                        onConsumeTarget = { incomingTarget.value = null; incomingApk.value = null },
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -148,7 +151,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra("kaeru_audit_target")?.let { incomingTarget.value = it }
+        handleAuditIntent(intent)
+    }
+
+    private fun handleAuditIntent(intent: Intent?) {
+        if (intent == null) return
+        val uri = intent.data
+        if (intent.type == "application/vnd.android.package-archive" &&
+            uri?.scheme == android.content.ContentResolver.SCHEME_CONTENT &&
+            checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            incomingTarget.value = null
+            incomingApk.value = uri
+            return
+        }
+        try {
+            val pkg = intent.getStringExtra("kaeru_audit_target") ?: return
+            if (pkg.length > 255 || !pkg.matches(Regex("[A-Za-z0-9_.]+"))) return
+            incomingApk.value = null
+            incomingTarget.value = pkg
+        } catch (_: BadParcelableException) {
+            return
+        }
     }
 
     private fun applyFlagSecure(enabled: Boolean) {
@@ -209,9 +234,46 @@ private fun AppIconView(pkg: String) {
     }
 }
 
+private suspend fun auditSharedApk(ctx: Context, uri: Uri): List<String> = withContext(Dispatchers.IO) {
+    val staging = try {
+        File.createTempFile("shared-audit-", ".apk", ctx.cacheDir)
+    } catch (_: java.io.IOException) {
+        return@withContext listOf("Could not prepare a temporary copy of the shared APK.")
+    }
+    try {
+        val maxBytes = 512L * 1024 * 1024
+        val input = ctx.contentResolver.openInputStream(uri)
+            ?: return@withContext listOf("Could not open the shared APK.")
+        input.use { source ->
+            staging.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var remaining = maxBytes
+                while (true) {
+                    val size = source.read(buffer)
+                    if (size == -1) break
+                    if (size > remaining) return@withContext listOf("Shared APK exceeds 512 MiB.")
+                    output.write(buffer, 0, size)
+                    remaining -= size
+                }
+            }
+        }
+        java.util.zip.ZipFile(staging).use { zip ->
+            if (zip.getEntry("AndroidManifest.xml") == null) return@withContext listOf("The file is not an Android APK.")
+        }
+        DexScanner.findTrackers(listOf(staging.path), PrivacyAuditEngine.TRACKER_SIGNATURES).toList()
+    } catch (_: java.io.IOException) {
+        listOf("Could not read the shared APK.")
+    } catch (_: SecurityException) {
+        listOf("Permission to read the shared APK expired.")
+    } finally {
+        staging.delete()
+    }
+}
+
 @Composable
 private fun PrivacyApp(
     incomingTarget: String?,
+    incomingApk: Uri?,
     onConsumeTarget: () -> Unit,
     flagSecure: Boolean,
     onToggleFlagSecure: (Boolean) -> Unit,
@@ -221,21 +283,16 @@ private fun PrivacyApp(
     var initialQuery by remember { mutableStateOf("") }
     var apkAuditReport by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
 
-    LaunchedEffect(incomingTarget) {
-        val t = incomingTarget?.trim().orEmpty()
-        if (t.isNotEmpty()) {
-            if (t.endsWith(".apk", ignoreCase = true) && File(t).isFile) {
-                val hits = withContext(Dispatchers.IO) {
-                    runCatching { DexScanner.findTrackers(listOf(t), PrivacyAuditEngine.TRACKER_SIGNATURES).toList() }
-                        .getOrElse { listOf("Scan error: ${it.message}") }
-                }
-                apkAuditReport = File(t).name to hits
-            } else {
-                initialQuery = t
-                tab = PrivacyTab.APPS
-            }
-            onConsumeTarget()
+    LaunchedEffect(incomingTarget, incomingApk) {
+        if (incomingApk != null) {
+            apkAuditReport = "Shared APK" to auditSharedApk(ctx, incomingApk)
+        } else if (incomingTarget != null) {
+            initialQuery = incomingTarget
+            tab = PrivacyTab.APPS
+        } else {
+            return@LaunchedEffect
         }
+        onConsumeTarget()
     }
 
     Scaffold(

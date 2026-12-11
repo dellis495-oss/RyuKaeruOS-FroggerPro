@@ -12,6 +12,7 @@ import java.util.zip.ZipFile
 object DexScanner {
     /** Skip absurdly large dex entries rather than risk running out of memory. */
     private const val MAX_DEX_BYTES = 96 * 1024 * 1024
+    private const val MAX_DESCRIPTOR_CHARS = 4096
 
     /**
      * Returns the tracker names (values of [signatures]) whose package prefix matches a class
@@ -91,13 +92,13 @@ object DexScanner {
             while (p < dex.size && (dex[p].toInt() and 0x80) != 0) p++
             p++
             sb.setLength(0)
-            while (p < dex.size) {
+            while (p < dex.size && sb.length < MAX_DESCRIPTOR_CHARS) {
                 val c = dex[p].toInt() and 0xFF
                 if (c == 0) break
                 sb.append(c.toChar())
                 p++
             }
-            block(sb.toString())
+            if (p < dex.size && dex[p] == 0.toByte()) block(sb.toString())
         }
     }
 }

@@ -398,31 +398,8 @@ object PrivacyAuditEngine {
 
     private val SAFE_PKG = Regex("^[A-Za-z0-9._]+$")
 
-    private fun runRoot(cmd: String, timeoutSec: Long = 15): Pair<Boolean, String> = runCatching {
-        val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
-        runCatching { p.outputStream.close() }
-        val buf = StringBuilder()
-        val reader = Thread {
-            runCatching {
-                p.inputStream.bufferedReader().use { r ->
-                    val chunk = CharArray(4096)
-                    while (buf.length < 262_144) {
-                        val n = r.read(chunk)
-                        if (n <= 0) break
-                        buf.append(chunk, 0, n)
-                    }
-                }
-            }
-        }.apply { isDaemon = true; start() }
-        val finished = p.waitFor(timeoutSec, java.util.concurrent.TimeUnit.SECONDS)
-        if (!finished) {
-            p.destroyForcibly()
-            reader.join(500)
-            return@runCatching false to (buf.toString().ifBlank { "Root command timed out" })
-        }
-        reader.join(1000)
-        (p.exitValue() == 0) to buf.toString()
-    }.getOrDefault(false to "")
+    private fun runRoot(cmd: String, timeoutSec: Long = 15): Pair<Boolean, String> =
+        org.froggerpro.common.KaeruRoot.exec(cmd, timeoutSec, maxOut = 262_144).let { it.ok to it.text }
 
     suspend fun readAppSandbox(pkg: String): AppSandboxState = withContext(Dispatchers.IO) {
         if (!SAFE_PKG.matches(pkg)) return@withContext AppSandboxState()
