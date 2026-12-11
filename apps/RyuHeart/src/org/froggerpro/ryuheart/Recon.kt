@@ -75,7 +75,7 @@ import java.net.URL
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 
-val RECON_TABS = listOf("Domain / IP", "EXIF", "Phone", "Sockets", "Ports", "Audit")
+val RECON_TABS = listOf("Domain / IP", "EXIF", "Phone", "Sockets", "Ports", "Audit", "Wireless / RF")
 const val RECON_EXIF = 1
 
 // ------------------------------------------------------------------------------- logic
@@ -225,6 +225,9 @@ object Recon {
     )
 
     suspend fun exif(ctx: Context, uri: Uri): Exif = withContext(Dispatchers.IO) {
+        if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrEmpty()) {
+            return@withContext Exif("image", null, null, emptyList(), "Select an image from an Android content provider.")
+        }
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "image"
         try {
             ctx.contentResolver.openInputStream(uri)?.use { s ->
@@ -323,9 +326,28 @@ fun ReconScreen(model: AppModel) {
                 2 -> PhoneTab(model)
                 3 -> SocketsTab()
                 4 -> PortsTab(model)
+                6 -> WirelessSuiteTab()
                 else -> AuditTab(model)
             }
         }
+    }
+}
+
+/** Opens the built-in Wireless/RF suite (formerly the separate KaeruRecon app). */
+@Composable
+private fun WirelessSuiteTab() {
+    val ctx = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        InfoCard("Wireless, RF, cellular, GNSS and LAN recon") {
+            Text(
+                "Wi-Fi spectrum and security survey, BLE tracker radar (AirTag, Tile, SmartTag, Flipper), " +
+                    "cell tower and 2G downgrade inspector, GNSS constellation monitor and LAN banner recon.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Button(onClick = {
+            ctx.startActivity(Intent().setClassName(ctx, "org.froggerpro.recon.MainActivity"))
+        }, modifier = Modifier.fillMaxWidth()) { Text("Open Wireless & RF suite") }
     }
 }
 

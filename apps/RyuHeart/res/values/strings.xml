@@ -327,4 +327,26 @@
     <string name="tools_empty_title">%1$s has no tool index yet</string>
     <string name="tools_not_mounted_title">%1$s is not mounted</string>
     <string name="tools_not_mounted_body">Mount %1$s to browse and run its tools. Indexing reads the installed packages, so it needs the chroot running.</string>
+    <string name="intrusion_monitor">Intrusion monitoring</string>
+    <string name="intrusion_monitor_running">Running · ADB, SELinux and system mounts every 30 seconds; apps and settings every 2 minutes</string>
+    <string name="intrusion_monitor_inactive">Monitor inactive</string>
+    <string name="intrusion_monitor_unavailable">Monitor status unavailable</string>
+    <string name="intrusion_no_events">No alerts recorded this boot.</string>
+    <string name="intrusion_boot_integrity">Bootloader unlocked or Verified Boot degraded at startup.</string>
+    <string name="intrusion_adb_exposure">ADB was enabled in Dark or Hardened mode.</string>
+    <string name="intrusion_adb_root">The Android debugging daemon ran as root.</string>
+    <string name="intrusion_selinux_restored">Unauthorized SELinux change detected. Enforcing was restored.</string>
+    <string name="intrusion_selinux_restore_failed">An attempt to restore SELinux Enforcing failed.</string>
+    <string name="intrusion_system_mount">Something was mounted over a system partition after boot.</string>
+    <string name="intrusion_root_grants">The list of apps allowed root access changed.</string>
+    <string name="intrusion_accessibility">A new accessibility service was enabled. These can read the screen and act for you.</string>
+    <string name="intrusion_notification_listener">A new app can read all notifications.</string>
+    <string name="intrusion_device_admin">A device admin or device owner was added.</string>
+    <string name="intrusion_input_method">A new keyboard was enabled. Keyboards see everything you type.</string>
+    <string name="intrusion_always_on_vpn">The always-on VPN app changed.</string>
+    <string name="intrusion_user_ca">A user CA certificate was installed. It can intercept encrypted traffic in some apps.</string>
+    <string name="intrusion_new_user">A new user or work profile appeared.</string>
+    <string name="intrusion_setuid_tmp">A setuid or setgid file appeared in /data/local/tmp.</string>
+    <string name="intrusion_instrumentation">A Frida instrumentation server is running.</string>
+    <string name="intrusion_net_listener">An app opened a network port in Dark or Hardened mode.</string>
 </resources>

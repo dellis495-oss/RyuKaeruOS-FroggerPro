@@ -96,6 +96,50 @@ class SecuritySettingsActivity : ComponentActivity() {
     }
 }
 
+@Composable
+private fun IntrusionMonitorCard(posture: OsModeStatus) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.intrusion_monitor), style = MaterialTheme.typography.titleSmall)
+            val status = when (posture.intrusionMonitor) {
+                "running" -> R.string.intrusion_monitor_running
+                "stopped", "stopping", "restarting" -> R.string.intrusion_monitor_inactive
+                else -> R.string.intrusion_monitor_unavailable
+            }
+            Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
+            val alerts = mapOf(
+                "boot_integrity" to R.string.intrusion_boot_integrity,
+                "adb_exposure" to R.string.intrusion_adb_exposure,
+                "adb_root" to R.string.intrusion_adb_root,
+                "selinux_restored" to R.string.intrusion_selinux_restored,
+                "selinux_restore_failed" to R.string.intrusion_selinux_restore_failed,
+                "system_mount" to R.string.intrusion_system_mount,
+                "root_grants" to R.string.intrusion_root_grants,
+                "accessibility" to R.string.intrusion_accessibility,
+                "notification_listener" to R.string.intrusion_notification_listener,
+                "device_admin" to R.string.intrusion_device_admin,
+                "input_method" to R.string.intrusion_input_method,
+                "always_on_vpn" to R.string.intrusion_always_on_vpn,
+                "user_ca" to R.string.intrusion_user_ca,
+                "new_user" to R.string.intrusion_new_user,
+                "setuid_tmp" to R.string.intrusion_setuid_tmp,
+                "instrumentation" to R.string.intrusion_instrumentation,
+                "net_listener" to R.string.intrusion_net_listener,
+            )
+            val recorded = alerts.filterKeys { it in posture.intrusionEvents }
+            if (recorded.isEmpty() && posture.intrusionMonitor == "running") {
+                Text(stringResource(R.string.intrusion_no_events), style = MaterialTheme.typography.bodySmall)
+            }
+            for ((event, alert) in recorded) {
+                Text(stringResource(alert), color = MaterialTheme.colorScheme.error)
+                posture.intrusionDetails[event]?.let { detail ->
+                    Text(detail, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
 private data class OsSecuritySnapshot(
     val rootOk: Boolean = false,
     val posture: OsModeStatus = OsModeStatus(),
@@ -463,6 +507,8 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 }
                 return@Column
             }
+
+            IntrusionMonitorCard(s.posture)
 
             // 1. OS Security Posture Hero + KPI Telemetry
             val mode = s.posture.mode
