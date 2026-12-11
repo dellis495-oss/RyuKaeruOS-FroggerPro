@@ -150,15 +150,17 @@ PRODUCT_PACKAGES += KaeruLauncher
 # Privacy Audit suite (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruDolphy/, apps/KaeruPrivacyAudit/, GPLv3).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
-    KaeruRecon \
     KaeruDolphy \
     KaeruPrivacyAudit
 
-# F-Droid client + Privileged Extension (prebuilts/fdroid/, official F-Droid-signed APKs):
-# app installs and updates from F-Droid without a prompt for each one.
-PRODUCT_PACKAGES += FDroid FDroidPrivilegedExtension
-# Kali NetHunter Store + its privileged extension (prebuilts/nethunter-store/, OffSec-signed).
-PRODUCT_PACKAGES += NetHunterStore NetHunterStorePrivilegedExtension
+# F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
+# installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension
+# were dropped.
+PRODUCT_PACKAGES += FDroid
+KAERU_PRIVILEGED_STORES ?= false
+ifeq ($(KAERU_PRIVILEGED_STORES),true)
+PRODUCT_PACKAGES += FDroidPrivilegedExtension
+endif
 # Termux:X11 fork (prebuilts/termux-x11): display for RyuHeart's graphical tools.
 PRODUCT_PACKAGES += FroggerTermuxX11
 
@@ -454,10 +456,9 @@ PRODUCT_PACKAGES += FroggerNetworkStackOverlay
 # doesn't crash posting it (overlay/FroggerSafetyCenterOverlay).
 PRODUCT_PACKAGES += FroggerSafetyCenterOverlay
 
-# Sandboxed Google Play (FROGGER_GAPPS=sandboxed): GrapheneOS-derived GmsCompat layer. Play
+# Sandboxed Google Play (the only GApps mode): GrapheneOS-derived GmsCompat layer. Play
 # services and the Play Store are installed by the user as ordinary, unprivileged apps.
 # Needs frogger-build/patches-gmscompat/ applied and packages/apps/GmsCompat in place.
-ifeq ($(FROGGER_GAPPS),sandboxed)
 PRODUCT_PACKAGES += \
     GmsCompat \
     GmsCompatLib \
@@ -467,7 +468,6 @@ PRODUCT_PACKAGES += \
 # "dcl=strict" line in /data/system/kaeru_exploit_prot.list still wins.
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.kaeru.dcl_exempt_pkgs=com.google.android.gms,com.android.vending,com.google.android.gsf
-endif
 
 # KeyMint 3.0 feature (android.hardware.hardware_keystore version 300), as stock declares it.
 # AOSP's module, not a copied blob: a PRODUCT_COPY_FILES copy collides with the

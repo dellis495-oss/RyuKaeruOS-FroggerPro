@@ -17,6 +17,18 @@ prebuilt_etc {
         "DeviceDiagnostics",
         "EyeDropper",
         "PrintRecommendationService",
+        // Optional Android games and screen savers
+        "BasicDreams",
+        "EasterEgg",
+        "PhotoTable",
+        // Unused printing, WAP push and live-wallpaper components
+        "BuiltInPrintService",
+        "LiveWallpapersPicker",
+        "WAPPushManager",
+        // Unused LineageOS profiles, equalizer and Bluetooth MIDI
+        "AudioFX",
+        "BluetoothMidiService",
+        "Profiles",
         // Duplicate LineageOS apps
         "Backgrounds",
         "Camelot",
