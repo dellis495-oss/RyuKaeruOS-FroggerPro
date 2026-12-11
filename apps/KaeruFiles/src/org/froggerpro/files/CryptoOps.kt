@@ -3,6 +3,7 @@
 // Cryptographic primitives, metadata scrubber, and LUKS2 vault bridge for KaeruFiles.
 package org.froggerpro.files
 
+import org.froggerpro.common.KaeruRoot
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,8 +12,6 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.File
@@ -21,7 +20,6 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -597,48 +595,19 @@ object CryptoOps {
     ).first == 0
 
     /** Single-quote a string for /system/bin/sh. */
-    fun shq(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+    fun shq(s: String): String = KaeruRoot.q(s)
 
     /**
      * Like [runRoot], but writes [input] plus a newline to the command's stdin and closes it:
      * for secrets (vault passphrases) that must not appear in argv, /proc/<pid>/cmdline or logs.
      */
-    suspend fun runRootStdin(cmd: String, input: String, timeoutSec: Long = 60): Pair<Int, String> = withContext(Dispatchers.IO) {
-        try {
-            val p = ProcessBuilder("su", "-c", "nsenter -t 1 -m -- /system/bin/sh -c " + shq(cmd)).start()
-            runCatching { p.outputStream.use { it.write((input + "\n").toByteArray(Charsets.UTF_8)) } }
-            coroutineScope {
-                val out = async { p.inputStream.bufferedReader().readText() }
-                val err = async { p.errorStream.bufferedReader().readText() }
-                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                    p.destroyForcibly()
-                    124 to (out.await() + "\n" + err.await() + "\nTimed out").trim()
-                } else {
-                    p.exitValue() to (out.await() + "\n" + err.await()).trim()
-                }
-            }
-        } catch (e: Exception) {
-            127 to (e.message ?: "no root")
+    suspend fun runRootStdin(cmd: String, input: String, timeoutSec: Long = 60): Pair<Int, String> =
+        withContext(Dispatchers.IO) {
+            KaeruRoot.exec(cmd, timeoutSec, stdin = input, initNamespace = true).let { it.code to it.text }
         }
-    }
 
-    /** Runs [cmd] as root in init's mount namespace; stdout/stderr are drained concurrently. */
+    /** Runs [cmd] as root in init's mount namespace; output is drained concurrently and bounded. */
     suspend fun runRoot(cmd: String, timeoutSec: Long = 20): Pair<Int, String> = withContext(Dispatchers.IO) {
-        try {
-            val p = ProcessBuilder("su", "-c", "nsenter -t 1 -m -- /system/bin/sh -c " + shq(cmd)).start()
-            p.outputStream.close()
-            coroutineScope {
-                val out = async { p.inputStream.bufferedReader().readText() }
-                val err = async { p.errorStream.bufferedReader().readText() }
-                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                    p.destroyForcibly()
-                    124 to (out.await() + "\n" + err.await() + "\nTimed out").trim()
-                } else {
-                    p.exitValue() to (out.await() + "\n" + err.await()).trim()
-                }
-            }
-        } catch (e: Exception) {
-            127 to (e.message ?: "no root")
-        }
+        KaeruRoot.exec(cmd, timeoutSec, initNamespace = true).let { it.code to it.text }
     }
 }

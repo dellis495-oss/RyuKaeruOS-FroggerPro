@@ -6,6 +6,7 @@ package org.froggerpro.files
 
 import android.content.Intent
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -186,13 +187,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShare(i: Intent?) {
-        val openPath = i?.getStringExtra("kaeru_open_path")?.takeIf { it.isNotBlank() }
-        val openVaults = i?.getBooleanExtra("kaeru_open_vaults", false) == true
-        if (openPath != null || openVaults) openRequest.value = OpenRequest(openPath, openVaults, ++shareSeq)
-        if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("image/") == true) {
-            val u = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
-            if (u != null) sharedImage.value = SharedImageEvent(u, ++shareSeq)
+        if (i == null) return
+        try {
+            val openPath = i.getStringExtra("kaeru_open_path")?.takeIf { it.isNotBlank() && it.length <= 4096 }
+            val openVaults = i.getBooleanExtra("kaeru_open_vaults", false)
+            if (openPath != null || openVaults) openRequest.value = OpenRequest(openPath, openVaults, ++shareSeq)
+            if (i.action == Intent.ACTION_SEND && i.type?.startsWith("image/") == true) {
+                val u = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                if (u?.scheme == android.content.ContentResolver.SCHEME_CONTENT && !u.authority.isNullOrEmpty()) {
+                    sharedImage.value = SharedImageEvent(u, ++shareSeq)
+                }
+            }
+        } catch (_: BadParcelableException) {
+            return
+        } catch (_: ClassCastException) {
+            return
         }
     }
 }
@@ -1444,8 +1454,9 @@ private fun KaeruFilesApp(
                         OutlinedButton(
                             onClick = {
                                 selected = null
-                                if (!KaeruIntents.openInPrivacyAudit(ctx, file.absolutePath)) {
-                                    msg = "KaeruPrivacyAudit not installed."
+                                val uri = runCatching { FileOps.uriForFile(ctx, file) }.getOrNull()
+                                if (uri == null || !KaeruIntents.openApkInPrivacyAudit(ctx, uri)) {
+                                    msg = "Could not share the APK with KaeruPrivacyAudit."
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),

@@ -36,6 +36,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
@@ -152,10 +153,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND) {
-            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
-                sharedInput.value = it.trim()
-            }
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        try {
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(4096)?.toString()?.trim()
+                ?.takeIf { it.isNotEmpty() }?.let { sharedInput.value = it }
+        } catch (_: BadParcelableException) {
+            return
+        } catch (_: ClassCastException) {
+            return
         }
     }
 
