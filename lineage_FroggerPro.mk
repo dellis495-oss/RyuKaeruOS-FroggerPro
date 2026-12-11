@@ -19,12 +19,8 @@ endif
 # 24.0-<date>-UNOFFICIAL-RyuKaeruOS-FroggerPro
 TARGET_UNOFFICIAL_BUILD_ID := RyuKaeruOS
 
-# GApps build selector (shared with BoardConfig.mk): none | sideload | gms | sandboxed.
-# Must run before common_full_phone.mk so vendor/lineage/config/partner_gms.mk sees WITH_GMS.
-FROGGER_GAPPS ?= none
-ifeq ($(FROGGER_GAPPS),gms)
-WITH_GMS := true
-endif
+# GApps: sandboxed Google Play only (see BoardConfig.mk). WITH_GMS stays unset.
+FROGGER_GAPPS ?= sandboxed
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
