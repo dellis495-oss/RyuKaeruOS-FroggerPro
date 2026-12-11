@@ -10,8 +10,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -101,6 +105,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val toolsDir = mutableStateOf<String?>(null)
     val status = mutableStateMapOf<Chroot, ChrootStatus>()
     val busy = mutableStateMapOf<Chroot, String>()
+    private val statusChecks = mutableStateMapOf<Chroot, Job>()
+    fun isCheckingStatus(c: Chroot): Boolean = c in statusChecks
     val tools = mutableStateMapOf<Chroot, List<Tool>>()
     val toolsError = mutableStateMapOf<Chroot, String>()
     val categories = mutableStateMapOf<Chroot, List<String>>()
@@ -126,6 +132,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     /** Application context for helpers that live outside this ViewModel (e.g. [red.RedController]). */
     internal val appCtx: Context get() = getApplication<Application>()
+
+    /**
+     * Route chroot I/O (enter / run / GUI / status / index / bootstrap) through the rootless PRoot
+     * backend instead of root `chroot` images. True when there is no root, OR on a sideloaded
+     * **standalone** build (package `org.froggerpro.ryuheart.standalone*`) that bundles the PRoot
+     * binary: there root is temporary (re-exploited per boot) and the distros live only as rootless
+     * PRoot in app data, so routing chroot I/O through the root `.img` backend would strand them the
+     * moment temp root goes away. The ROM build (package `org.froggerpro.ryuheart`, persistent root +
+     * real `.img` chroots) is unaffected — there this stays equal to `rootOk != true`. Root-only host
+     * features (duress/Burn, Tor kill-switch, OS modes, Parrot privacy) stay gated on [rootOk] and
+     * keep using root.
+     */
+    internal val useProot: Boolean
+        get() = rootOk.value != true ||
+            (ctx.packageName.startsWith("org.froggerpro.ryuheart.standalone") && ProotRuntime.hasBinary(ctx))
     /** Red-team board state and actions, built on this engine. */
     val red = org.froggerpro.ryuheart.red.RedController(this)
     val favorites = mutableStateListOf<Fav>()
@@ -141,6 +162,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val guiMissing = mutableStateOf<Pair<Chroot, String>?>(null)
     /** Termux:X11 when installed, else VNC, unless the user picked one. */
     val guiBackend = mutableStateOf(GuiBackend.VNC)
+    internal val displayBackend: GuiBackend
+        get() = if (useProot) GuiBackend.VNC else guiBackend.value
 
     init {
         activeAppModel = WeakReference(this)
@@ -285,22 +308,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshAll() = viewModelScope.launch {
+        val previousBackend = useProot
         rootOk.value = Root.available()
+        if (previousBackend != useProot) {
+            statusChecks.values.toList().forEach { it.cancel() }
+            statusChecks.clear()
+            status.clear()
+        }
         if (rootOk.value == true) {
             StandaloneBootstrap.ensureScriptsInstalled(ctx)
             toolsDir.value = ChrootTools.dir()
             osModeStatus.value = KaeruMode.readStatus()
         } else {
             toolsDir.value = if (ProotRuntime.hasBinary(ctx)) "PRoot (rootless)" else null
-            if (Store.guiBackend(ctx) == null && guiBackend.value != GuiBackend.VNC) {
-                guiBackend.value = GuiBackend.VNC
-            }
         }
         for (c in Chroot.values()) refresh(c)
     }
 
     fun bootstrapChroot(c: Chroot) = viewModelScope.launch {
-        if (rootOk.value != true) {
+        if (useProot) {
             busy[c] = "Preparing ${c.label} (rootless PRoot)…"
             val res = ProotRuntime.bootstrapAndPrepareCmd(ctx, c) { step -> busy[c] = step }
             busy.remove(c)
@@ -335,19 +361,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun expandChroot(c: Chroot, sizeGb: Int) = viewModelScope.launch {
+        if (useProot) {
+            message.value = "PRoot environments grow automatically."
+            return@launch
+        }
         val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
         val cmd = StandaloneBootstrap.expandCmd(ctx, c, d, sizeGb)
         Sessions.open("Expand ${c.label} → ${sizeGb}G", cmd)
         tab.value = Tab.TERMINAL
     }
 
-    fun refresh(c: Chroot) = viewModelScope.launch {
-        busy[c] = "Checking"
-        status[c] = if (rootOk.value == true) ChrootTools.status(c) else ProotRuntime.status(ctx, c)
-        busy.remove(c)
+    fun refresh(c: Chroot) {
+        val proot = useProot
+        val previous = statusChecks[c]
+        val check = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val result = if (proot) ProotRuntime.status(ctx, c) else ChrootTools.status(c)
+                if (statusChecks[c] === coroutineContext.job && proot == useProot) status[c] = result
+            } finally {
+                if (statusChecks[c] === coroutineContext.job) statusChecks.remove(c)
+            }
+        }
+        statusChecks[c] = check
+        previous?.cancel()
+        check.start()
     }
 
     private fun withDir(block: (String) -> Unit) {
+        if (useProot) {
+            message.value = "PRoot environments do not use native mounts."
+            return
+        }
         val d = toolsDir.value
         if (d == null) message.value = "Chroot tools not found. Is root granted to RyuHeart in KernelSU-Next?"
         else block(d)
@@ -355,7 +399,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Open a terminal tab in [c], optionally running [inner] first. */
     fun terminal(c: Chroot, title: String, inner: String? = null): TermSession? {
-        if (rootOk.value != true) {
+        if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
                 message.value = "${c.label} is not bootstrapped yet. Tap Bootstrap on the Chroots tab."
                 return null
@@ -382,7 +426,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Root (or rootless PRoot) shell in [c] (shortcut, tile or the Shell button). */
     fun shell(c: Chroot) = viewModelScope.launch {
-        if (rootOk.value != true) {
+        if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
                 message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
                 tab.value = Tab.CHROOTS
@@ -405,7 +449,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val noTrace = isNoTraceActive
         if (!noTrace) remember(c, cmd, gui = false)
         val prefix = if (noTrace) "export HISTFILE=/dev/null HISTSIZE=0; " else ""
-        if (rootOk.value != true) {
+        if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
                 message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
                 tab.value = Tab.CHROOTS
@@ -533,9 +577,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * start the display and connect to Termux:X11 (or VNC) once installation succeeds.
      */
     fun setupGuiAndConnect(c: Chroot) {
-        val backend = guiBackend.value
+        if (stoppingSessions.value) return
+        val backend = displayBackend
         val installCmd = Gui.setupCommand(c, backend)
-        if (rootOk.value != true) {
+        if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
                 message.value = "${c.label} is not bootstrapped yet. Tap Bootstrap on the Chroots tab."
                 return
@@ -578,21 +623,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Start a full GUI desktop (XFCE if installed, else openbox + xterm) and auto-open Termux:X11 (root) or VNC (rootless). */
     fun startGuiX11(c: Chroot, allowSetupPrompt: Boolean = true) {
-        if (rootOk.value == true) {
-            if (Gui.x11Installed(ctx) && guiBackend.value != GuiBackend.X11) {
-                setGuiBackend(GuiBackend.X11)
-            }
-        } else if (guiBackend.value != GuiBackend.VNC) {
-            setGuiBackend(GuiBackend.VNC)
-        }
         val desktopCmd =
+            "unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS; " +
             "if command -v startxfce4 >/dev/null 2>&1; then " +
-                // -x (process name), not -f: this whole command runs as `sh -c '...xfce4-session...'`,
-                // so -f always matched the launching shell itself and the desktop never started.
-                "pgrep -x xfce4-session >/dev/null 2>&1 || " +
                 "if command -v dbus-run-session >/dev/null 2>&1; then exec dbus-run-session -- startxfce4; else exec startxfce4; fi; " +
                 "elif command -v xterm >/dev/null 2>&1; then " +
-                "exec xterm; fi"
+                "exec xterm; else echo 'No XFCE desktop or xterm installed'; exit 4; fi"
         launchGui(c, "${c.label} GUI", desktopCmd, allowSetupPrompt, desktop = true)
     }
 
@@ -615,12 +651,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         scopeChecked: Boolean = false,
         desktop: Boolean = false,
     ) = viewModelScope.launch {
+        if (stoppingSessions.value) return@launch
         // A desktop request on a chroot without XFCE offers setup once; after setup (or if the
         // user skips it) it falls back to openbox + xterm instead of prompting forever.
         val desktopCheck = if (desktop && allowSetupPrompt)
             "command -v startxfce4 >/dev/null 2>&1 || { echo NEED_SETUP; exit 4; }\n" else ""
         if (!scopeChecked && gatedByScope(c, title, cmd, gui = true, allowSetupPrompt, ramOverlay, requiredExe, desktop)) return@launch
-        if (rootOk.value != true) {
+        val start = coroutineContext.job
+        displayStarts.add(start)
+        start.invokeOnCompletion { viewModelScope.launch { displayStarts.remove(start) } }
+        if (useProot) {
             if (ramOverlay) {
                 message.value = "Amnesic RAM overlay GUI ($title) requires root (Ryū KaeruOS)."
                 return@launch
@@ -630,15 +670,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 tab.value = Tab.CHROOTS
                 return@launch
             }
-            if (guiBackend.value == GuiBackend.X11) {
-                message.value = "Auto-launching Termux:X11 requires root. Switch Display to VNC on the Quick tab for rootless GUI apps (works with AVNC from F-Droid)."
-                return@launch
-            }
             if (cmd.isNotBlank() && !isNoTraceActive) remember(c, cmd, gui = true)
             busy[c] = if (cmd.isBlank()) "Starting VNC display" else "Starting $title"
             try {
                 val server = Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n"
-                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + desktopCheck + Gui.clientScript(c, cmd), 90)
+                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + desktopCheck + Gui.clientScript(c, cmd, desktop), 90)
+                if (stoppingSessions.value) return@launch
                 val out = r.out.lines().map { it.trim() }
                 when {
                     "STARTED" in out -> showDisplay(c)
@@ -655,6 +692,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        if (stoppingSessions.value) return@launch
         if (cmd.isNotBlank() && !isNoTraceActive && !ramOverlay) remember(c, cmd, gui = true)
         val backend = guiBackend.value
         busy[c] = if (cmd.isBlank()) "Starting display" else "Starting $title"
@@ -666,6 +704,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val s = Root.run(Gui.x11ServerScript(d, c), 60)
+                if (stoppingSessions.value) return@launch
                 val so = s.out.lines().map { it.trim() }
                 when {
                     "NO_X11_APP" in so -> { message.value = Gui.NO_X11; return@launch }
@@ -689,6 +728,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val r = if (ramOverlay) {
                 if (backend == GuiBackend.VNC) {
                     val vncRes = Root.run(ChrootTools.enter(d, c, Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second)), 60)
+                    if (stoppingSessions.value) return@launch
                     val vo = vncRes.out.lines().map { it.trim() }
                     if ("NEED_SETUP" in vo || "NEED_PASSWORD" in vo) {
                         if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
@@ -699,11 +739,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                         return@launch
                     }
                 }
-                Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd)), 90)
+                Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd, desktop)), 90)
             } else {
                 val server = if (backend == GuiBackend.VNC) Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n" else ""
-                Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd)), 90)
+                Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd, desktop)), 90)
             }
+            if (stoppingSessions.value) return@launch
             val out = r.out.lines().map { it.trim() }
             when {
                 "STARTED" in out -> showDisplay(c)
@@ -720,7 +761,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopGui(c: Chroot) = viewModelScope.launch {
-        if (rootOk.value != true) {
+        if (useProot) {
             val r = ProotRuntime.runInProot(ctx, c, Gui.vncStopScript(c), 30)
             message.value = if ("STOPPED" in r.out) "${c.label} VNC display stopped." else "Stop failed: ${r.err.take(200)}"
             return@launch
@@ -731,9 +772,44 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         message.value = if ("STOPPED" in r.out) "${c.label} display stopped." else "Stop failed: ${r.err.take(200)}"
     }
 
+    val stoppingSessions = mutableStateOf(false)
+    private val displayStarts = mutableSetOf<Job>()
+
+    fun stopAllSessions() = viewModelScope.launch {
+        if (stoppingSessions.value) return@launch
+        stoppingSessions.value = true
+        try {
+            pendingGui = null
+            guiSetup.value = null
+            val terminalCount = Sessions.sessions.size
+            Sessions.closeAll()
+            // Let any command already starting a display settle before removing its sockets.
+            displayStarts.toList().joinAll()
+            val failures = mutableListOf<String>()
+            val nativeDir = if (rootOk.value == true) ChrootTools.dir() else null
+            for (c in Chroot.values()) {
+                if (ProotRuntime.isInstalled(ctx, c)) {
+                    val result = ProotRuntime.runInProot(ctx, c, Gui.vncStopScript(c), 15)
+                    if (!result.ok) failures += "${c.label} PRoot display"
+                }
+                if (nativeDir != null && !Root.run(Gui.managedNativeStopScript(nativeDir, c), 15).ok) {
+                    failures += "${c.label} native display"
+                }
+            }
+            message.value = if (failures.isEmpty()) {
+                "Closed $terminalCount terminal tab(s) and cleaned up display sessions."
+            } else {
+                "Closed $terminalCount terminal tab(s). Could not clean up ${failures.joinToString()}."
+            }
+        } finally {
+            stoppingSessions.value = false
+        }
+    }
+
     /** Show [c]'s display in the current backend's viewer. */
     fun showDisplay(c: Chroot) {
-        if (guiBackend.value == GuiBackend.X11) {
+        if (stoppingSessions.value) return
+        if (displayBackend == GuiBackend.X11) {
             if (!Gui.openX11(ctx, c)) message.value = Gui.NO_X11
         } else if (!Gui.openVnc(ctx, c)) {
             message.value = Gui.NO_VIEWER.format(Gui.port(c))
@@ -867,7 +943,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         busy[c] = "Indexing tools"
         toolsError.remove(c)
         val exec: (suspend (String) -> Root.Result)? =
-            if (rootOk.value == true) null else { script -> ProotRuntime.runInProot(ctx, c, script, 600) }
+            if (useProot) { script -> ProotRuntime.runInProot(ctx, c, script, 600) } else null
         ChrootTools.indexTools(c, exec)
             .onSuccess { tools[c] = it; saveToolCache(c, it) }
             .onFailure { toolsError[c] = it.message ?: it.toString() }
@@ -878,7 +954,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun loadCategories(c: Chroot) = viewModelScope.launch {
         busy[c] = "Loading categories"
         val exec: (suspend (String) -> Root.Result)? =
-            if (rootOk.value == true) null else { cmd -> ProotRuntime.runInProot(ctx, c, cmd, 300) }
+            if (useProot) { cmd -> ProotRuntime.runInProot(ctx, c, cmd, 300) } else null
         categories[c] = ChrootTools.installableCategories(c, exec)
         busy.remove(c)
     }

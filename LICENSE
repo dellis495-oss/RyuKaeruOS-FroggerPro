@@ -9,7 +9,7 @@ header specifying its governing license. Full license texts are provided in `LIC
 ## License Split
 
 1. **Device Tree & Android/LineageOS Integration — `Apache-2.0`**
-   - Top-level build makefiles (`BoardConfig.mk`, `device.mk`, `lineage_FroggerPro.mk`,
+   - Top-level build makefiles (`BoardConfig.mk`, `device.mk`, `ryukaeruos_FroggerPro.mk`,
      `AndroidProducts.mk`, `bootimg.mk`, `dt_image.mk`, `glyph.mk`, `kernel-modules.mk`,
      `stock-props.mk`, `crdroid-settings.mk`, `Android.bp`, `Android.mk`),
    - Overlays (`overlay/`), configuration files (`configs/`, `init/`, `vintf/`, `sepolicy/`,

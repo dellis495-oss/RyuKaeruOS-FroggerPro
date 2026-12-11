@@ -80,6 +80,7 @@ android_library {
     static_libs: [
         "kaeru-launcher-panel",
         "ryuheart-termux",
+        "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",
         "androidx.compose.runtime_runtime",

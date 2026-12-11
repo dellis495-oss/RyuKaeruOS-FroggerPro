@@ -367,7 +367,8 @@ fun OsPostureCard(model: AppModel) {
                 title = { Text(stringResource(R.string.burn_dark_session)) },
                 text = {
                     Text(
-                        "Closes all terminal sessions, stops PRoot VNC displays, wipes Red Team engagements, " +
+                        "With root: Destroys the keys that decrypt all data, then factory resets the phone: every app, account, photo and file is gone for good. This cannot be undone. " +
+                            "Without root: closes all terminal sessions, stops PRoot VNC displays, wipes Red Team engagements, " +
                             "pulled APKs & shared files, PRoot shell histories, clipboard, recent history and target variables."
                     )
                 },
@@ -488,9 +489,7 @@ fun OsPostureCard(model: AppModel) {
             title = { Text(stringResource(R.string.burn_dark_session)) },
             text = {
                 Text(
-                    "Stops Tor and Termux:X11, wipes the RAM workspace and amnesic overlays, clears " +
-                        "clipboard + recent history + target vars, unmounts chroots, enforces SELinux, " +
-                        "switches to Hardened mode and locks the screen."
+                    "Destroys the keys that decrypt all data, then factory resets the phone: every app, account, photo and file is gone for good. This cannot be undone."
                 )
             },
             confirmButton = {

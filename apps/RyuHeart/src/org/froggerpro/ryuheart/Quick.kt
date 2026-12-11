@@ -186,11 +186,16 @@ fun QuickScreen(model: AppModel) {
 
         // ------------------------------------------------------------ GUI tools
         Section(stringResource(R.string.sec_graphical_tools))
-        val backend = model.guiBackend.value
+        val backend = model.displayBackend
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.display), style = MaterialTheme.typography.labelMedium)
             for (b in GuiBackend.values()) {
-                FilterChip(selected = b == backend, onClick = { model.setGuiBackend(b) }, label = { Text(b.label) })
+                FilterChip(
+                    selected = b == backend,
+                    enabled = !model.useProot || b == GuiBackend.VNC,
+                    onClick = { if (!model.useProot) model.setGuiBackend(b) },
+                    label = { Text(b.label) },
+                )
             }
         }
         Text(
@@ -361,7 +366,7 @@ fun ShareDialog(model: AppModel, target: SharedTarget) {
 @Composable
 fun GuiSetupDialog(model: AppModel, c: Chroot) {
     val dismiss = { model.guiSetup.value = null }
-    val b = model.guiBackend.value
+    val b = model.displayBackend
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.s_1_s_display_setup, c.label)) },

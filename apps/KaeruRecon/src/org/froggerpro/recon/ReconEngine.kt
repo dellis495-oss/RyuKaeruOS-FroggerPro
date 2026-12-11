@@ -3,9 +3,11 @@
 // Wireless, RF, BLE Tracker Radar, Cellular, GNSS, and LAN/TCP Banner Recon engine.
 package org.froggerpro.recon
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.le.ScanResult as BleScanResult
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.wifi.ScanResult as WifiScanResult
 import android.net.wifi.WifiManager
@@ -143,8 +145,12 @@ object ReconEngine {
 
     fun wifiBlocker(ctx: Context): WifiBlocker {
         val app = ctx.applicationContext
+        // Android 13+ with NEARBY_WIFI_DEVICES (declared neverForLocation) receives scan results
+        // regardless of the location toggle, so location-off only blocks the legacy FINE_LOCATION path.
+        val nearbyWifi = Build.VERSION.SDK_INT >= 33 &&
+            app.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
         val lm = app.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        if (lm != null && Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled) return WifiBlocker.LOCATION_OFF
+        if (!nearbyWifi && lm != null && Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled) return WifiBlocker.LOCATION_OFF
         val wm = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         if (wm != null && !wm.isWifiEnabled && !wm.isScanAlwaysAvailable) return WifiBlocker.WIFI_AND_SCANNING_OFF
         return WifiBlocker.NONE

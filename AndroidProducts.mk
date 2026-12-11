@@ -17,8 +17,8 @@
 #
 
 PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/lineage_FroggerPro.mk
+    $(LOCAL_DIR)/ryukaeruos_FroggerPro.mk
 
 COMMON_LUNCH_CHOICES := \
-    lineage_FroggerPro-cp2a-user \
-    lineage_FroggerPro-cp2a-userdebug
+    ryukaeruos_FroggerPro-cp2a-user \
+    ryukaeruos_FroggerPro-cp2a-userdebug

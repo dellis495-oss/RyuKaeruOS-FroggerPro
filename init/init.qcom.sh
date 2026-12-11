@@ -521,7 +521,7 @@ if [ "$PROD_PROP" = "Metroid" ];then
     fi
 fi
 
-if [ "$PROD_PROP" = "FroggerPro" -o "$PROD_PROP" = "lineage_FroggerPro" ];then
+if [ "$PROD_PROP" = "FroggerPro" -o "$PROD_PROP" = "ryukaeruos_FroggerPro" ];then
     if [ -f /proc/hwid ]; then
         originhwid=`cat /proc/hwid`
         hwid=`echo $originhwid | awk '{print $3}'`

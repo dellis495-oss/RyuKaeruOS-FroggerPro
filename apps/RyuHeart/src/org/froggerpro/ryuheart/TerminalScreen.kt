@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -136,6 +137,20 @@ fun TerminalScreen(model: AppModel) {
     var viewRef by remember { mutableStateOf<TerminalView?>(null) }
     var fontSize by remember { mutableIntStateOf(28) }
     var newMenu by remember { mutableStateOf(false) }
+    var confirmStopAll by remember { mutableStateOf(false) }
+    if (confirmStopAll) {
+        AlertDialog(
+            onDismissRequest = { confirmStopAll = false },
+            title = { Text("Stop all sessions?") },
+            text = { Text("Closes RyuHeart terminal tabs and stops its Linux displays. Running commands will be interrupted.") },
+            confirmButton = {
+                TextButton(onClick = { confirmStopAll = false; model.stopAllSessions() }) { Text("Kill all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStopAll = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
 
     DisposableEffect(Unit) {
         Sessions.onScreenUpdate = { viewRef?.post { viewRef?.onScreenUpdated() } }
@@ -186,6 +201,11 @@ fun TerminalScreen(model: AppModel) {
                             if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
                             else Sessions.openLocal("Android shell", "exec /system/bin/sh")
                         },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (model.stoppingSessions.value) "Stopping sessions…" else "Kill all sessions") },
+                        enabled = !model.stoppingSessions.value,
+                        onClick = { newMenu = false; confirmStopAll = true },
                     )
                 }
             }

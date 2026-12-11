@@ -131,8 +131,14 @@ import kotlinx.coroutines.launch
 private enum class ReconTab { WIFI, BLE, CELL_GNSS, LAN }
 private const val MAX_BLE_DEVICES = 256
 private const val BLE_UI_THROTTLE_MS = 500L
-/** Foreground apps get 4 scans per 2 minutes; 30 s keeps Live mode just inside that budget. */
-private const val WIFI_LIVE_INTERVAL_MS = 30_000L
+/**
+ * Foreground apps get 4 scans per 2 minutes. A 30 s interval sits exactly on that ceiling, so the
+ * initial scan when the tab opens (plus any manual scan or tab re-entry) tips Live mode over the
+ * budget within the first two minutes and the framework starts refusing startScan() — the radio
+ * appears to "work for a bit, then stop". 45 s keeps a sustained Live survey to ~3 scans / 2 min,
+ * leaving headroom for the opening scan and an occasional manual refresh.
+ */
+private const val WIFI_LIVE_INTERVAL_MS = 45_000L
 private const val WIFI_SCAN_TIMEOUT_MS = 15_000L
 
 class MainActivity : ComponentActivity() {
@@ -171,6 +177,15 @@ class MainActivity : ComponentActivity() {
 private fun hasPerm(ctx: Context, perm: String): Boolean =
     ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
 
+/**
+ * Wi-Fi scanning is permitted when FINE_LOCATION is held, or (Android 13+) when NEARBY_WIFI_DEVICES
+ * is held. The latter is declared neverForLocation, so it also frees Wi-Fi scans from the location
+ * toggle — see [ReconEngine.wifiBlocker].
+ */
+private fun hasWifiScanPerm(ctx: Context): Boolean =
+    hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ||
+        (Build.VERSION.SDK_INT >= 33 && hasPerm(ctx, Manifest.permission.NEARBY_WIFI_DEVICES))
+
 @Composable
 private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit) {
     val ctx = LocalContext.current
@@ -184,6 +199,9 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
             if (Build.VERSION.SDK_INT >= 31) {
                 add(Manifest.permission.BLUETOOTH_SCAN)
                 add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
             }
         }.toTypedArray()
     }
@@ -267,7 +285,7 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
     var query by remember { mutableStateOf("") }
     var selectedBssid by remember { mutableStateOf<String?>(null) }
     val rssiHistory = remember { LinkedHashMap<String, MutableList<Float>>() }
-    val hasLoc = hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+    val hasWifiScan = hasWifiScanPerm(ctx)
 
     fun load(fresh: Boolean) {
         val r = ReconEngine.readWifiCache(ctx)
@@ -284,7 +302,7 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
     }
 
     fun scan() {
-        if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) { onRequestPerms(); return }
+        if (!hasWifiScanPerm(ctx)) { onRequestPerms(); return }
         blocker = ReconEngine.wifiBlocker(ctx)
         if (blocker != ReconEngine.WifiBlocker.NONE) { load(false); return }
         if (ReconEngine.requestWifiScan(ctx)) {
@@ -301,7 +319,7 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
     // Results come from the framework's broadcast, not from startScan(). Listening here also picks up
     // scans that other apps or the system run, which do not count against our throttle budget.
     DisposableEffect(permVersion) {
-        if (!hasLoc) return@DisposableEffect onDispose { }
+        if (!hasWifiScan) return@DisposableEffect onDispose { }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
                 val updated = intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, true)
@@ -351,11 +369,11 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
         }
         FilterChip(
             selected = live,
-            onClick = { if (!hasLoc) onRequestPerms() else live = !live },
+            onClick = { if (!hasWifiScan) onRequestPerms() else live = !live },
             label = { Text("Live 30s", fontSize = 11.sp) },
         )
         OutlinedButton(onClick = {
-            if (!hasPerm(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) onRequestPerms() else {
+            if (!hasWifiScanPerm(ctx)) onRequestPerms() else {
                 load(false)
                 status = "Cached survey · ${aps.size} APs"
             }
@@ -374,7 +392,7 @@ private fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) 
         }
     }
     if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
-    if (!hasLoc) {
+    if (!hasWifiScan) {
         Text(stringResource(R.string.grant_location_permission_to_read_wi_fi), fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
     }
     when (blocker) {

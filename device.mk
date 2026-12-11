@@ -164,6 +164,11 @@ endif
 # Termux:X11 fork (prebuilts/termux-x11): display for RyuHeart's graphical tools.
 PRODUCT_PACKAGES += FroggerTermuxX11
 
+# Static framework overlay (compiled into framework-res, not an RRO): keyboard bookmarks need the
+# framework-private modifierState attribute. Adds Ctrl+Alt+T for the launcher's drop-down terminal.
+PRODUCT_PACKAGE_OVERLAYS += device/nothing/FroggerPro/overlay-static
+PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += device/nothing/FroggerPro/overlay-static
+
 # Optional prebuilt privacy, comms, media & recon apps staged by
 # frogger-build/fetch-privacy-apps.sh into prebuilts/privacy/. No-op until fetched.
 -include device/nothing/FroggerPro/prebuilts/privacy/privacy.mk

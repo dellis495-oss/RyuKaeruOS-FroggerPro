@@ -86,6 +86,7 @@ private fun ChrootPicker(selected: Chroot, onSelect: (Chroot) -> Unit) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ChrootsScreen(model: AppModel) {
+    val useProot = model.useProot
     var hw by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var hwTick by remember { mutableStateOf(0) }
     var expandTarget by remember { mutableStateOf<Pair<Chroot, Long>?>(null) }
@@ -129,7 +130,7 @@ fun ChrootsScreen(model: AppModel) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MetricTile("Mounted", "$mountedCount/${Chroot.values().size}", if (mountedCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
             MetricTile("Installed", "$installedCount", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
-            MetricTile("Runtime", if (model.rootOk.value == true) "ROOT" else "PROOT", if (model.rootOk.value == true) KaeruTokens.Emerald else KaeruTokens.Amber, modifier = Modifier.weight(1f))
+            MetricTile("Runtime", if (useProot) "PROOT" else "ROOT", if (useProot) KaeruTokens.Amber else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
         SectionHeader("Linux Environments", count = Chroot.values().size, accent = KaeruTokens.Emerald)
@@ -137,7 +138,7 @@ fun ChrootsScreen(model: AppModel) {
         if (model.rootOk.value == false) {
             NonRootShizukuCard(model)
         }
-        val allMissing = model.rootOk.value == true && Chroot.values().all { model.status[it]?.exists == false }
+        val allMissing = !useProot && Chroot.values().all { model.status[it]?.exists == false }
         if (allMissing) {
             Card(
                 Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -155,7 +156,7 @@ fun ChrootsScreen(model: AppModel) {
         }
         for (c in Chroot.values()) {
             val s = model.status[c]
-            val busy = model.busy[c]
+            val busy = model.busy[c] ?: if (model.isCheckingStatus(c)) "Checking" else null
             val mounted = s?.mounted == true
             Card(
                 Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -180,11 +181,10 @@ fun ChrootsScreen(model: AppModel) {
                             mounted -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
-                        val isRooted = model.rootOk.value == true
                         val badgeText = when {
                             s == null -> "CHECKING"
                             !s.exists -> "MISSING"
-                            !isRooted -> "PROOT READY"
+                            useProot -> "PROOT READY"
                             mounted -> "MOUNTED"
                             else -> "STOPPED"
                         }
@@ -208,7 +208,7 @@ fun ChrootsScreen(model: AppModel) {
                         s.error != null -> Text(s.error, color = MaterialTheme.colorScheme.error)
                         !s.exists -> {
                             Text(stringResource(R.string.no_image_at_1_s, s.imagePath), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val desc = if (model.rootOk.value == true) {
+                            val desc = if (!useProot) {
                                 when (c) {
                                     Chroot.ALPINE -> "Starts minimal (8G sparse) · official Alpine 3.21.3 (~4 MB, SHA-256 verified) + core tools."
                                     Chroot.KALI -> "Starts minimal (16G sparse) · official Kali NetHunter Minimal (~120 MB, SHA-256 verified). Expand to 64G anytime."
@@ -226,7 +226,7 @@ fun ChrootsScreen(model: AppModel) {
                             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         else -> {
-                            if (model.rootOk.value == true) {
+                            if (!useProot) {
                                 Line("Image", "${bytes(s.imageBytes)} sparse (${bytes(s.diskBytes)} on disk)")
                                 Line("Mount", if (s.mounted) "${s.mountPoint} (${s.binds} binds)" else "not mounted")
                                 if (s.mounted) {
@@ -259,7 +259,7 @@ fun ChrootsScreen(model: AppModel) {
                                 enabled = busy == null,
                                 onClick = { model.bootstrapChroot(c) },
                             ) { Text(btnLabel) }
-                        } else if (model.rootOk.value == true) {
+                        } else if (!useProot) {
                             Button(onClick = { model.shell(c) }) { Text(stringResource(R.string.shell)) }
                             Button(
                                 enabled = busy == null,
@@ -360,11 +360,11 @@ fun ChrootsScreen(model: AppModel) {
                         Spacer(Modifier.height(6.dp))
                         EverythingButton(model, c)
                     }
-                    if (c == Chroot.PARROT && s != null && s.exists && model.rootOk.value == true) {
+                    if (c == Chroot.PARROT && s != null && s.exists && !useProot) {
                         Spacer(Modifier.height(6.dp))
                         ParrotPrivacyCard(model)
                     }
-                    if (c == Chroot.PARROT && s != null && s.exists && model.rootOk.value != true) {
+                    if (c == Chroot.PARROT && s != null && s.exists && useProot) {
                         Spacer(Modifier.height(6.dp))
                         Text(
                             stringResource(R.string.parrot_tor_needs_root),
@@ -391,7 +391,7 @@ fun ChrootsScreen(model: AppModel) {
             }
         }
         Text(
-            if (model.rootOk.value == true)
+            if (!useProot)
                 "Kali's image stays mounted at the NetHunter path; Unbind only removes /proc, /dev and the other binds."
             else
                 "Rootless PRoot stores Linux rootfs folders in app storage and grows automatically with your device's free space.",
@@ -493,13 +493,22 @@ fun ToolsScreen(model: AppModel) {
         if (list.isEmpty() && model.busy[chroot] == null) {
             // A stopped chroot can't be indexed: offer Mount first instead of a dead-end Index.
             val mounted = model.status[chroot]?.mounted == true
+            val needsBootstrap = model.useProot && !mounted
             org.froggerpro.common.EmptyStateCard(
                 icon = if (mounted) Icons.Default.Search else Icons.Default.Storage,
-                title = stringResource(if (mounted) R.string.tools_empty_title else R.string.tools_not_mounted_title, chroot.label),
+                title = if (needsBootstrap) "${chroot.label} is not installed"
+                        else stringResource(if (mounted) R.string.tools_empty_title else R.string.tools_not_mounted_title, chroot.label),
                 subtitle = if (mounted) stringResource(R.string.no_tool_index_yet_tap_index_to_read_the, chroot.label)
+                           else if (needsBootstrap) "Bootstrap the environment from Chroots to index its tools."
                            else stringResource(R.string.tools_not_mounted_body, chroot.label),
-                actionLabel = stringResource(if (mounted) R.string.tools_index else R.string.mount),
-                onAction = { if (mounted) model.indexTools(chroot) else model.mount(chroot) },
+                actionLabel = stringResource(if (mounted) R.string.tools_index else if (needsBootstrap) R.string.nav_chroots else R.string.mount),
+                onAction = {
+                    when {
+                        mounted -> model.indexTools(chroot)
+                        needsBootstrap -> model.tab.value = Tab.CHROOTS
+                        else -> model.mount(chroot)
+                    }
+                },
                 modifier = Modifier.padding(16.dp),
             )
         }

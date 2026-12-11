@@ -50,7 +50,7 @@ Official device tree, native Kaeru security applications, and system-wide harden
 5. Build an official `RELEASE` package:
    ```sh
    source build/envsetup.sh
-   lunch lineage_FroggerPro-cp2a-user
+   lunch ryukaeruos_FroggerPro-cp2a-user
    RELEASE_TYPE=RELEASE m -j12 bacon
    ```
 

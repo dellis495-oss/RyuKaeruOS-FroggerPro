@@ -261,7 +261,7 @@ object Recon {
             ?: runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1 }.getOrDefault(false)
         val listening = sockets().getOrNull()?.count { it.state == "LISTEN" || it.proto.startsWith("udp") }
         val romLabel = when {
-            !p["ro.kaeru.name"].isNullOrBlank() -> "${p["ro.kaeru.name"]} ${p["ro.kaeru.version"].orEmpty()} (LineageOS ${p["ro.lineage.version"] ?: "?"})".trim()
+            !p["ro.kaeru.name"].isNullOrBlank() -> "${p["ro.kaeru.name"]} ${p["ro.kaeru.version"].orEmpty()}".trim()
             !p["ro.lineage.version"].isNullOrBlank() -> "LineageOS ${p["ro.lineage.version"]}"
             else -> "${Build.MANUFACTURER} ${Build.DISPLAY}"
         }

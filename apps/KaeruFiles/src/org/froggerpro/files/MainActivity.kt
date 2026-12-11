@@ -129,7 +129,7 @@ import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import java.io.File
 
-private enum class FilesTab { FILES, VAULTS, CLOUD, METADATA }
+private enum class FilesTab { FILES, VAULTS, CLOUD, ROOT, METADATA }
 private enum class SortMode(val label: String) { NAME("Name"), SIZE("Size"), DATE("Date") }
 
 private data class SharedImageEvent(val uri: Uri, val seq: Long)
@@ -237,6 +237,7 @@ private fun KaeruFilesApp(
     var imagePreviewFile by remember { mutableStateOf<File?>(null) }
     var hexViewerTarget by remember { mutableStateOf<Pair<File, Boolean>?>(null) }
     var clipboard by remember { mutableStateOf<ClipboardFile?>(null) }
+    val rootPath = remember { mutableStateOf("/") }
 
     // Selection & busy/message state (reference-counted so overlapping work never gets stuck)
     var selected by remember { mutableStateOf<File?>(null) }
@@ -496,7 +497,7 @@ private fun KaeruFilesApp(
                     reloadSafDir(m, next.last().first)
                 }
             }
-            FilesTab.METADATA -> {}
+            FilesTab.ROOT, FilesTab.METADATA -> {}
         }
     }
 
@@ -528,6 +529,7 @@ private fun KaeruFilesApp(
                 NavigationBarItem(tab == FilesTab.FILES, { tab = FilesTab.FILES }, { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.app_name)) })
                 NavigationBarItem(tab == FilesTab.VAULTS, { tab = FilesTab.VAULTS; reloadVaults() }, { Icon(Icons.Default.Lock, null) }, label = { Text(stringResource(R.string.vaults)) })
                 NavigationBarItem(tab == FilesTab.CLOUD, { tab = FilesTab.CLOUD; reloadSafMounts() }, { Icon(Icons.Default.Cloud, null) }, label = { Text(stringResource(R.string.cloud_tab)) })
+                NavigationBarItem(tab == FilesTab.ROOT, { tab = FilesTab.ROOT }, { Icon(Icons.Default.Shield, null) }, label = { Text(stringResource(R.string.root_tab)) })
                 NavigationBarItem(tab == FilesTab.METADATA, { tab = FilesTab.METADATA }, { Icon(Icons.Default.CleaningServices, null) }, label = { Text(stringResource(R.string.exif)) })
             }
         },
@@ -652,7 +654,7 @@ private fun KaeruFilesApp(
                                     withBusy {
                                         var ok = 0
                                         targets.forEach { f ->
-                                            val done = if (f.isFile) CryptoOps.shredFile(f).isSuccess else f.deleteRecursively()
+                                            val done = if (f.isFile) CryptoOps.shredFile(f).isSuccess else FileOps.deletePath(f).isSuccess
                                             if (done) ok++
                                         }
                                         msg = "Shredded/deleted $ok / ${targets.size} item(s)."
@@ -968,11 +970,15 @@ private fun KaeruFilesApp(
                                     onClick = {
                                         withBusy {
                                             val (rc, out) = FileOps.vaultImport(browsingVault, cb.file, vaultRelPath)
-                                            if (rc == 0 && cb.move) {
-                                                if (cb.file.isFile) CryptoOps.shredFile(cb.file) else cb.file.deleteRecursively()
+                                            val cleanup = if (rc == 0 && cb.move) {
+                                                if (cb.file.isFile) CryptoOps.shredFile(cb.file) else FileOps.deletePath(cb.file)
+                                            } else null
+                                            if (cleanup?.isSuccess == true) {
                                                 clipboard = null
                                             }
-                                            msg = out.ifBlank { if (rc == 0) "Imported into vault." else "Import failed ($rc)" }
+                                            msg = if (cleanup?.isFailure == true) {
+                                                "Imported into vault, but could not remove the original: ${cleanup.exceptionOrNull()?.message.orEmpty()}"
+                                            } else out.ifBlank { if (rc == 0) "Imported into vault." else "Import failed ($rc)" }
                                             reloadVaultDir(browsingVault, vaultRelPath)
                                         }
                                     },
@@ -1313,6 +1319,14 @@ private fun KaeruFilesApp(
                     }
                 }
 
+                FilesTab.ROOT -> RootExplorerTab(
+                    pathState = rootPath,
+                    clipboardFile = clipboard?.file,
+                    clipboardMove = clipboard?.move ?: false,
+                    onClipboardConsumed = { clipboard = null },
+                    onMessage = { msg = it },
+                    modifier = Modifier.weight(1f),
+                )
                 FilesTab.METADATA -> {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeroPanel(

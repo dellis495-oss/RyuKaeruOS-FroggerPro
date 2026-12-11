@@ -309,6 +309,26 @@ object Gui {
         """.trimIndent()
     }
 
+    /** Stop native displays without mounting the chroot or force-stopping the Android viewer. */
+    fun managedNativeStopScript(dir: String, c: Chroot): String {
+        val n = display(c)
+        return """
+            CHROOT=${c.id}; . ${Root.q("$dir/ba-common.sh")} || exit 1
+            [ -n "${'$'}BA_MNT" ] || exit 1
+            if awk -v m="${'$'}BA_MNT" '${'$'}2 == m { found = 1 } END { exit !found }' /proc/mounts; then
+                chroot "${'$'}BA_MNT" /bin/sh -c ${Root.q(vncStopScript(c))} || exit 1
+            fi
+            for f in /proc/[0-9]*/cmdline; do
+                [ -r "${'$'}f" ] || continue
+                name=${'$'}(tr '\000' '\n' < "${'$'}f" 2>/dev/null | head -n 1)
+                [ "${'$'}name" = ${Root.q(x11Name(c))} ] || continue
+                p=${'$'}{f#/proc/}
+                kill -KILL "${'$'}{p%/cmdline}" 2>/dev/null || [ ! -e "${'$'}f" ] || exit 1
+            done
+            rm -f "${'$'}BA_MNT/tmp/.X11-unix/X$n" "${'$'}BA_MNT/tmp/.X$n-lock"
+        """.trimIndent()
+    }
+
     /** Bring up Termux:X11 fullscreen (no data URI / MainActivityTagged redirect, preventing PiP). */
     fun openX11(ctx: Context, c: Chroot): Boolean = try {
         ctx.startActivity(
@@ -347,7 +367,18 @@ object Gui {
 
     fun vncStopScript(c: Chroot): String {
         val n = display(c)
-        return "kill \$(cat /root/.vnc/xvnc$n.pid 2>/dev/null) 2>/dev/null; rm -f /root/.vnc/xvnc$n.pid /tmp/.X11-unix/X$n /tmp/.X$n-lock; echo STOPPED"
+        return """
+            pid=${'$'}(cat /root/.vnc/xvnc$n.pid 2>/dev/null)
+            case "${'$'}pid" in
+                ''|*[!0-9]*) ;;
+                *) if [ "${'$'}pid" -gt 1 ] &&
+                     [ "${'$'}(cat "/proc/${'$'}pid/comm" 2>/dev/null)" = Xvnc ] &&
+                     tr '\000' '\n' < "/proc/${'$'}pid/cmdline" 2>/dev/null | grep -Fxq -- ':$n'; then
+                       kill "${'$'}pid" 2>/dev/null || [ ! -d "/proc/${'$'}pid" ] || exit 1
+                   fi ;;
+            esac
+            rm -f /root/.vnc/xvnc$n.pid /tmp/.X11-unix/X$n /tmp/.X$n-lock && echo STOPPED
+        """.trimIndent()
     }
 
     /** Open this chroot's VNC display in a viewer. False if no installed app handles vnc://. */
@@ -375,11 +406,38 @@ object Gui {
      * Inside the chroot, once the display exists: openbox if it is not running, then [cmd] in
      * the background. Prints STARTED, NEED_TOOL or NO_DISPLAY.
      */
-    fun clientScript(c: Chroot, cmd: String): String {
+    fun clientScript(c: Chroot, cmd: String, desktop: Boolean = false): String {
         val n = display(c)
-        val exe = executable(cmd)
+        val exe = if (desktop) null else executable(cmd)
         val check = if (exe == null) "" else "command -v ${q(exe)} >/dev/null || { echo NEED_TOOL; exit 6; }\n"
-        val run = if (cmd.isBlank()) "" else "setsid sh -c ${q(cmd)} </dev/null >/root/.vnc/gui-last.log 2>&1 &\n"
+        val run = when {
+            cmd.isBlank() -> ""
+            desktop -> """
+                desktop_pid_file=/root/.vnc/ryuheart-desktop$n.pid
+                desktop_pid=${'$'}(cat "${'$'}desktop_pid_file" 2>/dev/null)
+                if [ -n "${'$'}desktop_pid" ] &&
+                   tr '\000' '\n' < "/proc/${'$'}desktop_pid/environ" 2>/dev/null |
+                       grep -Fxq 'RYUHEART_DESKTOP=${c.id}:$n'; then
+                    echo STARTED
+                    exit 0
+                fi
+                if ! command -v startxfce4 >/dev/null && ! command -v xterm >/dev/null; then
+                    echo NEED_SETUP
+                    exit 4
+                fi
+                RYUHEART_DESKTOP=${c.id}:$n setsid sh -c ${q(cmd)} </dev/null >/root/.vnc/gui-last.log 2>&1 &
+                desktop_pid=${'$'}!
+                echo "${'$'}desktop_pid" > "${'$'}desktop_pid_file"
+                sleep 2
+                if ! kill -0 "${'$'}desktop_pid" 2>/dev/null; then
+                    rm -f "${'$'}desktop_pid_file"
+                    echo 'Desktop exited before opening a window.'
+                    tail -n 5 /root/.vnc/gui-last.log
+                    exit 8
+                fi
+            """.trimIndent() + "\n"
+            else -> "setsid sh -c ${q(cmd)} </dev/null >/root/.vnc/gui-last.log 2>&1 &\n"
+        }
         val wantsFullDesktop = "startxfce4" in cmd || "xfce4-session" in cmd
         val wmBlock = if (wantsFullDesktop) {
             """
