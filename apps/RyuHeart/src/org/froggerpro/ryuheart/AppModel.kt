@@ -796,6 +796,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     failures += "${c.label} native display"
                 }
             }
+            // Leave the screen clear: dismiss the Termux:X11 viewer after the servers are gone.
+            if (nativeDir != null) Root.run(Gui.x11ViewerStopScript(), 10)
             message.value = if (failures.isEmpty()) {
                 "Closed $terminalCount terminal tab(s) and cleaned up display sessions."
             } else {

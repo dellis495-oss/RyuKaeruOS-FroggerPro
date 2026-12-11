@@ -59,6 +59,7 @@
     <string name="start_display">Start display</string>
     <string name="show">Show</string>
     <string name="stop">Stop</string>
+    <string name="clean">Clean</string>
     <string name="setup">Setup…</string>
     <string name="clear">Clear</string>
     <string name="commands_you_run_from_tools_quick_or_sha">Commands you run from Tools, Quick or Share show up here.</string>

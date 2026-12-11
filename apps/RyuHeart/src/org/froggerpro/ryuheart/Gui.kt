@@ -138,13 +138,16 @@ object Gui {
         val base = when {
             c.usesPacman -> "openbox xterm ttf-dejavu xkeyboard-config xfce4 dbus"
             c.usesApk -> "openbox xterm font-dejavu xkeyboard-config xfce4 xfce4-terminal dbus dbus-x11"
-            else -> "openbox xterm fonts-dejavu-core xkb-data xfce4 dbus-x11 synaptic"
+            else -> "openbox xterm fonts-dejavu-core xkb-data xfce4 dbus dbus-x11 synaptic"
         }
         val vnc = when {
             c.usesPacman || c.usesApk -> " tigervnc"
             else -> " tigervnc-standalone-server tigervnc-tools"
         }
-        return base + if (b == GuiBackend.VNC) vnc else ""
+        // Always install the VNC server so the Termux:X11 -> VNC fallback actually exists
+        // (field use: connect from a computer over adb-forwarded localhost). [b] no longer
+        // gates the package set; it only decides whether setupCommand also seeds a password.
+        return base + vnc
     }
 
     fun setupCommand(c: Chroot, b: GuiBackend): String {
@@ -329,6 +332,14 @@ object Gui {
         """.trimIndent()
     }
 
+    /** Phone side: dismiss the Termux:X11 viewer app. Used by the global Clean / Kill all so the
+     *  screen is left clear after every chroot's server has been torn down. */
+    fun x11ViewerStopScript() = """
+        am broadcast -a com.termux.x11.ACTION_STOP -p $X11_PKG >/dev/null 2>&1 || true
+        am force-stop $X11_PKG >/dev/null 2>&1 || true
+        echo STOPPED
+    """.trimIndent()
+
     /** Bring up Termux:X11 fullscreen (no data URI / MainActivityTagged redirect, preventing PiP). */
     fun openX11(ctx: Context, c: Chroot): Boolean = try {
         ctx.startActivity(
@@ -351,8 +362,21 @@ object Gui {
         val n = display(c)
         return """
             command -v Xvnc >/dev/null || { echo NEED_SETUP; exit 3; }
-            [ -s /root/.vnc/passwd ] || { echo NEED_PASSWORD; exit 4; }
             mkdir -p /root/.vnc && chmod 700 /root/.vnc
+            # Fallback auto-seed: if no VNC password is set, generate a random one so the
+            # X11 -> VNC fallback works unattended. The plaintext is saved to passwd.txt
+            # (0600; the server binds -localhost only) so it can be retrieved for field use.
+            if [ ! -s /root/.vnc/passwd ]; then
+                if command -v vncpasswd >/dev/null; then
+                    pw=${'$'}(tr -dc 'A-Za-z0-9' < /dev/urandom 2>/dev/null | head -c 10)
+                    [ -n "${'$'}pw" ] || pw=ryukaeru
+                    if printf '%s\n' "${'$'}pw" | vncpasswd -f > /root/.vnc/passwd 2>/dev/null; then
+                        chmod 600 /root/.vnc/passwd
+                        printf '%s\n' "${'$'}pw" > /root/.vnc/passwd.txt && chmod 600 /root/.vnc/passwd.txt
+                    fi
+                fi
+                [ -s /root/.vnc/passwd ] || { echo NEED_PASSWORD; exit 4; }
+            fi
             pid=${'$'}(cat /root/.vnc/xvnc$n.pid 2>/dev/null)
             if [ ! -S /tmp/.X11-unix/X$n ] || ! kill -0 "${'$'}pid" 2>/dev/null; then
                 rm -f /tmp/.X11-unix/X$n /tmp/.X$n-lock
@@ -425,16 +449,44 @@ object Gui {
                     echo NEED_SETUP
                     exit 4
                 fi
+                # A D-Bus system bus: without it xfce4-power-manager and xfdesktop stall on
+                # failed connects during startup, which is most of the black-screen delay.
+                if command -v dbus-daemon >/dev/null && [ ! -S /run/dbus/system_bus_socket ]; then
+                    command -v dbus-uuidgen >/dev/null && dbus-uuidgen --ensure >/dev/null 2>&1 || true
+                    mkdir -p /run/dbus
+                    dbus-daemon --system --fork >/dev/null 2>&1 || true
+                fi
                 RYUHEART_DESKTOP=${c.id}:$n setsid sh -c ${q(cmd)} </dev/null >/root/.vnc/gui-last.log 2>&1 &
                 desktop_pid=${'$'}!
                 echo "${'$'}desktop_pid" > "${'$'}desktop_pid_file"
-                sleep 2
-                if ! kill -0 "${'$'}desktop_pid" 2>/dev/null; then
-                    rm -f "${'$'}desktop_pid_file"
-                    echo 'Desktop exited before opening a window.'
-                    tail -n 5 /root/.vnc/gui-last.log
-                    exit 8
-                fi
+                # Don't report STARTED (which foregrounds the viewer) until the desktop has
+                # actually come up - otherwise the viewer shows a black X root while XFCE paints.
+                # Scope readiness to THIS chroot+display: all chroots share Android's PID
+                # namespace, so a bare pgrep would match another chroot's panel. Match the
+                # inherited RYUHEART_DESKTOP marker instead (same key the restart check uses).
+                desk_up() {
+                    for d in /proc/[0-9]*/; do
+                        case "${'$'}(cat "${'$'}{d}comm" 2>/dev/null)" in
+                            xfce4-panel|xfwm4|openbox) ;;
+                            *) continue ;;
+                        esac
+                        tr '\000' '\n' < "${'$'}{d}environ" 2>/dev/null |
+                            grep -Fxq 'RYUHEART_DESKTOP=${c.id}:$n' && return 0
+                    done
+                    return 1
+                }
+                i=0
+                while [ ${'$'}i -lt 40 ]; do
+                    if ! kill -0 "${'$'}desktop_pid" 2>/dev/null; then
+                        rm -f "${'$'}desktop_pid_file"
+                        echo 'Desktop exited before opening a window.'
+                        tail -n 5 /root/.vnc/gui-last.log
+                        exit 8
+                    fi
+                    desk_up && break
+                    sleep 0.5
+                    i=${'$'}((i + 1))
+                done
             """.trimIndent() + "\n"
             else -> "setsid sh -c ${q(cmd)} </dev/null >/root/.vnc/gui-last.log 2>&1 &\n"
         }
