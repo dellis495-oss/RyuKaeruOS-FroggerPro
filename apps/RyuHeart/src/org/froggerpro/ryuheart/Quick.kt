@@ -220,6 +220,10 @@ fun QuickScreen(model: AppModel) {
             OutlinedButton(onClick = { model.launchGui(guiChroot, "${guiChroot.label} display", "") }) { Text(stringResource(R.string.start_display)) }
             OutlinedButton(onClick = { model.showDisplay(guiChroot) }) { Text(stringResource(R.string.show)) }
             TextButton(onClick = { model.stopGui(guiChroot) }) { Text(stringResource(R.string.stop)) }
+            TextButton(
+                enabled = !model.stoppingSessions.value,
+                onClick = { model.stopAllSessions() },
+            ) { Text(stringResource(R.string.clean)) }
             TextButton(onClick = { model.guiSetup.value = guiChroot }) { Text(stringResource(R.string.setup)) }
         }
 
