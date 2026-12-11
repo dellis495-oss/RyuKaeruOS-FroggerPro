@@ -293,42 +293,21 @@ DEVICE_MANIFEST_SUN_FILES += $(DEVICE_PATH)/vintf/manifest_sun.xml
 DEVICE_MANIFEST_TUNA_FILES += $(DEVICE_PATH)/vintf/manifest_tuna.xml
 DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/vintf/power.xml
 
-# GApps build selector:
-#   none     (default) - vanilla Ryū KaeruOS (EROFS on all dynamic partitions, full AVB on user)
-#   sideload           - writable ext4 on system/system_ext/product with reserved headroom +
-#                        AVB --flags 3 so flashable GApps zips (NikGapps/MindTheGapps) can be
-#                        sideloaded in recovery (vendor/odm/*_dlkm stay EROFS to fit in super)
-#   gms                - bake GApps at build time via vendor/partner_gms (WITH_GMS=true in
-#                        lineage_FroggerPro.mk); keeps EROFS and full AVB intact
-#   sandboxed          - GrapheneOS-style sandboxed Google Play: ships the GmsCompat apps
-#                        (device.mk); Play services/Store are installed by the user as ordinary
-#                        apps. Keeps EROFS and full AVB (same partition setup as none).
-FROGGER_GAPPS ?= none
-$(if $(filter-out none sideload gms sandboxed,$(FROGGER_GAPPS)),\
-    $(error Invalid FROGGER_GAPPS='$(FROGGER_GAPPS)'; expected none, sideload, gms, or sandboxed))
+# GApps: Ryū KaeruOS ships only GrapheneOS-style sandboxed Google Play. The ROM carries the
+# GmsCompat apps (device.mk); Play services and the Play Store are installed by the user as
+# ordinary apps. EROFS and full AVB stay intact. The old none/sideload/gms modes are gone.
+FROGGER_GAPPS ?= sandboxed
+$(if $(filter-out sandboxed,$(FROGGER_GAPPS)),\
+    $(error FROGGER_GAPPS='$(FROGGER_GAPPS)' is no longer supported; Ryū KaeruOS builds only FROGGER_GAPPS=sandboxed))
 
 # Missing Images & Partitions Filesystems
 BOARD_ODMIMAGE_FILE_SYSTEM_TYPE := erofs
 BOARD_SYSTEM_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
 BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := erofs
 BOARD_VENDOR_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
-ifeq ($(FROGGER_GAPPS),sideload)
-BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := ext4
-BOARD_SYSTEM_EXTIMAGE_FILE_SYSTEM_TYPE := ext4
-BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
-BOARD_PRODUCTIMAGE_EXTFS_INODE_COUNT ?= -1
-BOARD_SYSTEM_EXTIMAGE_EXTFS_INODE_COUNT ?= -1
-BOARD_SYSTEMIMAGE_EXTFS_INODE_COUNT ?= -1
-# Sized for the slim KaeruOS NikGapps-omni zip (~0.55 GiB product, nothing in system_ext) plus
-# ~650 MB spare; leaves ~1.5 GB of super headroom. NikGapps-full (~2.52 GiB) needs ~2.7e9.
-BOARD_PRODUCTIMAGE_PARTITION_RESERVED_SIZE ?= 1200000000
-BOARD_SYSTEM_EXTIMAGE_PARTITION_RESERVED_SIZE ?= 67108864
-BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE ?= 50331648
-else
 BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := erofs
 BOARD_SYSTEM_EXTIMAGE_FILE_SYSTEM_TYPE := erofs
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
-endif
 
 TARGET_COPY_OUT_ODM := odm
 TARGET_COPY_OUT_SYSTEM_DLKM := system_dlkm
@@ -503,12 +482,7 @@ BOARD_AVB_ENABLE := true
 # Release-hardened builds (KAERU_RELEASE_HARDEN=true, default on user builds) enable
 # full AVB verification (--flags 0) alongside disabling baked host ADB keys.
 # (KAERU_RELEASE_HARDEN is defaulted near the top of this file.)
-ifeq ($(FROGGER_GAPPS),sideload)
-ifeq ($(KAERU_RELEASE_HARDEN),true)
-$(warning FROGGER_GAPPS=sideload disables AVB verification (vbmeta --flags 3) on a release-hardened build: the phone must stay unlocked and dm-verity is off)
-endif
-BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 3
-else ifneq ($(KAERU_RELEASE_HARDEN),true)
+ifneq ($(KAERU_RELEASE_HARDEN),true)
 BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 3
 endif
 BOARD_AVB_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
