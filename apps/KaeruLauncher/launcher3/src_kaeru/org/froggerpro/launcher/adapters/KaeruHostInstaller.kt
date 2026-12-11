@@ -14,6 +14,7 @@ import org.froggerpro.launcher.api.SystemAppCatalog
 import org.froggerpro.launcher.home.PanelHostImpl
 import org.froggerpro.launcher.panel.KaeruPanelRegistration
 import org.froggerpro.launcher.settings.Prefs
+import org.froggerpro.launcher.terminal.TerminalEdgeHandle
 import org.froggerpro.launcher.terminal.TerminalRegistration
 
 /** Wires [KaeruLauncherHost] to its implementations; called from Launcher.onCreate / onDestroy. */
@@ -41,10 +42,13 @@ object KaeruHostInstaller {
         KaeruLauncherHost.panels = host
         launcher.registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacksAdapter {
             override fun onActivityStopped(activity: Activity) { host.close() }
+            // Re-check the drop-down terminal's edge handle (permission may have just been granted).
+            override fun onActivityResumed(activity: Activity) { TerminalEdgeHandle.ensure(app) }
         })
         launcher.addBackAnimationCallback(KaeruBackHandler(host))
         KaeruPanelRegistration.register()
         TerminalRegistration.register(host)
+        TerminalEdgeHandle.ensure(app)
     }
 
     /** Called from Launcher.onCreate once its StateManager exists: panels close when home leaves NORMAL. */

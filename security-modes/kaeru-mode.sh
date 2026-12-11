@@ -1161,6 +1161,34 @@ duress_wipe() {
     log "DURESS: wipe complete."
 }
 
+# Duress, full wipe: make every byte of /data undecryptable, then factory reset. The keys go
+# first because that takes milliseconds: even if the phone is powered off before recovery runs,
+# /data (metadata encryption) and each user's CE/DE storage (vold user keys) can no longer be
+# decrypted. Each key file is overwritten before it is unlinked. Then recovery formats /data and
+# /metadata (--wipe_data). The external USB backup drive is only locked, never wiped.
+duress_factory_reset() {
+    log "DURESS: destroying storage keys and factory resetting."
+    for d in /metadata/vold/metadata_encryption /data/misc/vold/user_keys /data/misc_ce/0/vold \
+             /data/system/locksettings.db /data/system/gatekeeper.password.key /data/system/gatekeeper.pattern.key; do
+        [ -e "$d" ] || continue
+        find "$d" -xdev -type f 2>/dev/null | while read -r f; do
+            sz=$(stat -c %s "$f" 2>/dev/null || echo 4096)
+            dd if=/dev/urandom of="$f" bs=4096 count=$(( (sz + 4095) / 4096 )) conv=notrunc,fsync >/dev/null 2>&1 || true
+            rm -f "$f" 2>/dev/null || true
+        done
+    done
+    sync
+    close_usb_backup_drive >/dev/null 2>&1 &
+    # Writes the BCB (--wipe_data) and reboots into recovery; the broadcast is the framework's
+    # own factory reset; the last resort still reboots, and without its keys /data cannot mount.
+    cmd recovery wipe >/dev/null 2>&1
+    sleep 3
+    am broadcast -a android.intent.action.FACTORY_RESET -p android --receiver-foreground \
+        --es android.intent.extra.REASON kaeru_duress --ez android.intent.extra.FORCE_FACTORY_RESET true >/dev/null 2>&1
+    sleep 8
+    setprop sys.powerctl reboot,recovery 2>/dev/null || reboot recovery
+}
+
 # Panic / Burn: destroy all ephemeral dark artifacts, stop Tor/X11, clear clipboard, lock down.
 burn_session() {
     log "BURN initiated..."
@@ -2017,7 +2045,14 @@ case "$cmd" in
         setsid sh "$0" burn-now &
         wait $!
         ;;
-    burn-now)            burn_session ;;
+    burn-now)
+        # Burn wipes everything: lock USB, destroy the storage keys, factory reset.
+        log "BURN: full wipe."
+        setprop sys.usb.config none 2>/dev/null || true
+        { [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1; } &
+        [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn >/dev/null 2>&1 &
+        duress_factory_reset
+        ;;
     duress-exec)
         setprop sys.kaeru.duress_burn 0 2>/dev/null || true
         # Refuse to execute a burn unless a duress credential is actually configured.
@@ -2027,6 +2062,11 @@ case "$cmd" in
         setprop sys.usb.config none 2>/dev/null || true
         { [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1
           svc usb setFunctions none 2>/dev/null; cmd usb enable-usb-data false 2>/dev/null; } &
+        # Default: wipe everything (off only if the user turned it off in RyuHeart).
+        if [ "$(cat "$STATE_DIR/duress_factory_reset" 2>/dev/null)" != "0" ]; then
+            duress_factory_reset
+            exit 0
+        fi
         duress_wipe
         if [ "$(cat "$STATE_DIR/duress_reboot" 2>/dev/null)" = "1" ]; then
             # A reboot clears RAM, Tor, X11 and the clipboard and evicts the FBE keys, so the

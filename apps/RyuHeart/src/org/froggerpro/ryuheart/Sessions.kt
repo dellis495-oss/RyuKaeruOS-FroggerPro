@@ -20,6 +20,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PersistableBundle
 import android.os.PowerManager
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,7 +131,7 @@ object Sessions {
             arrayOf("sh", "-c", command),
             env, 4000, client,
         )
-        val t = TermSession(title, ts, isRoot = true)
+        val t = TermSession(title, ts)
         sessions.add(t)
         current.value = t
         SessionService.update(app)
@@ -137,9 +139,7 @@ object Sessions {
     }
 
     fun close(t: TermSession) {
-        val pid = t.session.pid
-        t.session.finishIfRunning()
-        if (t.isRoot && pid > 1) killRootProcessTree(pid)
+        finish(t)
         sessions.remove(t)
         if (current.value === t) current.value = sessions.lastOrNull()
         if (::app.isInitialized) SessionService.update(app)
@@ -147,15 +147,26 @@ object Sessions {
 
     /** Close every active terminal session (used by Burn / Panic lockdown). */
     fun closeAll() {
-        val list = sessions.toList()
-        for (t in list) {
-            val pid = t.session.pid
-            runCatching { t.session.finishIfRunning() }
-            if (t.isRoot && pid > 1) killRootProcessTree(pid)
-        }
+        sessions.toList().forEach(::finish)
         sessions.clear()
         current.value = null
         if (::app.isInitialized) SessionService.update(app)
+    }
+
+    private fun finish(t: TermSession) {
+        if (t.finished.value) return
+        // A dismissed session may never deliver an exit callback after it leaves the tab list.
+        t.finished.value = true
+        val pid = t.session.pid
+        if (pid > 1) {
+            if (t.isRoot) {
+                killRootProcessTree(pid)
+                return
+            }
+            // The terminal's native PTY launcher calls setsid(), making pid the process-group ID.
+            runCatching { Os.kill(-pid, OsConstants.SIGKILL) }
+        }
+        runCatching { t.session.finishIfRunning() }
     }
 
     /**

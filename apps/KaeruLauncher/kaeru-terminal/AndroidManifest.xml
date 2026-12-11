@@ -5,7 +5,22 @@
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
     <!-- Loopback-only: the live Termux tab connects to the socat helper on 127.0.0.1. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Edge-swipe handle over other apps for the drop-down terminal; granted by the user. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <queries>
         <package android:name="com.termux" />
     </queries>
+    <application>
+        <!-- Drop-down terminal over any app. Not exported: only this app (edge handle) and the
+             system's Ctrl+Alt+T bookmark, which starts it as system, can open it. -->
+        <activity
+            android:name="org.froggerpro.launcher.terminal.DropDownTerminalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.froggerpro.launcher.dropdown"
+            android:theme="@style/KaeruDropDownTerminal"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+    </application>
 </manifest>

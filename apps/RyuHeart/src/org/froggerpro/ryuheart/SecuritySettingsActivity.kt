@@ -167,6 +167,7 @@ private data class OsSecuritySnapshot(
     val duressConfigured: Boolean = false,
     val duressReboot: Boolean = false,
     val duressShredVaults: Boolean = false,
+    val duressFactoryReset: Boolean = true,
     // Tier 2/3 Exploit protections (kaeru-mode exploit-prot)
     val jitDisabled: Boolean = false,
     val dclRestricted: Boolean = false,
@@ -327,6 +328,7 @@ private object OsSecurityCtl {
             duressConfigured = durKv["duress_configured"] == "1",
             duressReboot = durKv["duress_reboot"] == "1",
             duressShredVaults = durKv["duress_shred_vaults"] == "1",
+            duressFactoryReset = durKv["duress_factory_reset"] != "0",
             jitDisabled = epKv["jit_disabled"] == "1",
             dclRestricted = epKv["dcl_restricted"] == "1",
             heapZeroInit = epKv["heap_zero_init"] != "0",
@@ -628,7 +630,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     )
                     SettingSwitchRow(
                         title = "5× rapid press Hardware Panic",
-                        subtitle = "Triggers immediate Burn / Wipe on 5 rapid presses",
+                        subtitle = "5 rapid presses, even when locked, factory reset the phone (Burn wipes everything)",
                         checked = s.buttonRapidBurn,
                         enabled = !busy && s.buttonEnabled,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set rapid-burn ${if (on) "on" else "off"}") } },
@@ -668,9 +670,13 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Lock-Screen Duress PIN (kaeru-duress)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        if (s.duressConfigured) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen silently deletes Private Space, " +
-                            "every Lab and Dark compartment and any other profile, all chroot and proot containers and the Lab workspace, then runs Burn."
-                        else "Not configured — set a secondary PIN/password distinct from your real unlock PIN.",
+                        if (!s.duressConfigured) "Not configured — set a secondary PIN/password distinct from your real unlock PIN."
+                        else if (s.duressFactoryReset) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen destroys the keys " +
+                            "that decrypt all data and factory resets the phone: every app, account, photo and file is gone for good."
+                        else "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen silently deletes Private Space, " +
+                            "every Lab and Dark compartment and any other profile, all chroot and proot containers and the Lab workspace, then runs Burn. " +
+                            "Your main profile's apps and files are kept."
+                        ,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -690,6 +696,13 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             ) { Text("Clear PIN") }
                         }
                     }
+                    SettingSwitchRow(
+                        title = "Wipe everything on duress (factory reset)",
+                        subtitle = "Destroys the storage keys in milliseconds, then recovery formats /data. Off: only compartments, containers and vaults are wiped",
+                        checked = s.duressFactoryReset,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "factory-reset ${if (on) "on" else "off"}") } },
+                    )
                     SettingSwitchRow(
                         title = "Reboot to BFU after duress burn",
                         subtitle = "Reboots as soon as the wipe finishes, skipping the rest of Burn; evicts FBE keys from RAM",

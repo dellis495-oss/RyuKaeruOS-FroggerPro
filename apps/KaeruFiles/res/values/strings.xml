@@ -60,4 +60,5 @@
     <string name="vault_pass_confirm">Confirm passphrase</string>
     <string name="vault_no_recovery">There is no recovery: without this passphrase the vault cannot be opened.</string>
     <string name="cloud_tab">Cloud</string>
+    <string name="root_tab">Root</string>
 </resources>

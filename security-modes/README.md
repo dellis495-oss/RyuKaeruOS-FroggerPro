@@ -11,7 +11,7 @@ System-wide OS security tooling installed via `PRODUCT_PACKAGES += kaeru_mode` i
 | `kaeru-compartment` | Qubes-style Android multi-user compartments (`create-dark` ephemeral user, `create-lab` isolated APK detonation user with proxy, `switch`, `wipe`, `wipe-ephemeral`). |
 | `kaeru-glyph` | Drives Nothing Phone (4a) Pro's 13×13 Glyph Matrix (`/sys/class/leds/matrix-leds/`) for subtle physical hardware LED cues on security posture changes, warnings, and burn events. |
 | `kaeru-button` | Native daemon (`kaeru_button`) listening on the hardware side button (`ai_button`, `gpio-keys` `EV_KEY 250`): short press cycles modes (unlocked), double press activates Dark + Tor guard + Lock + USB lockdown, and 4 s hold (with 1 s haptic/Glyph countdown, release to cancel) or 5× rapid press triggers Hardware Panic / Burn. |
-| `kaeru-duress` | Provisions a salted PBKDF2-HMAC-SHA256 lock-screen Duress PIN/Password (`/data/system/kaeru_duress.hash`) verified in constant time by `LockSettingsService`. Entering the duress PIN triggers `kaeru-mode burn` + USB lockdown (and optional reboot to BFU) while rejecting the unlock silently. |
+| `kaeru-duress` | Provisions a salted PBKDF2-HMAC-SHA256 lock-screen Duress PIN/Password (`/data/system/kaeru_duress.hash`) verified in constant time by `LockSettingsService`. Entering the duress PIN rejects the unlock like a wrong PIN, locks USB, then by default destroys the storage keys and factory resets (`kaeru-duress factory-reset off` instead wipes only compartments, containers and vaults, then runs `kaeru-mode burn`). |
 
 ## Quick Examples (as root)
 

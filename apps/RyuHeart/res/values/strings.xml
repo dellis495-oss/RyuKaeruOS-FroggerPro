@@ -129,7 +129,7 @@
     <string name="kaeru_mode_not_installed_in_system_ext_b">kaeru-mode not installed in /system_ext/bin yet (arrives on next ROM build, or push security-modes/kaeru-mode.sh to /data/local/kaeru/kaeru-mode).</string>
     <string name="burn_panic_session">Burn / Panic Session</string>
     <string name="wipe_history">Wipe History</string>
-    <string name="burn_dark_session">Burn Dark Session?</string>
+    <string name="burn_dark_session">Burn: wipe the whole phone?</string>
     <string name="burn_now">Burn Now</string>
     <string name="switches_back_to_user_0_stops_tor_ram_ov">Switches back to User 0, stops Tor &amp; RAM overlays, clears clipboard, and permanently deletes this compartment and all apps/data inside it.</string>
     <string name="dark_anonymity_opsec">Dark / Anonymity OPSEC</string>
@@ -170,8 +170,8 @@
     <string name="no_vaults_yet_create_interactively_in_a">No vaults yet. Create interactively in a root shell: kaeru-vault create &lt;name&gt; &lt;mb&gt;</string>
     <string name="lock_all_open_vaults">Lock All Open Vaults</string>
     <string name="kernel_runtime_hardening">Kernel &amp; Runtime Hardening</string>
-    <string name="trigger_burn_panic_lockdown">Trigger Burn / Panic Lockdown?</string>
-    <string name="stops_tor_x11_wipes_ram_overlays_dark_co">Stops Tor &amp; X11, wipes RAM overlays &amp; Dark compartments, closes all LUKS2 vaults, clears clipboard, switches to Hardened mode and locks the device.</string>
+    <string name="trigger_burn_panic_lockdown">Burn: wipe the whole phone?</string>
+    <string name="stops_tor_x11_wipes_ram_overlays_dark_co">Destroys the keys that decrypt all data, then factory resets the phone: every app, account, photo and file is gone for good. This cannot be undone.</string>
     <string name="switches_back_to_user_0_clears_clipboard">Switches back to User 0, clears clipboard &amp; Dark overlays, and permanently deletes this compartment and all apps/data inside it. User 0 (Personal) is untouched.</string>
     <string name="chroot_shell">%1$s shell</string>
     <string name="install_basics">Install basics</string>

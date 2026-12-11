@@ -83,7 +83,8 @@ object ChrootTools {
     suspend fun status(c: Chroot): ChrootStatus {
         val dir = dir() ?: return ChrootStatus(error = "Chroot tools not found (ba-common.sh with CHROOT= support)")
         val script = """
-            CHROOT=${c.id}; . $dir/ba-common.sh
+            CHROOT=${c.id}; . $dir/ba-common.sh || exit 1
+            [ -n "${'$'}BA_IMG" ] && [ -n "${'$'}BA_MNT" ] || exit 1
             echo "img=${'$'}BA_IMG"; echo "mnt=${'$'}BA_MNT"
             [ -f "${'$'}BA_IMG" ] || { echo exists=0; exit 0; }
             echo exists=1
@@ -107,8 +108,20 @@ object ChrootTools {
             fi
         """.trimIndent()
         val r = Root.run(script, 120)
-        if (!r.ok) return ChrootStatus(error = (r.err.ifBlank { r.out }).trim().take(300))
+        return parseStatus(r)
+    }
+
+    internal fun parseStatus(r: Root.Result): ChrootStatus {
+        if (!r.ok) {
+            val detail = r.err.ifBlank { r.out }.trim().take(300)
+            return ChrootStatus(error = detail.ifBlank { "Chroot status check failed (${r.code})" })
+        }
         val kv = r.out.lines().mapNotNull { l -> l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it) to l.substring(it + 1) } }.toMap()
+        if (kv["exists"] !in setOf("0", "1") || kv["img"].isNullOrBlank() || kv["mnt"].isNullOrBlank() ||
+            (kv["exists"] == "1" && kv["mounted"] !in setOf("0", "1"))
+        ) {
+            return ChrootStatus(error = "Chroot status response was incomplete")
+        }
         return ChrootStatus(
             exists = kv["exists"] == "1",
             imagePath = kv["img"].orEmpty(),

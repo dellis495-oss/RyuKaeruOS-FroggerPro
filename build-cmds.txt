@@ -15,12 +15,12 @@ mode; the old none / sideload / gms modes were removed and now stop the build wi
     ccache -M 50G
     source build/envsetup.sh
     croot
-    brunch FroggerPro user
+    lunch ryukaeruos_FroggerPro-cp2a-user && m bacon
 
   2. Build only recovery.img (AERA or OrangeFox):
 
     source build/envsetup.sh
-    breakfast FroggerPro user
+    lunch ryukaeruos_FroggerPro-cp2a-user
     FROGGER_RECOVERY=aera m recoveryimage       # default
     FROGGER_RECOVERY=orangefox m recoveryimage
 

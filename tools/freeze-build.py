@@ -15,7 +15,7 @@ build_log = args.build_log or args.build_status.with_suffix('.log')
 r = Path(__file__).resolve().parents[4]
 assert args.build_status.read_text().strip() == '0', 'Build has not succeeded; do not publish'
 b=args.bundle.resolve()
-o=r/'out/target/product/FroggerPro';t=o/'obj/PACKAGING/target_files_intermediates/lineage_FroggerPro-target_files'
+o=r/'out/target/product/FroggerPro';t=o/'obj/PACKAGING/target_files_intermediates/ryukaeruos_FroggerPro-target_files'
 ota=args.ota.resolve()
 assert ota.parent == o and ota.is_file(), 'Select the OTA from this product output directory'
 assert t.joinpath('IMAGES').is_dir() and t.joinpath('META').is_dir(), 'Target-files staging is missing'

@@ -27,7 +27,7 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 $(call inherit-product, vendor/lineage/config/common_full_phone.mk)
 $(call inherit-product, device/nothing/FroggerPro/device.mk)
 
-PRODUCT_NAME := lineage_FroggerPro
+PRODUCT_NAME := ryukaeruos_FroggerPro
 PRODUCT_DEVICE := FroggerPro
 PRODUCT_BRAND := Nothing
 # Must match stock ro.product.model: Morpho EIS (libmorpho_video_stabilizer) and
@@ -47,7 +47,7 @@ PRODUCT_BUILD_PVMFW_IMAGE := true
 # Ryū KaeruOS version and package name: RyuKaeruOS-<version>-<date>-FroggerPro.zip
 # (patches/0014-lineage-bacon-rom-package-name.patch). Recursive "=" so the build date
 # from vendor/lineage/config/version.mk is filled in when the package is named.
-KAERU_VERSION := 1.0
+KAERU_VERSION := 1.0.1
 TARGET_ROM_PACKAGE_NAME = RyuKaeruOS-$(KAERU_VERSION)-$(LINEAGE_BUILD_DATE)-$(LINEAGE_BUILD)
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.kaeru.name=RyuKaeruOS \

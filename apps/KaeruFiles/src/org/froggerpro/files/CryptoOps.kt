@@ -305,7 +305,9 @@ object CryptoOps {
     /** Overwrite file with random bytes + zeros, sync to storage, then unlink. */
     suspend fun shredFile(file: File): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(file.isFile) { "Can only shred regular files" }
+            require(java.nio.file.Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                "Can only shred regular files"
+            }
             overwriteContents(file)
             check(file.delete()) { "Could not unlink ${file.name}" }
         }

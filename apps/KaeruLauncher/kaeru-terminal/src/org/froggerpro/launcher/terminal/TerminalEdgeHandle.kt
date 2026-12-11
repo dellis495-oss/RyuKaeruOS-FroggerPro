@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.launcher.terminal
+
+import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+
+/**
+ * A thin handle on the right edge, over every app: swipe in from it to drop the terminal down.
+ * Needs "Display over other apps" for the launcher (asked for from the drop-down's header); without
+ * it nothing is shown. Ignored while the device is locked. Its touch area is excluded from the
+ * system back gesture so the swipe reaches it.
+ */
+object TerminalEdgeHandle {
+    private const val PREFS = "kaeru_terminal_dropdown"
+    private const val KEY_ENABLED = "edge_handle"
+    private const val WIDTH_DP = 18
+    private const val HEIGHT_DP = 120
+    private const val TRIGGER_DP = 36
+
+    private var view: View? = null
+
+    fun isEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
+
+    fun setEnabled(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply()
+        ensure(context)
+    }
+
+    /** Adds or removes the handle to match the permission and the user's setting. Idempotent. */
+    fun ensure(context: Context) {
+        val app = context.applicationContext
+        val want = isEnabled(app) && Settings.canDrawOverlays(app)
+        val wm = app.getSystemService(WindowManager::class.java) ?: return
+        if (!want) {
+            view?.let { runCatching { wm.removeView(it) } }
+            view = null
+            return
+        }
+        if (view != null) return
+        val handle = makeHandle(app)
+        runCatching { wm.addView(handle, params(app)) }.onSuccess { view = handle }
+    }
+
+    private fun dp(context: Context, v: Int) = (v * context.resources.displayMetrics.density).toInt()
+
+    private fun params(context: Context) = WindowManager.LayoutParams(
+        dp(context, WIDTH_DP),
+        dp(context, HEIGHT_DP),
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.END or Gravity.TOP
+        y = context.resources.displayMetrics.heightPixels / 4
+        title = "KaeruTerminalEdge"
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun makeHandle(context: Context): View {
+        val trigger = dp(context, TRIGGER_DP).toFloat()
+        return object : View(context) {
+            private var startX = 0f
+            private var fired = false
+
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                super.onLayout(changed, l, t, r, b)
+                systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
+            }
+
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { startX = e.rawX; fired = false }
+                    MotionEvent.ACTION_MOVE -> if (!fired && startX - e.rawX > trigger) {
+                        fired = true
+                        val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
+                        if (!locked) DropDownTerminalActivity.open(context)
+                    }
+                }
+                return true
+            }
+        }.apply {
+            contentDescription = context.getString(R.string.kaeru_dropdown_edge_description)
+            // A faint strip on the very edge so the handle can be found; the touch area is wider.
+            val strip = GradientDrawable().apply {
+                setColor(Color.argb(90, 0x3D, 0xDC, 0x97))
+                cornerRadius = dp(context, 3).toFloat()
+            }
+            background = InsetDrawable(strip, dp(context, WIDTH_DP - 4), 0, 0, 0)
+        }
+    }
+}
