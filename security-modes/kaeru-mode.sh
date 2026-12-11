@@ -1525,14 +1525,236 @@ setup_apply() {
 # and reported once per boot. Typical source: NetHunter's CompatCheckService (setenforce 0).
 SELINUX_MARKER="/data/adb/selinux-switch/permissive-boot"
 SELINUX_GUARD_LOG="$STATE_DIR/selinux-guard.log"
+INTRUSION_DIR="$STATE_DIR/intrusion"
+INTRUSION_EVENTS="boot_integrity adb_exposure adb_root selinux_restored selinux_restore_failed \
+system_mount root_grants accessibility notification_listener device_admin input_method \
+always_on_vpn user_ca new_user setuid_tmp instrumentation net_listener"
+INTRUSION_BASE="$INTRUSION_DIR/baseline"
+
+record_intrusion() {
+    # One record and alert per signal per boot. Store only fixed identifiers and the boot ID.
+    [ -n "$boot_id" ] || return 0
+    event_file="$INTRUSION_DIR/$1"
+    if [ -f "$event_file" ] && read -r event_boot < "$event_file" && [ "$event_boot" = "$boot_id" ]; then
+        return 0
+    fi
+    (umask 077; printf '%s\n' "$boot_id" "$2" > "$event_file.tmp.$$") &&
+        mv -f "$event_file.tmp.$$" "$event_file" || return 1
+    /system/bin/log -p w -t kaeru-intrusion "$2" 2>/dev/null || true
+}
+
+post_pending_intrusions() {
+    [ -n "$boot_id" ] && [ "$(getprop sys.user.0.ce_available)" = true ] || return 0
+    for signal in $INTRUSION_EVENTS; do
+        pending="$INTRUSION_DIR/$signal"
+        [ -f "$pending" ] || continue
+        {
+            IFS= read -r pending_boot && IFS= read -r pending_message
+        } < "$pending" || continue
+        [ "$pending_boot" = "$boot_id" ] || continue
+        receipt="$pending.notified"
+        [ "$(cat "$receipt" 2>/dev/null)" != "$boot_id" ] || continue
+        # Android resolves the posting UID to an installed package. Use the shell UID.
+        KAERU_ALERT_TAG="kaeru_$signal" KAERU_ALERT_TEXT="$pending_message" \
+            /system/bin/su -p 2000 -c 'exec /system/bin/cmd notification post -u 0 -S bigtext -t "Ryū KaeruOS security alert" "$KAERU_ALERT_TAG" "$KAERU_ALERT_TEXT"' \
+            >/dev/null 2>&1 || continue
+        (umask 077; printf '%s\n' "$boot_id" > "$receipt.tmp.$$") && mv -f "$receipt.tmp.$$" "$receipt"
+    done
+}
+
+boot_integrity_degraded() {
+    case "$(getprop ro.boot.verifiedbootstate)" in
+        orange|red) return 0 ;;
+    esac
+    [ "$(getprop ro.boot.vbmeta.device_state)" = unlocked ] ||
+        [ "$(getprop ro.boot.flash.locked)" = 0 ] ||
+        [ "$(getprop ro.boot.veritymode)" = disabled ]
+}
+
+monitor_debugging() {
+    # User build properties alone do not establish the daemon's runtime privilege.
+    for adb_pid in $(pidof adbd 2>/dev/null); do
+        if awk '/^Uid:/ { root = ($3 == 0); exit } END { exit !root }' \
+            "/proc/$adb_pid/status" 2>/dev/null; then
+            record_intrusion adb_root "The Android debugging daemon is running as root."
+            break
+        fi
+    done
+    case "$(cat "$MODE_FILE" 2>/dev/null)" in
+        hardened|dark) ;;
+        *) return 0 ;;
+    esac
+    adb_port=$(getprop service.adb.tcp.port)
+    adb_tls_port=$(getprop service.adb.tls.port)
+    case ",$(getprop sys.usb.state)," in *,adb,*) adb_usb_active=1 ;; *) adb_usb_active=0 ;; esac
+    if [ "$(settings get global adb_enabled 2>/dev/null)" = 1 ] ||
+        [ "$(settings get global adb_wifi_enabled 2>/dev/null)" = 1 ] ||
+        [ "$adb_usb_active" = 1 ] ||
+        [ "${adb_port:-0}" -gt 0 ] 2>/dev/null ||
+        [ "${adb_tls_port:-0}" -gt 0 ] 2>/dev/null; then
+        record_intrusion adb_exposure "ADB is enabled while Dark or Hardened mode is active."
+    fi
+}
+
+# ---- Foothold monitoring -----------------------------------------------------------------------
+# Watches the places spyware and attackers use to persist or gain reach, beyond ADB and SELinux.
+# List signals keep a baseline: the first sight is stored silently, and any later change records an
+# alert naming what was added, then becomes the new baseline. "persist" baselines survive reboots
+# (a change made while the phone was off is still caught); "boot" baselines restart every boot.
+
+intrusion_text() {
+    # One line of safe characters for the event file, the log and the notification.
+    printf '%s' "$*" | tr '\n\r\t' '   ' | tr -cd 'A-Za-z0-9 ._/,:;=()+@-' | cut -c1-300
+}
+
+watch_list() {
+    wl_sig=$1; wl_label=$2; wl_cur=$3; wl_scope=${4:-persist}; wl_show=${5:-1}
+    [ -n "$boot_id" ] || return 0
+    mkdir -p "$INTRUSION_BASE" && chmod 700 "$INTRUSION_BASE" || return 0
+    wl_base="$INTRUSION_BASE/$wl_sig"
+    wl_new=$(printf '%s\n' "$wl_cur" | sed '/^[[:space:]]*$/d' | sort -u)
+    if [ "$wl_scope" = boot ]; then
+        wl_base="$wl_base.boot"
+        wl_bb=""
+        read -r wl_bb 2>/dev/null < "$wl_base" || true
+        if [ "$wl_bb" != "$boot_id" ]; then
+            (umask 077; { printf '%s\n' "$boot_id"; printf '%s\n' "$wl_new"; } > "$wl_base.tmp.$$") &&
+                mv -f "$wl_base.tmp.$$" "$wl_base"
+            return 0
+        fi
+        wl_old=$(sed 1d "$wl_base")
+    else
+        if [ ! -f "$wl_base" ]; then
+            (umask 077; printf '%s\n' "$wl_new" > "$wl_base.tmp.$$") && mv -f "$wl_base.tmp.$$" "$wl_base"
+            return 0
+        fi
+        wl_old=$(cat "$wl_base")
+    fi
+    [ "$wl_new" = "$wl_old" ] && return 0
+    (umask 077; printf '%s\n' "$wl_old" > "$wl_base.old.$$")
+    wl_added=$(printf '%s\n' "$wl_new" | sed '/^$/d' | grep -vxF -f "$wl_base.old.$$" | head -n 3 | tr '\n' ' ')
+    rm -f "$wl_base.old.$$"
+    if [ "$wl_show" = 1 ] && [ -n "$wl_added" ]; then
+        record_intrusion "$wl_sig" "$(intrusion_text "$wl_label added: $wl_added")"
+    elif [ -n "$wl_added" ]; then
+        record_intrusion "$wl_sig" "$(intrusion_text "$wl_label changed.")"
+    fi
+    # A removal alone is not an alert, but it still moves the baseline.
+    if [ "$wl_scope" = boot ]; then
+        (umask 077; { printf '%s\n' "$boot_id"; printf '%s\n' "$wl_new"; } > "$wl_base.tmp.$$") &&
+            mv -f "$wl_base.tmp.$$" "$wl_base"
+    else
+        (umask 077; printf '%s\n' "$wl_new" > "$wl_base.tmp.$$") && mv -f "$wl_base.tmp.$$" "$wl_base"
+    fi
+}
+
+secure_list() {
+    # Colon-separated Settings.Secure list, one component per line, without IME subtypes.
+    v=$(settings get secure "$1" 2>/dev/null)
+    [ "$v" = null ] && v=""
+    printf '%s' "$v" | tr ':' '\n' | cut -d';' -f1
+}
+
+public_listeners() {
+    # "port uid" for every TCP socket listening on a non-loopback address.
+    for t in /proc/net/tcp /proc/net/tcp6; do
+        [ -r "$t" ] || continue
+        awk 'function hex(s,   i, n) {
+                n = 0
+                for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789ABCDEF", toupper(substr(s, i, 1))) - 1
+                return n
+            }
+            NR > 1 && $4 == "0A" {
+            split($2, a, ":"); addr = a[1]; port = a[2]
+            if (addr == "0100007F" || addr == "00000000000000000000000001000000" ||
+                addr == "0000000000000000FFFF00000100007F") next
+            printf "%d uid%s\n", hex(port), $8
+        }' "$t" 2>/dev/null
+    done
+}
+
+monitor_footholds() {
+    # $1 = full: also run the Settings and package-state checks (every few samples).
+    # Code or config mounted over the read-only system partitions after boot.
+    watch_list system_mount "Mount over a system partition" \
+        "$(awk '$2 ~ /^\/(system|system_ext|product|vendor|odm)(\/|$)/ { print $2 " " $3 }' /proc/mounts 2>/dev/null)" boot
+    # Root managers' grant lists (KernelSU allowlist, Magisk database).
+    rg=""
+    for f in /data/adb/ksu/.allowlist /data/adb/magisk.db; do
+        [ -f "$f" ] && rg="$rg$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1) $f
+"
+    done
+    watch_list root_grants "Root access grants" "$rg" persist 0
+    # setuid/setgid files dropped in the world-writable scratch directory.
+    suid=$(find /data/local/tmp -xdev -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | head -n 3 | tr '\n' ' ')
+    [ -n "$suid" ] && record_intrusion setuid_tmp "$(intrusion_text "setuid or setgid file in /data/local/tmp: $suid")"
+    # Dynamic instrumentation (Frida server by name or on its default ports 27042/27043).
+    pidof frida-server frida re.frida.server >/dev/null 2>&1 &&
+        record_intrusion instrumentation "Frida instrumentation server detected."
+    awk '$4 == "0A" && ($2 ~ /:69A2$/ || $2 ~ /:69A3$/) { f = 1 } END { exit !f }' /proc/net/tcp /proc/net/tcp6 2>/dev/null &&
+        record_intrusion instrumentation "Frida instrumentation server detected."
+    # New ports open to the network while Dark or Hardened mode is active.
+    case "$(cat "$MODE_FILE" 2>/dev/null)" in
+        hardened|dark) watch_list net_listener "Network listener" "$(public_listeners)" boot ;;
+    esac
+    [ "$1" = full ] || return 0
+    watch_list accessibility "Accessibility service" "$(secure_list enabled_accessibility_services)"
+    watch_list notification_listener "Notification listener" "$(secure_list enabled_notification_listeners)"
+    watch_list input_method "Keyboard" "$(secure_list enabled_input_methods)"
+    vpn=$(settings get secure always_on_vpn_app 2>/dev/null); [ "$vpn" = null ] && vpn=""
+    watch_list always_on_vpn "Always-on VPN" "$vpn"
+    watch_list device_admin "Device admin or owner" \
+        "$( { grep -o 'admin name="[^"]*"' /data/system/device_policies.xml 2>/dev/null | cut -d'"' -f2
+              ls /data/system/device_owner*.xml 2>/dev/null; } )"
+    watch_list user_ca "User CA certificate" "$(ls /data/misc/user/*/cacerts-added/ 2>/dev/null | grep -v ':$')"
+    watch_list new_user "User or work profile" "$(ls /data/system/users 2>/dev/null | grep -E '^[0-9]+$' | sed 's/^/user /')"
+}
+
+print_intrusion_status() {
+    read -r status_boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || status_boot_id=""
+    status_events=""
+    if [ -n "$status_boot_id" ]; then
+        for event in $INTRUSION_EVENTS; do
+            if [ -f "$INTRUSION_DIR/$event" ] &&
+                read -r event_boot < "$INTRUSION_DIR/$event" &&
+                [ "$event_boot" = "$status_boot_id" ]; then
+                status_events="${status_events:+$status_events }$event"
+            fi
+        done
+    fi
+    echo "intrusion_monitor=$(getprop init.svc.kaeru_selinux_guard)"
+    echo "intrusion_events=$status_events"
+    for event in $status_events; do
+        echo "intrusion_detail_$event=$(sed -n 2p "$INTRUSION_DIR/$event" 2>/dev/null)"
+    done
+}
+# One debugging-exposure check, started by init the moment adbd or the ADB ports change
+# (kaeru_intrusion_check), so ADB exposure is recorded without waiting for the next sample.
+intrusion_check() {
+    [ -d "$INTRUSION_DIR" ] || return 0   # the guard has not initialized this boot yet
+    read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    monitor_debugging
+    monitor_footholds full
+    post_pending_intrusions
+}
+
 selinux_guard() {
     interval="${1:-30}"
     case "$interval" in ""|*[!0-9]*) interval=30 ;; esac
     [ "$interval" -ge 1 ] || interval=1
     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
     read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    mkdir -p "$INTRUSION_DIR" && chmod 700 "$INTRUSION_DIR" || die "cannot initialize intrusion records"
+    if boot_integrity_degraded; then
+        record_intrusion boot_integrity "Bootloader is unlocked or Verified Boot integrity checks are degraded."
+    fi
     count=0
+    tick=0
     while :; do
+        monitor_debugging
+        # Settings/package checks every 4th sample (2 minutes at the default interval).
+        if [ $((tick % 4)) -eq 0 ]; then monitor_footholds full; else monitor_footholds; fi
+        tick=$((tick + 1))
         enf=""
         read -r enf < /sys/fs/selinux/enforce 2>/dev/null || true
         if [ "$enf" = "0" ]; then
@@ -1540,18 +1762,20 @@ selinux_guard() {
             read -r marker < "$SELINUX_MARKER" 2>/dev/null || true
             if [ -n "$boot_id" ] && [ "$marker" = "$boot_id" ]; then
                 :   # authorized with the selinux-switch password for this boot
-            elif echo 1 > /sys/fs/selinux/enforce 2>/dev/null; then
+            elif echo 1 > /sys/fs/selinux/enforce 2>/dev/null &&
+                [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = 1 ]; then
                 count=$((count + 1))
                 echo "$(date '+%F %T') re-enforced unauthorized Permissive (#$count this boot)" >> "$SELINUX_GUARD_LOG"
                 /system/bin/log -t kaeru-selinux-guard "re-enforced unauthorized Permissive (#$count)" 2>/dev/null || true
                 if [ "$count" -eq 1 ]; then
                     [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1
-                    cmd notification post -S bigtext -t "SELinux kept Enforcing" kaeru_selinux_guard \
-                        "Something switched SELinux to Permissive without selinux-switch. It was switched back. Log: $SELINUX_GUARD_LOG" \
-                        >/dev/null 2>&1 || true
                 fi
+                record_intrusion selinux_restored "SELinux switched to Permissive without authorization. Enforcing was restored."
+            else
+                record_intrusion selinux_restore_failed "SELinux switched to Permissive without authorization and recovery failed."
             fi
         fi
+        post_pending_intrusions
         sleep "$interval"
     done
 }
@@ -1757,6 +1981,7 @@ print_status() {
     echo "sysctl_na=$(cat "$STATE_DIR/sysctl-na" 2>/dev/null)"
     echo "selinux_enforce=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
     echo "selinux_reenforced=$( [ -f "$SELINUX_GUARD_LOG" ] && wc -l < "$SELINUX_GUARD_LOG" || echo 0)"
+    print_intrusion_status
     echo "usb_autoload=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null || echo auto):$(usb_autoload_enabled && echo active || echo inactive)"
     echo "usb_autoload_last=$(tail -n 1 "$USB_AUTOLOAD_LOG" 2>/dev/null | cut -c21-)"
     echo "ifaces=$(echo "$ifaces" | sed 's/^ //')"
@@ -1897,6 +2122,7 @@ case "$cmd" in
     boot-init)           boot_init ;;
     setup-apply)         setup_apply ;;
     selinux-guard)       selinux_guard "$@" ;;
+    intrusion-check)     intrusion_check ;;
     usb-autoload)        usb_autoload "$@" ;;
     usb-autoload-set)    usb_autoload_set "$@" ;;
     usb-autoload-check)  usb_autoload_check "$@" ;;
