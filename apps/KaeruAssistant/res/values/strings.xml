@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kaeru Assistant</string>
+    <string name="placeholder_title">Kaeru Assistant</string>
+    <string name="placeholder_body">Chat is not wired up yet.</string>
+</resources>
