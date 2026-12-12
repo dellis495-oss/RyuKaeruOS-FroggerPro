@@ -121,8 +121,10 @@ mkhome() {
     if [ "$2" = 0 ]; then
         mkdir -p "$1/work" && chmod 0700 "$1/work"   # root-only tree: nothing untrusted in it
     else
-        as_ai sh -c 'cd "$1" && { [ -d work ] || mkdir work; } && chmod 0700 work' sh "$1" 2>/dev/null \
-            || [ $? = 127 ] || echo "kaeru-ai-setup: could not prepare $1/work (the engine creates it)" >&2
+        # work may be a symlink planted by 2990: unlink it (never followed), then recreate it, all as 2990.
+        as_ai sh -c 'cd "$1" && { [ ! -L work ] || rm -f work; } && { [ -d work ] || mkdir work; } && chmod 0700 work' sh "$1" </dev/null >/dev/null 2>&1
+        rc=$?
+        [ "$rc" = 0 ] || [ "$rc" = 127 ] || echo "kaeru-ai-setup: could not prepare $1/work (the engine creates it)" >&2
     fi
 }
 
