@@ -178,20 +178,21 @@ ba_chroot_pids() {
 # exec. Without it a chroot is not a boundary: root inside reaches the phone via /proc/1/root.
 BA_EXEC="${BA_EXEC:-/system_ext/bin/kaeru-chroot-exec}"
 
-# ba_exec_in <root> [-u NAME] [-n] [-P] <command...>   (execs; never returns)
-# Falls back to plain chroot only when the ROM has no helper (older build), and says so.
+# ba_exec_in <root> [-u NAME] [-n] [-P] [-U UID:GID[:G1,G2...]] <command...>   (execs; never returns)
+# Falls back to plain chroot only when the ROM has no helper (older build), and says so. -U never
+# falls back: a plain chroot would run the command as root, so it is refused without the helper.
 ba_exec_in() {
     _r="$1"; shift
     if [ -x "$BA_EXEC" ]; then
         _o=""
         while :; do
             case "$1" in
-                -u) _o="$_o -u $2"; shift 2 ;;
+                -u|-U) _o="$_o $1 $2"; shift 2 ;;
                 -n|-P) _o="$_o $1"; shift ;;
                 *) break ;;
             esac
         done
-        # _o holds only -u NAME, -n, -P (NAME is a profile id), so word splitting is wanted.
+        # _o holds only -u NAME, -U SPEC (digits, ':' and ','), -n, -P (NAME is a profile id), so word splitting is wanted.
         # shellcheck disable=SC2086
         exec "$BA_EXEC" $_o "$_r" "$@"
     fi
@@ -200,6 +201,7 @@ ba_exec_in() {
     while :; do
         case "$1" in
             -u) _h="$2"; shift 2 ;;
+            -U) echo "[chroot] ERROR: -U needs $BA_EXEC (refusing to run as root)" >&2; exit 1 ;;
             -n|-P) shift ;;
             *) break ;;
         esac
@@ -310,7 +312,7 @@ ba_mount_pseudo() {
     [ "$2" = noshm ] || ba_mount_at "$1/dev/shm" -t tmpfs -o mode=1777,nosuid,nodev tmpfs
 }
 
-# ba_run_in <root> [-u NAME] [-n] [-P] <command...>: ba_exec_in in a subshell, for scripts that
+# ba_run_in <root> [-u NAME] [-n] [-P] [-U SPEC] <command...>: ba_exec_in in a subshell, for scripts that
 # carry on afterwards. Use it for every command run inside a chroot from outside: a plain
 # `chroot $BA_MNT pacman -Qq` runs the chroot's own (replaceable) pacman as full phone root.
 ba_run_in() {
