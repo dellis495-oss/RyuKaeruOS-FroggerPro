@@ -686,6 +686,19 @@ object Gui {
             fi
     """
 
+    /** The phone's zone id (e.g. Europe/London), restricted to characters safe in a shell word. */
+    private fun tzId(): String =
+        java.util.TimeZone.getDefault().id.takeIf { it.matches(Regex("[A-Za-z0-9_+/-]+")) && ".." !in it } ?: "UTC"
+
+    /** Fixed-offset POSIX TZ for chroots without tzdata (POSIX inverts the sign: UTC-5 is "<-05>5"). */
+    private fun tzPosix(): String {
+        val m = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
+        val a = kotlin.math.abs(m)
+        val name = "%s%02d%s".format(if (m < 0) "-" else "+", a / 60, if (a % 60 != 0) "%02d".format(a % 60) else "")
+        val off = "%s%d%s".format(if (m > 0) "-" else "", a / 60, if (a % 60 != 0) ":%02d".format(a % 60) else "")
+        return "<$name>$off"
+    }
+
     private fun desktopWallpaper(c: Chroot, n: Int, screen: Screen?): String {
         val accent = when (c) {
             Chroot.BLACKARCH -> "#d73339"
@@ -847,6 +860,8 @@ ${if (screen == null) "" else desktopScale(screen)}
         }
         return """
             export DISPLAY=:$n HOME=/root USER=root XDG_RUNTIME_DIR=/tmp/runtime-root
+            # The chroot has no idea of the phone's timezone: without this its clock reads UTC.
+            if [ -f /usr/share/zoneinfo/${tzId()} ]; then export TZ=${tzId()}; else export TZ='${tzPosix()}'; fi
             mkdir -p "${'$'}XDG_RUNTIME_DIR" /root/.vnc && chmod 700 "${'$'}XDG_RUNTIME_DIR" /root/.vnc
             [ -S /tmp/.X11-unix/X$n ] || { echo NO_DISPLAY; exit 7; }
             # The pid file outlives a killed X server and the pid gets reused, so check the name too.
