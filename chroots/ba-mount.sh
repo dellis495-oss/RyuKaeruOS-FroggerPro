@@ -27,33 +27,35 @@ fi
 
 # mount_once <target inside chroot> <mount args...>
 mount_once() {
-    target="$BA_MNT$1"; shift
-    mkdir -p "$target"
-    if ! ba_is_mounted "$target"; then
-        mount "$@" "$target" || ba_die "mount failed: $* -> $target"
-    fi
-    # Also repairs binds left shared by older versions of this script (see ba_make_private).
-    # Fail closed: a shared /dev bind is what took the phone's /dev/pts away.
-    ba_make_private "$target" \
-        || ba_die "could not make $target private (no busybox?); not mounting more over the phone's /dev"
+    t="$1"; shift
+    ba_mount_at "$BA_MNT$t" "$@"
 }
 
-mount_once /proc     -t proc proc
-mount_once /sys      -o bind /sys
-mount_once /dev      -o bind /dev
-mount_once /dev/pts  -o bind /dev/pts
-mount_once /dev/shm  -t tmpfs -o mode=1777,nosuid,nodev tmpfs
+# /proc (/proc/sys read-only), /sys read-only, a minimal /dev: see ba_mount_pseudo.
+ba_mount_pseudo "$BA_MNT"
 mount_once /tmp      -t tmpfs -o mode=1777,nosuid,nodev tmpfs
 mount_once /run      -t tmpfs -o mode=0755,nosuid,nodev tmpfs
 
-if [ "$BA_SDCARD" = 1 ]; then
-    if [ -d /storage/emulated/0/Android ]; then
-        sdcard=/storage/emulated/0
-    else
-        sdcard=/data/media/0
-    fi
-    mount_once /mnt/sdcard -o bind "$sdcard"
+# Shared storage, as BA_SDCARD says (see ba-common.sh). Switching modes takes effect here even
+# for a running chroot: the old bind is detached (lazily, so open files keep working).
+if [ -d /storage/emulated/0/Android ]; then
+    sdcard=/storage/emulated/0
+else
+    sdcard=/data/media/0
 fi
+sd="$BA_MNT/mnt/sdcard"
+if [ "$BA_SDCARD" != full ] && ba_is_mounted "$sd"; then
+    umount -l "$sd" && ba_log "shared storage no longer visible (mode: $BA_SDCARD)"
+fi
+if [ "$BA_SDCARD" != download ] && ba_is_mounted "$sd/Download"; then
+    umount -l "$sd/Download"
+fi
+case "$BA_SDCARD" in
+    full) mount_once /mnt/sdcard -o bind "$sdcard" ;;
+    download)
+        mkdir -p "$sdcard/Download"
+        mount_once /mnt/sdcard/Download -o bind "$sdcard/Download" ;;
+esac
 
 # In-chroot helpers shipped next to these scripts: ba-resolve (which tools of a BlackArch
 # group install on aarch64) and ba-install (batch install of that list). Refreshed on every

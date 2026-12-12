@@ -3,6 +3,20 @@
 // Installed to /system_ext/bin; run as root (su -c sh /system_ext/bin/ba-enter.sh).
 // The scripts find ba-common.sh next to themselves, so they must stay in one directory.
 
+// Enters a chroot with root's dangerous capabilities removed (see kaeru_chroot_exec.c). Every
+// script and app that runs a command inside a chroot goes through it.
+cc_binary {
+    name: "kaeru_chroot_exec",
+    stem: "kaeru-chroot-exec",
+    srcs: ["kaeru_chroot_exec.c"],
+    system_ext_specific: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
 sh_binary {
     name: "frogger_ba_common",
     src: "ba-common.sh",
@@ -116,5 +130,6 @@ sh_binary {
         "frogger_ba_resolve",
         "frogger_ba_install",
         "frogger_chroot_image_mount",
+        "kaeru_chroot_exec",
     ],
 }
