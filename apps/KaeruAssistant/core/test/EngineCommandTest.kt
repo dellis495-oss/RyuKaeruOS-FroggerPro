@@ -44,20 +44,18 @@ object EngineCommandTest {
         val s = EngineCommand.shell(run(Level.OPERATOR, "hello", "sess-1"))
         val expected = "CHROOT='blackarch' BA_USER='2990:2990:3003' BA_HOME='/var/lib/kaeru-ai/operator' " +
             "sh /system_ext/bin/ba-enter.sh /usr/bin/env DISABLE_AUTOUPDATER=1 /opt/kaeru-ai/bin/claude " +
-            "-p 'hello' --output-format stream-json --verbose " +
+            "-p --output-format stream-json --verbose " +
             "--mcp-config '/var/lib/kaeru-ai/operator/mcp.json' --strict-mcp-config " +
             "--permission-prompt-tool mcp__kaeru__approve --resume 'sess-1'"
         if (expected != s) throw AssertionError("expected=$expected\nactual=$s")
     }
 
-    fun promptIsQuoted() {
-        val s = EngineCommand.shell(run(Level.OBSERVER, "a'b; rm -rf /"))
-        assertEngineTrue(s.contains(" -p 'a'\\''b; rm -rf /' "), "prompt not quoted: $s")
-    }
-
-    fun leadingDashPromptStaysTheValueOfP() {
-        val s = EngineCommand.shell(run(Level.OBSERVER, "--dangerously-skip-permissions"))
-        assertEngineTrue(s.contains(" -p '--dangerously-skip-permissions' "), "dash prompt: $s")
+    fun promptIsNotOnTheCommandLine() {
+        val prompt = "-x a'b; rm -rf /"
+        val s = EngineCommand.shell(run(Level.OBSERVER, prompt))
+        assertEngineTrue(!s.contains(prompt), "raw prompt on line: $s")
+        assertEngineTrue(!s.contains("rm -rf"), "prompt text on line: $s")
+        assertEngineTrue(!s.contains("a'\\''b"), "quoted prompt on line: $s")
         assertEngineTrue(!s.contains(" -- "), "must not add --: $s")
     }
 
@@ -68,7 +66,7 @@ object EngineCommandTest {
     }
 
     fun mcpConfigHasTokenHeader() {
-        val j = EngineCommand.mcpConfigJson(4242, "tok123", Level.OPERATOR)
+        val j = EngineCommand.mcpConfigJson(4242, "tok123")
         assertEngineTrue(j.contains("\"url\":\"http://127.0.0.1:4242/mcp\""), "url: $j")
         assertEngineTrue(j.contains("\"Authorization\":\"Bearer tok123\""), "auth: $j")
         assertEngineTrue(j.contains("\"kaeru\""), "server name: $j")
@@ -80,8 +78,7 @@ fun main() {
     EngineCommandTest.operatorRunsAsKaeruAiWithNoLevelFlags()
     EngineCommandTest.chrootAdminRunsAsRootWithAdminHome()
     EngineCommandTest.fullCommandLineIsExact()
-    EngineCommandTest.promptIsQuoted()
-    EngineCommandTest.leadingDashPromptStaysTheValueOfP()
+    EngineCommandTest.promptIsNotOnTheCommandLine()
     EngineCommandTest.resumeOnlyWithSession()
     EngineCommandTest.mcpConfigHasTokenHeader()
 }
