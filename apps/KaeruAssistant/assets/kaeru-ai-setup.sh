@@ -11,8 +11,11 @@
 # Environment:
 #   KAERU_AI_SKIP_INSTALL=1   skip Anthropic's installer (the test uses this)
 #   KAERU_AI_UPDATE=1         run the installer again even if the engine is already present
-#   KAERU_AI_PREFIX=DIR       host test only: put the HOMEs and /opt/kaeru-ai under DIR
-#   KAERU_AI_SKIP_ACCOUNT=1   host test only: leave /etc/passwd and /etc/group alone
+#   KAERU_AI_TEST=1           enables the two host-test knobs below; ignored without it
+#   KAERU_AI_PREFIX=DIR       (test) absolute DIR: put the HOMEs and /opt/kaeru-ai under DIR
+#   KAERU_AI_SKIP_ACCOUNT=1   (test) leave /etc/passwd and /etc/group alone
+
+umask 022
 
 UID_AI=2990
 GID_AI=2990
@@ -20,7 +23,13 @@ NAME=kaeru-ai
 INET_GID=3003
 INET_NAME=aid_inet
 
-P="${KAERU_AI_PREFIX:-}"
+P=""
+SKIP_ACCOUNT=0
+if [ "${KAERU_AI_TEST:-0}" = 1 ]; then
+    P="${KAERU_AI_PREFIX:-}"
+    SKIP_ACCOUNT="${KAERU_AI_SKIP_ACCOUNT:-0}"
+    case "$P" in "" | /*) ;; *) echo "kaeru-ai-setup: KAERU_AI_PREFIX must be absolute" >&2; exit 1 ;; esac
+fi
 OPT="$P/opt/kaeru-ai"
 STATE="$P/var/lib/kaeru-ai"
 ENGINE="$OPT/bin/claude"
@@ -90,20 +99,40 @@ ensure_account() {
     fi
 }
 
-# mkhome DIR OWNER_UID OWNER_GID: DIR and DIR/work, mode 0700, owned by the given ids.
+# as_ai CMD...: run CMD as uid/gid 2990 with no other groups. Tools are detected; returns 127 if none
+# exists, so the caller can skip the step instead of doing it as root.
+as_ai() {
+    if have setpriv; then setpriv --reuid "$UID_AI" --regid "$GID_AI" --clear-groups "$@"
+    elif chroot --help 2>&1 | grep -q userspec; then chroot --userspec "$UID_AI:$GID_AI" / "$@"
+    elif have su && [ -n "$(user_field "$NAME" 3)" ]; then
+        su -s /bin/sh "$NAME" -c 'exec "$@"' sh "$@"
+    else return 127; fi
+}
+
+# mkhome DIR OWNER: DIR and DIR/work, mode 0700.
+# Root touches only DIR itself, which sits in the root-owned $STATE (uid 2990 cannot rename or
+# replace it). Nothing INSIDE a 2990-owned DIR is ever created, chowned or chmodded as root: 2990
+# controls that content and could plant a symlink for root to follow. work/ is made as 2990.
 mkhome() {
-    mkdir -p "$1/work" || die "cannot create $1/work"
-    chown "$2:$3" "$1" "$1/work" || die "chown failed on $1"
-    chmod 0700 "$1" "$1/work"
+    if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then rm -f "$1" || die "cannot replace $1"; fi
+    mkdir -p "$1" || die "cannot create $1"
+    chown -h "$2:$2" "$1" || die "chown failed on $1"
+    chmod 0700 "$1"
+    if [ "$2" = 0 ]; then
+        mkdir -p "$1/work" && chmod 0700 "$1/work"   # root-only tree: nothing untrusted in it
+    else
+        as_ai sh -c 'cd "$1" && { [ -d work ] || mkdir work; } && chmod 0700 work' sh "$1" 2>/dev/null \
+            || [ $? = 127 ] || echo "kaeru-ai-setup: could not prepare $1/work (the engine creates it)" >&2
+    fi
 }
 
 ensure_homes() {
     mkdir -p "$STATE"
     chown 0:0 "$STATE"
     chmod 0755 "$STATE"
-    mkhome "$STATE/observer" "$UID_AI" "$GID_AI"
-    mkhome "$STATE/operator" "$UID_AI" "$GID_AI"
-    mkhome "$STATE/admin" 0 0
+    mkhome "$STATE/observer" "$UID_AI"
+    mkhome "$STATE/operator" "$UID_AI"
+    mkhome "$STATE/admin" 0
 }
 
 install_engine() {
@@ -111,9 +140,13 @@ install_engine() {
     have curl || die "curl is needed for the engine installer (install it in the chroot first)"
     have bash || die "bash is needed for the engine installer (install it in the chroot first)"
     mkdir -p "$OPT/install" "$OPT/bin"
+    # A failed download must not re-copy a stale binary from an earlier run.
+    rm -rf "$OPT/install/.local" "$OPT/install/install.sh"
+    curl --proto '=https' --tlsv1.2 -fsSL -o "$OPT/install/install.sh" https://claude.ai/install.sh \
+        || die "could not download the engine installer"
+    [ -s "$OPT/install/install.sh" ] || die "engine installer download is empty"
     # The installer puts the binary under $HOME/.local; the HOME is private to this step.
-    HOME="$OPT/install" bash -c 'curl -fsSL https://claude.ai/install.sh | bash' \
-        || die "engine installer failed"
+    HOME="$OPT/install" bash "$OPT/install/install.sh" || die "engine installer failed"
     built="$OPT/install/.local/bin/claude"
     [ -e "$built" ] || die "installer did not produce $built"
     cp -L "$built" "$ENGINE.new" || die "cannot copy the engine"
@@ -132,7 +165,7 @@ lock_engine() {
 
 do_install() {
     [ "$(id -u)" = 0 ] || die "must run as root"
-    [ "${KAERU_AI_SKIP_ACCOUNT:-0}" = 1 ] || ensure_account
+    [ "$SKIP_ACCOUNT" = 1 ] || ensure_account
     ensure_homes
     mkdir -p "$OPT/bin"
     [ "${KAERU_AI_SKIP_INSTALL:-0}" = 1 ] || install_engine
@@ -154,6 +187,7 @@ do_check() {
         want="$UID_AI 700"
         [ "$h" = admin ] && want="0 700"
         for d in "$STATE/$h" "$STATE/$h/work"; do
+            [ "$d" = "$STATE/$h/work" ] && [ ! -e "$d" ] && [ ! -L "$d" ] && continue
             if [ "$(owner_mode "$d")" != "$want" ]; then homes="bad:${d#"$P"}"; break 2; fi
         done
     done
