@@ -21,6 +21,17 @@ interface McpHost {
 
 /** JSON-RPC 2.0 MCP handler. The security gate: tools exist per level, checked at call time. */
 class McpHandler(private val token: String, private val host: McpHost) {
+    init {
+        require(token.length >= 64 && token.all { it in '0'..'9' || it in 'a'..'f' }) { "token must be 64+ lowercase hex chars" }
+    }
+
+    /** True when any string or key anywhere in [v] has an unpaired surrogate (shown differently from what is run). */
+    private fun hasBadSurrogate(v: Any?): Boolean = when (v) {
+        is String -> Json.hasUnpairedSurrogate(v)
+        is Map<*, *> -> v.entries.any { hasBadSurrogate(it.key) || hasBadSurrogate(it.value) }
+        is List<*> -> v.any { hasBadSurrogate(it) }
+        else -> false
+    }
 
     private class ToolResult(val text: String, val isError: Boolean = false)
 
@@ -52,7 +63,7 @@ class McpHandler(private val token: String, private val host: McpHost) {
             mapOf("name" to prop("string", "File name, without any path.")), listOf("name")) { args ->
             val name = args["name"] as? String
             if (name == null || name.isEmpty() || name.contains('/') || name.contains('\\') ||
-                name.contains('\u0000') || name.contains("..")) ToolResult("invalid file name", true)
+                name.contains('\u0000') || name.contains("..") || name == ".") ToolResult("invalid file name", true)
             else ToolResult(host.readDownload(name))
         },
         Tool("approve", Level.OPERATOR, "Permission prompt tool: asks the user to approve a tool call.",
@@ -60,7 +71,7 @@ class McpHandler(private val token: String, private val host: McpHost) {
                 "input" to prop("object", "The tool's input.")), listOf("tool_name", "input")) { args ->
             val toolName = args["tool_name"] as? String
             val input = args["input"]
-            if (toolName.isNullOrEmpty() || input !is Map<*, *>) {
+            if (toolName.isNullOrEmpty() || input !is Map<*, *> || Json.hasUnpairedSurrogate(toolName) || hasBadSurrogate(input)) {
                 ToolResult("""{"behavior":"deny","message":"Malformed approval request."}""")
             } else {
                 val exact = Json.stringify(input)
@@ -75,7 +86,7 @@ class McpHandler(private val token: String, private val host: McpHost) {
             mapOf("command" to prop("string", "The command to run.")), listOf("command")) { args ->
             val command = args["command"] as? String
             val level = host.level()
-            if (command.isNullOrEmpty()) ToolResult("command must be a non-empty string", true)
+            if (command.isNullOrEmpty() || Json.hasUnpairedSurrogate(command)) ToolResult("command must be a non-empty string without unpaired surrogates", true)
             else if (level != Level.PHONE_ADMIN) ToolResult("phone_shell is not available at this level", true)
             else if (!host.approve(Approval("phone_shell", command, level))) ToolResult("Denied by the user.", true)
             // The card may have been open for a while: the level can have dropped meanwhile.

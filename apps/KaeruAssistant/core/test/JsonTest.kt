@@ -75,7 +75,24 @@ object JsonTest {
     }
 }
 
+object JsonFixTest {
+    fun quoteEscapesUnpairedSurrogates() {
+        check(Json.quote("a\ud800b") == "\"a\\ud800b\"", Json.quote("a\ud800b"))
+        check(Json.quote("\udc00") == "\"\\udc00\"", "lone low")
+        check(Json.quote("\ud800") == "\"\\ud800\"", "trailing high")
+        check(Json.quote("\ud83d\ude00") == "\"\ud83d\ude00\"", "pair kept raw")
+        check(Json.stringify(Json.parse("\"\\ud800\"")) == "\"\\ud800\"", "round trip")
+    }
+
+    fun numberGrammarIsStrict() {
+        for (n in listOf("0", "-0", "1", "10.5", "-1.5e+3", "2E-2", "0.1")) check(Json.parseOrNull(n) != null, "accept $n")
+        for (n in listOf("01", "1.", "-.5", ".5", "+1", "1e", "1e+", "--1", "-", "00", "1.e3")) check(Json.parseOrNull(n) == null, "reject $n")
+    }
+}
+
 fun main() {
+    JsonFixTest.quoteEscapesUnpairedSurrogates()
+    JsonFixTest.numberGrammarIsStrict()
     JsonTest.numbersRoundTripByteIdentical()
     JsonTest.strictUnicodeEscapes()
     JsonTest.depthCap()
