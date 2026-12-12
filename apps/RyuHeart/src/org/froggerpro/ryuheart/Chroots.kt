@@ -60,9 +60,15 @@ object ChrootTools {
         return if (r.ok) r.out.trim().also { cached = it } else null
     }
 
-    fun enter(dir: String, c: Chroot, inner: String? = null): String {
+    /**
+     * Command line that enters [c] (through kaeru-chroot-exec: no escape capabilities) and runs
+     * [inner], or a login shell. [airgap] runs it in a private network namespace with only
+     * loopback, made outside the chroot, since root inside can no longer unshare.
+     */
+    fun enter(dir: String, c: Chroot, inner: String? = null, airgap: Boolean = false): String {
         val sh = if (c.usesApk) "/bin/sh -lc " else "/bin/bash -lc "
-        return "CHROOT=${c.id} sh $dir/ba-enter.sh" + (inner?.let { " $sh" + q(it) } ?: "")
+        return (if (airgap) "BA_NETNS=1 " else "") +
+            "CHROOT=${c.id} sh $dir/ba-enter.sh" + (inner?.let { " $sh" + q(it) } ?: "")
     }
 
     fun mount(dir: String, c: Chroot) = "CHROOT=${c.id} sh $dir/ba-mount.sh"
@@ -70,14 +76,15 @@ object ChrootTools {
         "CHROOT=${c.id} sh $dir/ba-umount.sh" + if (force) " --force" else ""
 
     /** Shell command for an interactive terminal: run [inner] in the chroot, then stay in a shell. */
-    fun interactive(dir: String, c: Chroot, inner: String?): String =
-        if (inner.isNullOrBlank()) enter(dir, c)
+    fun interactive(dir: String, c: Chroot, inner: String?, airgap: Boolean = false): String =
+        if (inner.isNullOrBlank()) enter(dir, c, airgap = airgap)
         else enter(
             dir,
             c,
             "$inner\nrc=\$?; echo; echo \"[exit \$rc] Shell continues below.\"; " +
                 if (c.usesApk) "if [ -x /bin/bash ]; then exec /bin/bash -l; else exec /bin/sh -l; fi"
                 else "exec bash -l",
+            airgap,
         )
 
     suspend fun status(c: Chroot): ChrootStatus {
@@ -97,11 +104,11 @@ object ChrootTools {
                 set -- ${'$'}(df -k "${'$'}BA_MNT" | tail -1)
                 echo usedk=${'$'}3; echo freek=${'$'}4
                 if [ -x "${'$'}BA_MNT/usr/bin/pacman" ]; then
-                    echo pkgs=${'$'}(chroot "${'$'}BA_MNT" /usr/bin/pacman -Qq 2>/dev/null | wc -l)
+                    echo pkgs=${'$'}(ba_run_in "${'$'}BA_MNT" /usr/bin/pacman -Qq 2>/dev/null | wc -l)
                 elif [ -x "${'$'}BA_MNT/sbin/apk" ]; then
-                    echo pkgs=${'$'}(chroot "${'$'}BA_MNT" /sbin/apk info 2>/dev/null | wc -l)
+                    echo pkgs=${'$'}(ba_run_in "${'$'}BA_MNT" /sbin/apk info 2>/dev/null | wc -l)
                 else
-                    echo pkgs=${'$'}(chroot "${'$'}BA_MNT" /usr/bin/dpkg-query -W -f=. 2>/dev/null | wc -c)
+                    echo pkgs=${'$'}(ba_run_in "${'$'}BA_MNT" /usr/bin/dpkg-query -W -f=. 2>/dev/null | wc -c)
                 fi
             else
                 echo mounted=0

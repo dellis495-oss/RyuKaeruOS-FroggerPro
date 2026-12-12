@@ -122,6 +122,9 @@ fun ChrootsScreen(model: AppModel) {
                     Text(stringResource(R.string.scripts_1_s, it), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            TextButton(enabled = !model.stoppingSessions.value, onClick = { model.stopAllSessions() }) {
+                Text(stringResource(R.string.kill_all_sessions))
+            }
             TextButton(onClick = { model.refreshAll(); hwTick++ }) { Text(stringResource(R.string.refresh_all)) }
         }
         Spacer(Modifier.height(10.dp))

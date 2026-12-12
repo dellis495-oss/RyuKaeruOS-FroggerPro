@@ -399,6 +399,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Open a terminal tab in [c], optionally running [inner] first. */
     fun terminal(c: Chroot, title: String, inner: String? = null): TermSession? {
+        if (stoppingSessions.value) return null
         if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
                 message.value = "${c.label} is not bootstrapped yet. Tap Bootstrap on the Chroots tab."
@@ -426,6 +427,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Root (or rootless PRoot) shell in [c] (shortcut, tile or the Shell button). */
     fun shell(c: Chroot) = viewModelScope.launch {
+        if (stoppingSessions.value) return@launch
         if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
                 message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
@@ -438,13 +440,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+        if (stoppingSessions.value) return@launch
         Store.setLastChroot(ctx, c)
         Sessions.open("${c.label} shell", ChrootTools.interactive(d, c, null))
         tab.value = Tab.TERMINAL
     }
 
-    /** Run a user command in a terminal tab, with the saved variables exported; adds it to Recent (unless No-Trace). */
-    fun run(c: Chroot, title: String, cmd: String, scopeChecked: Boolean = false) = viewModelScope.launch {
+    /**
+     * Run a user command in a terminal tab, with the saved variables exported; adds it to Recent
+     * (unless No-Trace). [airgap]: the whole session gets a network namespace with only loopback.
+     */
+    fun run(c: Chroot, title: String, cmd: String, scopeChecked: Boolean = false, airgap: Boolean = false) = viewModelScope.launch {
         if (!scopeChecked && gatedByScope(c, title, cmd, gui = false)) return@launch
         val noTrace = isNoTraceActive
         if (!noTrace) remember(c, cmd, gui = false)
@@ -455,14 +461,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 tab.value = Tab.CHROOTS
                 return@launch
             }
-            Sessions.openLocal(title, ProotRuntime.enterCmd(ctx, c, prefix + Vars.wrap(cmd, vars), keepShellOpen = true))
+            // PRoot has no root to make a namespace from outside: try unshare inside, never run online.
+            val body = if (airgap) prootAirgap(Vars.wrap(cmd, vars)) else Vars.wrap(cmd, vars)
+            Sessions.openLocal(title, ProotRuntime.enterCmd(ctx, c, prefix + body, keepShellOpen = true))
             tab.value = Tab.TERMINAL
             return@launch
         }
         val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
-        Sessions.open(title, ChrootTools.interactive(d, c, prefix + Vars.wrap(cmd, vars)))
+        val note = if (airgap) "echo '[airgap] own network namespace: loopback only'; " else ""
+        Sessions.open(title, ChrootTools.interactive(d, c, note + prefix + Vars.wrap(cmd, vars), airgap))
         tab.value = Tab.TERMINAL
     }
+
+    private fun prootAirgap(cmd: String) = "if command -v unshare >/dev/null 2>&1; then " +
+        "echo '[airgap] isolated network namespace (unshare -n)'; " +
+        "shbin=/bin/sh; [ -x /bin/bash ] && shbin=/bin/bash; " +
+        "unshare -n \"\$shbin\" -c ${Root.q(cmd)}; " +
+        "else echo '[airgap] ERROR: unshare not found; refusing to run online'; exit 127; fi"
 
     /** Start/stop the Parrot chroot's own Tor routing ("our AnonSurf") via kaeru-mode. */
     fun parrotTor(start: Boolean) = viewModelScope.launch {
@@ -674,7 +689,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             busy[c] = if (cmd.isBlank()) "Starting VNC display" else "Starting $title"
             try {
                 val server = Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n"
-                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + desktopCheck + Gui.clientScript(c, cmd, desktop), 90)
+                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + desktopCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx)), 90)
                 if (stoppingSessions.value) return@launch
                 val out = r.out.lines().map { it.trim() }
                 when {
@@ -703,7 +718,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     message.value = x11Err
                     return@launch
                 }
-                val s = Root.run(Gui.x11ServerScript(d, c), 60)
+                val s = Root.run(Gui.x11ServerScript(d, c, desktop), 60)
                 if (stoppingSessions.value) return@launch
                 val so = s.out.lines().map { it.trim() }
                 when {
@@ -739,10 +754,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                         return@launch
                     }
                 }
-                Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd, desktop)), 90)
+                Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx))), 90)
             } else {
                 val server = if (backend == GuiBackend.VNC) Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n" else ""
-                Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd, desktop)), 90)
+                Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx))), 90)
             }
             if (stoppingSessions.value) return@launch
             val out = r.out.lines().map { it.trim() }

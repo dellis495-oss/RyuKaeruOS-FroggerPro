@@ -477,8 +477,8 @@ enum class Role(
             "f=\"\${FILE:?set FILE}\"; file \"\$f\"; echo '--- ELF interpreter & NEEDED ---'; readelf -l -d \"\$f\" 2>&1 | grep -E 'Requesting program interpreter|NEEDED|RPATH|RUNPATH' | head -n 60"),
         Blue.Tool("Watch filesystem", "inotifywait on /root and /tmp while a sample runs (Ctrl-C stops)", "inotifywait", "inotify-tools", "inotify-tools",
             "inotifywait -mr -e create -e modify -e delete -e move /root /tmp 2>/dev/null"),
-        Blue.Tool("Namespace airgap check", "Confirm no route reaches the network from inside unshare -n", "unshare", "util-linux", "util-linux",
-            "unshare -n /bin/sh -c 'echo \"[airgap] routes in namespace:\"; ip route 2>/dev/null; echo \"[airgap] external ping (should fail):\"; ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 && echo REACHABLE-BAD || echo blocked-good'"),
+        Blue.Tool(AIRGAP_CHECK, "Confirm an airgapped run has no route out (its own network namespace)", "ip", "iproute2", "iproute2",
+            "echo '[airgap] interfaces up:'; ip -o link show up 2>/dev/null | cut -d: -f2; echo '[airgap] routes:'; ip route 2>/dev/null; echo '[airgap] external ping (should fail):'; ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 && echo REACHABLE-BAD || echo blocked-good"),
     ), listOf("FILE")),
 }
 
@@ -656,7 +656,7 @@ val QUICK_GROUPS: Map<String, List<Pair<String, List<String>>>> = mapOf(
         "Static" to listOf("capa", "radare2", "File entropy", "Binary info (rabin2)", "Document triage (pdfid)"),
     ),
     "LAB" to listOf(
-        "Isolation" to listOf("Isolation check", "Namespace airgap check"),
+        "Isolation" to listOf("Isolation check", AIRGAP_CHECK),
         "Identify" to listOf("Hash & identify", "Static strings", "Shared libraries (readelf)"),
         "Trace" to listOf("Syscall trace (strace)", "Library trace (ltrace)", "Watch filesystem"),
         "Reverse" to listOf("Debug (radare2)", "Ghidra (GUI)"),
@@ -1518,14 +1518,8 @@ fun RoleQuick(model: AppModel) {
     RoleToolList(role.name, role.tools) { t ->
         if (t.gui) {
             model.launchGui(chroot, t.title, t.cmd)
-        } else if (useAirgap) {
-            val toolCheck = Blue.installCheck(chroot, t)
-            val isolated = "if command -v unshare >/dev/null 2>&1; then " +
-                "echo '[airgap] isolated network namespace (unshare -n)'; " +
-                "shbin=/bin/sh; [ -x /bin/bash ] && shbin=/bin/bash; " +
-                "unshare -n \"\$shbin\" -c ${Root.q(t.cmd)}; " +
-                "else echo '[airgap] ERROR: unshare not found; refusing to run online'; exit 127; fi"
-            model.run(chroot, t.title, toolCheck + isolated)
+        } else if (useAirgap || t.title == AIRGAP_CHECK) {
+            model.run(chroot, t.title, Blue.installCheck(chroot, t) + t.cmd, airgap = true)
         } else if (useWebWrap && (model.webTor.value || model.webSaveOutput.value)) {
             model.run(chroot, t.title, osintWrapped(chroot, t, model.webTor.value, model.webSaveOutput.value))
         } else {
@@ -1534,6 +1528,9 @@ fun RoleQuick(model: AppModel) {
     }
     Spacer(Modifier.height(20.dp))
 }
+
+/** Lab tool that always runs airgapped: it checks what an airgapped run can reach. */
+private const val AIRGAP_CHECK = "Namespace airgap check"
 
 /** Headers of the role picker dropdown, in order. Every role maps to one in [section]. */
 val ROLE_SECTIONS = listOf("Offense", "Defense & privacy", "Recon & apps", "Analysis", "Hardware & RF")

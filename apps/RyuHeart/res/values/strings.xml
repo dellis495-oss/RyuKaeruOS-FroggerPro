@@ -59,7 +59,8 @@
     <string name="start_display">Start display</string>
     <string name="show">Show</string>
     <string name="stop">Stop</string>
-    <string name="clean">Clean</string>
+    <string name="kill_all_sessions">Kill All</string>
+    <string name="iso_profile_packages">Then, so the desktop looks like the %1$s ISO (theme, menu, wallpaper, shell; your old XFCE settings are backed up on first start):</string>
     <string name="setup">Setup…</string>
     <string name="clear">Clear</string>
     <string name="commands_you_run_from_tools_quick_or_sha">Commands you run from Tools, Quick or Share show up here.</string>
@@ -161,7 +162,7 @@
     <string name="burn_panic_lockdown">Burn / Panic Lockdown</string>
     <string name="physical_idle_defense_kaeru_bfu">Physical &amp; Idle Defense (kaeru-bfu)</string>
     <string name="android_compartments_qubes_style">Android Compartments (Qubes-style)</string>
-    <string name="minimal_base_necessity_secondary_users_w">Minimal base-necessity secondary users with RyuHeart root pre-granted: Dark ships Tor Browser + Orbot + RyuHeart; Lab ships PCAPdroid + App Manager + Cromite + RyuHeart (saves proxy 127.0.0.1:8080 per-compartment without changing User 0).</string>
+    <string name="minimal_base_necessity_secondary_users_w">Minimal base-necessity secondary users with RyuHeart root pre-granted: Dark ships Tor Browser + Orbot + RyuHeart; Lab ships PCAPdroid + App Manager + Firefox Focus + RyuHeart (saves proxy 127.0.0.1:8080 per-compartment without changing User 0).</string>
     <string name="dark_ephemeral">+ Dark (Ephemeral)</string>
     <string name="lab_proxy">+ Lab (Per-Compartment Proxy)</string>
     <string name="switch_label">Switch</string>
