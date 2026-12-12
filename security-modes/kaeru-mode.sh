@@ -322,29 +322,65 @@ ims_ifaces() {
 }
 
 dns_save() {
+    local mode_before host_before tmp
     netc_on netc_dns_restore || return 0
     [ -f "$DNS_SAVED" ] && return 0
-    mkdir -p "$STATE_DIR"
-    {
-        echo "mode=$(settings get global private_dns_mode 2>/dev/null)"
-        echo "host=$(settings get global private_dns_specifier 2>/dev/null)"
-    } > "$DNS_SAVED" 2>/dev/null && chmod 600 "$DNS_SAVED"
+    mode_before=$(settings get global private_dns_mode 2>/dev/null) || return 1
+    host_before=$(settings get global private_dns_specifier 2>/dev/null) || return 1
+    case "$mode_before" in off|opportunistic|hostname|null) ;; *) return 1 ;; esac
+    case "$host_before" in *[!A-Za-z0-9.-]*) return 1 ;; esac
+    mkdir -p "$STATE_DIR" || return 1
+    tmp=$(mktemp "$DNS_SAVED.XXXXXX") || return 1
+    if ! printf 'mode=%s\nhost=%s\n' "$mode_before" "$host_before" > "$tmp" ||
+        ! mv -f "$tmp" "$DNS_SAVED"; then
+        rm -f "$tmp"
+        return 1
+    fi
+}
+
+dns_set_host() {
+    case "$1" in
+        ""|null) settings delete global private_dns_specifier ;;
+        *) settings put global private_dns_specifier "$1" ;;
+    esac
+}
+
+dns_harden() {
+    local current previous_host
+    dns_save || return 1
+    current=$(settings get global private_dns_mode 2>/dev/null) || return 1
+    [ "$current" = hostname ] && return 0
+    previous_host=$(settings get global private_dns_specifier 2>/dev/null) || return 1
+    dns_set_host dns.quad9.net >/dev/null 2>&1 || return 1
+    settings put global private_dns_mode hostname 2>/dev/null && return 0
+    dns_set_host "$previous_host" >/dev/null 2>&1 ||
+        log "WARNING: could not roll back the Private DNS hostname."
+    return 1
 }
 
 dns_restore() {
+    local m h
     [ -f "$DNS_SAVED" ] || return 0
     m=$(sed -n 's/^mode=//p' "$DNS_SAVED")
     h=$(sed -n 's/^host=//p' "$DNS_SAVED")
-    case "$h" in
-        ""|null) ;;
-        *[!A-Za-z0-9.-]*) log "WARNING: ignoring saved Private DNS host with unexpected characters." ;;
-        *) settings put global private_dns_specifier "$h" 2>/dev/null || true ;;
-    esac
     case "$m" in
-        off|opportunistic|hostname) settings put global private_dns_mode "$m" 2>/dev/null || true ;;
-        ""|null) settings delete global private_dns_mode >/dev/null 2>&1 || true ;;
+        off|opportunistic|hostname|""|null) ;;
+        *) log "WARNING: invalid saved Private DNS mode."; return 1 ;;
     esac
-    rm -f "$DNS_SAVED"
+    case "$h" in
+        *[!A-Za-z0-9.-]*) log "WARNING: invalid saved Private DNS host."; return 1 ;;
+    esac
+    if ! (
+        dns_set_host "$h" || exit 1
+        case "$m" in
+            ""|null) settings delete global private_dns_mode ;;
+            *) settings put global private_dns_mode "$m" ;;
+        esac
+    ) >/dev/null 2>&1; then
+        log "WARNING: could not restore Private DNS. Keeping the saved settings for retry."
+        return 1
+    fi
+    rm -f "$DNS_SAVED" || return 1
     log "Private DNS restored to its state before Hardened/Dark (mode=${m:-default})."
 }
 
@@ -667,22 +703,10 @@ dark_overlay_mount() {
             "$merged" || die "overlayfs mount failed for $c"
     fi
 
-    # Minimal pseudo-filesystems; intentionally NO /mnt/sdcard bind.
-    for pair in \
-        "/proc|-t proc proc" \
-        "/sys|-o bind /sys" \
-        "/dev|-o bind /dev" \
-        "/dev/pts|-o bind /dev/pts"
-    do
-        sub=${pair%%|*}
-        args=${pair#*|}
-        tgt="$merged$sub"
-        mkdir -p "$tgt"
-        if ! is_mounted "$tgt"; then
-            # shellcheck disable=SC2086
-            mount $args "$tgt" || die "overlay bind failed: $tgt"
-        fi
-    done
+    # Pseudo filesystems as ba-mount.sh makes them (read-only /sys and /proc/sys, a minimal /dev
+    # without the phone's partitions); intentionally NO /mnt/sdcard bind. /dev/shm is RAM below.
+    ( CHROOT="$c"; . "$CHROOT_SCRIPTS/ba-common.sh"; ba_mount_pseudo "$merged" noshm ) \
+        || die "overlay pseudo filesystems failed for $c"
     for pair in \
         "/dev/shm|mode=1777,nosuid,nodev" \
         "/tmp|mode=1777,nosuid,nodev" \
@@ -737,7 +761,8 @@ dark_overlay_umount_one() {
         [ -n "$pids" ] && kill -KILL $pids 2>/dev/null || true
     fi
 
-    for sub in /mnt/dark-tmp /run /tmp /dev/shm /dev/pts /dev /sys /proc; do
+    for sub in /mnt/dark-tmp /run /tmp /dev/shm /dev/pts /dev/bus/usb /dev /sys \
+        /proc/sysrq-trigger /proc/sys/net /proc/sys /proc; do
         tgt="$merged$sub"
         if is_mounted "$tgt"; then
             umount "$tgt" 2>/dev/null || umount -l "$tgt" 2>/dev/null || true
@@ -777,10 +802,9 @@ dark_overlay_umount() {
 # prompts and window titles name the chroot instead of the phone's shared hostname.
 named_chroot() {
     _name="$1" _root="$2"; shift 2
-    if unshare -u true 2>/dev/null; then
-        exec unshare -u /system/bin/sh -c 'hostname "$0" 2>/dev/null; exec chroot "$@"' "$_name" "$_root" "$@"
-    fi
-    exec chroot "$_root" "$@"
+    # Through kaeru-chroot-exec, like ba-enter.sh: no escape capabilities inside.
+    ( CHROOT="$_name"; . "$CHROOT_SCRIPTS/ba-common.sh"; ba_exec_in "$_root" -u "$_name" "$@" )
+    exit $?
 }
 
 dark_overlay_enter() {
@@ -900,7 +924,7 @@ tor_newnym() {
     for c in kali blackarch alpine parrot; do
         base=$(chroot_base_mnt "$c")
         if [ -x "$base/usr/bin/python3" ]; then
-            chroot "$base" /usr/bin/python3 -c "
+            ( CHROOT="$c"; . "$CHROOT_SCRIPTS/ba-common.sh"; ba_run_in "$base" /usr/bin/python3 -c "
 import socket
 s = socket.create_connection(('127.0.0.1', 9051), timeout=5)
 s.sendall(b'AUTHENTICATE $hex\r\nSIGNAL NEWNYM\r\nQUIT\r\n')
@@ -908,7 +932,7 @@ resp = s.recv(512).decode('utf-8', 'replace')
 s.close()
 print(resp.strip())
 raise SystemExit(0 if resp.count('250 OK') >= 2 else 1)
-" && { log "Tor circuit rotated (NEWNYM)."; return 0; }
+" ) && { log "Tor circuit rotated (NEWNYM)."; return 0; }
         fi
     done
     die "could not send SIGNAL NEWNYM (python3 not found in mounted chroot)"
@@ -937,31 +961,185 @@ clear_http_proxy() {
 RADIOS_SAVED="$STATE_DIR/radios.saved"
 
 radios_save() {
+    local bt loc nfc tmp
     [ -f "$RADIOS_SAVED" ] && return 0
-    nfc=$(dumpsys nfc 2>/dev/null | sed -n 's/^ *mState=//p' | head -n 1)
-    {
-        echo "bt=$(settings get global bluetooth_on 2>/dev/null)"
-        echo "loc=$(settings get secure location_mode 2>/dev/null)"
-        echo "nfc=$nfc"
-        echo "captive=$(settings get global captive_portal_mode 2>/dev/null)"
-    } > "$RADIOS_SAVED" 2>/dev/null && chmod 600 "$RADIOS_SAVED"
+    bt=$(settings get global bluetooth_on 2>/dev/null) || return 1
+    loc=$(settings get secure location_mode 2>/dev/null) || return 1
+    case "$bt" in 0|1|null) ;; *) return 1 ;; esac
+    case "$loc" in [0-9]|null) ;; *) return 1 ;; esac
+    nfc=$(dumpsys nfc 2>/dev/null) || return 1
+    nfc=$(printf '%s\n' "$nfc" | sed -n 's/^ *mState=//p' | head -n 1)
+    tmp=$(mktemp "$RADIOS_SAVED.XXXXXX") || return 1
+    if ! printf 'bt=%s\nloc=%s\nnfc=%s\n' "$bt" "$loc" "$nfc" > "$tmp" ||
+        ! mv -f "$tmp" "$RADIOS_SAVED"; then
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 radios_restore() {
+    local bt loc nfc failed=0
     [ -f "$RADIOS_SAVED" ] || return 0
-    bt=$(sed -n 's/^bt=//p' "$RADIOS_SAVED")
-    loc=$(sed -n 's/^loc=//p' "$RADIOS_SAVED")
-    nfc=$(sed -n 's/^nfc=//p' "$RADIOS_SAVED")
-    captive=$(sed -n 's/^captive=//p' "$RADIOS_SAVED")
-    [ "$bt" = 1 ] && { cmd bluetooth_manager enable 2>/dev/null || svc bluetooth enable 2>/dev/null || true; }
-    case "$loc" in [1-9]*) settings put secure location_mode "$loc" 2>/dev/null || true ;; esac
-    [ "$nfc" = on ] && { svc nfc enable 2>/dev/null || true; }
-    case "$captive" in 0|1|2) settings put global captive_portal_mode "$captive" 2>/dev/null || true ;; esac
-    rm -f "$RADIOS_SAVED"
-    log "Radios restored to their state before Dark/RF (bt=${bt:-?} location=${loc:-?} nfc=${nfc:-?} captive=${captive:-?})."
+    bt=$(sed -n 's/^bt=//p' "$RADIOS_SAVED") || return 1
+    loc=$(sed -n 's/^loc=//p' "$RADIOS_SAVED") || return 1
+    nfc=$(sed -n 's/^nfc=//p' "$RADIOS_SAVED") || return 1
+    if [ "$bt" = 1 ]; then
+        cmd bluetooth_manager enable 2>/dev/null || svc bluetooth enable 2>/dev/null || failed=1
+    fi
+    case "$loc" in
+        [1-9]) settings put secure location_mode "$loc" 2>/dev/null || failed=1 ;;
+    esac
+    case "$nfc" in
+        on|"turning on") svc nfc enable 2>/dev/null || failed=1 ;;
+    esac
+    [ "$failed" = 0 ] || return 1
+    rm -f "$RADIOS_SAVED" || return 1
+    log "Radio restore commands accepted (bt=${bt:-?} location=${loc:-?} nfc=${nfc:-?})."
+}
+
+# Keep the first scanning preference across Dark, RF and Hardened transitions.
+scans_disable() {
+    local saved="$STATE_DIR/scans.saved" wifi ble tmp
+    if [ ! -f "$saved" ]; then
+        wifi=$(settings get global wifi_scan_always_enabled) || return 1
+        ble=$(settings get global ble_scan_always_enabled) || return 1
+        case "$wifi" in 0|1|null) ;; *) return 1 ;; esac
+        case "$ble" in 0|1|null) ;; *) return 1 ;; esac
+        tmp=$(mktemp "$STATE_DIR/.scans.XXXXXX") || return 1
+        if ! printf '%s %s\n' "$wifi" "$ble" > "$tmp" || ! mv -f "$tmp" "$saved"; then
+            rm -f "$tmp"
+            return 1
+        fi
+    fi
+    settings put global wifi_scan_always_enabled 0 || return 1
+    settings put global ble_scan_always_enabled 0
+}
+
+scans_restore() {
+    local saved="$STATE_DIR/scans.saved" wifi ble key value
+    [ -f "$saved" ] || return 0
+    read -r wifi ble < "$saved" || return 1
+    case "$wifi" in 0|1|null) ;; *) return 1 ;; esac
+    case "$ble" in 0|1|null) ;; *) return 1 ;; esac
+    for key in wifi_scan_always_enabled ble_scan_always_enabled; do
+        if [ "$key" = wifi_scan_always_enabled ]; then value=$wifi; else value=$ble; fi
+        case "$value" in
+            0|1) settings put global "$key" "$value" || return 1 ;;
+            null) settings delete global "$key" >/dev/null || return 1 ;;
+            *) return 1 ;;
+        esac
+    done
+    rm -f "$saved"
+}
+
+# RF Silent owns airplane mode until the user returns to Ops or Lab.
+rf_airplane_enable() {
+    local saved="$STATE_DIR/rf-airplane.saved" prior tmp current
+    if [ ! -f "$saved" ]; then
+        prior=$(settings get global airplane_mode_on) || return 1
+        case "$prior" in 0|1|null) ;; *) return 1 ;; esac
+        tmp=$(mktemp "$STATE_DIR/.rf-airplane.XXXXXX") || return 1
+        if ! printf '%s\n' "$prior" > "$tmp" || ! mv -f "$tmp" "$saved"; then
+            rm -f "$tmp"
+            return 1
+        fi
+    fi
+    cmd connectivity airplane-mode enable && return 0
+    # Discard only a snapshot from this attempt, after confirming nothing changed.
+    if [ -n "${prior:-}" ] && current=$(settings get global airplane_mode_on) &&
+        [ "$current" = "$prior" ]; then
+        rm -f "$saved"
+    fi
+    return 1
+}
+
+rf_airplane_restore() {
+    local saved="$STATE_DIR/rf-airplane.saved" prior action
+    if [ ! -f "$saved" ]; then
+        # Older builds did not save the original state before enabling airplane mode.
+        if [ "$(cat "$MODE_FILE" 2>/dev/null)" = rf ]; then
+            cmd connectivity airplane-mode disable
+            return $?
+        fi
+        return 0
+    fi
+    prior=$(cat "$saved") || return 1
+    case "$prior" in
+        1) action=enable ;;
+        0|null) action=disable ;;
+        *) return 1 ;;
+    esac
+    cmd connectivity airplane-mode "$action" || return 1
+    rm -f "$saved"
+}
+
+# Captive portal detection is independent of the radio snapshot. Hardened keeps
+# radios quiet after Dark, but still needs Wi-Fi sign-in.
+portal_disable() {
+    local saved="$STATE_DIR/captive-portal.saved" prior
+    if [ ! -f "$saved" ]; then
+        prior=
+        if [ -f "$RADIOS_SAVED" ]; then
+            prior=$(sed -n 's/^captive=//p' "$RADIOS_SAVED") || return 1
+        fi
+        if [ -z "$prior" ]; then
+            prior=$(settings get global captive_portal_mode 2>/dev/null) || return 1
+        fi
+        case "$prior" in 0|1|2|null) ;; *) return 1 ;; esac
+        (umask 077; printf '%s\n' "$prior" > "$saved") || return 1
+    fi
+    settings put global captive_portal_mode 0
+}
+
+portal_restore() {
+    local saved="$STATE_DIR/captive-portal.saved" prior tmp
+    if [ -f "$saved" ]; then
+        prior=$(cat "$saved") || return 1
+    elif [ -f "$RADIOS_SAVED" ]; then
+        # Older builds saved this in the radio snapshot, including across reboots.
+        prior=$(sed -n 's/^captive=//p' "$RADIOS_SAVED") || return 1
+        case "$prior" in
+            0|1|2|null) ;;
+            '') return 0 ;;
+            *) return 1 ;;
+        esac
+        # Ops/Lab will remove the radio snapshot even if Settings is unavailable.
+        tmp=$(mktemp "$saved.XXXXXX") || return 1
+        if ! printf '%s\n' "$prior" > "$tmp" || ! mv -f "$tmp" "$saved"; then
+            rm -f "$tmp"
+            return 1
+        fi
+    else
+        return 0
+    fi
+    case "$prior" in
+        0|1|2) settings put global captive_portal_mode "$prior" || return 1 ;;
+        null) settings delete global captive_portal_mode >/dev/null || return 1 ;;
+        '') return 0 ;;
+        *) return 1 ;;
+    esac
+    if [ -f "$RADIOS_SAVED" ]; then
+        sed -i '/^captive=/d' "$RADIOS_SAVED" || return 1
+    fi
+    rm -f "$saved"
+}
+
+portal_clear_old_probe_overrides() {
+    local key value
+    for key in captive_portal_http_url captive_portal_https_url captive_portal_fallback_url captive_portal_other_fallback_urls; do
+        value=$(settings get global "$key" 2>/dev/null) || continue
+        case "$key:$value" in
+            captive_portal_http_url:http://connectivitycheck.reapingonline.org/generate_204|\
+            captive_portal_https_url:https://connectivitycheck.reapingonline.org/generate_204|\
+            captive_portal_fallback_url:http://connectivitycheck.reapingonline.org/gen_204|\
+            captive_portal_other_fallback_urls:http://grapheneos.online/generate_204)
+                settings delete global "$key" >/dev/null 2>&1 || true ;;
+        esac
+    done
 }
 
 set_mode() {
+    local had_radio_snapshot had_airplane_snapshot
     mode="$1"; shift || true
     unmount_chroots=0
     [ "$1" = "--unmount-chroots" ] && unmount_chroots=1
@@ -972,13 +1150,14 @@ set_mode() {
 
     case "$mode" in
         ops)
+            rf_airplane_restore || die "could not restore airplane mode"
             fw_clear_all
-            radios_restore
+            portal_restore || log "WARNING: could not restore captive portal detection."
+            radios_restore || log "WARNING: could not restore all radio settings. Keeping the snapshot for retry."
+            scans_restore || log "WARNING: could not restore background scanning preferences."
             dns_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
-            settings put global airplane_mode_on 0 2>/dev/null || true
-            cmd connectivity airplane-mode disable 2>/dev/null || true
             apply_baseline_sysctls
             echo "ops" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue ops || true
@@ -991,18 +1170,12 @@ set_mode() {
             setenforce 1 2>/dev/null || true
             disable_adb_all
             clear_http_proxy
-            dns_save
-            # Set strict Quad9 Private DNS if currently off or opportunistic.
-            cur_dns=$(settings get global private_dns_mode 2>/dev/null)
-            if [ "$cur_dns" != "hostname" ]; then
-                settings put global private_dns_mode hostname 2>/dev/null || true
-                settings put global private_dns_specifier dns.quad9.net 2>/dev/null || true
-            fi
-            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
-            settings put global ble_scan_always_enabled 0 2>/dev/null || true
+            dns_harden || log "WARNING: could not configure Hardened Private DNS."
+            scans_disable || log "WARNING: could not disable background scanning."
             ip neigh flush all 2>/dev/null || true
             apply_baseline_sysctls
             fw_hardened_on
+            portal_restore || log "WARNING: could not restore captive portal detection."
             if [ "$unmount_chroots" != 0 ] && [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
                 force=""
                 [ "$unmount_chroots" = 2 ] && force="--force"
@@ -1024,8 +1197,8 @@ set_mode() {
             elif [ "$as_rc" = 2 ]; then
                 log "WARNING: could not determine AnonSurf state (iptables unavailable); entering Dark anyway."
             fi
-            radios_save
-            dns_save
+            radios_save || die "could not save radio settings"
+            dns_save || log "WARNING: could not save Private DNS settings."
             # DARK enforces the outbound Tor kill-switch: clearnet is dropped unless it goes via
             # Tor (loopback SOCKS, Orbot/Tor Browser UIDs), a VPN tunnel, or DHCP.
             fw_tor_guard on
@@ -1035,9 +1208,8 @@ set_mode() {
             cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
             svc nfc disable 2>/dev/null || true
             settings put secure location_mode 0 2>/dev/null || true
-            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
-            settings put global ble_scan_always_enabled 0 2>/dev/null || true
-            settings put global captive_portal_mode 0 2>/dev/null || true
+            scans_disable || log "WARNING: could not disable background scanning."
+            portal_disable || log "WARNING: could not disable captive portal detection."
             ip neigh flush all 2>/dev/null || true
             apply_baseline_sysctls
             dark_tmp_mount
@@ -1046,8 +1218,11 @@ set_mode() {
             log "OS mode -> DARK (radios/ADB locked down, SELinux Enforcing, 512M RAM workspace mounted)."
             ;;
         lab)
+            rf_airplane_restore || die "could not restore airplane mode"
             fw_clear_all
-            radios_restore
+            portal_restore || log "WARNING: could not restore captive portal detection."
+            radios_restore || log "WARNING: could not restore all radio settings. Keeping the snapshot for retry."
+            scans_restore || log "WARNING: could not restore background scanning preferences."
             dns_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
@@ -1058,16 +1233,27 @@ set_mode() {
             log "OS mode -> LAB (sandbox/analysis posture; workspace $LAB_DIR ready)."
             ;;
         rf)
-            radios_save
+            had_radio_snapshot=0
+            [ -f "$RADIOS_SAVED" ] && had_radio_snapshot=1
+            radios_save || die "could not save radio settings"
+            had_airplane_snapshot=0
+            [ -f "$STATE_DIR/rf-airplane.saved" ] && had_airplane_snapshot=1
+            if ! rf_airplane_enable; then
+                if [ "$had_airplane_snapshot" = 0 ] && [ -f "$STATE_DIR/rf-airplane.saved" ]; then
+                    rf_airplane_restore || log "WARNING: could not roll back airplane mode."
+                fi
+                if [ "$had_radio_snapshot" = 0 ] && [ ! -f "$STATE_DIR/rf-airplane.saved" ]; then
+                    rm -f "$RADIOS_SAVED"
+                fi
+                die "could not enable airplane mode"
+            fi
             fw_clear_all
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
-            cmd connectivity airplane-mode enable 2>/dev/null || settings put global airplane_mode_on 1 2>/dev/null || true
             cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
             svc nfc disable 2>/dev/null || true
             settings put secure location_mode 0 2>/dev/null || true
-            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
-            settings put global ble_scan_always_enabled 0 2>/dev/null || true
+            scans_disable || log "WARNING: could not disable background scanning."
             apply_baseline_sysctls
             echo "rf" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue rf || true
@@ -1433,12 +1619,8 @@ boot_init() {
         settings put global wifi_scan_always_enabled 0 2>/dev/null || true
     [ "$(settings get global ble_scan_always_enabled 2>/dev/null)" = "null" ] && \
         settings put global ble_scan_always_enabled 0 2>/dev/null || true
-    # Match FroggerNetworkStackOverlay: ReapinOnline self-hosted Cloudflare Worker first,
-    # GrapheneOS retained as secondary fallback (also migrates dirty-flashed v0.1 devices).
-    settings put global captive_portal_http_url "http://connectivitycheck.reapingonline.org/generate_204" 2>/dev/null || true
-    settings put global captive_portal_https_url "https://connectivitycheck.reapingonline.org/generate_204" 2>/dev/null || true
-    settings put global captive_portal_fallback_url "http://connectivitycheck.reapingonline.org/gen_204" 2>/dev/null || true
-    settings put global captive_portal_other_fallback_urls "http://grapheneos.online/generate_204" 2>/dev/null || true
+    # Use the NetworkStack overlay defaults; remove only overrides seeded by old builds.
+    portal_clear_old_probe_overrides
     # Seed Material You (Monet) once to Ryū KaeruOS Emerald so the default wallpaper's crimson
     # dragon ring does not tint third-party Material You apps (e.g. KernelSU-Next) and SystemUI
     # salmon-pink on first boot. Marker ensures user theme changes in Wallpaper & Style persist.
@@ -1473,6 +1655,17 @@ boot_init() {
     # analysis phone silently coming back online would defeat the airgap.
     prev=$(cat "$MODE_FILE" 2>/dev/null)
     prev_guard=$(cat "$GUARD_FILE" 2>/dev/null)
+    case "$prev" in
+        ops|lab)
+            scans_restore || log "WARNING: could not restore background scanning preferences."
+            dns_restore
+            ;;
+    esac
+    case "$prev" in
+        ops|lab|hardened)
+            portal_restore || log "WARNING: could not restore captive portal detection."
+            ;;
+    esac
     if [ "$prev" = "dark" ]; then
         set_mode hardened >/dev/null 2>&1 || { echo "hardened" > "$MODE_FILE"; fw_hardened_on; }
     elif [ "$prev" = "hardened" ]; then
@@ -1485,6 +1678,17 @@ boot_init() {
     else
         echo "off" > "$GUARD_FILE"
     fi
+    # A failed RF entry can leave a snapshot without ever recording RF mode.
+    case "$prev:$prev_guard" in
+        lab:lab_airgap) ;;
+        ops:*|lab:*)
+            if rf_airplane_restore; then
+                radios_restore || log "WARNING: could not restore all radio settings. Keeping the snapshot for retry."
+            else
+                log "WARNING: could not restore airplane mode. Keeping the snapshot for retry."
+            fi
+            ;;
+    esac
 }
 
 # Apply initial security posture, BFU timeout, USB lockdown, and Glyph cues chosen in SetupWizard.
