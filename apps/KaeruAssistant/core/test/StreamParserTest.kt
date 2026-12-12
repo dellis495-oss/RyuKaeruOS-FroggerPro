@@ -38,6 +38,12 @@ object StreamParserTest {
         check(e == listOf(EngineEvent.ToolUse("t", "Edit", """{"path":"/a","old":"x\ny","new":"z","n":2}""")), "order: $e")
     }
 
+    fun toolUseInputKeepsNumberTokens() {
+        val l = """{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"X","input":{"a":12345678901234567890,"b":1.0E-4,"c":1e999}}]}}"""
+        val e = StreamParser().line(l)
+        check(e == listOf(EngineEvent.ToolUse("t", "X", """{"a":12345678901234567890,"b":1.0E-4,"c":1e999}""")), "numbers: $e")
+    }
+
     fun toolResultString() {
         check(StreamParser().line(TOOL_RESULT) == listOf(EngineEvent.ToolResult("tu1", "total 0", false)), "tr")
     }
@@ -82,6 +88,7 @@ fun main() {
     StreamParserTest.initMapsToStarted()
     StreamParserTest.assistantMapsToTextAndToolUse()
     StreamParserTest.toolUseInputKeepsKeyOrder()
+    StreamParserTest.toolUseInputKeepsNumberTokens()
     StreamParserTest.toolResultString()
     StreamParserTest.toolResultListJoinsWithNewline()
     StreamParserTest.resultSuccessAndError()

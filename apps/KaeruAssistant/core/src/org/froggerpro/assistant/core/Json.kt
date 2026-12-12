@@ -4,9 +4,22 @@ package org.froggerpro.assistant.core
 
 class JsonException(message: String) : Exception(message)
 
+/** A parsed JSON number that keeps its exact source token so [Json.stringify] reproduces it. */
+class JsonNumber(val raw: String) : Number() {
+    override fun toDouble(): Double = raw.toDouble()
+    override fun toFloat(): Float = raw.toFloat()
+    override fun toLong(): Long = raw.toLongOrNull() ?: toDouble().toLong()
+    override fun toInt(): Int = toLong().toInt()
+    override fun toShort(): Short = toLong().toShort()
+    override fun toByte(): Byte = toLong().toByte()
+    override fun toString(): String = raw
+    override fun equals(other: Any?): Boolean = other is JsonNumber && other.raw == raw
+    override fun hashCode(): Int = raw.hashCode()
+}
+
 /**
  * Minimal JSON for the Android-free core (org.json is not on the host test classpath).
- * Parses to `Map<String, Any?>` (insertion-ordered), `List<Any?>`, `String`, `Double`,
+ * Parses to `Map<String, Any?>` (insertion-ordered), `List<Any?>`, `String`, [JsonNumber],
  * `Boolean` and null.
  */
 object Json {
@@ -43,6 +56,7 @@ object Json {
             null -> sb.append("null")
             is String -> sb.append(quote(v))
             is Boolean -> sb.append(v)
+            is JsonNumber -> sb.append(v.raw)
             is Number -> sb.append(number(v))
             is Map<*, *> -> {
                 sb.append('{')
@@ -94,12 +108,13 @@ object Json {
         }
 
         private fun value(depth: Int): Any? {
-            if (depth > MAX_DEPTH) fail("too deep")
             ws()
             if (i >= s.length) fail("unexpected end")
             return when (val c = s[i]) {
-                '{' -> obj(depth)
-                '[' -> arr(depth)
+                '{', '[' -> {
+                    if (depth >= MAX_DEPTH) fail("too deep")
+                    if (c == '{') obj(depth) else arr(depth)
+                }
                 '"' -> str()
                 't' -> lit("true", true)
                 'f' -> lit("false", false)
@@ -173,7 +188,12 @@ object Json {
                             't' -> sb.append('\t')
                             'u' -> {
                                 if (i + 4 > s.length) fail("bad \\u escape")
-                                val n = s.substring(i, i + 4).toIntOrNull(16) ?: fail("bad \\u escape")
+                                var n = 0
+                                for (k in i until i + 4) {
+                                    val d = Character.digit(s[k], 16)
+                                    if (d < 0 || s[k].code > 127) fail("bad \\u escape")
+                                    n = n * 16 + d
+                                }
                                 sb.append(n.toChar())
                                 i += 4
                             }
@@ -186,12 +206,14 @@ object Json {
             }
         }
 
-        private fun num(): Double {
+        private fun num(): JsonNumber {
             val start = i
             if (s[i] == '-') i++
             while (i < s.length && (s[i] in '0'..'9' || s[i] == '.' || s[i] == 'e' ||
                     s[i] == 'E' || s[i] == '+' || s[i] == '-')) i++
-            return s.substring(start, i).toDoubleOrNull() ?: fail("bad number")
+            val raw = s.substring(start, i)
+            if (raw.toDoubleOrNull() == null) fail("bad number")
+            return JsonNumber(raw)
         }
     }
 }

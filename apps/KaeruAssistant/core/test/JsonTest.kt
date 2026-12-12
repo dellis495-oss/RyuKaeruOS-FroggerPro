@@ -7,11 +7,34 @@ private fun check(cond: Boolean, msg: String) {
 }
 
 object JsonTest {
+    fun numbersRoundTripByteIdentical() {
+        for (j in listOf("""{"n":1000000000000000}""", """{"n":12345678901234567890}""", """{"n":1.0E-4}""", """{"n":-0.5}""", """{"n":3}""", """{"n":1e999}""", """{"n":[1E+2,-0]}""")) {
+            val s = Json.stringify(Json.parse(j))
+            check(s == j, "round trip: $j -> $s")
+        }
+        check((Json.parse("3") as Number).toLong() == 3L, "toLong")
+    }
+
+    fun strictUnicodeEscapes() {
+        for (s in listOf("\"\\u12\"", "\"\\uZZZZ\"", "\"\\u+041\"", "\"\\u-041\"", "\"\\u00")) {
+            check(Json.parseOrNull(s) == null, "should reject: $s")
+        }
+        check(Json.parse("\"\\u0041\"") == "A", "valid \\u")
+    }
+
+    fun depthCap() {
+        fun nest(n: Int) = "[".repeat(n) + "]".repeat(n)
+        check(Json.parseOrNull(nest(100)) != null, "100 deep parses")
+        check(Json.parseOrNull(nest(101)) == null, "101 deep rejected")
+        check(Json.parseOrNull("{\"a\":".repeat(101) + "1" + "}".repeat(101)) == null, "101 objects rejected")
+        check(Json.parseOrNull(nest(100000)) == null, "very deep rejected")
+    }
+
     fun parsesNestedObjects() {
         val v = Json.parse("""{"a":{"b":[1,2.5,{"c":null}],"d":true},"e":false}""") as Map<*, *>
         val a = v["a"] as Map<*, *>
         val b = a["b"] as List<*>
-        check(b[0] == 1.0 && b[1] == 2.5, "numbers: $b")
+        check((b[0] as Number).toDouble() == 1.0 && (b[1] as Number).toDouble() == 2.5, "numbers: $b")
         check((b[2] as Map<*, *>).containsKey("c") && (b[2] as Map<*, *>)["c"] == null, "null: $b")
         check(a["d"] == true && v["e"] == false, "booleans")
     }
@@ -53,6 +76,9 @@ object JsonTest {
 }
 
 fun main() {
+    JsonTest.numbersRoundTripByteIdentical()
+    JsonTest.strictUnicodeEscapes()
+    JsonTest.depthCap()
     JsonTest.parsesNestedObjects()
     JsonTest.parsesEscapes()
     JsonTest.preservesKeyOrder()
