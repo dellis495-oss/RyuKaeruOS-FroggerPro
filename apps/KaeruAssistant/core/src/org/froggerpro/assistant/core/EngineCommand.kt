@@ -49,8 +49,5 @@ object EngineCommand {
     /** JSON for `--mcp-config`: the one `kaeru` HTTP server on loopback with its bearer token. */
     fun mcpConfigJson(port: Int, token: String): String =
         "{\"mcpServers\":{\"kaeru\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$port/mcp\"," +
-            "\"headers\":{\"Authorization\":\"Bearer ${jsonEscape(token)}\"}}}}"
-
-    private fun jsonEscape(s: String): String =
-        s.replace("\\", "\\\\").replace("\"", "\\\"")
+            "\"headers\":{\"Authorization\":" + Json.quote("Bearer $token") + "}}}}"
 }
