@@ -34,8 +34,9 @@ object Json {
     /** [s] as a double-quoted JSON string; control characters below 0x20 are escaped. */
     fun quote(s: String): String {
         val sb = StringBuilder(s.length + 2).append('"')
-        for (c in s) {
+        for ((idx, c) in s.withIndex()) {
             when {
+                c.isSurrogate() && !pairedSurrogate(s, idx) -> sb.append("\\u").append(String.format("%04x", c.code))
                 c == '"' -> sb.append("\\\"")
                 c == '\\' -> sb.append("\\\\")
                 c == '\n' -> sb.append("\\n")
@@ -47,6 +48,15 @@ object Json {
         }
         return sb.append('"').toString()
     }
+
+    private fun pairedSurrogate(s: String, i: Int): Boolean {
+        val c = s[i]
+        return if (c.isHighSurrogate()) i + 1 < s.length && s[i + 1].isLowSurrogate()
+        else i > 0 && s[i - 1].isHighSurrogate()
+    }
+
+    /** True when [s] has a high or low surrogate that is not part of a valid pair. */
+    fun hasUnpairedSurrogate(s: String): Boolean = s.indices.any { s[it].isSurrogate() && !pairedSurrogate(s, it) }
 
     /** Compact JSON for a parsed value; map key order is kept. Unknown types are stringified. */
     fun stringify(value: Any?): String = StringBuilder().also { write(it, value) }.toString()
@@ -90,6 +100,8 @@ object Json {
         }
         return n.toString()
     }
+
+    private val NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
 
     private class Parser(private val s: String) {
         private var i = 0
@@ -212,7 +224,7 @@ object Json {
             while (i < s.length && (s[i] in '0'..'9' || s[i] == '.' || s[i] == 'e' ||
                     s[i] == 'E' || s[i] == '+' || s[i] == '-')) i++
             val raw = s.substring(start, i)
-            if (raw.toDoubleOrNull() == null) fail("bad number")
+            if (!NUMBER.matches(raw)) fail("bad number")
             return JsonNumber(raw)
         }
     }

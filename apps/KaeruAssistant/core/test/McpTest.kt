@@ -31,8 +31,8 @@ private class FakeHost(var level: Level, var answer: Boolean = true) : McpHost {
     override suspend fun phoneShell(command: String): String { calls += "phoneShell:$command"; return "out" }
 }
 
-private const val TOKEN = "t0ken"
-private const val AUTH = "Bearer t0ken"
+private const val TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+private const val AUTH = "Bearer $TOKEN"
 
 private fun rpc(h: McpHandler, body: String, auth: String? = AUTH) = runSuspend { h.handle(auth, body) }
 
@@ -58,7 +58,7 @@ object McpTest {
         val host = FakeHost(Level.PHONE_ADMIN)
         val h = McpHandler(TOKEN, host)
         val body = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phone_status","arguments":{}}}"""
-        for (auth in listOf(null, "Bearer wrong", "bearer t0ken", "t0ken", "Bearer t0ken ", "")) {
+        for (auth in listOf(null, "Bearer wrong", "bearer $TOKEN", TOKEN, "Bearer $TOKEN ", "")) {
             val r = rpc(h, body, auth)
             check(r.first == 401 && r.second == null, "auth=$auth -> $r")
         }
@@ -175,10 +175,53 @@ object McpTest {
         check(!host.ran, "ran after level drop")
     }
 
+    fun badTokenRejectedAtConstruction() {
+        for (t in listOf("", "t0ken", "a".repeat(63), "A".repeat(64), "g".repeat(64))) {
+            val ok = try { McpHandler(t, FakeHost(Level.OBSERVER)); true } catch (e: IllegalArgumentException) { false }
+            check(!ok, "token accepted: $t")
+        }
+        McpHandler("0123456789abcdef".repeat(4), FakeHost(Level.OBSERVER))
+    }
+
+    fun unpairedSurrogateNeverReachesApprovalOrHost() {
+        val host = FakeHost(Level.PHONE_ADMIN)
+        val h = McpHandler(TOKEN, host)
+        for (bad in listOf("x\\ud800", "\\udc00y", "\\ud800\\u0041")) {
+            val r = call(h, "approve", """{"tool_name":"Bash","input":{"command":"rm -rf /data/$bad"}}""")
+            check(resultText(r).contains("deny"), "approve nested: $bad")
+            check(resultText(call(h, "approve", """{"tool_name":"Bash","input":{"a":[{"k$bad":1}]}}""")).contains("deny"), "key: $bad")
+            check(isError(call(h, "phone_shell", """{"command":"rm -rf /data/$bad"}""")), "shell: $bad")
+        }
+        check(host.calls.isEmpty(), "host touched: ${host.calls}")
+        val ok = call(h, "phone_shell", """{"command":"echo \ud83d\ude00"}""")
+        check(!isError(ok) && host.calls == listOf("approve", "phoneShell:echo \ud83d\ude00"), "valid pair: ${host.calls}")
+    }
+
+    fun nonStringCommandIsError() {
+        val host = FakeHost(Level.PHONE_ADMIN)
+        check(isError(call(McpHandler(TOKEN, host), "phone_shell", """{"command":["id"]}""")), "array command")
+        check(host.calls.isEmpty(), "host touched: ${host.calls}")
+    }
+
+    fun duplicateKeysAreIdenticalInCardAndResult() {
+        val host = FakeHost(Level.OPERATOR)
+        val r = call(McpHandler(TOKEN, host), "approve", """{"tool_name":"Bash","input":{"command":"first","command":"last"}}""")
+        val exact = host.approvals.single().exactInput
+        check(exact == """{"command":"last"}""", exact)
+        check(resultText(r) == """{"behavior":"allow","updatedInput":$exact}""", resultText(r))
+    }
+
+    fun toolsCallNotificationIsIgnored() {
+        val host = FakeHost(Level.PHONE_ADMIN)
+        val r = rpc(McpHandler(TOKEN, host), """{"jsonrpc":"2.0","method":"tools/call","params":{"name":"phone_status","arguments":{}}}""")
+        check(r.first == 202 && r.second == null, "$r")
+        check(host.calls.isEmpty(), "host touched: ${host.calls}")
+    }
+
     fun readDownloadRejectsTraversal() {
         val host = FakeHost(Level.OBSERVER)
         val h = McpHandler(TOKEN, host)
-        for (n in listOf("../x", "..", "a/b", "/etc/passwd", "a\\\\b", "x..y")) {
+        for (n in listOf("../x", "..", "a/b", "/etc/passwd", "a\\\\b", "x..y", ".")) {
             check(isError(call(h, "read_download", """{"name":"$n"}""")), "should reject $n")
         }
         check(isError(call(h, "read_download", "{}")), "missing name")
@@ -197,5 +240,10 @@ fun main() {
     McpTest.cardShowsToolInputNotModelText()
     McpTest.phoneShellNeedsApprovalEachTime()
     McpTest.phoneShellDroppedLevelDuringApprovalDoesNotRun()
+    McpTest.badTokenRejectedAtConstruction()
+    McpTest.unpairedSurrogateNeverReachesApprovalOrHost()
+    McpTest.nonStringCommandIsError()
+    McpTest.duplicateKeysAreIdenticalInCardAndResult()
+    McpTest.toolsCallNotificationIsIgnored()
     McpTest.readDownloadRejectsTraversal()
 }
