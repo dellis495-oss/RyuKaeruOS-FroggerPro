@@ -103,6 +103,19 @@ case "$out" in *"homes=bad:/var/lib/kaeru-ai/operator"*) pass check_names_bad_ho
 setup install >/dev/null
 check repaired_operator_home "2990 700" "$(st $H/operator)"
 
+# Symlink attack: uid 2990 owns its HOME, so it can swap work/ for a link to a root file. Root's
+# install must not follow it (no chown/chmod of the target).
+host_before=$(adb_su "stat -c '%u %a' $A/etc/hostname" | tr -d '\r')
+adb_su "rm -rf $H/operator/work; ln -s /etc/hostname $H/operator/work; chown -h 2990:2990 $H/operator/work" >/dev/null
+out=$(setup install)
+rc=$(echo "$out" | tail -1)
+case "$rc" in rc=0|rc=1) pass symlink_install_exits_cleanly ;; *) fail symlink_install_exits_cleanly "$out" ;; esac
+check symlink_target_untouched "$host_before" "$(adb_su "stat -c '%u %a' $A/etc/hostname" | tr -d '\r')"
+check symlink_target_not_2990 0 "$(adb_su "stat -c %u $A/etc/hostname" | tr -d '\r')"
+adb_su "rm -f $H/operator/work" >/dev/null
+setup install >/dev/null
+check work_recreated "2990 700" "$(st $H/operator/work)"
+
 # Unknown argument is a usage error.
 check usage_rc "rc=2" "$(setup bogus | tail -1)"
 
