@@ -687,9 +687,10 @@ object Gui {
             # At phone scale the default four-workspace pager pushes the panel's right end (the
             # user menu) off a portrait screen. Drop to one workspace, once, and only from the
             # XFCE default, so a count the user chose is kept.
-            if [ ! -e /root/.config/ryuheart-workspaces ] &&
-               [ "${'$'}(xfconf-query -c xfwm4 -p /general/workspace_count 2>/dev/null)" = 4 ]; then
-                xfconf-query -c xfwm4 -p /general/workspace_count -s 1 >/dev/null 2>&1 &&
+            # An unset property means the default, 4.
+            ws=${'$'}(xfconf-query -c xfwm4 -p /general/workspace_count 2>/dev/null) || ws=4
+            if [ ! -e /root/.config/ryuheart-workspaces ] && [ "${'$'}ws" = 4 ]; then
+                xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s 1 >/dev/null 2>&1 &&
                     touch /root/.config/ryuheart-workspaces
             fi
     """
