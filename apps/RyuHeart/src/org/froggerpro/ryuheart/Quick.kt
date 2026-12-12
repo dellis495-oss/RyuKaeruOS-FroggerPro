@@ -223,7 +223,7 @@ fun QuickScreen(model: AppModel) {
             TextButton(
                 enabled = !model.stoppingSessions.value,
                 onClick = { model.stopAllSessions() },
-            ) { Text(stringResource(R.string.clean)) }
+            ) { Text(stringResource(R.string.kill_all_sessions)) }
             TextButton(onClick = { model.guiSetup.value = guiChroot }) { Text(stringResource(R.string.setup)) }
         }
 
@@ -378,6 +378,9 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
             Column {
                 Text(stringResource(R.string.graphical_tools_in_1_s_need_these_packag, c.label), style = MaterialTheme.typography.bodyMedium)
                 Mono(Gui.setupPackages(c, b), maxLines = 3)
+                Spacer(Modifier.height(6.dp))
+                Text(stringResource(R.string.iso_profile_packages, c.label), style = MaterialTheme.typography.bodySmall)
+                Mono(Gui.isoProfilePackages(c), maxLines = 4)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (b == GuiBackend.X11)
