@@ -25,6 +25,8 @@ object EngineCommand {
 
     /**
      * Full command line for `su -c`. Every variable value is single-quoted; fixed flags are bare.
+     * The prompt is NOT on the command line: `claude -p` reads it from stdin, which the runner
+     * writes (so a prompt starting with `-` can never be parsed as an option).
      * BA_USER is always set for non-root levels: an empty one would silently mean chroot root.
      */
     fun shell(run: EngineRun): String {
@@ -33,7 +35,7 @@ object EngineCommand {
         if (!run.level.runsAsRoot) sb.append("BA_USER=").append(q(UID)).append(' ')
         sb.append("BA_HOME=").append(q(run.level.home)).append(' ')
         sb.append("sh /system_ext/bin/ba-enter.sh /usr/bin/env DISABLE_AUTOUPDATER=1 ")
-        sb.append("/opt/kaeru-ai/bin/claude -p ").append(q(run.prompt))
+        sb.append("/opt/kaeru-ai/bin/claude -p")
         sb.append(" --output-format stream-json --verbose")
         sb.append(" --mcp-config ").append(q(run.mcpConfigPath)).append(" --strict-mcp-config")
         sb.append(" --permission-prompt-tool mcp__kaeru__approve")
@@ -45,7 +47,7 @@ object EngineCommand {
     }
 
     /** JSON for `--mcp-config`: the one `kaeru` HTTP server on loopback with its bearer token. */
-    fun mcpConfigJson(port: Int, token: String, level: Level): String =
+    fun mcpConfigJson(port: Int, token: String): String =
         "{\"mcpServers\":{\"kaeru\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$port/mcp\"," +
             "\"headers\":{\"Authorization\":\"Bearer ${jsonEscape(token)}\"}}}}"
 
