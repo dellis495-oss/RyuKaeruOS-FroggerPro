@@ -142,6 +142,10 @@ PRODUCT_PACKAGES += KaeruKeyboard
 # Its `overrides` keep Trebuchet (Launcher3QuickStep) and Launcher3Overlay off the image.
 PRODUCT_PACKAGES += KaeruLauncher
 
+# Kaeru Assistant (apps/KaeruAssistant/, GPLv3): Claude Code in the engine chroot at four admin levels,
+# approvals and phone commands mediated by the app. INTERNET for the loopback MCP server only.
+PRODUCT_PACKAGES += KaeruAssistant
+
 # Mode apps fully folded into RyuHeart (Role boards + launcher aliases): Red/Blue/DarkTor/RF/Lab.
 # The standalone KaeruRedTeam/BlueTeam/DarkTor/RF/Lab apps are retired to
 # frogger-build/pending/retired-apps. See HANDOFF_mode-apps-fold.md.

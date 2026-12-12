@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Kaeru Assistant: runs Claude Code inside the engine chroot at one of four admin levels.
+// The Android-free core (levels, command lines, stream parser, MCP handler) is host-tested
+// by tests/run-host-tests.sh.
+
+java_library {
+    name: "kaeru-assistant-core",
+    srcs: ["core/src/**/*.kt"],
+    sdk_version: "core_current",
+}
+
+android_app {
+    name: "KaeruAssistant",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    static_libs: [
+        "kaeru-common",
+        "kaeru-assistant-core",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}
