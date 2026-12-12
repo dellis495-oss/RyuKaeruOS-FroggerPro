@@ -57,24 +57,27 @@ in_alpine() {
 U=2990:2990:3003
 
 check uid 2990 "$(in_alpine $U 'id -u' | tr -d '\r')"
-case " $(in_alpine $U 'id -G' | tr -d '\r') " in
-    *" 3003 "*) pass groups_has_3003 ;;
-    *) fail groups_has_3003 "$(in_alpine $U 'id -G')" ;;
-esac
+check groups "2990 3003" "$(in_alpine $U 'id -G' | tr -d '\r')"
 check capeff 0000000000000000 "$(in_alpine $U 'grep CapEff /proc/self/status' | tr -d '\r' | awk '{print $2}')"
 check capbnd 0000000000000000 "$(in_alpine $U 'grep CapBnd /proc/self/status' | tr -d '\r' | awk '{print $2}')"
+check capprm 0000000000000000 "$(in_alpine $U 'grep CapPrm /proc/self/status' | tr -d '\r' | awk '{print $2}')"
+check capinh 0000000000000000 "$(in_alpine $U 'grep CapInh /proc/self/status' | tr -d '\r' | awk '{print $2}')"
+check capamb 0000000000000000 "$(in_alpine $U 'grep CapAmb /proc/self/status' | tr -d '\r' | awk '{print $2}')"
 check nonewprivs 1 "$(in_alpine $U 'grep NoNewPrivs /proc/self/status' | tr -d '\r' | awk '{print $2}')"
 check home /tmp "$(in_alpine $U 'echo $HOME' | tr -d '\r')"
-if in_alpine $U 'ping -c1 127.0.0.1' >/dev/null; then pass ping_loopback; else fail ping_loopback "ping failed as 2990"; fi
+check ping_loopback rc=0 "$(in_alpine $U 'ping -c1 127.0.0.1 >/dev/null 2>&1; echo rc=$?' | tr -d '\r')"
 out=$(in_alpine $U 'echo x > /etc/kaeru-test; echo rc=$?' | tr -d '\r')
 case "$out" in
-    *rc=0*) fail write_etc_denied "write succeeded"; adb_su "rm -f /data/local/chroots/alpine/etc/kaeru-test" ;;
-    *) pass write_etc_denied ;;
+    *rc=1*) pass write_etc_denied ;;
+    *rc=0*) fail write_etc_denied "write succeeded" ;;
+    *) fail write_etc_denied "no clear result: $out" ;;
 esac
+adb_su "rm -f /data/local/chroots/alpine/etc/kaeru-test" >/dev/null 2>&1
 check root_still_root 0 "$(adb_su "CHROOT=alpine BA_EXEC=$D/kaeru-chroot-exec sh $D/ba-enter.sh /bin/sh -c 'id -u' 2>&1" | tr -d '\r')"
 
 # Usage errors exit 2 before anything is entered.
-for bad in "1:1 -P" "abc:1" "1" "1:" "1:2:" "1:2:x" "99999999999:1" "4294967295:1" "-1:1" " 1:1"; do
+G33=$(seq -s, 1 33)
+for bad in "1:2:3,,4" "1:2:$G33" "1:1 -P" "abc:1" "1" "1:" "1:2:" "1:2:x" "99999999999:1" "4294967295:1" "-1:1" " 1:1"; do
     case "$bad" in
         *" -P") set -- -U "${bad% -P}" -P ;;
         *) set -- -U "$bad" ;;
