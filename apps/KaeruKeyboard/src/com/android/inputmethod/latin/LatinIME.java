@@ -164,13 +164,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      * A broadcast intent action to hide the software keyboard.
      */
     static final String ACTION_HIDE_SOFT_INPUT =
-            "org.froggerpro.keyboard.HIDE_SOFT_INPUT";
+            org.froggerpro.keyboard.KeyboardVariant.PACKAGE + ".HIDE_SOFT_INPUT";
 
     /**
      * A custom permission for external apps to send {@link #ACTION_HIDE_SOFT_INPUT}.
      */
     static final String PERMISSION_HIDE_SOFT_INPUT =
-            "org.froggerpro.keyboard.HIDE_SOFT_INPUT";
+            org.froggerpro.keyboard.KeyboardVariant.PACKAGE + ".HIDE_SOFT_INPUT";
 
     private final ModifierState mKaeruMods = new ModifierState();
     private ClipWatcher mClipWatcher;

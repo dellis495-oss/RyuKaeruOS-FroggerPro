@@ -328,11 +328,11 @@
             android:name=".FavoritesProvider"
             android:authorities="org.froggerpro.ryuheart.favorites"
             android:exported="true"
-            android:readPermission="org.froggerpro.permission.KAERU_BRIDGE" />
+            android:permission="org.froggerpro.permission.KAERU_BRIDGE" />
         <provider
             android:name=".StatusProvider"
             android:authorities="org.froggerpro.ryuheart.status"
             android:exported="true"
-            android:readPermission="org.froggerpro.permission.KAERU_BRIDGE" />
+            android:permission="org.froggerpro.permission.KAERU_BRIDGE" />
     </application>
 </manifest>

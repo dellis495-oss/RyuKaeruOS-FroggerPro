@@ -7,8 +7,6 @@
 package org.froggerpro.ryuheart
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -1168,7 +1166,7 @@ private fun TargetField(model: AppModel, label: String) = OutlinedTextField(
 )
 
 private fun copyReconText(ctx: Context, label: String, text: String) {
-    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
+    org.froggerpro.common.copyText(ctx, label, text)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

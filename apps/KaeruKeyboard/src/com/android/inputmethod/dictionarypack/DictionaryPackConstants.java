@@ -28,12 +28,11 @@ public class DictionaryPackConstants {
      * The root domain for the dictionary pack, upon which authorities and actions will append
      * their own distinctive strings.
      */
-    private static final String DICTIONARY_DOMAIN = "org.froggerpro.keyboard.dictionarypack";
+    private static final String DICTIONARY_DOMAIN = org.froggerpro.keyboard.KeyboardVariant.PACKAGE + ".dictionarypack";
 
     /**
      * Authority for the ContentProvider protocol.
      */
-    // TODO: find some way to factorize this string with the one in the resources
     public static final String AUTHORITY = DICTIONARY_DOMAIN;
 
     /**

@@ -42,7 +42,6 @@ filegroup {
         "src/**/*.java",
         "src/**/*.kt",
         // Kaeru adapters onto Launcher3 internals (the only Kaeru code allowed to import them).
-        "src_kaeru/**/*.java",
         "src_kaeru/**/*.kt",
     ],
 }
@@ -134,24 +133,6 @@ filegroup {
     srcs: [
         "quickstep/dagger/**/*.java",
         "quickstep/dagger/**/*.kt",
-    ],
-}
-
-// Source code for quickstep build with compose enabled, on top of launcher-src
-filegroup {
-    name: "kaeru-launcher-quickstep-compose-enabled-src",
-    srcs: [
-        "quickstep/compose/facade/core/*.kt",
-        "quickstep/compose/facade/enabled/*.kt",
-        "quickstep/compose/features/**/*.kt",
-    ],
-}
-
-filegroup {
-    name: "kaeru-launcher-quickstep-compose-disabled-src",
-    srcs: [
-        "quickstep/compose/facade/core/*.kt",
-        "quickstep/compose/facade/disabled/*.kt",
     ],
 }
 

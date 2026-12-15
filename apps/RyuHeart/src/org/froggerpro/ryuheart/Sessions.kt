@@ -92,13 +92,14 @@ object Sessions {
         override fun onColorsChanged(session: TerminalSession) {}
         override fun onTerminalCursorStateChange(state: Boolean) {}
         override fun getTerminalCursorStyle(): Int? = null
-        override fun logError(tag: String?, message: String?) { Log.e(tag, message ?: "") }
-        override fun logWarn(tag: String?, message: String?) { Log.w(tag, message ?: "") }
-        override fun logInfo(tag: String?, message: String?) { Log.i(tag, message ?: "") }
-        override fun logDebug(tag: String?, message: String?) { Log.d(tag, message ?: "") }
-        override fun logVerbose(tag: String?, message: String?) { Log.v(tag, message ?: "") }
-        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { Log.e(tag, message, e) }
-        override fun logStackTrace(tag: String?, e: Exception?) { Log.e(tag, "", e) }
+        // Terminal callbacks can contain private input, output and paths. Keep them out of logcat.
+        override fun logError(tag: String?, message: String?) {}
+        override fun logWarn(tag: String?, message: String?) {}
+        override fun logInfo(tag: String?, message: String?) {}
+        override fun logDebug(tag: String?, message: String?) {}
+        override fun logVerbose(tag: String?, message: String?) {}
+        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) {}
+        override fun logStackTrace(tag: String?, e: Exception?) {}
     }
 
     /**
@@ -245,7 +246,7 @@ class SessionService : Service() {
             cm.registerDefaultNetworkCallback(cb)
             netCallback = cb
         }.onFailure { e ->
-            Log.w("RyuHeart", "Could not register chroot DNS network callback: ${e.message}")
+            Log.w("RyuHeart", "Could not register chroot DNS network callback")
         }
     }
 
@@ -322,7 +323,7 @@ class SessionService : Service() {
                 runCatching { context.stopService(i) }
             } else {
                 runCatching { context.startForegroundService(i) }.onFailure { e ->
-                    Log.w("RyuHeart", "SessionService.startForegroundService deferred: ${e.message}")
+                    Log.w("RyuHeart", "SessionService.startForegroundService deferred")
                     runCatching {
                         context.getSystemService(NotificationManager::class.java)
                             ?.notify(NOTIF_ID, notification(context))

@@ -6,8 +6,6 @@ package org.froggerpro.ryuheart
 
 
 import androidx.compose.ui.res.stringResource
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -146,9 +144,7 @@ fun NonRootShizukuCard(model: AppModel) {
                 }
                 OutlinedButton(
                     onClick = {
-                        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                            ClipData.newPlainText("Shizuku USB ADB", ShizukuBridge.USB_ADB_START_CMD)
-                        )
+                        org.froggerpro.common.copyText(ctx, "Shizuku USB ADB", ShizukuBridge.USB_ADB_START_CMD)
                         model.message.value = "Copied USB ADB start command:\n${ShizukuBridge.USB_ADB_START_CMD}"
                     },
                 ) { Text(stringResource(R.string.copy_usb_adb_cmd)) }
