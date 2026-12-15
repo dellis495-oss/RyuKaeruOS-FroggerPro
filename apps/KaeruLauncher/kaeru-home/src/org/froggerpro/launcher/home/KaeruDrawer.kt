@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.launcher.home
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -583,6 +581,5 @@ private fun requestUninstall(ctx: Context, pkg: String) {
 }
 
 private fun copyText(ctx: Context, label: String, text: String) {
-    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    org.froggerpro.common.copyText(ctx, label, text)
 }

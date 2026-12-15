@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <!-- Open and Share only grant access to individual user-selected storage files. -->
     <external-path name="external_storage" path="." />
-    <cache-path name="cache" path="." />
-    <files-path name="files" path="." />
 </paths>

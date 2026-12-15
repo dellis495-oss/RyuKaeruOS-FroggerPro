@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.launcher.panel
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -487,8 +485,7 @@ private fun AddShortcutDialog(bridge: RyuBridge, onPick: (Shortcut) -> Unit, onD
 }
 
 private fun copyToClipboard(ctx: Context, text: String) {
-    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("Kaeru Note", text))
+    org.froggerpro.common.copyText(ctx, "Kaeru Note", text)
 }
 
 private fun installed(ctx: Context, pkg: String) =

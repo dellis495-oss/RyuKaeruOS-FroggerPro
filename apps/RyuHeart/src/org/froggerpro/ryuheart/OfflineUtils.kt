@@ -5,8 +5,6 @@
 // and indicator Defang/Refang.
 package org.froggerpro.ryuheart
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -284,8 +282,7 @@ object OfflineUtils {
 }
 
 private fun copyToClipboard(ctx: Context, label: String, text: String) {
-    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    org.froggerpro.common.copyText(ctx, label, text)
 }
 
 @Composable

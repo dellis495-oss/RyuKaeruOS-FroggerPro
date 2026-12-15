@@ -62,6 +62,7 @@ java_defaults {
 
 android_app {
     name: "KaeruKeyboard",
+    srcs: ["variants/rom/KeyboardVariant.java"],
     defaults: ["kaeru_keyboard_defaults"],
     manifest: "AndroidManifest.xml",
     overrides: ["LatinIME"],
@@ -69,6 +70,7 @@ android_app {
 
 android_app {
     name: "KaeruKeyboardStandalone",
+    srcs: ["variants/standalone/KeyboardVariant.java"],
     defaults: ["kaeru_standalone_release_version", "kaeru_keyboard_defaults"],
     manifest: ":kaeru_keyboard_standalone_manifest",
     package_name: "org.froggerpro.keyboard.standalone",

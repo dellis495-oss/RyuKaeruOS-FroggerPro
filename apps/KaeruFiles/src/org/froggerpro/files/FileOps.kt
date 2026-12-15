@@ -74,6 +74,7 @@ object FileOps {
     }
 
     fun uniqueTarget(dir: File, name: String): File {
+        require(validFileName(name)) { "Invalid destination name" }
         var f = File(dir, name)
         val dot = name.lastIndexOf('.')
         val stem = if (dot > 0) name.substring(0, dot) else name
@@ -265,13 +266,25 @@ object FileOps {
 
     suspend fun stripSharedImageToDir(ctx: Context, uri: Uri, destDir: File): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val displayName = queryDisplayName(ctx, uri) ?: "shared_image.jpg"
+            require(uri.scheme == "content") { "Choose a shared image" }
+            val displayName = queryDisplayName(ctx, uri)?.takeIf { validFileName(it) && it.length <= 128 }
+                ?: "shared_image.jpg"
             val ext = displayName.substringAfterLast('.', "jpg").lowercase()
             val safeExt = if (ext in setOf("jpg", "jpeg", "png", "webp")) ext else "jpg"
             val tmpIn = File.createTempFile("kaeru_exif_in_", ".$safeExt", ctx.cacheDir)
             try {
                 ctx.contentResolver.openInputStream(uri)?.use { ins ->
-                    FileOutputStream(tmpIn).use { out -> ins.copyTo(out, 65536) }
+                    FileOutputStream(tmpIn).use { out ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val count = ins.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 128L * 1024 * 1024) { "Shared image exceeds 128 MiB" }
+                            out.write(buffer, 0, count)
+                        }
+                    }
                 } ?: error("Cannot read shared image")
                 val cleaned = CryptoOps.stripImageMetadata(tmpIn, overwrite = false).getOrThrow()
                 try {
@@ -279,8 +292,13 @@ object FileOps {
                     val stem = displayName.substringBeforeLast('.', displayName)
                     val outExt = cleaned.extension.ifBlank { safeExt }
                     val finalDst = uniqueTarget(destDir, "${stem}_clean.$outExt")
-                    FileInputStream(cleaned).use { ins ->
-                        FileOutputStream(finalDst).use { out -> ins.copyTo(out, 65536) }
+                    // Create exclusively so a concurrent writer cannot redirect the copy.
+                    val stream = Files.newOutputStream(finalDst.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW)
+                    try {
+                        stream.use { out -> FileInputStream(cleaned).use { ins -> ins.copyTo(out, 65536) } }
+                    } catch (e: Exception) {
+                        finalDst.delete()
+                        throw e
                     }
                     finalDst
                 } finally {

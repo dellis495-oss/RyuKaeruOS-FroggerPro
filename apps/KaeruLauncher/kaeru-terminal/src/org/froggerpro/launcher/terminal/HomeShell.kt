@@ -10,7 +10,6 @@ import android.os.PersistableBundle
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import android.util.Log
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -236,13 +235,12 @@ internal class HomeShellClient(
         return false
     }
     override fun onEmulatorSet() {}
-    override fun logError(tag: String?, message: String?) { Log.e(tag, message.orEmpty()) }
-    override fun logWarn(tag: String?, message: String?) { Log.w(tag, message.orEmpty()) }
+    // Terminal callbacks can contain private input, output and paths. Keep them out of logcat.
+    override fun logError(tag: String?, message: String?) {}
+    override fun logWarn(tag: String?, message: String?) {}
     override fun logInfo(tag: String?, message: String?) {}
     override fun logDebug(tag: String?, message: String?) {}
     override fun logVerbose(tag: String?, message: String?) {}
-    override fun logStackTraceWithMessage(tag: String?, message: String?, error: Exception?) {
-        Log.e(tag, message.orEmpty(), error)
-    }
-    override fun logStackTrace(tag: String?, error: Exception?) { Log.e(tag, "", error) }
+    override fun logStackTraceWithMessage(tag: String?, message: String?, error: Exception?) {}
+    override fun logStackTrace(tag: String?, error: Exception?) {}
 }
