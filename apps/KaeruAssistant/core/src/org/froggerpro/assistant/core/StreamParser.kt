@@ -26,6 +26,13 @@ class StreamParser {
             "system" -> if (obj["subtype"] == "init") {
                 (obj["session_id"] as? String)?.let { listOf(EngineEvent.Started(it)) } ?: emptyList()
             } else emptyList()
+            "stream_event" -> {
+                val event = obj["event"] as? Map<*, *> ?: return emptyList()
+                val delta = event["delta"] as? Map<*, *> ?: return emptyList()
+                if (event["type"] != "content_block_delta" || delta["type"] != "text_delta") return emptyList()
+                val text = delta["text"] as? String ?: return emptyList()
+                listOf(EngineEvent.Text(text))
+            }
             "assistant" -> assistant(obj)
             "user" -> user(obj)
             "result" -> {

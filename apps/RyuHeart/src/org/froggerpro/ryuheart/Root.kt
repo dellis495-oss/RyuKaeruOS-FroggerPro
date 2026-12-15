@@ -80,12 +80,17 @@ object Root {
             }
         }
 
-    /** A child can inherit a pipe, so read only bytes already available. */
+    private const val MAX_CAPTURE_BYTES = 2 * 1024 * 1024
+
+    /** A child can inherit a pipe, so read only bytes already available; discard past cap to avoid OOM/deadlock. */
     private fun drainAvailable(input: InputStream, output: ByteArrayOutputStream, buffer: ByteArray): Int {
         val available = minOf(input.available(), buffer.size)
         if (available == 0) return 0
         val count = input.read(buffer, 0, available)
-        if (count > 0) output.write(buffer, 0, count)
+        if (count > 0) {
+            val remaining = MAX_CAPTURE_BYTES - output.size()
+            if (remaining > 0) output.write(buffer, 0, minOf(count, remaining))
+        }
         return count.coerceAtLeast(0)
     }
 

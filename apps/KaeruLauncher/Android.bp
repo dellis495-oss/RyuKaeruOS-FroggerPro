@@ -60,6 +60,7 @@ android_library {
     name: "kaeru-launcher-panel",
     srcs: ["kaeru-panel/src/**/*.kt"],
     static_libs: [
+        "kaeru-common",
         "kaeru-launcher-home",
         "kaeru-launcher-bridge",
         "androidx.compose.foundation_foundation",

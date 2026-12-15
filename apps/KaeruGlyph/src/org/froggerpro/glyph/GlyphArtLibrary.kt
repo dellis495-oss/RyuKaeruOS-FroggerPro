@@ -30,9 +30,17 @@ enum class GlyphPreset(
     BATTERY("battery", "Battery Ring", "Live charge progress arc", true),
     CALL_WAVE("call_wave", "Call Wave", "Ringing concentric pulse", true),
     TORCH("torch", "Matrix Torch", "Full 137-LED fill light", false),
-    CUSTOM_1("custom_1", "Custom 1", "Studio saved slot 1", false),
-    CUSTOM_2("custom_2", "Custom 2", "Studio saved slot 2", false),
-    CUSTOM_3("custom_3", "Custom 3", "Studio saved slot 3", false),
+    CUSTOM_1("custom_1", "Custom 1", "Studio saved slot 1", true),
+    CUSTOM_2("custom_2", "Custom 2", "Studio saved slot 2", true),
+    CUSTOM_3("custom_3", "Custom 3", "Studio saved slot 3", true);
+
+    val customSlotIndex: Int?
+        get() = when (this) {
+            CUSTOM_1 -> 0
+            CUSTOM_2 -> 1
+            CUSTOM_3 -> 2
+            else -> null
+        }
 }
 
 object GlyphArtLibrary {
@@ -382,7 +390,16 @@ object GlyphArtLibrary {
         batteryPercent: Int,
         charging: Boolean,
         customSlots: Array<IntArray>,
+        customTimelines: Array<List<IntArray>>? = null,
     ): Pair<IntArray, Int> {
+        fun customFrame(slotIndex: Int): IntArray {
+            val timeline = customTimelines?.getOrNull(slotIndex)
+            if (!timeline.isNullOrEmpty()) {
+                val frameIdx = Math.floorMod(tick, timeline.size)
+                return timeline[frameIdx]
+            }
+            return customSlots.getOrElse(slotIndex) { EMPTY }
+        }
         return when (preset) {
             GlyphPreset.FROG -> {
                 val mod = tick % 34
@@ -416,9 +433,9 @@ object GlyphArtLibrary {
                 Pair(wave, red)
             }
             GlyphPreset.TORCH -> Pair(TORCH_FULL, 0)
-            GlyphPreset.CUSTOM_1 -> Pair(customSlots[0], 0)
-            GlyphPreset.CUSTOM_2 -> Pair(customSlots[1], 0)
-            GlyphPreset.CUSTOM_3 -> Pair(customSlots[2], 0)
+            GlyphPreset.CUSTOM_1 -> Pair(customFrame(0), 0)
+            GlyphPreset.CUSTOM_2 -> Pair(customFrame(1), 0)
+            GlyphPreset.CUSTOM_3 -> Pair(customFrame(2), 0)
         }
     }
 }

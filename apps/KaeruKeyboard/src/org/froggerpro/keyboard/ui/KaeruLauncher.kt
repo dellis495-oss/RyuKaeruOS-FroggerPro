@@ -12,6 +12,7 @@ data class FavEntry(val title: String, val command: String)
 
 object KaeruLauncher {
     private val SUITE_APPS = listOf(
+        AppEntry("Assistant", "org.froggerpro.assistant"),
         AppEntry("RyuHeart", "org.froggerpro.ryuheart"),
         AppEntry("Files", "org.froggerpro.files"),
         AppEntry("Dolphy", "org.froggerpro.dolphy"),

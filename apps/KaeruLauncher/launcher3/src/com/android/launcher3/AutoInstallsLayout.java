@@ -430,6 +430,11 @@ public class AutoInstallsLayout {
      */
     protected class AutoInstallParser implements TagParser {
 
+        protected int getRestoreFlags() {
+            return WorkspaceItemInfo.FLAG_AUTOINSTALL_ICON;
+        }
+
+
         @Override
         public int parseAndAdd(XmlElement element) {
             final String packageName = element.get(ATTR_PACKAGE_NAME);
@@ -440,7 +445,7 @@ public class AutoInstallsLayout {
                 return -1;
             }
 
-            mValues.put(Favorites.RESTORED, WorkspaceItemInfo.FLAG_AUTOINSTALL_ICON);
+            mValues.put(Favorites.RESTORED, getRestoreFlags());
             Intent intent = AppInfo.makeLaunchIntent(new ComponentName(packageName, className));
             return addShortcut(mContext.getString(R.string.package_state_unknown), intent,
                     ITEM_TYPE_APPLICATION);

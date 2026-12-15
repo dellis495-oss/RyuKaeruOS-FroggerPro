@@ -31,9 +31,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** One terminal tab: a root shell (or command) inside a chroot, run through su on a pty. */
-class TermSession(val title: String, val session: TerminalSession, val isRoot: Boolean = false) {
+class TermSession(initialTitle: String, val session: TerminalSession, val isRoot: Boolean = false) {
+    val titleState = mutableStateOf(initialTitle)
+    val title: String get() = titleState.value
     val finished = mutableStateOf(false)
     val exitCode = mutableStateOf<Int?>(null)
+
+    fun rename(newTitle: String) {
+        val clean = newTitle.trim().take(48)
+        if (clean.isNotEmpty()) titleState.value = clean
+    }
 }
 
 /**

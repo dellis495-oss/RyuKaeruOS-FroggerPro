@@ -294,7 +294,7 @@ fw_clear_all() {
 }
 
 # --- Network compatibility switches (each is on unless its property is set to 0) -------------
-#   persist.kaeru.netc_dns_restore   Hardened/Dark save the Private DNS setting, Ops/Lab restore it.
+#   persist.kaeru.netc_dns_restore   Legacy setting from builds that snapshotted Private DNS.
 #   persist.kaeru.netc_dark_ims      Dark keeps IPv6 router/neighbour discovery, DHCPv6 and the
 #                                    carrier voice (IMS) network open, so calls and SMS still work.
 #   persist.kaeru.netc_hardened_ims  Hardened accepts inbound traffic on the carrier voice (IMS)
@@ -321,23 +321,6 @@ ims_ifaces() {
         | while read -r i; do valid_iface "$i" && echo "$i"; done
 }
 
-dns_save() {
-    local mode_before host_before tmp
-    netc_on netc_dns_restore || return 0
-    [ -f "$DNS_SAVED" ] && return 0
-    mode_before=$(settings get global private_dns_mode 2>/dev/null) || return 1
-    host_before=$(settings get global private_dns_specifier 2>/dev/null) || return 1
-    case "$mode_before" in off|opportunistic|hostname|null) ;; *) return 1 ;; esac
-    case "$host_before" in *[!A-Za-z0-9.-]*) return 1 ;; esac
-    mkdir -p "$STATE_DIR" || return 1
-    tmp=$(mktemp "$DNS_SAVED.XXXXXX") || return 1
-    if ! printf 'mode=%s\nhost=%s\n' "$mode_before" "$host_before" > "$tmp" ||
-        ! mv -f "$tmp" "$DNS_SAVED"; then
-        rm -f "$tmp"
-        return 1
-    fi
-}
-
 dns_set_host() {
     case "$1" in
         ""|null) settings delete global private_dns_specifier ;;
@@ -345,21 +328,8 @@ dns_set_host() {
     esac
 }
 
-dns_harden() {
-    local current previous_host
-    dns_save || return 1
-    current=$(settings get global private_dns_mode 2>/dev/null) || return 1
-    [ "$current" = hostname ] && return 0
-    previous_host=$(settings get global private_dns_specifier 2>/dev/null) || return 1
-    dns_set_host dns.quad9.net >/dev/null 2>&1 || return 1
-    settings put global private_dns_mode hostname 2>/dev/null && return 0
-    dns_set_host "$previous_host" >/dev/null 2>&1 ||
-        log "WARNING: could not roll back the Private DNS hostname."
-    return 1
-}
-
 dns_restore() {
-    local m h
+    local m h current_mode current_host
     [ -f "$DNS_SAVED" ] || return 0
     m=$(sed -n 's/^mode=//p' "$DNS_SAVED")
     h=$(sed -n 's/^host=//p' "$DNS_SAVED")
@@ -370,8 +340,14 @@ dns_restore() {
     case "$h" in
         *[!A-Za-z0-9.-]*) log "WARNING: invalid saved Private DNS host."; return 1 ;;
     esac
+    # Only undo the old Hardened override. Preserve Private DNS changes the user made since.
+    current_mode=$(settings get global private_dns_mode 2>/dev/null) || return 1
+    current_host=$(settings get global private_dns_specifier 2>/dev/null) || return 1
+    if [ "$current_mode" != hostname ] || [ "$current_host" != dns.quad9.net ] || [ "$m" = hostname ]; then
+        rm -f "$DNS_SAVED"
+        return $?
+    fi
     if ! (
-        dns_set_host "$h" || exit 1
         case "$m" in
             ""|null) settings delete global private_dns_mode ;;
             *) settings put global private_dns_mode "$m" ;;
@@ -380,6 +356,8 @@ dns_restore() {
         log "WARNING: could not restore Private DNS. Keeping the saved settings for retry."
         return 1
     fi
+    # The old strict provider is inactive once the mode is restored.
+    dns_set_host "$h" >/dev/null 2>&1 || log "WARNING: could not restore the inactive Private DNS hostname."
     rm -f "$DNS_SAVED" || return 1
     log "Private DNS restored to its state before Hardened/Dark (mode=${m:-default})."
 }
@@ -421,10 +399,53 @@ fw_hardened_in_apply() {
     done
 }
 
+# Require a first-position jump and a terminal deny in both address families before
+# recording a guard as active. Netd may recreate filter chains after boot.
+guard_chain_active() {
+    local binary="$1" hook="$2" chain="$3" rules
+    rules=$("$binary" -w -S "$hook" 2>/dev/null) || return 1
+    [ "$(printf '%s\n' "$rules" | sed -n '/^-A /{p;q;}')" = "-A $hook -j $chain" ] || return 1
+    rules=$("$binary" -w -S "$chain" 2>/dev/null) || return 1
+    case "$(printf '%s\n' "$rules" | tail -n 1)" in
+        "-A $chain -j DROP"|"-A $chain -j REJECT --reject-with "*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+guard_rules_active() {
+    local binary
+    for binary in iptables ip6tables; do
+        case "$1" in
+            hardened) guard_chain_active "$binary" INPUT KAERU_HARDENED_IN || return 1 ;;
+            dark_tor)
+                guard_chain_active "$binary" INPUT KAERU_HARDENED_IN &&
+                    guard_chain_active "$binary" OUTPUT KAERU_DARK_OUT || return 1
+                ;;
+            lab_airgap)
+                guard_chain_active "$binary" INPUT KAERU_AIRGAP_IN &&
+                    guard_chain_active "$binary" OUTPUT KAERU_AIRGAP_OUT || return 1
+                ;;
+            *) return 1 ;;
+        esac
+    done
+}
+
+restore_posture_guard() {
+    case "$(cat "$MODE_FILE" 2>/dev/null)" in
+        hardened) fw_hardened_on ;;
+        dark) fw_tor_guard on ;;
+        *) fw_clear_all ;;
+    esac
+}
+
 # Inbound unsolicited-connection drop for Hardened mode (keeps loopback + established).
 fw_hardened_on() {
     fw_clear_all
     fw_hardened_in_apply
+    if ! guard_rules_active hardened; then
+        log "ERROR: Hardened inbound guard did not install in both address families." >&2
+        return 1
+    fi
     echo "hardened" > "$GUARD_FILE"
 }
 
@@ -500,7 +521,11 @@ fw_tor_guard() {
                     iptables -w -A KAERU_DARK_OUT -j DROP
                 iptables -w -I OUTPUT 1 -j KAERU_DARK_OUT
             fi
-            echo "dark_tor" > "$GUARD_FILE"
+            if ! guard_rules_active dark_tor; then
+                log "ERROR: Dark guard did not install in both address families." >&2
+                return 1
+            fi
+            echo "dark_tor" > "$GUARD_FILE" || return 1
             if netc_on netc_dark_ims; then
                 if [ -n "$ims_out" ]; then
                     log "Carrier voice (IMS) kept open on: $(echo "$ims_out" | tr '\n' ' ')"
@@ -515,7 +540,10 @@ fw_tor_guard() {
             fi
             ;;
         off)
-            fw_clear_all
+            [ "$(cat "$MODE_FILE" 2>/dev/null)" != dark ] ||
+                die "leave Dark mode before disabling its Tor kill-switch"
+            [ "$(cat "$GUARD_FILE" 2>/dev/null)" = dark_tor ] || return 0
+            restore_posture_guard || return 1
             log "Tor kill-switch OFF."
             ;;
         *)
@@ -543,11 +571,17 @@ fw_airgap() {
                 "$bin" -w -A KAERU_AIRGAP_IN -j DROP
                 "$bin" -w -I INPUT 1 -j KAERU_AIRGAP_IN
             done
-            echo "lab_airgap" > "$GUARD_FILE"
+            if ! guard_rules_active lab_airgap; then
+                log "ERROR: Lab airgap did not install in both address families." >&2
+                restore_posture_guard || log "ERROR: could not restore the previous posture firewall." >&2
+                return 1
+            fi
+            echo "lab_airgap" > "$GUARD_FILE" || return 1
             log "Lab Airgap ON (all non-loopback IPv4/IPv6 blocked)."
             ;;
         off)
-            fw_clear_all
+            [ "$(cat "$GUARD_FILE" 2>/dev/null)" = lab_airgap ] || return 0
+            restore_posture_guard || return 1
             log "Lab Airgap OFF."
             ;;
         *)
@@ -1032,7 +1066,7 @@ scans_restore() {
     rm -f "$saved"
 }
 
-# RF Silent owns airplane mode until the user returns to Ops or Lab.
+# RF Silent owns airplane mode until the user leaves RF Silent.
 rf_airplane_enable() {
     local saved="$STATE_DIR/rf-airplane.saved" prior tmp current
     if [ ! -f "$saved" ]; then
@@ -1168,13 +1202,14 @@ set_mode() {
             dark_tmp_wipe
             tor_stop >/dev/null 2>&1 || true
             setenforce 1 2>/dev/null || true
-            disable_adb_all
             clear_http_proxy
-            dns_harden || log "WARNING: could not configure Hardened Private DNS."
+            dns_restore
             scans_disable || log "WARNING: could not disable background scanning."
             ip neigh flush all 2>/dev/null || true
             apply_baseline_sysctls
-            fw_hardened_on
+            fw_hardened_on || die "could not activate Hardened firewall"
+            rf_airplane_restore || die "could not restore airplane mode"
+            disable_adb_all
             portal_restore || log "WARNING: could not restore captive portal detection."
             if [ "$unmount_chroots" != 0 ] && [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
                 force=""
@@ -1187,7 +1222,7 @@ set_mode() {
             fi
             echo "hardened" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue hardened || true
-            log "OS mode -> HARDENED (SELinux Enforcing, ADB off, strict DNS, inbound firewall active)."
+            log "OS mode -> HARDENED (SELinux Enforcing, ADB off, inbound firewall active)."
             ;;
         dark)
             # Dark's kill-switch would cut the Parrot chroot's Tor off; the two never run together.
@@ -1198,10 +1233,10 @@ set_mode() {
                 log "WARNING: could not determine AnonSurf state (iptables unavailable); entering Dark anyway."
             fi
             radios_save || die "could not save radio settings"
-            dns_save || log "WARNING: could not save Private DNS settings."
             # DARK enforces the outbound Tor kill-switch: clearnet is dropped unless it goes via
             # Tor (loopback SOCKS, Orbot/Tor Browser UIDs), a VPN tunnel, or DHCP.
-            fw_tor_guard on
+            fw_tor_guard on || die "could not activate Dark firewall"
+            rf_airplane_restore || die "could not restore airplane mode"
             setenforce 1 2>/dev/null || true
             disable_adb_all
             clear_http_proxy
@@ -1658,11 +1693,11 @@ boot_init() {
     case "$prev" in
         ops|lab)
             scans_restore || log "WARNING: could not restore background scanning preferences."
-            dns_restore
             ;;
     esac
     case "$prev" in
         ops|lab|hardened)
+            dns_restore
             portal_restore || log "WARNING: could not restore captive portal detection."
             ;;
     esac
@@ -2161,13 +2196,8 @@ print_status() {
     guard=$(cat "$GUARD_FILE" 2>/dev/null)
     [ -n "$guard" ] || guard="off"
 
-    # Cross-check live firewall chains in case of reboot.
-    if [ "$guard" != "off" ] && command -v iptables >/dev/null 2>&1; then
-        case "$guard" in
-            hardened)   iptables -w -L KAERU_HARDENED_IN >/dev/null 2>&1 || guard="off" ;;
-            dark_tor)   iptables -w -L KAERU_DARK_OUT >/dev/null 2>&1 || guard="off" ;;
-            lab_airgap) iptables -w -L KAERU_AIRGAP_OUT >/dev/null 2>&1 || guard="off" ;;
-        esac
+    if [ "$guard" != off ] && ! guard_rules_active "$guard"; then
+        guard=off
     fi
 
     tor_running=0
@@ -2193,6 +2223,7 @@ print_status() {
     echo "guard=$guard"
     echo "selinux=$(getenforce 2>/dev/null)"
     echo "tor_running=$tor_running"
+    echo "frida_server_running=$(pgrep -x frida-server >/dev/null 2>&1 && echo 1 || echo 0)"
     echo "anonsurf=$anonsurf"
     echo "dark_tmp=$dark_tmp"
     echo "dark_overlays=$(echo "$ovl" | sed 's/^ //')"
@@ -2231,7 +2262,12 @@ case "$cmd" in
     tor-start)           tor_start "$@" ;;
     tor-stop)            tor_stop ;;
     tor-newnym)          tor_newnym ;;
-    tor-guard)           fw_tor_guard "$@" ;;
+    tor-guard)
+        if [ "$1" = on ] && [ "$(cat "$GUARD_FILE" 2>/dev/null)" = lab_airgap ]; then
+            die "turn off the Lab airgap before enabling the Tor guard"
+        fi
+        fw_tor_guard "$@"
+        ;;
     anonsurf-status)     anonsurf_status ;;
     parrot-tor)          parrot_tor "$@" ;;
     airgap)              fw_airgap "$@" ;;

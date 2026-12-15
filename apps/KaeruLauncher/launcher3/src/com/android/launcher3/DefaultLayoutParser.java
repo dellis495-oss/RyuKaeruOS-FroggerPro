@@ -17,6 +17,7 @@ import android.util.ArrayMap;
 import android.util.Log;
 
 import com.android.launcher3.LauncherSettings.Favorites;
+import com.android.launcher3.model.data.WorkspaceItemInfo;
 import com.android.launcher3.util.Partner;
 import com.android.launcher3.util.Thunk;
 import com.android.launcher3.util.XmlElement;
@@ -84,6 +85,14 @@ public class DefaultLayoutParser extends AutoInstallsLayout {
         parsers.put(TAG_SEARCH_WIDGET, new SearchWidgetParser());
         parsers.put(TAG_SHORTCUT, new ShortcutParser());
         parsers.put(TAG_RESOLVE, new ResolveParser());
+        parsers.put("preinstall", new AutoInstallParser() {
+            @Override
+            protected int getRestoreFlags() {
+                // Boot-time preinstalls can start after workspace loading. Keep the promise
+                // icon even before PackageInstaller has a session for it.
+                return super.getRestoreFlags() | WorkspaceItemInfo.FLAG_RESTORE_STARTED;
+            }
+        });
         parsers.put(TAG_FOLDER, new MyFolderParser());
         parsers.put(TAG_PARTNER_FOLDER, new PartnerFolderParser());
         parsers.put(TAG_APP_PAIR, new AppPairParser());

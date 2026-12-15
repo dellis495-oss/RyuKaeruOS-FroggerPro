@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Interactive visual tools for KaeruDolphy: IR remote control keypad, BT HID touch trackpad,
-// and live DuckyScript syntax/timing validator + snippet bar.
+// Interactive visual tools for KaeruDolphy: IR remote control keypad with active profile selector,
+// BT HID touch trackpad, and live DuckyScript syntax/timing validator + snippet bar.
 package org.froggerpro.dolphy
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,25 +46,36 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
 import kotlin.math.roundToInt
 
-/** Visual remote-control keypad mapped onto available built-in or imported IR signals. */
+/** Visual remote-control keypad mapped onto the selected active brand/device profile. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun IrRemoteKeypad(
     signals: List<IrSignal>,
+    selectedProfile: String = "",
+    onSelectProfile: (String) -> Unit = {},
     onSend: (IrSignal) -> Unit,
 ) {
+    val profiles = remember(signals) { signals.map { it.brand }.distinct() }
+    val activeProfile = remember(profiles, selectedProfile) {
+        if (selectedProfile in profiles) selectedProfile else profiles.firstOrNull().orEmpty()
+    }
+    val profileSignals = remember(signals, activeProfile) {
+        if (activeProfile.isEmpty()) signals else signals.filter { it.brand == activeProfile }
+    }
+
     fun find(vararg keywords: String): IrSignal? =
-        signals.firstOrNull { s ->
-            val hay = "${s.brand} ${s.name}".lowercase()
-            keywords.any { hay.contains(it) }
+        profileSignals.firstOrNull { s ->
+            val hay = s.name.lowercase().replace(" ", "")
+            keywords.any { kw -> hay.contains(kw.replace(" ", "")) }
         }
 
-    val pwr = find("power")
-    val mute = find("mute")
-    val volUp = find("vol+", "vol up", "volume up")
-    val volDn = find("vol-", "vol down", "volume down")
-    val chUp = find("ch+", "ch up", "channel up")
-    val chDn = find("ch-", "ch down", "channel down")
-    val input = find("input", "source", "hdmi")
+    val pwr = find("power", "pwr")
+    val mute = find("mute", "blank")
+    val volUp = find("vol+", "volup", "volumeup", "volume+")
+    val volDn = find("vol-", "voldn", "voldown", "volumedown", "volume-")
+    val chUp = find("ch+", "chup", "channelup", "channel+")
+    val chDn = find("ch-", "chdn", "channeldown", "channel-")
+    val input = find("input", "source", "hdmi", "av")
     val menu = find("menu", "home")
 
     KaeruCard(accent = KaeruTokens.Emerald) {
@@ -73,11 +84,31 @@ internal fun IrRemoteKeypad(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Universal IR Remote Deck", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Emerald)
-            StatusPill("${signals.size} CODES", KaeruTokens.Cyan)
+            Text(
+                if (activeProfile.isNotEmpty()) "Remote Deck · $activeProfile" else "Universal IR Remote Deck",
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = KaeruTokens.Emerald,
+            )
+            StatusPill("${profileSignals.size} KEYS", KaeruTokens.Cyan)
+        }
+        if (profiles.size > 1) {
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                profiles.forEach { brand ->
+                    FilterChip(
+                        selected = brand == activeProfile,
+                        onClick = { onSelectProfile(brand) },
+                        label = { Text(brand, fontSize = 11.sp) },
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
-        // Top row: Power + Mute + Input
+        // Top row: Power + Mute + Input + Menu
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -197,10 +228,14 @@ internal fun HidTrackpadSurface(
 }
 
 private val VALID_DUCKY_OPS = setOf(
-    "REM", "DELAY", "DEFAULT_DELAY", "DEFAULTDELAY", "STRING", "STRINGLN",
-    "ENTER", "ESC", "ESCAPE", "TAB", "SPACE", "BACKSPACE", "DELETE", "UP", "DOWN", "LEFT", "RIGHT",
-    "GUI", "WINDOWS", "CTRL", "CONTROL", "ALT", "SHIFT", "CAPSLOCK", "F1", "F2", "F3", "F4",
-    "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "REPEAT",
+    "REM", "DELAY", "DEFAULT_DELAY", "DEFAULTDELAY", "PAUSE", "HOLD", "RELEASE",
+    "STRING", "STRINGLN",
+    "ENTER", "RETURN", "ESC", "ESCAPE", "TAB", "SPACE", "BACKSPACE", "DELETE", "DEL",
+    "INSERT", "HOME", "END", "PAGEUP", "PAGEDOWN", "PRINTSCREEN",
+    "UP", "DOWN", "LEFT", "RIGHT", "UPARROW", "DOWNARROW", "LEFTARROW", "RIGHTARROW",
+    "GUI", "WINDOWS", "SUPER", "META", "CTRL", "CONTROL", "ALT", "SHIFT", "CAPSLOCK",
+    "MEDIA_PLAY", "MEDIA_MUTE", "MEDIA_VOL_UP", "MEDIA_VOL_DOWN",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "REPEAT",
 )
 
 /** Live DuckyScript timing/syntax bar + one-tap command insertion chips. */
@@ -219,6 +254,10 @@ internal fun DuckyScriptHelperBar(
             if (op == "DELAY") {
                 val ms = line.substringAfter(' ', "").trim().toLongOrNull()
                 if (ms != null) delayMs += ms else warnings.add("L${idx + 1}: bad DELAY")
+            } else if (op == "PAUSE") {
+                val rawArg = line.substringAfter(' ', "").trim()
+                val ms = if (rawArg.isEmpty()) 500L else rawArg.toLongOrNull()
+                if (ms != null) delayMs += ms else warnings.add("L${idx + 1}: bad PAUSE")
             } else if (op !in VALID_DUCKY_OPS && !op.contains('-')) {
                 warnings.add("L${idx + 1}: unknown '$op'")
             }
@@ -246,11 +285,14 @@ internal fun DuckyScriptHelperBar(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             listOf(
                 "DELAY 500",
+                "PAUSE 1000",
                 "GUI r",
                 "STRINGLN ",
-                "ENTER",
+                "HOLD SHIFT",
+                "RELEASE",
+                "PRINTSCREEN",
+                "MEDIA_MUTE",
                 "CTRL ALT t",
-                "REM ",
             ).forEach { snippet ->
                 AssistChip(
                     onClick = { onInsertSnippet(snippet) },

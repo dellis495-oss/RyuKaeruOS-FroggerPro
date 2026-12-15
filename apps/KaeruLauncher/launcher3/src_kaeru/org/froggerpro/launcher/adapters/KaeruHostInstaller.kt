@@ -9,8 +9,10 @@ import com.android.launcher3.statemanager.StateManager
 import com.android.launcher3.util.ActivityLifecycleCallbacksAdapter
 import org.froggerpro.launcher.core.HomePanel
 import com.android.launcher3.Launcher
+import com.android.launcher3.settings.KaeruLauncherBackup
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.api.SystemAppCatalog
+import org.froggerpro.launcher.core.PrefsCodec
 import org.froggerpro.launcher.home.PanelHostImpl
 import org.froggerpro.launcher.panel.KaeruPanelRegistration
 import org.froggerpro.launcher.settings.Prefs
@@ -27,7 +29,15 @@ object KaeruHostInstaller {
         KaeruLauncherHost.apps = SystemAppCatalog(app)
         KaeruLauncherHost.layout = L3HomeLayoutStore(app)
         KaeruLauncherHost.icons = L3IconProvider(app)
-        Prefs.Applier.apply = KaeruGrid::apply
+        Prefs.Applier.apply = { ctx, old, next ->
+            KaeruGrid.apply(ctx, old, next)
+            val changed = PrefsCodec.changed(old, next)
+            if ("edge_handle_enabled" in changed || "edge_handle_side" in changed) {
+                TerminalEdgeHandle.ensure(ctx)
+            }
+        }
+        Prefs.Backup.exportToUri = { ctx, uri -> KaeruLauncherBackup.exportToUri(ctx, uri) }
+        Prefs.Backup.importFromUri = { ctx, uri -> KaeruLauncherBackup.importFromUri(ctx, uri) }
         Prefs.seedIfEmpty(app, KaeruGrid.current(app))
         if (Prefs.servedLockedDefaults) {
             // The device profile was built before unlock with default settings; rebuild it with the real ones.

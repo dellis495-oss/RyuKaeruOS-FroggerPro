@@ -183,6 +183,33 @@ object FileOps {
         }
     }
 
+    /** Atomically saves edited UTF-8 text to [file] via a synced sibling temp file. */
+    suspend fun writeTextFileAtomic(file: File, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(file.exists() && file.isFile) { "Not a regular file: ${file.name}" }
+            val parent = file.parentFile ?: error("No parent directory")
+            val bytes = content.toByteArray(StandardCharsets.UTF_8)
+            val tmp = uniqueTarget(parent, ".${file.name}.edit.tmp")
+            try {
+                FileOutputStream(tmp).use { fos ->
+                    fos.write(bytes)
+                    fos.fd.sync()
+                }
+                if (!tmp.renameTo(file)) {
+                    // Fallback for FUSE mounts that refuse overwriting rename
+                    FileOutputStream(file, false).use { fos ->
+                        fos.write(bytes)
+                        fos.fd.sync()
+                    }
+                    tmp.delete()
+                }
+            } catch (t: Throwable) {
+                tmp.delete()
+                throw t
+            }
+        }
+    }
+
     // ----------------------------- Open / Share / Install APK -----------------------------
 
     fun uriForFile(ctx: Context, file: File): Uri =
@@ -348,6 +375,108 @@ object FileOps {
                 GZIPOutputStream(BufferedOutputStream(FileOutputStream(outTgz))).use { gzos ->
                     addToTar(gzos, source, source.name)
                     // Two 512-byte zero blocks terminate a POSIX tar archive.
+                    gzos.write(ByteArray(1024))
+                }
+                outTgz
+            } catch (t: Throwable) {
+                outTgz.delete()
+                throw t
+            }
+        }
+    }
+
+    internal suspend fun createTarGzToFile(source: File, targetFile: File): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val destDir = targetFile.parentFile ?: error("No parent directory")
+            require(!source.isDirectory || !destDir.canonicalFile.toPath().startsWith(source.canonicalFile.toPath())) {
+                "Cannot create an archive inside the folder being archived"
+            }
+            try {
+                GZIPOutputStream(BufferedOutputStream(FileOutputStream(targetFile))).use { gzos ->
+                    addToTar(gzos, source, source.name)
+                    gzos.write(ByteArray(1024))
+                }
+                targetFile
+            } catch (t: Throwable) {
+                targetFile.delete()
+                throw t
+            }
+        }
+    }
+
+    /** Creates ONE combined ZIP archive containing all [sources]. */
+    suspend fun createCombinedZip(
+        sources: List<File>,
+        destDir: File,
+        archiveName: String = "bundle",
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val valid = sources.filter { it.exists() }
+            require(valid.isNotEmpty()) { "No items selected" }
+            val destCanon = destDir.canonicalFile.toPath()
+            for (s in valid) {
+                require(!s.isDirectory || !destCanon.startsWith(s.canonicalFile.toPath())) {
+                    "Cannot create archive inside selected folder '${s.name}'"
+                }
+            }
+            val cleanBase = archiveName.trim().removeSuffix(".zip").ifBlank { "bundle" }
+            val outZip = uniqueTarget(destDir, "$cleanBase.zip")
+            Files.createFile(outZip.toPath())
+            try {
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(outZip))).use { zos ->
+                    val usedNames = HashSet<String>()
+                    for (src in valid) {
+                        currentCoroutineContext().ensureActive()
+                        var entryName = src.name
+                        var idx = 1
+                        while (!usedNames.add(entryName)) {
+                            entryName = "${src.nameWithoutExtension}_$idx" +
+                                if (src.extension.isNotEmpty()) ".${src.extension}" else ""
+                            idx++
+                        }
+                        addToZip(zos, src, entryName)
+                    }
+                }
+                outZip
+            } catch (t: Throwable) {
+                outZip.delete()
+                throw t
+            }
+        }
+    }
+
+    /** Creates ONE combined TAR.GZ archive containing all [sources]. */
+    suspend fun createCombinedTarGz(
+        sources: List<File>,
+        destDir: File,
+        archiveName: String = "bundle",
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val valid = sources.filter { it.exists() }
+            require(valid.isNotEmpty()) { "No items selected" }
+            val destCanon = destDir.canonicalFile.toPath()
+            for (s in valid) {
+                require(!s.isDirectory || !destCanon.startsWith(s.canonicalFile.toPath())) {
+                    "Cannot create archive inside selected folder '${s.name}'"
+                }
+            }
+            val cleanBase = archiveName.trim().removeSuffix(".tar.gz").removeSuffix(".tgz").ifBlank { "bundle" }
+            val outTgz = uniqueTarget(destDir, "$cleanBase.tar.gz")
+            Files.createFile(outTgz.toPath())
+            try {
+                GZIPOutputStream(BufferedOutputStream(FileOutputStream(outTgz))).use { gzos ->
+                    val usedNames = HashSet<String>()
+                    for (src in valid) {
+                        currentCoroutineContext().ensureActive()
+                        var entryName = src.name
+                        var idx = 1
+                        while (!usedNames.add(entryName)) {
+                            entryName = "${src.nameWithoutExtension}_$idx" +
+                                if (src.extension.isNotEmpty()) ".${src.extension}" else ""
+                            idx++
+                        }
+                        addToTar(gzos, src, entryName)
+                    }
                     gzos.write(ByteArray(1024))
                 }
                 outTgz

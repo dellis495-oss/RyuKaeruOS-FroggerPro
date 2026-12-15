@@ -1,3 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.froggerpro.launcher.panel" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.froggerpro.launcher.panel">
+    <!-- Signature|privileged permission defined by KaeruGlyph for Glyph cues and torch. -->
+    <uses-permission android:name="org.froggerpro.glyph.permission.SEND_CUE" />
+    <queries>
+        <package android:name="org.froggerpro.glyph" />
+    </queries>
+</manifest>

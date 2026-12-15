@@ -4,6 +4,7 @@
 // for standalone RyuHeart users on unrooted Android devices (and USB OTG on rooted devices).
 package org.froggerpro.ryuheart
 
+
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -291,7 +292,7 @@ fun UsbOtgHostCard(model: AppModel) {
                                     },
                                 ) { Text(stringResource(R.string.grant_usb)) }
                             } else if (d.serialCapable) {
-                                Button(onClick = { serialDevice = d }) { Text(stringResource(R.string.serial_console_115200)) }
+                                Button(onClick = { serialDevice = d }) { Text("Serial console") }
                             }
                             if (d.isAdbTarget) {
                                 AssistChip(
@@ -318,26 +319,34 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var session by remember { mutableStateOf<UsbOtgBridge.SerialSession?>(null) }
-    var log by remember { mutableStateOf("Opening ${info.title} (${info.vidPid}) @ 115200 8N1…\n") }
+    var log by remember { mutableStateOf("Select a speed, then connect.") }
     var input by remember { mutableStateOf("") }
-
-    DisposableEffect(info.device.deviceId) {
-        val opened = UsbOtgBridge.openSerial(ctx, info.device, 115200)
-        opened.onSuccess { s ->
-            session = s
-            log += "Connected. Send commands below.\n"
-            scope.launch(Dispatchers.IO) {
-                s.readLoop { chunk ->
-                    withContext(Dispatchers.Main) {
-                        log = (log + chunk).takeLast(12000)
-                    }
-                }
+    var baud by remember { mutableStateOf(115200) }
+    var ending by remember { mutableStateOf("CRLF") }
+    var connected by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    LaunchedEffect(info.device.deviceId, connected) {
+        if (!connected) return@LaunchedEffect
+        var port: UsbOtgBridge.SerialSession? = null
+        try {
+            log = "Opening at $baud baud · 8N1…"
+            withContext(Dispatchers.IO) {
+                port = UsbOtgBridge.openSerial(ctx, info.device, baud).getOrThrow()
             }
-        }.onFailure { err ->
-            log += "ERROR: ${err.message}\n"
-        }
-        onDispose {
-            session?.close()
+            val current = checkNotNull(port)
+            session = current
+            log = if (current.speedAcknowledged) "Connected · $baud baud requested and acknowledged.\n"
+                else "Speed unconfirmed. For vendor-specific adapters try Dolphy UART.\n"
+            current.readLoop { chunk ->
+                withContext(Dispatchers.Main) { log = (log + chunk).takeLast(12000) }
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            log = "Could not use this adapter. Check USB permission and reconnect."
+            connected = false
+        } finally {
+            port?.close()
             session = null
         }
     }
@@ -346,7 +355,12 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.usb_serial_1_s, info.title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                org.froggerpro.common.BaudPicker(baud, !connected && session == null) { baud = it }
+                OutlinedButton(enabled = !sending, onClick = { connected = !connected }) {
+                    Text(if (connected) "Disconnect" else "Connect")
+                }
+                org.froggerpro.common.LinePicker(ending, { ending = it }, input, { input = it })
                 Text(
                     log,
                     fontFamily = FontFamily.Monospace,
@@ -361,7 +375,7 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text(stringResource(R.string.tx_line_crlf)) },
+                    label = { Text("Serial command · $ending") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -369,15 +383,20 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
         },
         confirmButton = {
             Button(
-                enabled = session != null && input.isNotBlank(),
+                enabled = connected && session != null && !sending && input.isNotBlank(),
                 onClick = {
                     val line = input
-                    input = ""
-                    scope.launch(Dispatchers.IO) {
-                        val sent = session?.writeLine(line) ?: -1
-                        withContext(Dispatchers.Main) {
-                            log += "> $line" + if (sent < 0) " [TX err $sent]\n" else "\n"
-                        }
+                    val suffix = ending
+                    val current = session
+                    sending = true
+                    scope.launch {
+                        try {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { (current?.writeLine(line, suffix) ?: -1) > 0 }.getOrDefault(false)
+                            }
+                            if (ok && input == line) input = ""
+                            log = (log + if (ok) "> $line\n" else "Write incomplete. Check adapter.\n").takeLast(12000)
+                        } finally { sending = false }
                     }
                 },
             ) { Text(stringResource(R.string.send)) }

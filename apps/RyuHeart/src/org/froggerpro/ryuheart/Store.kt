@@ -13,6 +13,75 @@ data class Fav(val id: String, val chroot: Chroot, val title: String, val comman
 
 data class Recent(val chroot: Chroot, val command: String, val at: Long, val gui: Boolean = false)
 
+/** A named preset of target/role variables ($TARGET, $DOMAIN, $URL, $ADB_TARGET, ...). */
+data class TargetProfile(val id: String, val name: String, val vars: Map<String, String>)
+
+/** Pure JSON codec and SharedPreferences persistence for named [TargetProfile] presets. */
+object TargetProfileStore {
+    private const val PREFS = "quick"
+    private const val KEY_PROFILES = "targetProfiles"
+    private const val KEY_ACTIVE = "activeTargetProfile"
+
+    val PROFILE_VAR_KEYS = listOf(
+        "TARGET", "DOMAIN", "URL", "IFACE", "APK", "PKG", "PROXY", "ADB_TARGET",
+        "LHOST", "LPORT", "WORKSPACE", "TOKEN", "USERNAME", "EMAIL", "PHONE", "FILE", "ONION",
+    )
+
+    val SUGGESTED_NAMES = listOf("Lab Router", "Client Web", "Pixel Test", "Default")
+
+    fun encode(list: List<TargetProfile>): String {
+        val arr = JSONArray()
+        for (p in list) {
+            val vo = JSONObject()
+            for ((k, v) in p.vars) {
+                if (Vars.NAME.matches(k) && v.isNotBlank()) vo.put(k, v)
+            }
+            arr.put(JSONObject().put("id", p.id).put("name", p.name).put("vars", vo))
+        }
+        return arr.toString()
+    }
+
+    fun decode(json: String?): List<TargetProfile> = try {
+        val arr = JSONArray(json ?: "[]")
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id").trim()
+            val name = o.optString("name").trim()
+            if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+            val vo = o.optJSONObject("vars") ?: JSONObject()
+            val map = linkedMapOf<String, String>()
+            val it = vo.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                if (Vars.NAME.matches(k)) {
+                    val v = vo.optString(k)
+                    if (v.isNotBlank()) map[k] = v
+                }
+            }
+            TargetProfile(id, name, map)
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun load(ctx: Context): List<TargetProfile> =
+        decode(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PROFILES, null))
+
+    fun save(ctx: Context, list: List<TargetProfile>) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PROFILES, encode(list)).apply()
+    }
+
+    fun activeId(ctx: Context): String? =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ACTIVE, null)
+
+    fun setActiveId(ctx: Context, id: String?) {
+        val e = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (id == null) e.remove(KEY_ACTIVE) else e.putString(KEY_ACTIVE, id)
+        e.apply()
+    }
+}
+
 /** Favorites, recent commands, variables and launcher state, in app-private preferences. */
 object Store {
     private const val PREFS = "quick"
@@ -65,6 +134,8 @@ object Store {
         p(ctx).edit()
             .putString("recent", "[]")
             .putString("vars", "{}")
+            .putString("targetProfiles", "[]")
+            .remove("activeTargetProfile")
             .commit()
     }
 
@@ -143,6 +214,7 @@ object Vars {
         "APK" to "/mnt/sdcard/Download/app.apk",
         "PKG" to "com.example.app (Android package)",
         "PROXY" to "127.0.0.1:8080 (Mobile HTTP proxy)",
+        "ADB_TARGET" to "127.0.0.1:5555 or USB serial",
         "USERNAME" to "handle (OSINT username)",
         "EMAIL" to "user@example.com (OSINT email)",
         "PHONE" to "+15551234567 (OSINT phone)",

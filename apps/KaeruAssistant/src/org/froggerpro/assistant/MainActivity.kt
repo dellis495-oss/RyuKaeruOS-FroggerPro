@@ -1,42 +1,699 @@
-// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Kaeru Assistant placeholder screen; the chat UI arrives in a later task.
 package org.froggerpro.assistant
 
+import android.app.*
+import android.content.*
+import android.net.Uri
+import android.os.CancellationSignal
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+    private var gated by mutableStateOf(true)
+    private var opened by mutableStateOf(false)
+    private var active by mutableStateOf(false)
+    private var speech: TextToSpeech? = null
+    private var speechReady = false
+    private var pendingSpeech: String? = null
+    private val prefs by lazy { getSharedPreferences("assistant", MODE_PRIVATE) }
+    private var unlock: CancellationSignal? = null
+    private var epoch = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        gated = prefs.getBoolean("lock", false)
+        opened = !gated
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(modifier = Modifier.padding(24.dp)) {
-                        Text(stringResource(R.string.placeholder_title), style = MaterialTheme.typography.headlineMedium)
-                        Text(stringResource(R.string.placeholder_body), style = MaterialTheme.typography.bodyMedium)
+                Surface(Modifier.fillMaxSize()) {
+                    if (opened) ChatScreen(this, prefs, active, gated)
+                    if (gated) {
+                        Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+                            org.froggerpro.common.HeroPanel("PRIVATE CHAT", "Kaeru Assistant",
+                                "Unlock to continue with chat, models and device health.")
+                            Button(onClick = {
+                                val id = ++epoch
+                                unlock?.cancel()
+                                unlock = authenticate(false) { ok, message ->
+                                    if (ok && active && id == epoch) {
+                                        opened = true
+                                        gated = false
+                                    }
+                                    else if (!ok && active) notice(message)
+                                }
+                            }) { Text("Unlock conversation") }
+                        }
                     }
                 }
             }
         }
+        if (this is FloatingAssistant) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            window.setLayout((bounds.width() * 0.94).toInt(), (bounds.height() * 0.8).toInt())
+        }
     }
+
+    fun notice(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    fun runAuth(strongOnly: Boolean, cipher: javax.crypto.Cipher? = null, result: (Boolean, String) -> Unit) {
+        val id = ++epoch
+        unlock?.cancel()
+        unlock = authenticate(strongOnly, cipher) { ok, message ->
+            if (active && id == epoch) result(ok, message)
+        }
+    }
+
+    fun stopSpeech() {
+        pendingSpeech = null
+        speech?.stop()
+    }
+
+    fun readAloud(text: String) {
+        fun speakNow(utterance: String) {
+            val engine = speech ?: return
+            if (engine.voice?.isNetworkConnectionRequired != false) {
+                notice("Choose an offline voice in system settings")
+                return
+            }
+            val limit = TextToSpeech.getMaxSpeechInputLength()
+            var start = 0
+            while (start < utterance.length) {
+                var end = minOf(start + limit, utterance.length)
+                if (end < utterance.length) {
+                    val space = utterance.lastIndexOf(' ', end - 1)
+                    if (space > start + limit / 2) end = space + 1
+                    if (utterance[end - 1].isHighSurrogate()) end--
+                }
+                val queue = if (start == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                if (engine.speak(utterance.substring(start, end), queue, null, "reply-$start") == TextToSpeech.ERROR) {
+                    stopSpeech()
+                    notice("Could not play this reply")
+                    return
+                }
+                start = end
+            }
+        }
+        if (speech == null) {
+            pendingSpeech = text
+            speech = TextToSpeech(this) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    speechReady = true
+                    val queued = pendingSpeech
+                    pendingSpeech = null
+                    if (queued != null && active && !gated) speakNow(queued)
+                } else {
+                    speechReady = false
+                    speech?.shutdown()
+                    speech = null
+                    pendingSpeech = null
+                    notice("Offline speech unavailable")
+                }
+            }
+        } else if (speechReady) {
+            speakNow(text)
+        } else {
+            pendingSpeech = text
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (prefs.getBoolean("lock", false)) gated = true
+        active = true
+    }
+    override fun onStop() {
+        active = false
+        epoch++
+        unlock?.cancel()
+        stopSpeech()
+        if (prefs.getBoolean("lock", false)) gated = true
+        super.onStop()
+    }
+    override fun onDestroy() { speechReady = false; speech?.shutdown(); super.onDestroy() }
+}
+
+private enum class Mode { Local, Cloud, System }
+
+@Composable private fun ChatScreen(activity: MainActivity, prefs: SharedPreferences, active: Boolean, gated: Boolean) {
+    val scope = rememberCoroutineScope()
+    val setupState = remember { SetupState(scope) }
+    var setupPage by remember { mutableStateOf("Models") }
+    var operation by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var mode by remember { mutableStateOf(Mode.Local) }
+    var model by remember { mutableStateOf(prefs.getString("model", null) ?: "default") }
+    val messages = remember { mutableStateListOf<ChatMessage>() }
+    val threads = remember { mutableStateListOf<List<ChatMessage>>() }
+    var drawer by remember { mutableStateOf(false) }
+    var large by remember { mutableStateOf(ModelLibrary.selected(activity)) }
+    var available by remember { mutableStateOf(ModelLibrary.installed(activity)) }
+    val list = rememberLazyListState()
+    var session by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
+    val localContext = remember { mutableStateListOf<Pair<String, String>>() }
+    var partial by remember { mutableStateOf("") }
+    var task by remember { mutableStateOf<Job?>(null) }
+    var file by remember { mutableStateOf<Attachment?>(null) }
+    var setup by remember { mutableStateOf(false) }
+    var previousMode by remember { mutableStateOf(Mode.Local) }
+    val drafts = remember { mutableMapOf<Mode, Pair<String, Attachment?>>() }
+    fun switchMode(next: Mode) {
+        if (mode == next) return
+        if (mode != Mode.System) {
+            previousMode = mode
+            drafts[mode] = draft to file
+        }
+        mode = next
+        val saved = drafts.remove(next)
+        draft = saved?.first.orEmpty()
+        file = saved?.second
+    }
+    fun openSetup() {
+        setupPage = if (mode == Mode.Cloud) "Cloud" else "Models"
+        setup = true
+    }
+    var save by remember { mutableStateOf(prefs.getBoolean("history", false)) }
+    var loaded by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(prefs.getBoolean("lock", false)) }
+    LaunchedEffect(active) {
+        if (active) {
+            locked = prefs.getBoolean("lock", false)
+            save = prefs.getBoolean("history", false)
+        }
+    }
+    var cue by remember { mutableStateOf(prefs.getBoolean("cue", false)) }
+    var confirm by remember { mutableStateOf(false) }
+    var generation by remember { mutableStateOf(0) }
+    var historyVersion by remember { mutableStateOf(0) }
+    val busy = task != null
+    fun setFlag(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
+    fun rebuildContext() {
+        localContext.clear()
+        for ((q, a) in messages.zipWithNext()) {
+            if (q.author == "You · Local" && a.author == "Local model" && !a.isError &&
+                !q.text.endsWith("[Attachment]")) localContext.add(q.text to a.text)
+        }
+        while (localContext.size > 3) localContext.removeAt(0)
+    }
+    fun append(item: ChatMessage) {
+        messages.add(item)
+        while (messages.size > 40) messages.removeAt(0)
+        historyVersion++
+    }
+    val history = remember { History.Window() }
+    var persisted by remember { mutableStateOf(0) }
+    var unsaved by remember { mutableStateOf(false) }
+    LaunchedEffect(active, save, busy) {
+        if (loaded && (!active || busy || !history.stale() || historyVersion != persisted)) return@LaunchedEffect
+        if (save) {
+            val restored = withContext(Dispatchers.IO) { runCatching { history.load(activity) } }
+            restored.onSuccess {
+                messages.clear()
+                threads.clear()
+                session = null
+                drawer = false
+                messages.addAll(it.firstOrNull().orEmpty())
+                threads.addAll(it.drop(1))
+                rebuildContext()
+                historyVersion++
+                persisted = historyVersion
+                unsaved = false
+            }.onFailure {
+                save = false
+                setFlag("history", false)
+                activity.notice("History could not be opened. Saving disabled.")
+            }
+        }
+        loaded = true
+    }
+    LaunchedEffect(historyVersion, partial.isNotEmpty(), setup, mode, gated) {
+        if (!gated && messages.isNotEmpty() && !setup && mode != Mode.System) {
+            list.scrollToItem(messages.lastIndex + if (partial.isEmpty()) 0 else 1)
+        }
+    }
+    LaunchedEffect(save, loaded, historyVersion, busy) {
+        if (save && loaded && !busy && historyVersion != persisted) {
+            val version = historyVersion
+            val snapshot = listOf(messages.toList()) + threads.toList()
+            withContext(Dispatchers.IO) { runCatching { history.persist(activity, snapshot) } }
+                .onSuccess { persisted = version; unsaved = false }
+                .onFailure { unsaved = true }
+        }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        cue = it
+        setFlag("cue", it)
+    }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val result = it.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (it.resultCode == Activity.RESULT_OK && result != null) draft = (draft + " " + result).trim().take(8000)
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            task = scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { runCatching { loadAttachment(activity, uri) } }
+                        .onSuccess { if (mode == Mode.Local && it.image != null) activity.notice("Local chat accepts text only") else file = it }
+                        .onFailure { activity.notice("Choose a supported image or up to 12,000 characters of text") }
+                } finally { task = null }
+            }
+        }
+    }
+    var editing by remember(file) { mutableStateOf(false) }
+    val prompt = remember(draft, file) {
+        draft.trim() + (file?.text?.takeIf { it.isNotEmpty() }?.let { "\n\nAttached document\n$it" } ?: "")
+    }
+    val bytes = remember(prompt, mode) { if (mode == Mode.Local) OfflineModel.requestBytes(prompt) else 0 }
+    val fits = bytes <= OfflineModel.INPUT_LIMIT
+    fun send() {
+        val attachment = file
+        val question = draft.trim()
+        if (!fits || !active || gated || busy || question.isBlank() || mode == Mode.System) return
+        val cloud = mode == Mode.Cloud
+        val chosen = model
+        val id = ++generation
+        draft = ""
+        file = null
+        append(ChatMessage(if (cloud) "You · Cloud" else "You · Local", question + if (attachment == null) "" else "\n[Attachment]"))
+        task = scope.launch(start = CoroutineStart.LAZY) {
+            val streamBuf = StringBuilder()
+            val streamLock = Any()
+            var streamDirty = false
+            val flusher = launch {
+                while (true) {
+                    delay(65)
+                    val snap = synchronized(streamLock) {
+                        if (!streamDirty) null else {
+                            streamDirty = false
+                            streamBuf.toString()
+                        }
+                    }
+                    if (snap != null && generation == id) partial = snap
+                }
+            }
+            try {
+                val update: (String) -> Unit = { delta ->
+                    synchronized(streamLock) {
+                        val remaining = 32000 - streamBuf.length
+                        if (remaining > 0) {
+                            streamBuf.append(delta.take(remaining))
+                            streamDirty = true
+                        }
+                    }
+                }
+                val reply = if (cloud) ChatEngine.send(prompt, session, chosen, attachment?.image, update)
+                    else OfflineModel.reply(activity, prompt, localContext.toList(), update)
+                if (!cloud && !reply.isError && attachment == null) {
+                    localContext.add(question to reply.text)
+                    while (localContext.size > 3) localContext.removeAt(0)
+                }
+                if (reply.isError) { draft = question; file = attachment }
+                if (cloud && !reply.isError) session = reply.sessionId ?: session
+                append(ChatMessage(if (cloud) "Claude · $chosen" else "Local model", reply.text.take(32000), reply.isError))
+                if (cue && !reply.isError) runCatching { notifyReply(activity) }
+            } catch (e: CancellationException) {
+                session = null
+                if (draft.isBlank()) { draft = question; file = attachment }
+                append(ChatMessage("Assistant", "Reply stopped.", true))
+                throw e
+            } catch (_: Exception) {
+                draft = question
+                file = attachment
+                append(ChatMessage("Assistant", "The engine stopped. Check Setup and try again.", true))
+            } finally {
+                flusher.cancel()
+                generation++
+                partial = ""
+                task = null
+            }
+        }
+        task?.start()
+    }
+    var backupFile by remember { mutableStateOf<Uri?>(null) }
+    var writing by remember { mutableStateOf(false) }
+    var restore by remember { mutableStateOf<PortableBackup.Data?>(null) }
+    var applyRom by remember { mutableStateOf(false) }
+    var clearRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(gated) {
+        if (gated) {
+            drawer = false
+            clearRequested = false
+            confirm = false
+        }
+    }
+    fun transfer(uri: Uri, secret: String, all: Boolean, rom: Boolean) {
+        if (gated || busy || !active) return
+        backupFile = null
+        val snapshotMsgs = messages.toList()
+        val others = if (all) threads.toList() else null
+        val chosenModel = model
+        val chosenProfile = prefs.getString("profile", null) ?: "Auto"
+        val chosenOverrides = prefs.getString("fps_overrides", null).orEmpty()
+        operation = if (writing) "Encrypting backup…" else "Checking backup…"
+        task = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                if (writing) {
+                    val count = withContext(Dispatchers.IO) {
+                        val configs = if (rom) Recovery.collectSuiteRomConfigs() else emptyMap()
+                        val data = PortableBackup.Data(chosenModel, chosenProfile, snapshotMsgs, chosenOverrides, configs, others)
+                        PortableBackup.write(activity, uri, secret, data)
+                        configs.size
+                    }
+                    activity.notice(if (rom && count == 0) "Backup saved without ROM settings" else "Encrypted backup saved")
+                } else {
+                    applyRom = false
+                    restore = withContext(Dispatchers.IO) { PortableBackup.read(activity, uri, secret) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                activity.notice(if (writing) "Could not save backup" else "Invalid backup or password")
+            } finally { task = null; operation = "" }
+        }
+        task?.start()
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        writing = true
+        backupFile = it
+    }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        writing = false
+        backupFile = it
+    }
+    // Keep activity-result registrations while the system picker is open.
+    // No conversation content or dialog is composed while locked.
+    fun chooseLarge(value: Boolean) {
+        setFlag("large", value)
+        large = value
+        localContext.clear()
+    }
+    val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && task == null) {
+            task = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    operation = "Checking and importing Qwen 1.5B"
+                    progress = 0f
+                    ModelLibrary.install(activity, uri) { progress = it }
+                    available = true
+                    chooseLarge(true)
+                    activity.notice("Verified Qwen 1.5B ready")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    activity.notice("Import failed. Check the model version and free space.")
+                } finally { progress = null; operation = ""; task = null }
+            }
+            task?.start()
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = !gated && !busy && (setup || mode == Mode.System || drawer)) {
+        when {
+            drawer -> drawer = false
+            setup -> setup = false
+            else -> switchMode(previousMode)
+        }
+    }
+    if (gated && (setup || mode != Mode.System)) return
+    if (!gated) {
+        if (drawer && !busy) {
+            ConversationShelf(threads.toList(), messages.isNotEmpty(), save,
+                close = { drawer = false },
+                delete = { threads.removeAt(it); historyVersion++ },
+                selectThread = { index ->
+                    val next = if (index < 0) emptyList() else threads.removeAt(index)
+                    if (messages.isNotEmpty()) threads.add(0, messages.toList())
+                    messages.clear()
+                    messages.addAll(next)
+                    rebuildContext()
+                    session = null
+                    file = null
+                    draft = ""
+                    drafts.clear()
+                    mode = Mode.Local
+                    setup = false
+                    drawer = false
+                    historyVersion++
+                })
+        }
+        backupFile?.let { uri ->
+            BackupDialog(writing, threads.size + 1, { backupFile = null }) { secret, all, rom ->
+                transfer(uri, secret, all, rom)
+            }
+        }
+        restore?.let { data ->
+            val count = data.otherChats?.size?.plus(1)
+            AlertDialog(onDismissRequest = { restore = null },
+                title = { Text(if (count == null) "Replace current chat?" else "Replace all chats?") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(if (count == null) "Only the current conversation will be replaced." else "All current conversations will be replaced by $count saved chats.")
+                        Text("Model · ${data.model}    Power · ${data.profile}")
+                        Text("The recovery baseline covers settings only. Replaced conversations cannot be recovered from it.")
+                        if (data.suiteRomConfigs.isNotEmpty()) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(applyRom, { applyRom = it })
+                                Text("Apply supported ROM settings (root)")
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val rom = applyRom
+                        restore = null
+                        operation = "Restoring backup…"
+                        task = scope.launch(start = CoroutineStart.LAZY) {
+                            try {
+                                Recovery.saveLastKnownGood(activity, includeRomSettings = rom)
+                                val applied = if (rom) withContext(Dispatchers.IO) {
+                                    Recovery.applySuiteRomConfigs(data.suiteRomConfigs)
+                                } else 0
+                                data.otherChats?.let { threads.clear(); threads.addAll(it) }
+                                messages.clear()
+                                messages.addAll(data.messages)
+                                rebuildContext()
+                                historyVersion++
+                                session = null
+                                model = data.model
+                                prefs.edit().putString("profile", data.profile).putString("model", model)
+                                    .putString("fps_overrides", org.froggerpro.assistant.core.PerformancePolicy.encodeOverrides(
+                                        org.froggerpro.assistant.core.PerformancePolicy.decodeOverrides(data.fpsOverrides))).apply()
+                                draft = ""
+                                file = null
+                                drafts.clear()
+                                mode = Mode.Local
+                                setup = false
+                                activity.notice(if (rom) "Chats restored · $applied ROM settings applied" else "Backup restored")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                activity.notice("Restore failed. Check the recovery baseline.")
+                            } finally { task = null; operation = "" }
+                        }
+                        task?.start()
+                    }) { Text("Replace") }
+                }, dismissButton = { TextButton(onClick = { restore = null }) { Text("Cancel") } })
+        }
+        if (clearRequested) AlertDialog(onDismissRequest = { clearRequested = false },
+            title = { Text("Clear this conversation?") },
+            text = { Text("Removes the current chat from Assistant. Other chats and provider records are unchanged.") },
+            confirmButton = { TextButton(onClick = {
+                clearRequested = false
+                drafts.clear(); messages.clear(); localContext.clear(); session = null; file = null; draft = ""; historyVersion++
+            }) { Text("Clear chat") } },
+            dismissButton = { TextButton(onClick = { clearRequested = false }) { Text("Cancel") } })
+        if (confirm) {
+            AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Send to Claude?") },
+                text = { Text(if (file != null) "Your message and attachment will be sent to Claude." else "This starts a cloud session. Your new messages go to Claude. Earlier local messages stay on this phone.") },
+                confirmButton = { TextButton(onClick = { confirm = false; send() }) { Text("Send to Claude") } },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+        }
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!gated) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(enabled = loaded && !busy, onClick = { drawer = true }) { Text("☰  Chats") }
+            org.froggerpro.common.SuiteMenu()
+            TextButton(enabled = !busy, onClick = { if (setup) setup = false else openSetup() }) { Text(if (setup) "Done" else "Setup") }
+        }
+        if (!loaded) { LinearProgressIndicator(); return@Column }
+        if (unsaved && save) Text("Changes unsaved. Back up these chats before closing. Another window may have updated history.",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+        if (setup) {
+            if (busy) {
+                val fraction = progress
+                if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                Text(operation + if (fraction != null) " · ${(100 * fraction).toInt()}%" else "")
+                if (progress != null) TextButton(onClick = { task?.cancel() }) { Text("Cancel import") }
+                return@Column
+            }
+            Setup(setupState, setupPage, { setupPage = it },
+                { runCatching { export.launch("kaeru-assistant.kau") }.onFailure { activity.notice("Document picker unavailable") } },
+                { runCatching { importFile.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
+                activity, available, large, ::chooseLarge,
+                { runCatching { importModel.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
+                {
+                    if (ModelLibrary.file(activity).delete() || !ModelLibrary.installed(activity)) {
+                        chooseLarge(false)
+                        available = false
+                    } else activity.notice("Could not remove model")
+                }, model, { model = it; prefs.edit().putString("model", it).apply(); session = null }, locked, {
+                if (locked) { locked = false; setFlag("lock", false) }
+                else activity.runAuth(false) { ok, msg ->
+                    if (ok) { locked = true; setFlag("lock", true) } else activity.notice(msg)
+                }
+            }, save, {
+                save = !save
+                setFlag("history", save)
+                if (save) historyVersion++ else {
+                    unsaved = false
+                    task = scope.launch(start = CoroutineStart.LAZY) {
+                        try {
+                            withContext(Dispatchers.IO) { runCatching { history.persist(activity, emptyList(), erase = true) } }
+                                .onFailure { activity.notice("Could not erase saved chats") }
+                        } finally { task = null }
+                    }
+                    task?.start()
+                }
+            }, cue, {
+                if (cue) { cue = false; setFlag("cue", false) }
+                else permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            })
+            return@Column
+        }
+        if (!gated) SectionPicker(Mode.entries.map { it.name }, mode.name, !busy) { switchMode(Mode.valueOf(it)) }
+        if (mode == Mode.System) {
+            Dashboard(activity, gated) {
+                model = prefs.getString("model", null) ?: "default"
+                cue = prefs.getBoolean("cue", false)
+                session = null
+            }
+            return@Column
+        }
+        Text(if (mode == Mode.Cloud) "Claude · $model · Messages sent to cloud" else "Qwen2.5 ${if (large) "1.5B" else "0.5B"} · On device",
+            style = MaterialTheme.typography.labelMedium)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (messages.isEmpty()) item {
+                Welcome(mode == Mode.Cloud, if (large) "Qwen 1.5B" else "Qwen 0.5B",
+                    { openSetup() }, { switchMode(Mode.System) })
+            }
+            items(messages) { msg ->
+                Column(Modifier.fillMaxWidth().background(
+                    if (msg.author.startsWith("You")) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                    androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).padding(14.dp)) {
+                    Text(msg.author, color = MaterialTheme.colorScheme.primary)
+                    SelectionContainer {
+                        if (msg.isError) Text(msg.text, color = MaterialTheme.colorScheme.error)
+                        else if (msg.author.startsWith("You")) Text(msg.text)
+                        else RichReply(msg.text)
+                    }
+                    if (msg.isError) {
+                        TextButton(onClick = { openSetup() }, enabled = !busy) { Text("Check setup") }
+                    }
+                    if (msg.author.startsWith("You") && !msg.text.endsWith("[Attachment]")) {
+                        TextButton(enabled = !busy && draft.isBlank() &&
+                            msg.author == (if (mode == Mode.Cloud) "You · Cloud" else "You · Local"),
+                            onClick = { draft = msg.text.take(8000) }) { Text("Edit and reuse") }
+                    }
+                    if (!msg.isError && !msg.author.startsWith("You")) {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            TextButton(onClick = { activity.readAloud(msg.text) }) { Text("Read aloud") }
+                            TextButton(onClick = { activity.stopSpeech() }) { Text("Stop reading") }
+                            TextButton(onClick = { org.froggerpro.common.copyText(activity, "Reply", msg.text) }) {
+                                Text("Copy reply")
+                            }
+                        }
+                    }
+                }
+            }
+            if (partial.isNotEmpty()) item { Text(partial) }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        if (!busy && draft.isBlank() && !typing) {
+            val prompts = when {
+                file != null -> listOf("Summarize this attachment", "Extract the key points")
+                messages.lastOrNull()?.isError == true -> emptyList()
+                mode == Mode.Local && localContext.isNotEmpty() || mode == Mode.Cloud && session != null ->
+                    listOf("Give an example", "Explain more simply", "Turn that into a checklist")
+                else -> listOf("Explain a concept", "Draft a message", "Help me plan my day")
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                prompts.forEach { prompt ->
+                    SuggestionChip(onClick = { draft = prompt }, label = { Text(prompt) })
+                }
+            }
+        }
+        file?.let { f ->
+            if (editing && f.text.isNotEmpty()) ExcerptEditor(f.text, { editing = false }) {
+                editing = false
+                file = Attachment(text = it)
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                if (f.text.isNotEmpty()) TextButton(enabled = !busy, onClick = { editing = true }) {
+                    Text("Edit excerpt · ${f.text.length} characters")
+                }
+                TextButton(enabled = !busy, onClick = { file = null }) {
+                    Text(if (f.image != null) "Remove image" else "Remove")
+                }
+            }
+        }
+        if (!fits) Text("$bytes / ${OfflineModel.INPUT_LIMIT} bytes · Shorten the message or excerpt",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+        OutlinedTextField(draft, { if (it.length <= 8000) draft = it }, modifier = Modifier.fillMaxWidth(),
+            enabled = !busy, label = { Text("Message") }, maxLines = 4)
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            if (busy) Button(onClick = { task?.cancel() }) { Text("Stop") }
+            else Button(enabled = active && fits && draft.isNotBlank(), onClick = {
+                if (mode == Mode.Cloud && (file != null || session == null)) confirm = true else send()
+            }) { Text(if (mode == Mode.Cloud) "Send to cloud" else "Ask locally") }
+            TextButton(enabled = !busy, onClick = {
+                val types = mutableListOf("text/*", "application/json")
+                if (mode == Mode.Cloud) types.addAll(listOf("image/png", "image/jpeg", "image/webp"))
+                runCatching { picker.launch(types.toTypedArray()) }
+                    .onFailure { activity.notice("Document picker unavailable") }
+            }) { Text("Attach") }
+            TextButton(enabled = !busy, onClick = {
+                runCatching { voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .setPackage("org.woheller69.whisperplus")
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)) }
+                    .onFailure { activity.notice("Install Whisper+ and set up its model") }
+            }) { Text("Dictate") }
+            TextButton(enabled = !busy, onClick = {
+                clearRequested = true
+            }) { Text("Clear chat") }
+        }
+    }
+}
+
+private fun notifyReply(ctx: Context) {
+    val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+    if (!nm.areNotificationsEnabled()) return
+    nm.createNotificationChannel(NotificationChannel("reply", "Assistant replies", NotificationManager.IMPORTANCE_DEFAULT))
+    nm.notify(1, Notification.Builder(ctx, "reply").setSmallIcon(R.drawable.ic_assistant_tile)
+        .setContentTitle("Kaeru Assistant").setContentText("Reply ready")
+        .setVisibility(Notification.VISIBILITY_SECRET).setTimeoutAfter(8000).build())
 }

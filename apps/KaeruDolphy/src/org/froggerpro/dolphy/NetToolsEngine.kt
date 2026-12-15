@@ -51,7 +51,23 @@ data class DlnaRenderer(
     val location: String,
     val server: String,
     val host: String,
+    val st: String = "",
 )
+
+enum class LanPortProfile(val label: String, val ports: List<Int>) {
+    QUICK_7("Quick 7", listOf(22, 80, 443, 554, 631, 8080, 8554)),
+    WEB("Web", listOf(80, 443, 3000, 5000, 8000, 8080, 8443, 8888)),
+    INFRA("Infra/SSH/SMB", listOf(22, 23, 53, 139, 445, 631, 3389, 5900)),
+    IOT_CAMERAS("IoT/Cameras", listOf(80, 443, 554, 1883, 5000, 8000, 8080, 8554, 8883, 37777)),
+}
+
+enum class SsdpTarget(val label: String, val searchTarget: String) {
+    ALL("ssdp:all", "ssdp:all"),
+    ROOT_DEVICE("upnp:rootdevice", "upnp:rootdevice"),
+    MEDIA_RENDERER("MediaRenderer", "urn:schemas-upnp-org:device:MediaRenderer:1"),
+    MEDIA_SERVER("MediaServer", "urn:schemas-upnp-org:device:MediaServer:1"),
+    DIAL("DIAL", "urn:dial-multiscreen-org:service:dial:1"),
+}
 
 object NetToolsEngine {
 
@@ -258,15 +274,19 @@ object NetToolsEngine {
         dos.write(v)
     }
 
-    // SSDP M-SEARCH discovery for DLNA MediaRenderers on the LAN.
-    suspend fun discoverDlnaRenderers(): List<DlnaRenderer> = withContext(Dispatchers.IO) {
+    // SSDP M-SEARCH discovery on the LAN for a selectable Search Target (ST).
+    suspend fun discoverDlnaRenderers(
+        searchTarget: String = SsdpTarget.MEDIA_RENDERER.searchTarget,
+    ): List<DlnaRenderer> = withContext(Dispatchers.IO) {
         val found = linkedMapOf<String, DlnaRenderer>()
+        val cleanSt = searchTarget.trim().replace("\r", "").replace("\n", "")
+            .ifEmpty { SsdpTarget.MEDIA_RENDERER.searchTarget }
         val msg = (
             "M-SEARCH * HTTP/1.1\r\n" +
                 "HOST: 239.255.255.250:1900\r\n" +
                 "MAN: \"ssdp:discover\"\r\n" +
                 "MX: 2\r\n" +
-                "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+                "ST: $cleanSt\r\n\r\n"
             ).toByteArray(StandardCharsets.US_ASCII)
         runCatching {
             DatagramSocket().use { sock ->
@@ -281,13 +301,15 @@ object NetToolsEngine {
                         sock.receive(pkt)
                         val resp = String(pkt.data, 0, pkt.length, StandardCharsets.UTF_8)
                         var loc = ""
-                        var srv = "DLNA Renderer"
+                        var srv = "UPnP / SSDP Device"
+                        var st = ""
                         for (line in resp.lines()) {
                             if (line.startsWith("LOCATION:", ignoreCase = true)) loc = line.substringAfter(':').trim()
                             if (line.startsWith("SERVER:", ignoreCase = true)) srv = line.substringAfter(':').trim()
+                            if (line.startsWith("ST:", ignoreCase = true)) st = line.substringAfter(':').trim()
                         }
                         if (loc.isNotBlank()) {
-                            found[loc] = DlnaRenderer(loc, srv, pkt.address.hostAddress ?: "")
+                            found[loc] = DlnaRenderer(loc, srv, pkt.address.hostAddress ?: "", st)
                         }
                     } catch (_: Throwable) {
                         break

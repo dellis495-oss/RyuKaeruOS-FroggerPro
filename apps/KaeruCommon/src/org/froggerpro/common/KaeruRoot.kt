@@ -31,6 +31,8 @@ object KaeruRoot {
         stdin: String? = null,
         initNamespace: Boolean = false,
         maxOut: Int = 1 shl 20,
+        // Reader thread callback. Never forward output beyond the same cap as Out.text.
+        onChunk: ((String) -> Unit)? = null,
     ): Out {
         val script = if (initNamespace) "nsenter -t 1 -m -- /system/bin/sh -c " + q(cmd) else cmd
         val p = try {
@@ -38,8 +40,14 @@ object KaeruRoot {
         } catch (e: Exception) {
             return Out(EXIT_NO_ROOT, e.message ?: "no root")
         }
-        runCatching {
-            p.outputStream.use { os -> if (stdin != null) os.write((stdin + "\n").toByteArray(Charsets.UTF_8)) }
+        if (stdin == null) {
+            runCatching { p.outputStream.close() }
+        } else {
+            Thread {
+                runCatching {
+                    p.outputStream.use { it.write((stdin + "\n").toByteArray(Charsets.UTF_8)) }
+                }
+            }.apply { isDaemon = true; start() }
         }
         val buf = StringBuilder()
         val reader = Thread {
@@ -49,8 +57,13 @@ object KaeruRoot {
                     while (true) {
                         val n = r.read(chunk)
                         if (n <= 0) break
-                        synchronized(buf) {
-                            if (buf.length < maxOut) buf.append(chunk, 0, minOf(n, maxOut - buf.length))
+                        val accepted = synchronized(buf) {
+                            val count = minOf(n, (maxOut - buf.length).coerceAtLeast(0))
+                            buf.append(chunk, 0, count)
+                            count
+                        }
+                        if (accepted > 0 && onChunk != null) {
+                            runCatching { onChunk(String(chunk, 0, accepted)) }
                         }
                     }
                 }

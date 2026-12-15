@@ -32,4 +32,8 @@
     <string name="matrix_available_1_s">Matrix Available: %1$s</string>
     <string name="physical_leds_1_s_13_13_circular">Physical LEDs: %1$s (13×13 circular)</string>
     <string name="red_alert_led_supported_1_s">Red Alert LED Supported: %1$s</string>
+    <string name="utility_modes_title">Utility Matrix Modes</string>
+    <string name="quiet_hours_title">Quiet Hours / Bedtime</string>
+    <string name="per_app_cues_title">Per-App Notification Cues</string>
+    <string name="hal_diag_suite_title">LED Hardware Diagnostic Suite</string>
 </resources>

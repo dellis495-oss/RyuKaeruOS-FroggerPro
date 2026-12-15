@@ -19,6 +19,7 @@ import org.froggerpro.keyboard.core.ModLevel
 import org.froggerpro.keyboard.core.ModifierState
 import org.froggerpro.keyboard.core.Output
 import org.froggerpro.keyboard.core.TermKey
+import org.froggerpro.keyboard.core.TermProfile
 
 class TerminalRowView @JvmOverloads constructor(
     context: Context,
@@ -31,6 +32,7 @@ class TerminalRowView @JvmOverloads constructor(
 
     private var mods: ModifierState = ModifierState()
     private var onSend: OutputSink? = null
+    private var profile: TermProfile = TerminalPrefs.terminalProfile(context)
     private var ctrlBtn: TextView? = null
     private var altBtn: TextView? = null
     private var lastCtrlTapMs = 0L
@@ -49,25 +51,43 @@ class TerminalRowView @JvmOverloads constructor(
     fun bind(state: ModifierState, send: OutputSink) {
         mods = state
         onSend = send
+        setProfile(TerminalPrefs.terminalProfile(context))
+        refreshModifiers()
+    }
+
+    fun getProfile(): TermProfile = profile
+
+    fun setProfile(newProfile: TermProfile) {
+        if (profile == newProfile && childCount > 0) {
+            refreshModifiers()
+            return
+        }
+        profile = newProfile
+        buildKeys()
         refreshModifiers()
     }
 
     fun refreshModifiers() {
-        ctrlBtn?.let { styleKey(it, mods.ctrl) }
-        altBtn?.let { styleKey(it, mods.alt) }
+        ctrlBtn?.let { styleKey(it, mods.ctrl, isChord = false) }
+        altBtn?.let { styleKey(it, mods.alt, isChord = false) }
     }
 
     private fun buildKeys() {
         removeAllViews()
-        for (tk in TermKey.values()) {
+        ctrlBtn = null
+        altBtn = null
+        val keys = profile.keys()
+        for (tk in keys) {
+            val isChord = tk == TermKey.CHORD_CD || tk == TermKey.CHORD_ZR || tk == TermKey.CHORD_BA
             val tv = TextView(context).apply {
                 text = if (tk.longLabel != null) "${tk.label}\n${tk.longLabel}" else tk.label
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tk.longLabel != null) 10.5f else 11.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (tk.longLabel != null) 10f else 11.5f)
                 typeface = Typeface.MONOSPACE
                 setLineSpacing(0f, 0.85f)
                 maxLines = 2
                 includeFontPadding = false
+                contentDescription = if (tk.longLabel != null) "${tk.label}, long press ${tk.longLabel}" else tk.label
                 setOnClickListener {
                     haptic()
                     when (tk) {
@@ -107,7 +127,7 @@ class TerminalRowView @JvmOverloads constructor(
                     }
                 }
             }
-            styleKey(tv, ModLevel.OFF)
+            styleKey(tv, ModLevel.OFF, isChord = isChord)
             if (tk == TermKey.CTRL) ctrlBtn = tv
             if (tk == TermKey.ALT) altBtn = tv
             val lp = LayoutParams(0, dp(36), 1f).apply {
@@ -117,13 +137,13 @@ class TerminalRowView @JvmOverloads constructor(
         }
     }
 
-    private fun styleKey(tv: TextView, level: ModLevel) {
+    private fun styleKey(tv: TextView, level: ModLevel, isChord: Boolean) {
         val bg = GradientDrawable().apply {
             cornerRadius = dp(6).toFloat()
             when (level) {
                 ModLevel.OFF -> {
-                    setColor(Color.parseColor("#0F151D"))
-                    setStroke(dp(1), Color.parseColor("#243242"))
+                    setColor(Color.parseColor(if (isChord) "#141824" else "#0F151D"))
+                    setStroke(dp(1), Color.parseColor(if (isChord) "#3B3459" else "#243242"))
                 }
                 ModLevel.ONE_SHOT -> {
                     setColor(Color.parseColor("#143524"))
@@ -138,7 +158,7 @@ class TerminalRowView @JvmOverloads constructor(
         tv.background = bg
         tv.setTextColor(
             when (level) {
-                ModLevel.OFF -> Color.parseColor("#EAEFF4")
+                ModLevel.OFF -> Color.parseColor(if (isChord) "#F59E0B" else "#EAEFF4")
                 ModLevel.ONE_SHOT -> Color.parseColor("#3DDC84")
                 ModLevel.LOCKED -> Color.parseColor("#041D10")
             }

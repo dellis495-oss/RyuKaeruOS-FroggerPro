@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.ConsoleChoices
+
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -114,6 +116,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Recon tab: selected sub-tab, shared target (domain/IP/URL) and image for EXIF. */
     val reconTab = mutableStateOf(0)
     /** Quick tab role (Athena-style "Choose your Role"); RED keeps the favorites workspace. */
+    internal val transferRequested = mutableStateOf(false)
+    val diagnosticChoice = mutableStateOf("Battery" to 0)
     val role = mutableStateOf(Role.RED)
     val osintTor = mutableStateOf(false)
     val osintSaveOutput = mutableStateOf(false)
@@ -152,6 +156,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val favorites = mutableStateListOf<Fav>()
     val recent = mutableStateListOf<Recent>()
     val vars = mutableStateMapOf<String, String>()
+    val targetProfiles = mutableStateListOf<TargetProfile>()
+    val activeProfileId = mutableStateOf<String?>(null)
     /** A URL/host shared from another app, waiting for the user to pick a tool. */
     val shared = mutableStateOf<SharedTarget?>(null)
     /** Untrusted ACTION_SHELL intent (e.g. static launcher shortcut or external app) awaiting user confirmation. */
@@ -172,6 +178,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         recent.addAll(Store.recent(ctx))
         vars.putAll(Vars.DEFAULTS.keys.associateWith { "" })
         vars.putAll(Store.vars(ctx))
+        targetProfiles.addAll(TargetProfileStore.load(ctx))
+        activeProfileId.value = TargetProfileStore.activeId(ctx)
+            ?.takeIf { id -> targetProfiles.any { it.id == id } }
         role.value = Store.lastRole(ctx)
         osintTor.value = Store.osintTor(ctx)
         osintSaveOutput.value = Store.osintSaveOutput(ctx)
@@ -192,6 +201,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         recent.clear()
         vars.clear()
         vars.putAll(Vars.DEFAULTS.keys.associateWith { "" })
+        targetProfiles.clear()
+        activeProfileId.value = null
         reconTarget.value = ""
         reconImage.value = null
         shared.value = null
@@ -275,9 +286,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         else if (txt.isNotBlank()) message.value = txt.lines().takeLast(4).joinToString("\n")
     }
 
-    fun switchOsMode(mode: OsMode, unmountChroots: Boolean = false) = runKaeruAction("Switch to ${mode.label}") {
-        KaeruMode.setMode(mode, unmountChroots)
-    }
+    fun switchOsMode(mode: OsMode, unmountChroots: Boolean = false, quickRole: Role? = null) =
+        runKaeruAction("Switch to ${mode.label}") {
+            val previousRole = role.value
+            KaeruMode.setMode(mode, unmountChroots).also { result ->
+                if (result.ok && quickRole != null && role.value == previousRole) setRole(quickRole)
+            }
+        }
 
     fun setTorGuard(on: Boolean) = runKaeruAction("Tor kill-switch") { KaeruMode.torGuard(on) }
     fun setLabOsAirgap(on: Boolean) = runKaeruAction("OS Airgap") { KaeruMode.airgap(on) }
@@ -570,6 +585,91 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun removeVar(name: String) {
         if (name in Vars.DEFAULTS) vars[name] = "" else vars.remove(name)
         Store.saveVars(ctx, vars.toMap())
+    }
+
+    // ---------------------------------------------------------------- target variable profiles
+
+    fun saveTargetProfile(rawName: String, keys: Collection<String> = TargetProfileStore.PROFILE_VAR_KEYS) {
+        val name = rawName.trim().take(36)
+        if (name.isEmpty()) return
+        val snapshot = linkedMapOf<String, String>()
+        for (k in keys) {
+            val v = vars[k]?.trim().orEmpty()
+            if (Vars.NAME.matches(k) && v.isNotEmpty()) snapshot[k] = v
+        }
+        // Also capture any other non-empty target vars currently set so switching restores full context.
+        for ((k, v) in vars) {
+            if (Vars.NAME.matches(k) && v.isNotBlank() && k !in snapshot) snapshot[k] = v.trim()
+        }
+        val existingIdx = targetProfiles.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+        val profile = if (existingIdx >= 0) {
+            TargetProfile(targetProfiles[existingIdx].id, name, snapshot).also { targetProfiles[existingIdx] = it }
+        } else {
+            TargetProfile(Store.newId(), name, snapshot).also { targetProfiles.add(it) }
+        }
+        activeProfileId.value = profile.id
+        TargetProfileStore.save(ctx, targetProfiles.toList())
+        TargetProfileStore.setActiveId(ctx, profile.id)
+        message.value = "Saved target profile \"${profile.name}\" (${snapshot.size} vars)."
+    }
+
+    fun applyTargetProfile(profile: TargetProfile) {
+        for (k in TargetProfileStore.PROFILE_VAR_KEYS) {
+            if (k in vars) vars[k] = ""
+        }
+        for ((k, v) in profile.vars) {
+            if (Vars.NAME.matches(k)) vars[k] = v
+        }
+        Store.saveVars(ctx, vars.toMap())
+        activeProfileId.value = profile.id
+        TargetProfileStore.setActiveId(ctx, profile.id)
+        val reconSeed = profile.vars["DOMAIN"]?.takeIf { it.isNotBlank() }
+            ?: profile.vars["TARGET"]?.takeIf { it.isNotBlank() }
+            ?: profile.vars["URL"]?.takeIf { it.isNotBlank() }
+        if (reconSeed != null) reconTarget.value = reconSeed
+        message.value = "Switched to profile \"${profile.name}\"."
+    }
+
+    fun deleteTargetProfile(profile: TargetProfile) {
+        targetProfiles.removeAll { it.id == profile.id }
+        if (activeProfileId.value == profile.id) {
+            activeProfileId.value = null
+            TargetProfileStore.setActiveId(ctx, null)
+        }
+        TargetProfileStore.save(ctx, targetProfiles.toList())
+        message.value = "Deleted profile \"${profile.name}\"."
+    }
+
+    /** Seeds $TARGET/$DOMAIN/$URL from Recon and adds the target (plus optional note) to Red Board. */
+    fun sendTargetToRedBoard(rawTarget: String, findingTitle: String? = null, findingNote: String? = null) {
+        val clean = rawTarget.trim()
+        if (clean.isEmpty()) return
+        val host = Recon.host(clean)
+        setVar("TARGET", host)
+        if (clean.startsWith("http://") || clean.startsWith("https://")) setVar("URL", clean)
+        if (host.any { it.isLetter() } && host.contains('.')) setVar("DOMAIN", host)
+        val active = red.active()
+        if (active != null) {
+            val err = red.addTarget(clean)
+            val added = red.active()?.targets?.firstOrNull {
+                it.value.equals(clean, ignoreCase = true) || it.value.equals(host, ignoreCase = true)
+            }
+            if (added != null && !findingTitle.isNullOrBlank() && !findingNote.isNullOrBlank()) {
+                red.addFinding(added.id, org.froggerpro.ryuheart.red.Severity.INFO, findingTitle, findingNote, null)
+            }
+            if (added != null) red.openTargetId.value = added.id
+            setRole(Role.RED)
+            tab.value = Tab.QUICK
+            message.value = if (err == null) {
+                "Added $clean to Red Board (${active.name}) & set \$TARGET."
+            } else {
+                "Set \$TARGET=$host and opened Red Board ($err)."
+            }
+        } else {
+            setRole(Role.RED)
+            tab.value = Tab.QUICK
+            message.value = "Set \$TARGET=$host. Create an engagement on Red Board to track findings."
+        }
     }
 
     // ---------------------------------------------------------------- GUI display
@@ -870,6 +970,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (i.component?.className?.endsWith(".MobileLauncher") == true) {
+            // External navigation may preselect labels only. It cannot supply a target or execute.
+            transferRequested.value = i.getBooleanExtra(ConsoleChoices.PACKAGE_SCREEN, false)
+            val choice = i.getStringExtra(ConsoleChoices.PRESET)
+            val interval = i.getIntExtra(ConsoleChoices.PERIOD, 0)
+            if (choice != null && choice in ConsoleChoices.diagnostics && interval in ConsoleChoices.intervals) {
+                diagnosticChoice.value = choice to interval
+            }
             role.value = Role.MOBILE
             tab.value = Tab.QUICK
             return

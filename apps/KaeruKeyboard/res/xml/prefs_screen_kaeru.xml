@@ -10,16 +10,31 @@
         android:title="@string/kaeru_pref_terminal_autodetect"
         android:summary="@string/kaeru_pref_terminal_autodetect_summary"
         android:defaultValue="true" />
+    <ListPreference
+        android:key="kaeru_terminal_profile"
+        android:title="@string/kaeru_pref_terminal_profile"
+        android:entries="@array/kaeru_terminal_profile_entries"
+        android:entryValues="@array/kaeru_terminal_profile_values"
+        android:defaultValue="SHELL" />
     <SwitchPreferenceCompat
         android:key="kaeru_clip_history"
         android:title="@string/kaeru_pref_clip_history"
         android:summary="@string/kaeru_pref_clip_history_summary"
         android:defaultValue="true" />
+    <ListPreference
+        android:key="kaeru_clip_ttl"
+        android:title="@string/kaeru_pref_clip_ttl"
+        android:entries="@array/kaeru_clip_ttl_entries"
+        android:entryValues="@array/kaeru_clip_ttl_values"
+        android:defaultValue="FIVE_MIN" />
     <SwitchPreferenceCompat
         android:key="kaeru_terminal_haptics"
         android:title="@string/kaeru_pref_terminal_haptics"
         android:summary="@string/kaeru_pref_terminal_haptics_summary"
         android:defaultValue="true" />
+    <PreferenceCategory
+        android:key="kaeru_my_snippets"
+        android:title="@string/kaeru_pref_my_snippets" />
     <PreferenceCategory
         android:key="kaeru_per_app_overrides"
         android:title="@string/kaeru_pref_per_app_overrides" />

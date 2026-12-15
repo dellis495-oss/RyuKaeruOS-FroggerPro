@@ -16,6 +16,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,6 +25,8 @@ import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
+import org.froggerpro.launcher.core.PrefsCodec
+import org.froggerpro.launcher.settings.Prefs
 
 /** Retains local PTYs across panel close/reopen until screen-off, Burn, or an explicit close. */
 internal object HomeShell : ShellPool({ ctx, id -> HomeShellClient(ctx, id) })
@@ -88,9 +91,13 @@ internal class HomeShellClient(
 
     private var view: TerminalView? = null
     private var ctrl by mutableStateOf(false)
+    private var alt by mutableStateOf(false)
+    var fontSp by mutableIntStateOf(Prefs.get(context).terminalFontSp.coerceIn(PrefsCodec.TERM_FONT_RANGE))
+        private set
     var exitStatus by mutableStateOf<Int?>(null)
         private set
     val controlActive: Boolean get() = ctrl
+    val altActive: Boolean get() = alt
 
     fun finish() {
         val pid = session.pid
@@ -109,10 +116,9 @@ internal class HomeShellClient(
 
     fun attach(terminalView: TerminalView) {
         view = terminalView
+        fontSp = Prefs.get(context).terminalFontSp.coerceIn(PrefsCodec.TERM_FONT_RANGE)
         terminalView.setTerminalViewClient(this)
-        terminalView.setTextSize(TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP, 14f, context.resources.displayMetrics,
-        ).toInt())
+        applyFontSize(terminalView, fontSp)
         terminalView.attachSession(session)
         terminalView.post {
             if (view === terminalView) terminalView.requestFocus()
@@ -123,17 +129,51 @@ internal class HomeShellClient(
         if (view === terminalView) {
             view = null
             ctrl = false
+            alt = false
         }
+    }
+
+    fun adjustFontSize(delta: Int) = setFontSizeSp(fontSp + delta)
+
+    fun setFontSizeSp(sp: Int, persist: Boolean = true) {
+        val clamped = sp.coerceIn(PrefsCodec.TERM_FONT_RANGE)
+        if (clamped == fontSp) return
+        fontSp = clamped
+        view?.let { applyFontSize(it, clamped) }
+        if (persist) {
+            runCatching { Prefs.update(context) { it.copy(terminalFontSp = clamped) } }
+        }
+    }
+
+    private fun applyFontSize(terminalView: TerminalView, sp: Int) {
+        val px = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP, sp.toFloat(), context.resources.displayMetrics,
+        ).toInt()
+        terminalView.setTextSize(px)
     }
 
     fun toggleControl() { ctrl = !ctrl }
 
+    fun toggleAlt() { alt = !alt }
+
     fun sendKey(code: Int) {
         val emulator = session.emulator ?: return
+        var mod = 0
+        if (ctrl) mod = mod or KeyHandler.KEYMOD_CTRL
+        if (alt) mod = mod or KeyHandler.KEYMOD_ALT
         val sequence = KeyHandler.getCode(
-            code, 0, emulator.isCursorKeysApplicationMode, emulator.isKeypadApplicationMode,
+            code, mod, emulator.isCursorKeysApplicationMode, emulator.isKeypadApplicationMode,
         )
         if (sequence != null) session.write(sequence)
+        ctrl = false
+        alt = false
+    }
+
+    fun sendText(text: String) {
+        if (text.isEmpty()) return
+        session.write(text)
+        ctrl = false
+        alt = false
     }
 
     fun showKeyboard() {
@@ -169,7 +209,14 @@ internal class HomeShellClient(
         session?.emulator?.paste(text)
     }
 
-    override fun onScale(scale: Float) = scale
+    override fun onScale(scale: Float): Float {
+        if (scale < 0.9f || scale > 1.1f) {
+            adjustFontSize(if (scale > 1.0f) 1 else -1)
+            return 1.0f
+        }
+        return scale
+    }
+
     override fun onSingleTapUp(event: MotionEvent?) { showKeyboard() }
     override fun shouldBackButtonBeMappedToEscape() = false
     override fun shouldEnforceCharBasedInput() = true
@@ -180,11 +227,12 @@ internal class HomeShellClient(
     override fun onKeyUp(keyCode: Int, event: KeyEvent?) = false
     override fun onLongPress(event: MotionEvent?) = false
     override fun readControlKey() = ctrl
-    override fun readAltKey() = false
+    override fun readAltKey() = alt
     override fun readShiftKey() = false
     override fun readFnKey() = false
     override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession?): Boolean {
         ctrl = false
+        alt = false
         return false
     }
     override fun onEmulatorSet() {}

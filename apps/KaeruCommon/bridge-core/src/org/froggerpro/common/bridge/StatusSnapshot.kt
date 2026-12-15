@@ -20,6 +20,9 @@ data class StatusSnapshot(
     }
 
     companion object {
+        /** Minimum interval between fresh status reads, shared with the launcher. */
+        const val CACHE_MS = 5_000L
+
         private val CHROOT_STATES = setOf("up", "idle", "missing")
 
         fun fromRows(rows: List<Pair<String, String>>): StatusSnapshot {

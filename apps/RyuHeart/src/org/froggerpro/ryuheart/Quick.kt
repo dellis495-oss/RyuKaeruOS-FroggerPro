@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.PlayArrow
@@ -116,13 +117,26 @@ private fun Mono(s: String, maxLines: Int = 2) = Text(
 fun QuickScreen(model: AppModel) {
     var guiChroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
     var adding by remember { mutableStateOf(false) }
+    var showUtils by remember { mutableStateOf(false) }
     var newVar by rememberSaveable { mutableStateOf("") }
     // Red Teamer: the engine workspace (favorites/GUI/recent/variables) collapses under the board.
     var wsExpanded by rememberSaveable { mutableStateOf(model.red.active() == null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        HealthPanel(model)
         OsPostureCard(model)
         RolePicker(model)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AssistChip(
+                onClick = { showUtils = true },
+                leadingIcon = { Icon(Icons.Default.Build, null) },
+                label = { Text("Offline Utilities · CIDR · Codec · Hash · Defang") },
+            )
+        }
         when (model.role.value) {
             Role.RED -> { RedBoard(model); if (model.red.openTargetId.value == null) RedQuickTools(model) } // then the collapsible Workspace below
             Role.BLUE -> { BlueQuick(model); return@Column }
@@ -292,6 +306,7 @@ fun QuickScreen(model: AppModel) {
         adding = false
         model.addFavorite(c, title, cmd, gui)
     }
+    if (showUtils) OfflineUtilityDialog(model) { showUtils = false }
 }
 
 @Composable

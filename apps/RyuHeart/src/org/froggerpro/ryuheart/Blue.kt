@@ -96,6 +96,8 @@ object Blue {
             "nmap", "nmap", "nmap",
             "ip=\$(ip -4 -o addr show \"\${IFACE:-wlan0}\" | awk '{print \$4}' | cut -d/ -f1); " +
                 "[ -n \"\$ip\" ] || { echo \"No IPv4 address on \${IFACE:-wlan0}\"; exit 1; }; nmap -sV -T4 --top-ports 1000 \"\$ip\""),
+        Tool("IPv4 and IPv6 routes", "Read the routing tables and policy rules for this session", "ip", "iproute2", "iproute2",
+            "ip -brief address; ip -4 rule; ip -4 route show table all; ip -6 rule; ip -6 route show table all"),
         Tool("Open network files", "lsof: processes with open TCP/UDP sockets",
             "lsof", "lsof", "lsof", "lsof -i -P -n"),
         Tool("Firewall rules", "Inspect active iptables and nftables rules on this device",
