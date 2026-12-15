@@ -5,6 +5,8 @@
 // Wireless/RF, Hardware/USB Gadget, and enhanced quick-settings cards for Lab/Network/Web/Cracker.
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.ConsoleChoices
+
 import android.net.ConnectivityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -70,8 +72,8 @@ enum class OsMode(
     val accentHex: Long,
 ) {
     OPS("ops", "🗡️", "Ops", "OPS", "Standard pentest posture; firewall guards off, chroots ready.", 0xFF3DDC84),
-    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Anonymity & deep web: radios/ADB off, RAM tmpfs, Tor kill-switch.", 0xFFA78BFA),
-    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, strict DNS, inbound firewall.", 0xFF38BDF8),
+    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Tor kill-switch, RAM workspace, and ADB, Bluetooth, NFC and Location off.", 0xFFA78BFA),
+    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, inbound firewall.", 0xFF38BDF8),
     LAB("lab", "🧪", "Lab", "LAB", "Sandbox/reversing workspace with optional OS-wide airgap.", 0xFF8AB4F8),
     RF("rf", "📡", "RF Silent", "RF", "Phone radios silent; USB OTG ready for external Wi-Fi & SDR.", 0xFFF59E0B);
 
@@ -88,6 +90,7 @@ data class OsModeStatus(
     val guard: String = "off",
     val selinux: String = "?",
     val torRunning: Boolean = false,
+    val fridaServerRunning: Boolean = false,
     val darkTmpMounted: Boolean = false,
     val darkOverlays: List<String> = emptyList(),
     val adbUsb: Boolean = false,
@@ -163,6 +166,7 @@ object KaeruMode {
             guard = clean("guard").ifBlank { "off" },
             selinux = clean("selinux").ifBlank { "?" },
             torRunning = clean("tor_running") == "1",
+            fridaServerRunning = clean("frida_server_running") == "1",
             darkTmpMounted = clean("dark_tmp") == "1",
             darkOverlays = clean("dark_overlays").split(' ').filter { it.isNotBlank() },
             adbUsb = clean("adb_usb") == "1",
@@ -430,13 +434,13 @@ fun OsPostureCard(model: AppModel) {
                         selected = st.mode == m,
                         enabled = !busy,
                         onClick = {
-                            model.switchOsMode(m)
-                            when (m) {
-                                OsMode.DARK -> model.setRole(Role.DARK)
-                                OsMode.HARDENED -> model.setRole(Role.BLUE)
-                                OsMode.RF -> model.setRole(Role.WIRELESS)
-                                else -> {}
+                            val quickRole = when (m) {
+                                OsMode.DARK -> Role.DARK
+                                OsMode.HARDENED -> Role.BLUE
+                                OsMode.RF -> Role.WIRELESS
+                                else -> null
                             }
+                            model.switchOsMode(m, quickRole = quickRole)
                         },
                         label = { Text("${m.tag} ${m.short}", fontSize = 12.sp) },
                     )
@@ -453,6 +457,7 @@ fun OsPostureCard(model: AppModel) {
                 StatusPill(
                     "Guard: ${st.guard}",
                     ok = st.guard != "off",
+                    warn = st.guard == "off" && (st.mode == OsMode.HARDENED || st.mode == OsMode.DARK),
                     accent = if (st.torGuardActive) OsMode.DARK.accentColor
                     else if (st.airgapActive) OsMode.LAB.accentColor
                     else if (st.hardenedGuardActive) OsMode.HARDENED.accentColor
@@ -463,6 +468,7 @@ fun OsPostureCard(model: AppModel) {
                 if (st.darkOverlays.isNotEmpty()) StatusPill("RAM Overlay: ${st.darkOverlays.joinToString(",")}", ok = true, accent = OsMode.DARK.accentColor)
                 if (model.darkNoTrace.value || st.mode == OsMode.DARK) StatusPill("No-Trace", ok = true, accent = OsMode.DARK.accentColor)
                 if (st.adbAnyOn) StatusPill("ADB ON", warn = true)
+                if (st.fridaServerRunning) StatusPill("Frida server active", warn = true)
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -856,7 +862,18 @@ fun HardwareQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.HARDWARE.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    RoleToolList("hw", Role.HARDWARE.tools) { t ->
+    var speed by rememberSaveable { mutableStateOf(115200) }
+    org.froggerpro.common.BaudPicker(speed, true) { speed = it }
+    val tools = remember(speed) {
+        val rate = speed.takeIf { it in ConsoleChoices.rates } ?: 115200
+        Role.HARDWARE.tools.map { tool ->
+            if (tool.title == "Serial console (picocom)" || tool.title == "Serial console (screen)")
+                tool.copy(desc = tool.desc.replace("115200", rate.toString()),
+                    cmd = tool.cmd.replace("115200", rate.toString()))
+            else tool
+        }
+    }
+    RoleToolList("hw", tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
@@ -899,6 +916,7 @@ fun AirgapQuickCard(model: AppModel, chroot: Chroot) {
                             chroot,
                             "Hash & Identify \$FILE",
                             "f=\"\${FILE:?set FILE}\"; ls -lh \"\$f\"; file \"\$f\"; sha256sum \"\$f\"; md5sum \"\$f\"",
+                            airgap = perCmdAirgap,
                         )
                     },
                     label = { Text(stringResource(R.string.sha_256_file_info)) },

@@ -11,6 +11,13 @@ import android.os.IBinder
 import android.os.Parcel
 import android.util.Log
 
+data class HalTimingStats(
+    val lastWriteMs: Double = 0.0,
+    val avgWriteMs: Double = 0.0,
+    val totalWrites: Long = 0L,
+    val failedWrites: Long = 0L,
+)
+
 object GlyphHalClient {
     private const val TAG = "KaeruGlyphHAL"
 
@@ -39,10 +46,79 @@ object GlyphHalClient {
     // Nothing Phone (4a) Pro circular 13x13 trim mask (sum = 137 LEDs)
     val ROW_TRIMS = intArrayOf(4, 2, 1, 1, 0, 0, 0, 0, 0, 1, 1, 2, 4)
 
+    /** Ordered (row, col) coordinates for physical LED indices 0..136, matching gridToPhysical(). */
+    val PHYSICAL_COORDS: List<Pair<Int, Int>> = buildList(PHYSICAL_LEDS) {
+        for (r in 0 until GRID_SIZE) {
+            val trim = ROW_TRIMS[r]
+            for (c in trim until (GRID_SIZE - trim)) {
+                add(r to c)
+            }
+        }
+    }
+
+    /** Clockwise outer-to-center spiral walk covering all 137 valid physical LEDs exactly once. */
+    val SPIRAL_COORDS: List<Pair<Int, Int>> = buildList(PHYSICAL_LEDS) {
+        var top = 0
+        var bottom = GRID_SIZE - 1
+        var left = 0
+        var right = GRID_SIZE - 1
+        while (top <= bottom && left <= right) {
+            for (c in left..right) {
+                if (isValidCell(top, c)) add(top to c)
+            }
+            top++
+            for (r in top..bottom) {
+                if (isValidCell(r, right)) add(r to right)
+            }
+            right--
+            if (top <= bottom) {
+                for (c in right downTo left) {
+                    if (isValidCell(bottom, c)) add(bottom to c)
+                }
+                bottom--
+            }
+            if (left <= right) {
+                for (r in bottom downTo top) {
+                    if (isValidCell(r, left)) add(r to left)
+                }
+                left++
+            }
+        }
+    }
+
     private val lock = Any()
     @Volatile private var cachedMatrixBinder: IBinder? = null
     @Volatile private var cachedRedBinder: IBinder? = null
     @Volatile private var cachedPixelCount: Int = PHYSICAL_LEDS
+
+    private var lastWriteMs: Double = 0.0
+    private var totalWriteMs: Double = 0.0
+    private var totalWrites: Long = 0L
+    private var failedWrites: Long = 0L
+
+    fun getTimingStats(): HalTimingStats = synchronized(lock) {
+        HalTimingStats(
+            lastWriteMs = lastWriteMs,
+            avgWriteMs = if (totalWrites > 0L) totalWriteMs / totalWrites.toDouble() else 0.0,
+            totalWrites = totalWrites,
+            failedWrites = failedWrites,
+        )
+    }
+
+    fun resetTimingStats() = synchronized(lock) {
+        lastWriteMs = 0.0
+        totalWriteMs = 0.0
+        totalWrites = 0L
+        failedWrites = 0L
+    }
+
+    fun gridForSinglePhysicalLed(ledIndex: Int, level: Int = 255): IntArray {
+        val out = IntArray(GRID_CELLS)
+        val clampedIdx = ledIndex.coerceIn(0, PHYSICAL_COORDS.lastIndex)
+        val (r, c) = PHYSICAL_COORDS[clampedIdx]
+        out[r * GRID_SIZE + c] = level.coerceIn(0, 255)
+        return out
+    }
 
     fun isValidCell(row: Int, col: Int): Boolean {
         if (row !in 0 until GRID_SIZE || col !in 0 until GRID_SIZE) return false
@@ -167,7 +243,11 @@ object GlyphHalClient {
     }
 
     fun sendGridFrame(grid169: IntArray, brightnessScale: Float = 1f): Boolean = synchronized(lock) {
-        val b = matrixBinder() ?: return false
+        val b = matrixBinder()
+        if (b == null) {
+            failedWrites++
+            return false
+        }
         val payload = if (cachedPixelCount == GRID_CELLS) {
             IntArray(GRID_CELLS) { i ->
                 (grid169.getOrElse(i) { 0 }.coerceIn(0, 255) * brightnessScale.coerceIn(0f, 1f))
@@ -178,15 +258,24 @@ object GlyphHalClient {
         }
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
+        val startNs = System.nanoTime()
         try {
             data.writeInterfaceToken(MATRIX_DESC)
             data.writeIntArray(payload)
-            if (!b.transact(TX_MATRIX_SET_FRAME, data, reply, 0)) return false
+            if (!b.transact(TX_MATRIX_SET_FRAME, data, reply, 0)) {
+                failedWrites++
+                return false
+            }
             reply.readException()
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+            lastWriteMs = elapsedMs
+            totalWriteMs += elapsedMs
+            totalWrites++
             true
         } catch (t: Throwable) {
             Log.w(TAG, "setFrame failed: ${t.message}")
             cachedMatrixBinder = null
+            failedWrites++
             false
         } finally {
             data.recycle()

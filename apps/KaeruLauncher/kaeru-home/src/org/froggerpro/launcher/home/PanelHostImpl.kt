@@ -84,7 +84,7 @@ class PanelHostImpl(
         ensureOverlay()
         val view = overlay ?: return
         view.removeCallbacks(hideOverlay)
-        if (panel == HomePanel.TERMINAL_BOTTOM) protectTerminalWindow()
+        if (panel == HomePanel.TERMINAL_BOTTOM) protectTerminalWindow() else restoreTerminalWindow()
         blockBackground()
         view.accessibilityPaneTitle = activity.getString(title)
         view.visibility = View.VISIBLE

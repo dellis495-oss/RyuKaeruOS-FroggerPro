@@ -51,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -124,15 +125,52 @@ internal fun FlipperTabScreen(
     var cliLog by remember { mutableStateOf("Flipper Zero CLI ready. Connect over USB-C OTG to run commands.") }
 
     var subFreqHz by remember { mutableStateOf(433_920_000L) }
+    var subModPreset by remember { mutableStateOf("AM650") } // AM270 | AM650 | FM238 | FM476
+    var subRxDurationSec by remember { mutableStateOf(3) } // 3 | 5 | 10
+    var subInspecting by remember { mutableStateOf<Pair<SubGhzSummary, String>?>(null) }
     var subRxLog by remember { mutableStateOf("Sub-GHz inspector ready. Tap any .sub file below or run Flipper RX capture.") }
-    val subVaultItems = remember(vaultRevision, subMode) { FlipperVault.list(ctx, VaultCategory.SUBGHZ) }
+    var subVaultItems by remember { mutableStateOf<List<Pair<VaultItem, Pair<String, SubGhzSummary>>>>(emptyList()) }
+    LaunchedEffect(vaultRevision, subMode) {
+        if (subMode == "SUBGHZ") {
+            subVaultItems = withContext(Dispatchers.IO) {
+                FlipperVault.list(ctx, VaultCategory.SUBGHZ).map { item ->
+                    val raw = FlipperVault.read(ctx, VaultCategory.SUBGHZ, item.name)
+                    item to (raw to FlipperVault.parseFlipperSub(item.name, raw))
+                }
+            }
+        }
+    }
 
     var uartAdapters by remember { mutableStateOf(UartEngine.detectAdapters(ctx)) }
-    var uartBaud by remember { mutableStateOf(115200) }
+    var uartBaud by remember { mutableStateOf(UartEngine.activeBaud) }
+    var uartFraming by remember { mutableStateOf(UartEngine.activeFraming) }
+    var uartEnding by remember { mutableStateOf("CRLF") }
+    var uartHexView by remember { mutableStateOf(false) }
+    var uartHexTx by remember { mutableStateOf(false) }
+    var uartProfile by remember { mutableStateOf(UartCommandProfile.AT_MODEM) }
+    var uartBusy by remember { mutableStateOf(false) }
     var uartConnected by remember { mutableStateOf(UartEngine.isConnected()) }
     var uartInput by remember { mutableStateOf("") }
     var uartLog by remember { mutableStateOf("UART console ready (CP210x, CH340/CH341, PL2303, FTDI, Flipper CDC).") }
     var pendingUartDev by remember { mutableStateOf<UsbDevice?>(null) }
+
+    val uartExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val snapshot = uartLog
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(snapshot.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+                    }
+                    true
+                }.getOrDefault(false)
+            }
+            status = if (ok) "Exported UART session log (${snapshot.length} chars)." else "Failed to export UART log."
+        }
+    }
 
     var bleScanning by remember { mutableStateOf(false) }
     var bleScanCb by remember { mutableStateOf<ScanCallback?>(null) }
@@ -228,18 +266,25 @@ internal fun FlipperTabScreen(
         }
     }
 
-    fun connectUartAdapter(dev: UsbDevice, baud: Int) {
+    fun connectUartAdapter(dev: UsbDevice, baud: Int, framing: UartFraming = uartFraming) {
+        if (uartBusy || uartConnected || pendingUartDev != null) return
         if (!FlipperEngine.hasUsbPermission(ctx, dev)) {
             pendingUartDev = dev
             status = "Requesting USB permission for ${dev.productName ?: "UART adapter"}..."
             FlipperEngine.requestUsbPermission(ctx, dev)
             return
         }
+        uartBusy = true
         scope.launch {
-            val (ok, msg) = withContext(Dispatchers.IO) { UartEngine.connectUsb(ctx, dev, baud) }
-            uartConnected = ok
-            status = msg
-            uartLog = "$msg\n$uartLog".take(8000)
+            try {
+                val (ok, msg) = withContext(Dispatchers.IO) {
+                    runCatching { UartEngine.connectUsb(ctx, dev, baud, framing) }
+                        .getOrDefault(false to "Could not open adapter.")
+                }
+                uartConnected = ok
+                status = msg
+                uartLog = (uartLog + "\n" + msg + "\n").takeLast(12000)
+            } finally { uartBusy = false }
         }
     }
 
@@ -257,7 +302,7 @@ internal fun FlipperTabScreen(
                         }
                         if (granted && dev != null) {
                             permDenied = false
-                            if (pendingUartDev?.deviceId == dev.deviceId || subMode == "UART") {
+                            if (pendingUartDev?.deviceId == dev.deviceId) {
                                 pendingUartDev = null
                                 connectUartAdapter(dev, uartBaud)
                             } else {
@@ -273,8 +318,8 @@ internal fun FlipperTabScreen(
                         usbDevices = FlipperEngine.findUsbFlippers(ctx)
                         uartAdapters = UartEngine.detectAdapters(ctx)
                         if (subMode == "UART") {
-                            uartAdapters.firstOrNull()?.let { connectUartAdapter(it.device, uartBaud) }
-                        } else {
+                            status = "Choose an adapter and speed to connect."
+                        } else if (subMode != "ADB") {
                             usbDevices.firstOrNull()?.let { connectUsbDevice(it) }
                         }
                     }
@@ -290,14 +335,15 @@ internal fun FlipperTabScreen(
                         usbDevices = remainingFlippers
                         uartAdapters = remainingUarts
                         val flipGone = detached == null || remainingFlippers.none { it.deviceId == detached.deviceId }
-                        val uartGone = detached == null || remainingUarts.none { it.device.deviceId == detached.deviceId }
+                        val uartGone = remainingUarts.none { it.device.deviceId == UartEngine.activeDeviceId }
+                        if (remainingUarts.none { it.device.deviceId == pendingUartDev?.deviceId }) pendingUartDev = null
                         if (usbConnected && flipGone && remainingFlippers.isEmpty()) {
                             FlipperEngine.disconnectUsb()
                             usbConnected = false
                             overview = null
                             status = "Flipper USB detached."
                         }
-                        if (uartConnected && uartGone && remainingUarts.isEmpty()) {
+                        if (uartConnected && uartGone) {
                             UartEngine.disconnect()
                             uartConnected = false
                             status = "UART USB detached."
@@ -327,11 +373,18 @@ internal fun FlipperTabScreen(
         if (usbConnected && overview == null) refreshUsbOverview()
     }
 
-    LaunchedEffect(uartConnected, subMode) {
+    LaunchedEffect(uartConnected, subMode, uartHexView) {
         while (uartConnected && subMode == "UART") {
-            val chunk = withContext(Dispatchers.IO) { UartEngine.readChunk(180) }
+            val chunk = withContext(Dispatchers.IO) {
+                if (uartHexView) {
+                    val raw = UartEngine.readRawBytes(180)
+                    if (raw.isNotEmpty()) UartEngine.formatHexDump(raw, "RX") else ""
+                } else {
+                    UartEngine.readChunk(180)
+                }
+            }
             if (chunk.isNotEmpty()) {
-                uartLog = (uartLog + chunk).takeLast(8000)
+                uartLog = (uartLog + chunk).takeLast(12000)
             }
             kotlinx.coroutines.delay(50)
         }
@@ -361,10 +414,15 @@ internal fun FlipperTabScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (vaultCat != null) {
                         Button(onClick = {
-                            val saved = FlipperVault.save(ctx, vaultCat, title, previewContent)
-                            onVaultChanged()
-                            status = "Saved ${saved.name} to ${vaultCat.label} Vault."
-                            previewTitle = null
+                            val body = previewContent
+                            scope.launch {
+                                val saved = withContext(Dispatchers.IO) {
+                                    FlipperVault.save(ctx, vaultCat, title, body)
+                                }
+                                onVaultChanged()
+                                status = "Saved ${saved.name} to ${vaultCat.label} Vault."
+                                previewTitle = null
+                            }
                         }) { Text("Save to Vault") }
                     }
                     if (title.endsWith(".ir", ignoreCase = true)) {
@@ -415,7 +473,10 @@ internal fun FlipperTabScreen(
         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "flipper_hero") {
+        if (subMode == "UART" || subMode == "ADB") item(key = "console_heading") {
+            Text(if (subMode == "UART") "Serial console" else "Android diagnostics", style = MaterialTheme.typography.titleLarge)
+            Text(status, style = MaterialTheme.typography.bodySmall)
+        } else item(key = "flipper_hero") {
             HeroPanel(
                 eyebrow = "QFLIPPER HARDWARE BRIDGE",
                 title = overview?.name ?: if (usbConnected) "Flipper Zero Linked" else "Flipper Zero Companion",
@@ -465,12 +526,15 @@ internal fun FlipperTabScreen(
                     "CLI" to "CLI Console",
                     "SUBGHZ" to "Sub-GHz",
                     "UART" to "UART Serial",
+                    "ADB" to "ADB",
                     "BLE" to "BLE",
                 ).forEach { (id, label) ->
                     FilterChip(
                         selected = subMode == id,
                         onClick = {
                             subMode = id
+                            if (id == "ADB") status = "Diagnostics and packages · RyuHeart handles the connection"
+                            if (id == "UART") status = if (uartConnected) "Adapter connected" else "Choose a speed and an adapter"
                             if (id == "FILES" && usbConnected && entries.isEmpty()) loadDir(currentPath)
                             if (id == "UART") uartAdapters = UartEngine.detectAdapters(ctx)
                         },
@@ -778,14 +842,18 @@ internal fun FlipperTabScreen(
                     SectionHeader("Sub-GHz CC1101 Bridge", count = subVaultItems.size, accent = KaeruTokens.Violet)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Tune ISM band and capture live packets via Flipper Zero USB-C CLI, or inspect saved .sub captures.",
+                        "Tune ISM band, modulation preset, and capture window via Flipper Zero USB-C CLI, or inspect saved .sub captures offline.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(6.dp))
+                    Text("Frequency Band", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Violet)
+                    Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(
+                            300_000_000L to "300.00 MHz",
                             315_000_000L to "315.00 MHz",
+                            390_000_000L to "390.00 MHz",
                             433_920_000L to "433.92 MHz",
                             868_350_000L to "868.35 MHz",
                             915_000_000L to "915.00 MHz",
@@ -797,21 +865,42 @@ internal fun FlipperTabScreen(
                             )
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Modulation Preset & RX Window", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("AM270", "AM650", "FM238", "FM476").forEach { preset ->
+                            FilterChip(
+                                selected = subModPreset == preset,
+                                onClick = { subModPreset = preset },
+                                label = { Text(preset, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            )
+                        }
+                        listOf(3, 5, 10).forEach { sec ->
+                            FilterChip(
+                                selected = subRxDurationSec == sec,
+                                onClick = { subRxDurationSec = sec },
+                                label = { Text("${sec}s", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             if (!usbConnected) {
                                 subRxLog = "Connect Flipper Zero over USB-C OTG first to run subghz rx."
                             } else {
+                                val sec = subRxDurationSec
+                                val mod = subModPreset
                                 scope.launch {
-                                    subRxLog = "Listening on $subFreqHz Hz for 3s via Flipper..."
+                                    subRxLog = "Listening on $subFreqHz Hz ($mod profile) for ${sec}s via Flipper..."
                                     val (ok, out) = withContext(Dispatchers.IO) {
-                                        FlipperEngine.runCli("subghz rx $subFreqHz", 3500L, interrupt = true)
+                                        FlipperEngine.runCli("subghz rx $subFreqHz", sec * 1000L + 500L, interrupt = true)
                                     }
-                                    subRxLog = if (ok) out.ifBlank { "No Sub-GHz packets captured in 3s window." } else out
+                                    subRxLog = if (ok) out.ifBlank { "No Sub-GHz packets captured in ${sec}s window ($subFreqHz Hz · $mod)." } else out
                                 }
                             }
-                        }) { Text("RX Capture (3s)") }
+                        }) { Text("RX Capture (${subRxDurationSec}s)") }
                         OutlinedButton(onClick = {
                             if (usbConnected) {
                                 currentPath = "/ext/subghz"
@@ -826,6 +915,38 @@ internal fun FlipperTabScreen(
                     ConsoleFrame(subRxLog)
                 }
             }
+            subInspecting?.let { (summary, rawText) ->
+                item(key = "subghz_inspector") {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Offline .sub Signal Inspector · ${summary.name}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { subInspecting = null }) { Text("Close", fontSize = 11.sp) }
+                        }
+                        KvRow("Filetype", summary.fileType)
+                        KvRow("Frequency", "${summary.frequencyMhzLabel()} (${summary.frequencyHz} Hz)")
+                        KvRow("Modulation Preset", summary.preset)
+                        KvRow("Protocol", summary.protocol)
+                        if (summary.bits > 0) KvRow("Bit Count", "${summary.bits} bits")
+                        if (summary.teUs > 0) KvRow("Base Timing (TE)", "${summary.teUs} us")
+                        if (summary.keyHex.isNotBlank()) {
+                            KvRow("Key", summary.keyHex, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "Sub-GHz Key", summary.keyHex) })
+                        }
+                        if (summary.rawSampleCount > 0) {
+                            KvRow("RAW Pulses", "${summary.rawSampleCount} total (+${summary.rawPositiveCount} high / -${summary.rawNegativeCount} low)")
+                            KvRow("Pulse Range", "${summary.rawMinPulseUs} us .. ${summary.rawMaxPulseUs} us")
+                            KvRow("Total Duration", String.format(java.util.Locale.US, "%.2f ms", summary.rawTotalDurationMs))
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                previewTitle = summary.name
+                                previewContent = rawText
+                            }) { Text("Raw File", fontSize = 11.sp) }
+                            OutlinedButton(onClick = { copyText(ctx, "Sub-GHz File", rawText) }) { Text("Copy .sub", fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
             if (subVaultItems.isEmpty()) {
                 item(key = "subghz_empty") {
                     EmptyStateCard(
@@ -835,9 +956,8 @@ internal fun FlipperTabScreen(
                     )
                 }
             }
-            items(subVaultItems, key = { it.name }) { item ->
-                val raw = remember(item.name, vaultRevision) { FlipperVault.read(ctx, VaultCategory.SUBGHZ, item.name) }
-                val summary = remember(raw) { FlipperVault.parseFlipperSub(item.name, raw) }
+            items(subVaultItems, key = { it.first.name }) { (item, parsed) ->
+                val (raw, summary) = parsed
                 KaeruCard(accent = KaeruTokens.Violet) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -846,20 +966,46 @@ internal fun FlipperTabScreen(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 StatusPill(summary.frequencyMhzLabel(), KaeruTokens.Violet)
                                 StatusPill(summary.protocol, KaeruTokens.Cyan)
-                                StatusPill("${summary.bits} bit", KaeruTokens.SlateMuted)
+                                if (summary.bits > 0) StatusPill("${summary.bits} bit", KaeruTokens.SlateMuted)
+                                if (summary.rawSampleCount > 0) StatusPill("${summary.rawSampleCount} RAW", KaeruTokens.Amber)
                             }
                         }
                         OutlinedButton(onClick = {
-                            previewTitle = item.name
-                            previewContent = raw
-                        }) { Text("Inspect", fontSize = 11.sp) }
+                            subInspecting = summary to raw
+                        }) { Text("Analyze", fontSize = 11.sp) }
                     }
                     if (summary.keyHex.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
                         KvRow("Key", summary.keyHex, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "Sub-GHz Key", summary.keyHex) })
                     } else if (summary.rawSampleCount > 0) {
                         Spacer(Modifier.height(4.dp))
-                        KvRow("RAW Samples", "${summary.rawSampleCount} · Preset ${summary.preset}")
+                        KvRow(
+                            "RAW Timing",
+                            "${summary.rawSampleCount} pulses · ${summary.rawMinPulseUs}..${summary.rawMaxPulseUs} us · ${String.format(java.util.Locale.US, "%.1f ms", summary.rawTotalDurationMs)}",
+                        )
+                    }
+                }
+            }
+        }
+
+        if (subMode == "ADB") {
+            item(key = "adb_panel") {
+                KaeruCard(accent = KaeruTokens.Cyan) {
+                    OutlinedButton(onClick = {
+                        val launch = Intent(Intent.ACTION_MAIN)
+                            .setClassName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.MobileLauncher")
+                            .putExtra(org.froggerpro.common.ConsoleChoices.PACKAGE_SCREEN, true)
+                        runCatching { ctx.startActivity(launch) }
+                            .onFailure { status = "RyuHeart Mobile is unavailable on this build." }
+                    }) { Text("Open ZIP sideload or APK installer") }
+                    Text("Choose a check, then review the target in RyuHeart. Nothing runs automatically.")
+                    org.froggerpro.common.AdbPicker("Battery", 0, "Review in RyuHeart") { name, seconds ->
+                        val intent = Intent(Intent.ACTION_MAIN)
+                            .setClassName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.MobileLauncher")
+                            .putExtra(org.froggerpro.common.ConsoleChoices.PRESET, name)
+                            .putExtra(org.froggerpro.common.ConsoleChoices.PERIOD, seconds)
+                        runCatching { ctx.startActivity(intent) }
+                            .onFailure { status = "RyuHeart Mobile is unavailable on this build." }
                     }
                 }
             }
@@ -869,32 +1015,45 @@ internal fun FlipperTabScreen(
             item(key = "uart_panel") {
                 KaeruCard(accent = KaeruTokens.Cyan) {
                     SectionHeader("Hardware UART / Serial Console", accent = KaeruTokens.Cyan) {
-                        StatusPill(if (uartConnected) "$uartBaud bps" else "DISCONNECTED", if (uartConnected) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        StatusPill(
+                            if (uartConnected) "$uartBaud ${uartFraming.label}" else "DISCONNECTED",
+                            if (uartConnected) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
                     KvRow("Adapter", if (uartConnected) UartEngine.connectedLabel() else "None attached")
                     KvRow("Kernel tty", UartEngine.kernelTtyNodes().ifEmpty { listOf("none") }.joinToString())
                     Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(9600, 38400, 57600, 115200, 230400).forEach { b ->
+                    val canConnect = !uartBusy && !uartConnected && pendingUartDev == null
+                    org.froggerpro.common.BaudPicker(uartBaud, canConnect) { uartBaud = it }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Line Framing (Data / Parity / Stop)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        UartFraming.entries.forEach { f ->
                             FilterChip(
-                                selected = uartBaud == b,
-                                onClick = { uartBaud = b },
-                                label = { Text("$b", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                                selected = uartFraming == f,
+                                enabled = canConnect,
+                                onClick = { uartFraming = f },
+                                label = { Text(f.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                             )
                         }
                     }
+                    if (uartConnected) Text("Disconnect to change adapter, speed, or framing.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
+                        Button(enabled = canConnect, onClick = {
                             uartAdapters = UartEngine.detectAdapters(ctx)
-                            val first = uartAdapters.firstOrNull()
+                            val first = uartAdapters.singleOrNull()
+                            if (uartAdapters.size > 1) {
+                                status = "Choose an adapter below."
+                                return@Button
+                            }
                             if (first == null) {
                                 status = "No USB-UART adapter detected (CP210x / CH340 / PL2303 / FTDI / Flipper)."
                             } else {
-                                connectUartAdapter(first.device, uartBaud)
+                                connectUartAdapter(first.device, uartBaud, uartFraming)
                             }
-                        }) { Text(if (uartConnected) "Reconnect UART" else "Connect Adapter") }
+                        }) { Text(if (uartAdapters.size > 1) "Refresh adapters" else "Connect adapter") }
                         if (uartConnected) {
                             OutlinedButton(onClick = {
                                 UartEngine.disconnect()
@@ -907,7 +1066,7 @@ internal fun FlipperTabScreen(
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             uartAdapters.forEach { a ->
-                                OutlinedButton(onClick = { connectUartAdapter(a.device, uartBaud) }) {
+                                OutlinedButton(enabled = canConnect, onClick = { connectUartAdapter(a.device, uartBaud, uartFraming) }) {
                                     Icon(Icons.Filled.Memory, null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("${a.chip}: ${a.label}", fontSize = 11.sp)
@@ -916,25 +1075,124 @@ internal fun FlipperTabScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Text("Hex View (RX)", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = uartHexView, onCheckedChange = { uartHexView = it })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Text("Hex TX", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = uartHexTx, onCheckedChange = { uartHexTx = it })
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Protocol Quick-Command Profile", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Emerald)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        UartCommandProfile.entries.forEach { prof ->
+                            FilterChip(
+                                selected = uartProfile == prof,
+                                onClick = { uartProfile = prof },
+                                label = { Text(prof.label, fontSize = 11.sp) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        uartProfile.commands.forEach { cmd ->
+                            OutlinedButton(
+                                enabled = !uartBusy,
+                                onClick = {
+                                    if (!uartConnected) {
+                                        uartHexTx = false
+                                        uartInput = cmd
+                                        status = "Loaded '$cmd' (connect UART adapter to send)."
+                                    } else {
+                                        val suffix = uartEnding
+                                        uartBusy = true
+                                        scope.launch {
+                                            try {
+                                                val ok = withContext(Dispatchers.IO) {
+                                                    runCatching { UartEngine.writeLine(cmd, suffix) }.getOrDefault(false)
+                                                }
+                                                uartLog = (uartLog + "> $cmd\n").takeLast(12000)
+                                                if (!ok) status = "Write incomplete. Check the adapter."
+                                            } finally { uartBusy = false }
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text(cmd, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (!uartHexTx) {
+                        org.froggerpro.common.LinePicker(uartEnding, { uartEnding = it }, uartInput, { uartInput = it })
+                    }
                     OutlinedTextField(
                         value = uartInput,
                         onValueChange = { uartInput = it },
-                        label = { Text("Send serial line (CRLF)") },
+                        label = {
+                            Text(
+                                if (uartHexTx) "Hex bytes to transmit (e.g. AA 55 01 0D 0A)"
+                                else "Serial command · $uartEnding",
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(enabled = uartConnected && !uartBusy && uartInput.isNotBlank(), onClick = {
                             val line = uartInput
-                            uartInput = ""
-                            scope.launch {
-                                val ok = withContext(Dispatchers.IO) { UartEngine.writeLine(line) }
-                                if (!ok) status = "UART write failed (adapter disconnected?)."
+                            val suffix = uartEnding
+                            val sendAsHex = uartHexTx
+                            if (sendAsHex) {
+                                val parsed = UartEngine.parseHexTx(line)
+                                if (parsed == null) {
+                                    status = "Invalid hex bytes. Use space-separated hex (e.g. AA 55 0D 0A)."
+                                    return@Button
+                                }
+                                uartBusy = true
+                                scope.launch {
+                                    try {
+                                        val ok = withContext(Dispatchers.IO) {
+                                            runCatching { UartEngine.writeBytes(parsed) }.getOrDefault(false)
+                                        }
+                                        if (ok) {
+                                            uartLog = (uartLog + UartEngine.formatHexDump(parsed, "TX")).takeLast(12000)
+                                            if (uartInput == line) uartInput = ""
+                                        } else {
+                                            status = "Hex write incomplete. Check the adapter."
+                                        }
+                                    } finally { uartBusy = false }
+                                }
+                            } else {
+                                uartBusy = true
+                                scope.launch {
+                                    try {
+                                        val ok = withContext(Dispatchers.IO) {
+                                            runCatching { UartEngine.writeLine(line, suffix) }.getOrDefault(false)
+                                        }
+                                        if (ok) {
+                                            uartLog = (uartLog + "> $line\n").takeLast(12000)
+                                            if (uartInput == line) uartInput = ""
+                                        } else {
+                                            status = "Write incomplete. Check the adapter."
+                                        }
+                                    } finally { uartBusy = false }
+                                }
                             }
-                        }) { Text("Send") }
+                        }) { Text(if (uartHexTx) "Send Hex" else "Send") }
                         OutlinedButton(onClick = { uartLog = "" }) { Text("Clear") }
                         OutlinedButton(onClick = { copyText(ctx, "UART Log", uartLog) }) { Text("Copy") }
+                        OutlinedButton(onClick = {
+                            uartExportLauncher.launch("uart_session_${System.currentTimeMillis()}.txt")
+                        }) { Text("Export Log") }
                     }
                     Spacer(Modifier.height(8.dp))
                     ConsoleFrame(uartLog)

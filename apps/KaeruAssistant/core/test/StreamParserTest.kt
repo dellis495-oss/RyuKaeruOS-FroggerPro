@@ -85,6 +85,9 @@ object StreamParserTest {
 }
 
 fun main() {
+    val partial = """{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}"""
+    check(StreamParser().line(partial) == listOf(EngineEvent.Text("hi")), "text delta")
+    check(StreamParser().line(partial.replace("text_delta", "thinking_delta")).isEmpty(), "private delta")
     StreamParserTest.initMapsToStarted()
     StreamParserTest.assistantMapsToTextAndToolUse()
     StreamParserTest.toolUseInputKeepsKeyOrder()

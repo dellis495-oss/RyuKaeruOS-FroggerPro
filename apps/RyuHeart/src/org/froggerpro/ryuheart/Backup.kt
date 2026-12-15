@@ -548,6 +548,17 @@ object UsbBackup {
                 tar -cf - -C /data adb 2>/dev/null | comp | emit "§S/adb.tar§EXT"
                 verify_tar "§S/adb.tar§EXT" || { echo "[settings] adb.tar failed verification" >&2; FAILED="§FAILED adb"; }
             fi
+            echo "[settings] first-party Kaeru app preferences (excluding credentials/keystore) ..."
+            K="§P/kaeru-configs"; mkdir -p "§K"
+            for pkg in org.froggerpro.assistant org.froggerpro.launcher org.froggerpro.keyboard org.froggerpro.files org.froggerpro.glyph org.froggerpro.privacyaudit org.froggerpro.dolphy org.froggerpro.osint org.froggerpro.recon; do
+                if [ -d "/data/data/§pkg/shared_prefs" ]; then
+                    tar -cf - -C "/data/data/§pkg" shared_prefs 2>/dev/null | comp | emit "§K/§pkg.tar§EXT"
+                    verify_tar "§K/§pkg.tar§EXT" || { echo "[settings] §pkg prefs failed verification" >&2; FAILED="§FAILED kaeru-cfg:§pkg"; }
+                fi
+            done
+            if [ -f /data/local/kaeru/mode ]; then
+                cp /data/local/kaeru/mode "§K/kaeru-mode.txt" 2>/dev/null
+            fi
             """.trimIndent() else ""}
             {
                 echo "KIND=phone"; echo "STAMP=§STAMP"; echo "COMPONENTS=${parts.sorted().joinToString(",")}"
@@ -635,6 +646,30 @@ object UsbBackup {
                 done
                 if [ "§ok" = 1 ]; then echo "[apps] §pkg restored"; else echo "[apps] §pkg: data restore failed"; FAILED="§FAILED §pkg"; fi
             done
+            if [ -d "§P/kaeru-configs" ] && [ ! -L "§P/kaeru-configs" ]; then
+                echo; echo "[kaeru-configs] restoring first-party Kaeru preferences (with .pre-restore rollback) ..."
+                RB="/data/local/tmp/kaeru-pre-restore-§(date +%Y%m%d-%H%M%S)"
+                mkdir -p "§RB" && chmod 700 "§RB"
+                for pkg in org.froggerpro.assistant org.froggerpro.launcher org.froggerpro.keyboard org.froggerpro.files org.froggerpro.glyph org.froggerpro.privacyaudit org.froggerpro.dolphy org.froggerpro.osint org.froggerpro.recon; do
+                    arc="§P/kaeru-configs/§pkg.tar§EXT"
+                    [ -f "§arc" ] || continue
+                    dd="/data/data/§pkg"
+                    [ -d "§dd" ] && [ ! -L "§dd" ] || continue
+                    UIDN=§(stat -c %u "§dd"); CTX=§(ls -dZ "§dd" | awk '{ print §1 }')
+                    am force-stop --user 0 "§pkg" 2>/dev/null
+                    [ -d "§dd/shared_prefs" ] && tar -cf "§RB/§pkg.tar" -C "§dd" shared_prefs 2>/dev/null
+                    if (set -o pipefail; readback "§arc" | decomp | tar -oxf - -C "§dd" --anchored --no-wildcards shared_prefs); then
+                        chown -R "§UIDN:§UIDN" "§dd/shared_prefs"
+                        [ -n "§CTX" ] && chcon -hR "§CTX" "§dd/shared_prefs" 2>/dev/null
+                        echo "[kaeru-configs] §pkg restored"
+                    else
+                        echo "[kaeru-configs] §pkg failed, rolling back" >&2
+                        [ -f "§RB/§pkg.tar" ] && tar -oxf "§RB/§pkg.tar" -C "§dd" 2>/dev/null && chown -R "§UIDN:§UIDN" "§dd/shared_prefs"
+                        FAILED="§FAILED kaeru-cfg:§pkg"
+                    fi
+                done
+                echo "[kaeru-configs] pre-restore rollback copies kept in §RB"
+            fi
             """.trimIndent() else ""}
             sync
             echo

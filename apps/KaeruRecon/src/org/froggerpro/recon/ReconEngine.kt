@@ -30,12 +30,25 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
 
 object ReconEngine {
     // ----------------------------- Wi-Fi Recon -----------------------------
@@ -52,6 +65,10 @@ object ReconEngine {
         val security: String,
         val riskFlag: String?,
         val hidden: Boolean,
+        val standard: String = "",
+        val isDfs: Boolean = false,
+        val capabilities: List<String> = emptyList(),
+        val rawCapabilities: String = "",
     )
 
     private val OUI_TABLE = mapOf(
@@ -76,6 +93,10 @@ object ReconEngine {
         "3C:28:6D" to "Google", "54:60:09" to "Google", "F4:F5:D8" to "Google",
         "00:23:69" to "Cisco-Linksys", "70:4F:57" to "TP-Link",
         "14:91:82" to "Belkin", "84:1B:5E" to "Netgear", "A0:40:A0" to "Netgear",
+        "00:0B:86" to "Aruba/HPE", "24:DE:C6" to "Aruba/HPE", "9C:1C:12" to "Aruba/HPE",
+        "4C:5E:0C" to "MikroTik", "D4:CA:6D" to "MikroTik", "E4:8D:8C" to "MikroTik",
+        "00:17:88" to "Philips Hue", "00:0E:58" to "Sonos", "94:9F:3E" to "Sonos",
+        "FC:65:DE" to "Amazon", "74:C2:46" to "Amazon",
     )
 
     fun lookupOui(mac: String): String {
@@ -194,6 +215,22 @@ object ReconEngine {
         val caps = sr.capabilities.orEmpty()
         val (sec, risk) = classifySecurity(caps)
         val (ch, band) = freqToChannel(sr.frequency)
+        val dfs = ReconAnalyzers.isDfsChannel(ch, band)
+        val standard = if (Build.VERSION.SDK_INT >= 30) {
+            ReconAnalyzers.formatWifiStandard(sr.wifiStandard, band)
+        } else {
+            ""
+        }
+        val capBadges = buildList {
+            if (sr.isPasspointNetwork) add("Passpoint/HS2.0")
+            if (sr.is80211mcResponder) add("802.11mc RTT")
+            if (caps.contains("MFPR", ignoreCase = true)) add("PMF Req")
+            else if (caps.contains("MFPC", ignoreCase = true)) add("PMF Cap")
+            if (caps.contains("FT/", ignoreCase = true) || caps.contains("-FT-", ignoreCase = true)) add("802.11r FT")
+            if (caps.contains("WPS", ignoreCase = true)) add("WPS")
+            if (dfs) add("DFS")
+            if (band == "6 GHz" && ReconAnalyzers.is6GhzPscChannel(ch)) add("6G PSC")
+        }
         return WifiAp(
             ssid = if (hidden) "<Hidden SSID>" else rawSsid,
             bssid = sr.BSSID.orEmpty().uppercase(Locale.US),
@@ -206,6 +243,10 @@ object ReconEngine {
             security = sec,
             riskFlag = risk,
             hidden = hidden,
+            standard = standard,
+            isDfs = dfs,
+            capabilities = capBadges,
+            rawCapabilities = caps,
         )
     }
 
@@ -236,6 +277,10 @@ object ReconEngine {
         val trackerAlert: String?,
         val services: List<String>,
         val lastSeenMs: Long,
+        val decodedFrame: ReconAnalyzers.BleDecodedFrame? = null,
+        val txPowerDbm: Int? = null,
+        val isConnectable: Boolean? = null,
+        val primaryPhy: String? = null,
     )
 
     private val BLE_COMPANIES = mapOf(
@@ -311,6 +356,18 @@ object ReconEngine {
             tracker = "Flipper Zero BLE"
         }
 
+        val decoded = ReconAnalyzers.decodeBleAdvertisement(rec?.bytes)
+        if (tracker == null) {
+            tracker = decoded.beacons.firstNotNullOfOrNull { it.trackerHint }
+        }
+        val txPower = sr.txPower.takeIf { it != BleScanResult.TX_POWER_NOT_PRESENT } ?: decoded.txPowerDbm
+        val phy = when (sr.primaryPhy) {
+            1 -> "LE 1M"
+            2 -> "LE 2M"
+            3 -> "LE Coded"
+            else -> null
+        }
+
         return BleDevice(
             address = addr,
             name = name,
@@ -319,6 +376,10 @@ object ReconEngine {
             trackerAlert = tracker,
             services = uuidStrs,
             lastSeenMs = System.currentTimeMillis(),
+            decodedFrame = decoded,
+            txPowerDbm = txPower,
+            isConnectable = sr.isConnectable,
+            primaryPhy = phy,
         )
     }
 
@@ -341,8 +402,8 @@ object ReconEngine {
         return try {
             val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
             val cells = tm.allCellInfo.orEmpty().mapNotNull { ci ->
-                when (ci) {
-                    is CellInfoNr -> {
+                when {
+                    Build.VERSION.SDK_INT >= 29 && ci is CellInfoNr -> {
                         val id = ci.cellIdentity as? CellIdentityNr ?: return@mapNotNull null
                         val ss = ci.cellSignalStrength as? CellSignalStrengthNr
                         CellTower(
@@ -357,7 +418,7 @@ object ReconEngine {
                             warning = null,
                         )
                     }
-                    is CellInfoLte -> {
+                    ci is CellInfoLte -> {
                         val id: CellIdentityLte = ci.cellIdentity
                         CellTower(
                             tech = "4G LTE",
@@ -371,7 +432,7 @@ object ReconEngine {
                             warning = null,
                         )
                     }
-                    is CellInfoWcdma -> {
+                    ci is CellInfoWcdma -> {
                         val id: CellIdentityWcdma = ci.cellIdentity
                         CellTower(
                             tech = "3G WCDMA",
@@ -385,7 +446,7 @@ object ReconEngine {
                             warning = if (ci.isRegistered) "Legacy 3G fallback" else null,
                         )
                     }
-                    is CellInfoGsm -> {
+                    ci is CellInfoGsm -> {
                         val id: CellIdentityGsm = ci.cellIdentity
                         CellTower(
                             tech = "2G GSM",
@@ -412,7 +473,15 @@ object ReconEngine {
 
     data class NetIface(val name: String, val ips: List<String>, val isVpn: Boolean)
     data class ArpEntry(val ip: String, val mac: String, val iface: String, val vendor: String)
-    data class BannerHit(val host: String, val port: Int, val service: String, val banner: String)
+    data class BannerHit(
+        val host: String,
+        val port: Int,
+        val service: String,
+        val banner: String,
+        val tlsInfo: String? = null,
+        val httpTitle: String? = null,
+        val serverHeader: String? = null,
+    )
 
     val BANNER_PORTS = linkedMapOf(
         21 to "FTP", 22 to "SSH", 23 to "Telnet", 25 to "SMTP", 53 to "DNS", 80 to "HTTP",
@@ -429,6 +498,15 @@ object ReconEngine {
         name.startsWith("tun") || name.startsWith("wg") || name.startsWith("ppp") -> 9
         name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("dummy") -> 8
         else -> 5
+    }
+
+    fun ipv4PrefixForInterface(iface: NetIface): String? {
+        val v4 = iface.ips.firstOrNull { ip ->
+            val p = ip.split('.')
+            p.size == 4 && p.all { it.toIntOrNull() in 0..255 } && !ip.startsWith("169.254.")
+        } ?: return null
+        val p = v4.split('.')
+        return "${p[0]}.${p[1]}.${p[2]}"
     }
 
     fun listInterfaces(): Pair<List<NetIface>, String?> {
@@ -545,32 +623,161 @@ object ReconEngine {
         }
     }
 
-    suspend fun scanAndGrabBanners(host: String): List<BannerHit> = withContext(Dispatchers.IO) {
+    private fun readBounded(stream: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val chunk = ByteArray(1024)
+        var total = 0
+        while (total < maxBytes) {
+            val n = runCatching { stream.read(chunk, 0, minOf(chunk.size, maxBytes - total)) }.getOrDefault(-1)
+            if (n <= 0) break
+            out.write(chunk, 0, n)
+            total += n
+            // Stop once we have headers + title or no more immediately buffered bytes after first read
+            if (total >= 1024 && runCatching { stream.available() }.getOrDefault(0) == 0) break
+        }
+        return out.toByteArray()
+    }
+
+    private fun extractDnField(dn: String, field: String): String? {
+        val m = Regex("(?:^|,\\s*)$field=([^,]+)", RegexOption.IGNORE_CASE).find(dn)
+        return m?.groupValues?.getOrNull(1)?.trim()
+    }
+
+    /** Passive LAN certificate inspection helper (never transmits credentials; allows self-signed LAN devices). */
+    @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
+    private fun inspectTlsSocket(rawSocket: Socket, host: String, port: Int): Triple<String?, ReconAnalyzers.HttpProbeResult?, String> {
+        val trustInspector = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) = Unit
+            override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val ctx = SSLContext.getInstance("TLS")
+        ctx.init(null, arrayOf(trustInspector), SecureRandom())
+        val ssl = ctx.socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket
+        ssl.use { s ->
+            s.soTimeout = 1000
+            s.startHandshake()
+            val certs = s.session.peerCertificates
+            val leaf = certs.firstOrNull() as? X509Certificate
+            val tlsSummary = leaf?.let { c ->
+                val subj = c.subjectX500Principal.name
+                val iss = c.issuerX500Principal.name
+                val cn = extractDnField(subj, "CN") ?: subj.take(40)
+                val issuerCn = extractDnField(iss, "CN")
+                val selfSigned = subj == iss
+                val sans = runCatching {
+                    c.subjectAlternativeNames?.mapNotNull { entry ->
+                        val v = entry.getOrNull(1)?.toString()
+                        v?.takeIf { it.isNotBlank() }
+                    }.orEmpty().take(3)
+                }.getOrDefault(emptyList())
+                val df = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                val exp = df.format(c.notAfter)
+                val daysLeft = ((c.notAfter.time - System.currentTimeMillis()) / 86_400_000L)
+                val expTag = if (daysLeft < 0) "EXPIRED $exp" else "exp $exp (${daysLeft}d)"
+                buildList {
+                    add("CN=$cn")
+                    if (sans.isNotEmpty()) add("SAN=${sans.joinToString(",")}")
+                    add(expTag)
+                    if (selfSigned) add("self-signed") else if (!issuerCn.isNullOrBlank()) add("Issuer=$issuerCn")
+                }.joinToString(" · ")
+            }
+            var httpRes: ReconAnalyzers.HttpProbeResult? = null
+            if (port in ReconAnalyzers.HTTPS_PROBE_PORTS) {
+                runCatching {
+                    s.outputStream.write("GET / HTTP/1.0\r\nHost: $host\r\nUser-Agent: KaeruRecon/1.0\r\nConnection: close\r\n\r\n".toByteArray())
+                    s.outputStream.flush()
+                    val bytes = readBounded(s.inputStream, 4096)
+                    if (bytes.isNotEmpty()) {
+                        httpRes = ReconAnalyzers.parseHttpProbeResponse(String(bytes, Charsets.ISO_8859_1))
+                    }
+                }
+            }
+            val proto = s.session.protocol ?: "TLS"
+            val parts = buildList {
+                httpRes?.statusLine?.let { add(it) }
+                httpRes?.serverHeader?.let { add("Server: $it") }
+                httpRes?.htmlTitle?.let { add("Title: \"$it\"") }
+                if (tlsSummary != null) add("TLS($proto) $tlsSummary") else add("TLS($proto)")
+            }
+            return Triple(tlsSummary, httpRes, parts.joinToString(" | "))
+        }
+    }
+
+    suspend fun scanAndGrabBanners(host: String): List<BannerHit> = scanAndGrabBanners(host, BANNER_PORTS)
+
+    suspend fun scanAndGrabBanners(host: String, ports: Map<Int, String>): List<BannerHit> = withContext(Dispatchers.IO) {
         val h = host.filter { it.code in 0x21..0x7E }
-        if (h.isEmpty()) return@withContext emptyList()
+        if (h.isEmpty() || ports.isEmpty()) return@withContext emptyList()
         val gate = Semaphore(24)
         coroutineScope {
-            BANNER_PORTS.entries.map { (port, svc) ->
+            ports.entries.map { (port, svc) ->
                 async {
                     gate.withPermit {
                         try {
-                            Socket().use { s ->
-                                s.connect(InetSocketAddress(h, port), 650)
-                                s.soTimeout = 700
-                                if (port == 80 || port == 8080) {
-                                    s.getOutputStream().write("HEAD / HTTP/1.0\r\nHost: $h\r\n\r\n".toByteArray())
-                                    s.getOutputStream().flush()
+                            val sock = Socket()
+                            sock.connect(InetSocketAddress(h, port), 650)
+                            sock.soTimeout = 800
+                            when {
+                                port in ReconAnalyzers.TLS_PROBE_PORTS -> {
+                                    val tlsProbe = runCatching { inspectTlsSocket(sock, h, port) }.getOrNull()
+                                    runCatching { sock.close() }
+                                    if (tlsProbe != null) {
+                                        val (tlsInfo, httpRes, banner) = tlsProbe
+                                        BannerHit(
+                                            host = h,
+                                            port = port,
+                                            service = svc,
+                                            banner = banner,
+                                            tlsInfo = tlsInfo,
+                                            httpTitle = httpRes?.htmlTitle,
+                                            serverHeader = httpRes?.serverHeader,
+                                        )
+                                    } else {
+                                        BannerHit(h, port, svc, "TLS handshake failed (port open)")
+                                    }
                                 }
-                                val buf = ByteArray(256)
-                                val n = runCatching { s.getInputStream().read(buf) }.getOrDefault(-1)
-                                val banner = if (n > 0) {
-                                    String(buf, 0, n, Charsets.ISO_8859_1)
-                                        .replace(Regex("[^\\x20-\\x7E\\n]"), ".")
-                                        .lines().take(2).joinToString(" | ").trim()
-                                } else {
-                                    ""
+                                port in ReconAnalyzers.HTTP_PROBE_PORTS -> {
+                                    sock.use { s ->
+                                        s.getOutputStream().write(
+                                            "GET / HTTP/1.0\r\nHost: $h\r\nUser-Agent: KaeruRecon/1.0\r\nConnection: close\r\n\r\n".toByteArray()
+                                        )
+                                        s.getOutputStream().flush()
+                                        val bytes = readBounded(s.getInputStream(), 4096)
+                                        val raw = if (bytes.isNotEmpty()) String(bytes, Charsets.ISO_8859_1) else ""
+                                        val parsed = ReconAnalyzers.parseHttpProbeResponse(raw)
+                                        val summary = buildList {
+                                            parsed.statusLine?.let { add(it) }
+                                            parsed.serverHeader?.let { add("Server: $it") }
+                                            parsed.poweredBy?.let { add("Powered: $it") }
+                                            parsed.htmlTitle?.let { add("Title: \"$it\"") }
+                                        }.joinToString(" | ").ifBlank {
+                                            raw.replace(Regex("[^\\x20-\\x7E\\n]"), ".").lines().take(2).joinToString(" | ").trim()
+                                        }
+                                        BannerHit(
+                                            host = h,
+                                            port = port,
+                                            service = svc,
+                                            banner = summary,
+                                            httpTitle = parsed.htmlTitle,
+                                            serverHeader = parsed.serverHeader,
+                                        )
+                                    }
                                 }
-                                BannerHit(h, port, svc, banner)
+                                else -> {
+                                    sock.use { s ->
+                                        val buf = ByteArray(512)
+                                        val n = runCatching { s.getInputStream().read(buf) }.getOrDefault(-1)
+                                        val banner = if (n > 0) {
+                                            String(buf, 0, n, Charsets.ISO_8859_1)
+                                                .replace(Regex("[^\\x20-\\x7E\\n]"), ".")
+                                                .lines().take(2).joinToString(" | ").trim()
+                                        } else {
+                                            ""
+                                        }
+                                        BannerHit(h, port, svc, banner)
+                                    }
+                                }
                             }
                         } catch (_: Exception) {
                             null
@@ -579,5 +786,87 @@ object ReconEngine {
                 }
             }.awaitAll().filterNotNull().sortedBy { it.port }
         }
+    }
+
+    /**
+     * Passive LAN Service Discovery using mDNS / DNS-SD (224.0.0.251:5353, QU unicast replies)
+     * and SSDP / UPnP M-SEARCH (239.255.255.250:1900). Works without root or extra permissions.
+     */
+    suspend fun discoverLanServices(timeoutMs: Int = 2200): List<ReconAnalyzers.LanService> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val ssdpDeferred = async { probeSsdp(timeoutMs) }
+            val mdnsDeferred = async { probeMdns(timeoutMs) }
+            val all = ssdpDeferred.await() + mdnsDeferred.await()
+            all.distinctBy { "${it.protocol}|${it.ip}|${it.serviceType}|${it.name}" }
+                .sortedWith(compareBy<ReconAnalyzers.LanService> { it.ip }.thenBy { it.protocol }.thenBy { it.name })
+        }
+    }
+
+    private fun probeSsdp(timeoutMs: Int): List<ReconAnalyzers.LanService> {
+        val found = mutableListOf<ReconAnalyzers.LanService>()
+        runCatching {
+            val req = (
+                "M-SEARCH * HTTP/1.1\r\n" +
+                    "HOST: 239.255.255.250:1900\r\n" +
+                    "MAN: \"ssdp:discover\"\r\n" +
+                    "MX: 2\r\n" +
+                    "ST: ssdp:all\r\n\r\n"
+                ).toByteArray(Charsets.US_ASCII)
+            DatagramSocket().use { sock ->
+                sock.soTimeout = 350
+                val dest = InetAddress.getByName("239.255.255.250")
+                sock.send(DatagramPacket(req, req.size, dest, 1900))
+                val buf = ByteArray(2048)
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < deadline && found.size < 64) {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    try {
+                        sock.receive(pkt)
+                        val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                        val ip = pkt.address?.hostAddress?.substringBefore('%').orEmpty()
+                        ReconAnalyzers.parseSsdpResponse(text, ip)?.let { found += it }
+                    } catch (_: SocketTimeoutException) {
+                        // continue until deadline
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    private fun probeMdns(timeoutMs: Int): List<ReconAnalyzers.LanService> {
+        val found = mutableListOf<ReconAnalyzers.LanService>()
+        val queries = listOf(
+            "_services._dns-sd._udp.local",
+            "_http._tcp.local",
+            "_ssh._tcp.local",
+            "_airplay._tcp.local",
+            "_googlecast._tcp.local",
+            "_ipp._tcp.local",
+            "_smb._tcp.local",
+        )
+        runCatching {
+            DatagramSocket().use { sock ->
+                sock.soTimeout = 350
+                val dest = InetAddress.getByName("224.0.0.251")
+                for (q in queries) {
+                    val pktBytes = ReconAnalyzers.buildMdnsPtrQuery(q, unicastResponse = true)
+                    sock.send(DatagramPacket(pktBytes, pktBytes.size, dest, 5353))
+                }
+                val buf = ByteArray(4096)
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < deadline && found.size < 80) {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    try {
+                        sock.receive(pkt)
+                        val ip = pkt.address?.hostAddress?.substringBefore('%').orEmpty()
+                        found += ReconAnalyzers.parseMdnsResponse(pkt.data, pkt.length, ip)
+                    } catch (_: SocketTimeoutException) {
+                        // continue until deadline
+                    }
+                }
+            }
+        }
+        return found
     }
 }

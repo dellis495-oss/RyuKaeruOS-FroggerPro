@@ -140,17 +140,33 @@ if [ "$want" = "$have" ]; then
     exit 0
 fi
 
-if out=$(pm install -r "$APK" 2>&1); then
+install_manager() {
+    if out=$(pm install -r "$APK" 2>&1); then
+        echo "$out"
+        echo "$want" > "$STAMP"
+        echo "installed $PKG from $APK"
+        grant_default_root
+        return 0
+    fi
     echo "$out"
-    echo "$want" > "$STAMP"
-    echo "installed $PKG from $APK"
-    grant_default_root
-else
-    echo "$out"
-    case "$out" in
-        *UPDATE_INCOMPATIBLE*)
-            echo "A $PKG signed with a different key is installed. Uninstall it" \
-                 "(pm uninstall $PKG) and reboot to get the ROM's manager." ;;
-    esac
-    exit 1
+    case "$out" in *UPDATE_INCOMPATIBLE*) return 2 ;; esac
+    return 1
+}
+
+install_manager
+rc=$?
+if [ "$rc" -eq 2 ]; then
+    # Signing key changed (2026-12: releasekey -> dedicated ksu_manager key). Replace the old
+    # manager automatically only when it is exactly the APK a previous ROM shipped (its sha256
+    # is our stamp); anything else was installed by the user, so leave it alone.
+    old_apk=$(pm path "$PKG" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
+    old_hash=$(sha256sum "$old_apk" 2>/dev/null | cut -d' ' -f1)
+    if [ -n "$have" ] && [ "$old_hash" = "$have" ]; then
+        echo "replacing previous ROM manager ($old_hash) signed with the old key"
+        pm uninstall "$PKG" && install_manager && exit 0
+        exit 1
+    fi
+    echo "A $PKG signed with a different key is installed. Uninstall it" \
+         "(pm uninstall $PKG) and reboot to get the ROM's manager."
 fi
+[ "$rc" -eq 0 ] || exit 1

@@ -16,7 +16,7 @@
     <string name="export_path" translatable="false">Ryū KaeruOS updates/</string>
     <string name="header_download_url" translatable="false">reapingonline.org</string>
     <!-- Ryū KaeruOS release, not the LineageOS base: the base version is passed as %1$s but not shown. -->
-    <string name="header_build_version" translatable="false">Ryū KaeruOS 1.0</string>
+    <string name="header_build_version" translatable="false">Ryū KaeruOS 1.0.1</string>
     <string name="list_build_version" translatable="false">Ryū KaeruOS <xliff:g id="version" example="1.0">%1$s</xliff:g></string>
     <string name="list_build_version_date" translatable="false">Ryū KaeruOS <xliff:g id="version" example="1.0">%1$s</xliff:g> - <xliff:g id="date" example="December 6, 2026">%2$s</xliff:g></string>
     <string name="menu_changelog_url" translatable="false">https://reapingonline.org/downloads</string>

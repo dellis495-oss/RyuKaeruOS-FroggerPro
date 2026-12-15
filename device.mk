@@ -93,12 +93,8 @@ endif
 # Preserve the verified on-device navigation, SystemUI, Launcher, branding, and telephony overlays.
 PRODUCT_PACKAGES += \
     FroggerFrameworkOverlay \
-    FroggerLineageOverlay \
-    FroggerLineageSettingsProviderOverlay \
     FroggerSystemUIOverlay \
     FroggerSettingsOverlay \
-    FroggerLineagePartsOverlay \
-    FroggerUpdaterOverlay \
     FroggerWallpapers
 
 # Ryū KaeruOS high-res SetupWizard animated hero & still artwork.
@@ -142,9 +138,8 @@ PRODUCT_PACKAGES += KaeruKeyboard
 # Its `overrides` keep Trebuchet (Launcher3QuickStep) and Launcher3Overlay off the image.
 PRODUCT_PACKAGES += KaeruLauncher
 
-# Kaeru Assistant (apps/KaeruAssistant/, GPLv3): Claude Code in the engine chroot at four admin levels,
-# approvals and phone commands mediated by the app. INTERNET for the loopback MCP server only.
-PRODUCT_PACKAGES += KaeruAssistant
+# Kaeru Assistant runs local diagnostics and observer-only inference.
+PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 
 # Mode apps fully folded into RyuHeart (Role boards + launcher aliases): Red/Blue/DarkTor/RF/Lab.
 # The standalone KaeruRedTeam/BlueTeam/DarkTor/RF/Lab apps are retired to

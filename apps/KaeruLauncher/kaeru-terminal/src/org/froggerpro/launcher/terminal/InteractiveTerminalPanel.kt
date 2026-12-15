@@ -17,20 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.sp
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,23 +32,40 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.view.TerminalView
 import org.froggerpro.launcher.bridge.RyuBridge
+import org.froggerpro.launcher.core.PrefsCodec
+import org.froggerpro.launcher.settings.Prefs
 
 @Composable
 internal fun TerminalPanel(close: () -> Unit) {
     val context = LocalContext.current
     val bridge = remember(context) { RyuBridge(context) }
-    var mode by remember { mutableStateOf(TerminalMode.ANDROID) }
+    var mode by remember {
+        mutableStateOf(
+            if (TerminalSession.pendingCommand != null) TerminalMode.LAUNCHER_ACTIONS
+            else modeFromPref(Prefs.get(context).terminalDefaultTab),
+        )
+    }
+    val pending = TerminalSession.pendingCommand
+    LaunchedEffect(pending) {
+        if (pending != null) mode = TerminalMode.LAUNCHER_ACTIONS
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
@@ -80,6 +91,18 @@ internal fun TerminalPanel(close: () -> Unit) {
 }
 
 private enum class TerminalMode { ANDROID, TERMUX_COMMANDS, LAUNCHER_ACTIONS }
+
+private enum class ExtraKeyProfile(val label: String) {
+    SHELL("Shell"),
+    SYMBOLS("Symbols"),
+    CTRL_NAV("Ctrl/Nav"),
+}
+
+private fun modeFromPref(pref: String): TerminalMode = when (pref) {
+    "termux" -> TerminalMode.TERMUX_COMMANDS
+    "cli" -> TerminalMode.LAUNCHER_ACTIONS
+    else -> TerminalMode.ANDROID
+}
 
 @Composable
 private fun TermuxPanel(close: () -> Unit) {
@@ -199,6 +222,7 @@ private const val TERMUX_FDROID_PAGE = "https://f-droid.org/packages/com.termux/
 @Composable
 private fun LocalShellPanel(pool: ShellPool) {
     val context = LocalContext.current
+    var keyProfile by remember { mutableStateOf(ExtraKeyProfile.SHELL) }
     LaunchedEffect(pool) {
         if (pool.active == null) pool.add(context)
     }
@@ -206,7 +230,8 @@ private fun LocalShellPanel(pool: ShellPool) {
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 8.dp)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             for (session in pool.sessions) {
                 FilterChip(
@@ -221,6 +246,15 @@ private fun LocalShellPanel(pool: ShellPool) {
                 TextButton(onClick = { pool.close(shell) }) {
                     Text(stringResource(R.string.kaeru_terminal_close_shell))
                 }
+                TextButton(
+                    enabled = shell.fontSp > PrefsCodec.TERM_FONT_RANGE.first,
+                    onClick = { shell.adjustFontSize(-1) },
+                ) { Text("A−", fontFamily = FontFamily.Monospace) }
+                Text("${shell.fontSp}sp", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                TextButton(
+                    enabled = shell.fontSp < PrefsCodec.TERM_FONT_RANGE.last,
+                    onClick = { shell.adjustFontSize(1) },
+                ) { Text("A+", fontFamily = FontFamily.Monospace) }
             }
         }
         if (shell == null) return@Column
@@ -240,25 +274,80 @@ private fun LocalShellPanel(pool: ShellPool) {
         if (shell.exitStatus != null) {
             Text(stringResource(R.string.kaeru_terminal_exit_status, shell.exitStatus ?: 0))
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = shell::showKeyboard) { Text(stringResource(R.string.kaeru_terminal_keyboard)) }
-            TextButton(onClick = { shell.session.writeCodePoint(false, 3) }) {
-                Text(stringResource(R.string.kaeru_terminal_interrupt))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (p in ExtraKeyProfile.entries) {
+                FilterChip(
+                    selected = keyProfile == p,
+                    onClick = { keyProfile = p },
+                    label = { Text(p.label, fontSize = 11.sp) },
+                )
             }
-            FilterChip(shell.controlActive, shell::toggleControl, { Text("Ctrl") })
-            for ((label, code) in TERMINAL_KEYS) {
-                TextButton(onClick = { shell.sendKey(code) }) { Text(label) }
-            }
+            TextButton(onClick = shell::showKeyboard) { Text(stringResource(R.string.kaeru_terminal_keyboard), fontSize = 12.sp) }
             TextButton(onClick = { shell.onPasteTextFromClipboard(shell.session) }) {
-                Text(stringResource(R.string.kaeru_terminal_paste))
+                Text(stringResource(R.string.kaeru_terminal_paste), fontSize = 12.sp)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (keyProfile) {
+                ExtraKeyProfile.SHELL -> {
+                    TextButton(onClick = { shell.session.writeCodePoint(false, 3) }) {
+                        Text(stringResource(R.string.kaeru_terminal_interrupt))
+                    }
+                    FilterChip(shell.controlActive, shell::toggleControl, { Text("Ctrl") })
+                    for ((label, code) in SHELL_KEYS) {
+                        TextButton(onClick = { shell.sendKey(code) }) { Text(label, fontFamily = FontFamily.Monospace) }
+                    }
+                    for (sym in SHELL_SYMBOLS) {
+                        TextButton(onClick = { shell.sendText(sym) }) { Text(sym, fontFamily = FontFamily.Monospace) }
+                    }
+                }
+                ExtraKeyProfile.SYMBOLS -> {
+                    for (sym in ALL_SYMBOLS) {
+                        TextButton(onClick = { shell.sendText(sym) }) { Text(sym, fontFamily = FontFamily.Monospace) }
+                    }
+                }
+                ExtraKeyProfile.CTRL_NAV -> {
+                    FilterChip(shell.controlActive, shell::toggleControl, { Text("Ctrl") })
+                    FilterChip(shell.altActive, shell::toggleAlt, { Text("Alt") })
+                    for ((label, code) in CTRL_NAV_KEYS) {
+                        TextButton(onClick = { shell.sendKey(code) }) { Text(label, fontFamily = FontFamily.Monospace) }
+                    }
+                }
             }
         }
     }
 }
 
-private val TERMINAL_KEYS = listOf(
+private val SHELL_KEYS = listOf(
     "Esc" to KeyEvent.KEYCODE_ESCAPE,
     "Tab" to KeyEvent.KEYCODE_TAB,
+    "↑" to KeyEvent.KEYCODE_DPAD_UP,
+    "↓" to KeyEvent.KEYCODE_DPAD_DOWN,
+    "←" to KeyEvent.KEYCODE_DPAD_LEFT,
+    "→" to KeyEvent.KEYCODE_DPAD_RIGHT,
+)
+
+private val SHELL_SYMBOLS = listOf("|", "/", "-", "~")
+
+private val ALL_SYMBOLS = listOf(
+    "|", "&", ";", "$", "\"", "'", "/", "\\", "-", "_", "~",
+    "(", ")", "[", "]", "{", "}", "<", ">", "*", "=",
+)
+
+private val CTRL_NAV_KEYS = listOf(
+    "Esc" to KeyEvent.KEYCODE_ESCAPE,
+    "Tab" to KeyEvent.KEYCODE_TAB,
+    "Home" to KeyEvent.KEYCODE_MOVE_HOME,
+    "End" to KeyEvent.KEYCODE_MOVE_END,
+    "PgUp" to KeyEvent.KEYCODE_PAGE_UP,
+    "PgDn" to KeyEvent.KEYCODE_PAGE_DOWN,
     "↑" to KeyEvent.KEYCODE_DPAD_UP,
     "↓" to KeyEvent.KEYCODE_DPAD_DOWN,
     "←" to KeyEvent.KEYCODE_DPAD_LEFT,

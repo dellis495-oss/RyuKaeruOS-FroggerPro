@@ -96,6 +96,8 @@ public final class KaeruLauncherBackup {
 
         JSONArray workspaceArr = readWorkspaceSnapshot(context);
         root.put("workspace_snapshot", workspaceArr);
+        JSONObject kaeruSettings = org.froggerpro.launcher.settings.Prefs.exportKaeruSettingsJson(context);
+        root.put("kaeru_settings", kaeruSettings);
 
         try (OutputStream os = context.getContentResolver().openOutputStream(uri)) {
             if (os == null) {
@@ -104,9 +106,11 @@ public final class KaeruLauncherBackup {
             os.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
             os.flush();
         }
-        return "Exported " + prefCount + " settings, " + overrides.size()
+        return "Exported " + (prefCount + kaeruSettings.length()) + " settings, " + overrides.size()
                 + " custom categories, " + workspaceArr.length() + " workspace items";
     }
+
+    private static final int MAX_IMPORT_CHARS = 2 * 1024 * 1024;
 
     @NonNull
     public static String importFromUri(@NonNull Context context, @NonNull Uri uri)
@@ -118,9 +122,13 @@ public final class KaeruLauncherBackup {
             }
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line).append('\n');
+                char[] buf = new char[8192];
+                int n;
+                while ((n = reader.read(buf)) != -1) {
+                    if (sb.length() + n > MAX_IMPORT_CHARS) {
+                        throw new IllegalArgumentException("Backup file exceeds 2 MiB limit");
+                    }
+                    sb.append(buf, 0, n);
                 }
             }
         }
@@ -177,7 +185,13 @@ public final class KaeruLauncherBackup {
             KaeruDrawerPrefs.notifyListeners();
         }
 
-        return "Restored " + restoredPrefs + " settings and " + restoredCats
+        int restoredKaeru = 0;
+        JSONObject kaeruJson = root.optJSONObject("kaeru_settings");
+        if (kaeruJson != null) {
+            restoredKaeru = org.froggerpro.launcher.settings.Prefs.importKaeruSettingsJson(context, kaeruJson);
+        }
+
+        return "Restored " + (restoredPrefs + restoredKaeru) + " settings and " + restoredCats
                 + " custom categories";
     }
 

@@ -9,6 +9,8 @@
 // $USERNAME, $EMAIL, $PHONE, $HASHFILE, $FILE). Missing tools offer to install themselves.
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.ConsoleChoices
+
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -40,17 +42,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +69,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -92,7 +101,9 @@ enum class Role(
 ) {
     RED("🗡️", "Red Teamer", "Your favorites, graphical tools, recent commands and variables.", listOf(
         Blue.Tool("New workspace dir", "Create \$WORKSPACE and drop in subs/live/urls files for the board", "mkdir", "coreutils", "coreutils",
-            "w=\"\${WORKSPACE:-/root/kaeru}\"; mkdir -p \"\$w\" && cd \"\$w\" && : > subs.txt && : > live.txt && : > urls.txt && echo \"Workspace ready: \$w\" && ls -la"),
+            "w=\"\${WORKSPACE:-/root/kaeru}\"; mkdir -p -- \"\$w\" && cd \"\$w\" || exit 1; " +
+                "for f in subs.txt live.txt urls.txt; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || touch -- \"\$f\" || exit 1; done; " +
+                "echo \"Workspace ready: \$w\"; ls -la"),
         Blue.Tool("Resolve \$TARGET", "Forward and reverse DNS for \$TARGET / \$DOMAIN", "dig", "bind9-dnsutils", "bind",
             "t=\"\${TARGET:-\${DOMAIN:?set TARGET or DOMAIN}}\"; echo '=== A/AAAA ==='; dig +short \"\$t\" A; dig +short \"\$t\" AAAA; echo '=== PTR ==='; dig -x \"\$t\" +short 2>/dev/null"),
         Blue.Tool("My egress IP", "Show this chroot's public egress IP and geo (clearnet)", "curl", "curl", "curl",
@@ -151,6 +162,8 @@ enum class Role(
             "rtl_433"),
         Blue.Tool("Wireshark (RF)", "Open Wireshark on the display for 802.11/BLE packet inspection", "wireshark", "wireshark", "wireshark-qt",
             "wireshark", gui = true),
+        Blue.Tool("Adapter link and counters", "Read link state, channel and packet counters on \$IFACE (default wlan1)", "iw", "iw", "iw",
+            "i=\"\${IFACE:-wlan1}\"; iw dev \"\$i\" info && iw dev \"\$i\" link && ip -s link show dev \"\$i\""),
         Blue.Tool("Regulatory & channels", "Show the regulatory domain and permitted channels/power", "iw", "iw", "iw",
             "iw reg get; echo; iw phy 2>/dev/null | grep -E 'MHz|Band|disabled|radar' | head -n 60"),
         Blue.Tool("Wi-Fi scan (iw)", "Active scan of visible APs on \$IFACE (SSID, signal, channel)", "iw", "iw", "iw",
@@ -254,6 +267,10 @@ enum class Role(
             "t=\"\${ADB_TARGET:-127.0.0.1:5555}\"; adb connect \"\$t\" && adb devices -l"),
         Blue.Tool("ADB interactive shell", "Open interactive shell on \$ADB_TARGET (or sole USB-OTG device)", "adb", "adb", "android-tools",
             "if [ -n \"\${ADB_TARGET:-}\" ]; then adb -s \"\$ADB_TARGET\" shell; else adb shell; fi"),
+        Blue.Tool("ADB connectivity report", "Read the selected Android device's Wi-Fi, Private DNS and default network state", "adb", "adb", "android-tools",
+            "set --; if [ -n \"\${ADB_TARGET:-}\" ]; then set -- -s \"\$ADB_TARGET\"; fi; " +
+                "adb \"\$@\" shell 'cmd wifi status; printf \"Private DNS mode: \"; settings get global private_dns_mode; " +
+                "printf \"Private DNS host: \"; settings get global private_dns_specifier; dumpsys connectivity | grep -m1 \"^Active default network:\"'"),
         Blue.Tool("ADB device fingerprint", "Inspect model, Android/patch, SELinux, verified boot, battery & IPs on target", "adb", "adb", "android-tools",
             "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
                 "adb \$s shell 'echo \"=== Device ===\"; " +
@@ -264,8 +281,8 @@ enum class Role(
                 "echo \"FRP: \$(getprop ro.frp.pst) OEMUnlockSupported: \$(getprop ro.oem_unlock_supported)\"; " +
                 "echo; echo \"=== Battery ===\"; dumpsys battery | grep -E \"level:|status:|temperature:|AC|USB\"; " +
                 "echo; echo \"=== Network ===\"; ip -brief addr 2>/dev/null || ifconfig 2>/dev/null | head -n 30'"),
-        Blue.Tool("ADB install APK (\$APK)", "Sideload \$APK onto target (-r replace, -d allow downgrade)", "adb", "adb", "android-tools",
-            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; adb \$s install -r -d \"\${APK:?set APK to an .apk path}\""),
+        Blue.Tool("ADB install APK (\$APK)", "Install the selected APK after review", "adb", "adb", "android-tools",
+            "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; adb \$s install \"\${APK:?set APK to an .apk path}\""),
         Blue.Tool("ADB pull APK + splits (\$PKG)", "Pull base and split APKs for \$PKG from target into Download/\$PKG-apks", "adb", "adb", "android-tools",
             "s=\"\"; [ -n \"\${ADB_TARGET:-}\" ] && s=\"-s \$ADB_TARGET\"; " +
                 "p=\"\${PKG:?set PKG}\"; out=\"/mnt/sdcard/Download/\$p-apks\"; mkdir -p \"\$out\"; " +
@@ -501,16 +518,73 @@ fun SettingSwitchRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoleVarsCard(model: AppModel, names: List<String>) {
     if (names.isEmpty()) return
+    var saveDialogOpen by remember { mutableStateOf(false) }
+    val profiles = model.targetProfiles
+    val activeId = model.activeProfileId.value
+    val activeProfile = profiles.firstOrNull { it.id == activeId }
+
     Card(
         Modifier.fillMaxWidth().padding(top = 10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.target_variables), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.target_variables),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                AssistChip(
+                    onClick = { saveDialogOpen = true },
+                    leadingIcon = { Icon(Icons.Default.BookmarkAdd, null, Modifier.size(16.dp)) },
+                    label = { Text("Save Profile", fontSize = 11.sp) },
+                )
+            }
+            if (profiles.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (p in profiles) {
+                        val selected = p.id == activeId
+                        FilterChip(
+                            selected = selected,
+                            onClick = { model.applyTargetProfile(p) },
+                            label = { Text("${p.name} (${p.vars.size})", maxLines = 1) },
+                            trailingIcon = if (selected) {
+                                {
+                                    IconButton(
+                                        onClick = { model.deleteTargetProfile(p) },
+                                        modifier = Modifier.size(20.dp),
+                                    ) {
+                                        Icon(Icons.Default.Delete, "Delete ${p.name}", Modifier.size(14.dp))
+                                    }
+                                }
+                            } else null,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "Save named target profiles (e.g. Lab Router, Client Web, Pixel Test) to switch all variables in one tap.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (activeProfile != null) {
+                Text(
+                    "Active profile: ${activeProfile.name}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
             for (name in names) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -532,21 +606,88 @@ fun RoleVarsCard(model: AppModel, names: List<String>) {
             }
         }
     }
+
+    if (saveDialogOpen) {
+        SaveTargetProfileDialog(
+            initialName = activeProfile?.name.orEmpty(),
+            onDismiss = { saveDialogOpen = false },
+            onSave = { profileName ->
+                saveDialogOpen = false
+                model.saveTargetProfile(profileName, names)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SaveTargetProfileDialog(
+    initialName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save Target Profile") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Stores current non-empty variables (\$TARGET, \$DOMAIN, \$URL, \$ADB_TARGET, etc.) for one-tap switching.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(36) },
+                    singleLine = true,
+                    label = { Text("Profile name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (preset in TargetProfileStore.SUGGESTED_NAMES) {
+                        AssistChip(onClick = { name = preset }, label = { Text(preset) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = name.isNotBlank(), onClick = { onSave(name) }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 @Composable
-fun RoleChrootRow(chroot: Chroot, onSelect: (Chroot) -> Unit) {
+fun RoleChrootRow(
+    chroot: Chroot,
+    status: Map<Chroot, ChrootStatus> = emptyMap(),
+    onSelect: (Chroot) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.run_in), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
-        for (c in Chroot.values()) FilterChip(
-            selected = c == chroot,
-            onClick = { onSelect(c) },
-            label = { Text(c.label) },
-            modifier = Modifier.padding(end = 6.dp),
-        )
+        for (c in Chroot.values()) {
+            val st = status[c]
+            val badge = when {
+                st == null -> ""
+                st.mounted -> " ●"
+                st.exists -> " ○"
+                else -> ""
+            }
+            FilterChip(
+                selected = c == chroot,
+                onClick = { onSelect(c) },
+                label = { Text(c.label + badge) },
+                modifier = Modifier.padding(end = 6.dp),
+            )
+        }
     }
 }
 
@@ -586,7 +727,7 @@ val QUICK_GROUPS: Map<String, List<Pair<String, List<String>>>> = mapOf(
         "Network capture" to listOf("Capture traffic", "Live conversations", "DNS traffic watch", "Wireshark"),
         "Capture analysis" to listOf("IDS on last capture (suricata)", "Zeek connection summary (zeek)"),
         "Threat scan" to listOf("Malware scan Downloads", "YARA scan Downloads", "Rootkit check", "Rootkit scan (chkrootkit)"),
-        "LAN & exposure" to listOf("LAN inventory", "My exposure", "Open network files", "Firewall rules"),
+        "LAN & exposure" to listOf("IPv4 and IPv6 routes", "LAN inventory", "My exposure", "Open network files", "Firewall rules"),
         "System integrity" to listOf("SUID / SGID audit", "Package integrity", "Recent logins & auth"),
         "Audit" to listOf("SSL/TLS audit", "Harden this chroot"),
     ),
@@ -597,7 +738,7 @@ val QUICK_GROUPS: Map<String, List<Pair<String, List<String>>>> = mapOf(
         "Browse" to listOf("Tor-routed Firefox (RAM)"),
     ),
     "rf" to listOf(
-        "Survey" to listOf("List adapters & bands", "Regulatory & channels", "Wi-Fi scan (iw)", "Channel survey (airodump)", "wavemon (signal)"),
+        "Survey" to listOf("List adapters & bands", "Adapter link and counters", "Regulatory & channels", "Wi-Fi scan (iw)", "Channel survey (airodump)", "wavemon (signal)"),
         "Capture" to listOf("Passive capture (tcpdump)", "Kismet (RF survey)", "Wireshark (RF)"),
         "Bluetooth & SDR" to listOf("Bluetooth / BLE scan", "SDR 433/915 MHz (rtl_433)", "RTL-SDR self-test"),
     ),
@@ -613,9 +754,11 @@ val QUICK_GROUPS: Map<String, List<Pair<String, List<String>>>> = mapOf(
         "Frameworks" to listOf("recon-ng"),
     ),
     "mobile" to listOf(
-        "Static analysis" to listOf("Decode APK", "Manifest + components", "Decompile Java (jadx CLI)", "jadx (GUI decompiler)", "Native libs (.so)"),
-        "Secrets & signing" to listOf("Secrets in APK", "APK signing cert", "Verify APK signature", "DEX string search", "Network security & flags"),
-        "Dynamic & proxy" to listOf("mitmproxy (intercept)", "ADB connect local", "Frida processes", "Objection (patch/explore)", "Burp Suite"),
+        "ADB Target" to listOf("ADB devices & USB info", "ADB connect (\$ADB_TARGET)", "ADB interactive shell", "ADB reverse proxy (:8080)"),
+        "Device & Shell" to listOf("ADB connectivity report", "ADB device fingerprint", "ADB live logcat (\$PKG)", "ADB crash & ANR dump", "ADB screenshot -> Download", "ADB screenrecord (30s)", "ADB triage bundle (lite)"),
+        "Packages & Pull" to listOf("ADB install APK (\$APK)", "ADB pull APK + splits (\$PKG)", "ADB permissions & appops", "ADB freeze / debloat (\$PKG)"),
+        "Fastboot & Recovery" to listOf("Fastboot devices & vars", "Fastboot unlock & slots"),
+        "Static & Dynamic" to listOf("Decode APK", "Manifest + components", "Decompile Java (jadx CLI)", "jadx (GUI decompiler)", "Native libs (.so)", "Secrets in APK", "APK signing cert", "Verify APK signature", "DEX string search", "Network security & flags", "mitmproxy (intercept)", "Frida processes", "Objection (patch/explore)", "Burp Suite"),
     ),
     "red" to listOf(
         "Prep" to listOf("New workspace dir", "Resolve \$TARGET", "My egress IP"),
@@ -664,7 +807,7 @@ val QUICK_GROUPS: Map<String, List<Pair<String, List<String>>>> = mapOf(
 )
 
 /** Orders [tools] into the dropdown groups planned for [scope]; unplanned tools go under "More". */
-private fun groupTools(scope: String, tools: List<Blue.Tool>): List<Pair<String, List<Blue.Tool>>> {
+internal fun groupTools(scope: String, tools: List<Blue.Tool>): List<Pair<String, List<Blue.Tool>>> {
     val plan = QUICK_GROUPS[scope] ?: return listOf("Tools" to tools)
     val byTitle = tools.associateBy { it.title }
     val used = LinkedHashSet<String>()
@@ -677,6 +820,17 @@ private fun groupTools(scope: String, tools: List<Blue.Tool>): List<Pair<String,
     return if (leftover.isEmpty()) groups else groups + ("More" to leftover)
 }
 
+/** Filters [tools] by title, description or executable name (case-insensitive). */
+internal fun filterRoleTools(tools: List<Blue.Tool>, query: String): List<Blue.Tool> {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return tools
+    return tools.filter { t ->
+        t.title.lowercase().contains(q) ||
+            t.desc.lowercase().contains(q) ||
+            t.exe.lowercase().contains(q)
+    }
+}
+
 /**
  * A role's tools as collapsible dropdown groups ([QUICK_GROUPS] gives the order). The first group
  * starts open, the rest closed; the choice survives rotation and tab switches. [scope] keeps each
@@ -684,13 +838,43 @@ private fun groupTools(scope: String, tools: List<Blue.Tool>): List<Pair<String,
  */
 @Composable
 fun RoleToolList(scope: String, tools: List<Blue.Tool>, onRun: (Blue.Tool) -> Unit) {
-    val groups = groupTools(scope, tools)
+    var filterQuery by rememberSaveable(scope) { mutableStateOf("") }
+    if (tools.size >= 5) {
+        OutlinedTextField(
+            value = filterQuery,
+            onValueChange = { filterQuery = it },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+            trailingIcon = if (filterQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { filterQuery = "" }) {
+                        Icon(Icons.Default.Close, "Clear filter", Modifier.size(18.dp))
+                    }
+                }
+            } else null,
+            placeholder = { Text("Filter ${tools.size} tools by name, binary or purpose…") },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+        )
+    }
+    val visibleTools = remember(tools, filterQuery) { filterRoleTools(tools, filterQuery) }
+    val filtering = filterQuery.isNotBlank()
+    if (filtering && visibleTools.isEmpty()) {
+        Text(
+            "No tools match \"$filterQuery\".",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 10.dp),
+        )
+        return
+    }
+    val groups = groupTools(scope, visibleTools)
     for ((index, group) in groups.withIndex()) {
         val (name, list) = group
         key(scope, name) {
-            var open by rememberSaveable { mutableStateOf(index == 0) }
+            var expandedGroup by rememberSaveable { mutableStateOf(index == 0) }
+            val isOpen = filtering || expandedGroup
             Row(
-                Modifier.fillMaxWidth().clickable { open = !open }.padding(top = 10.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().clickable { expandedGroup = !expandedGroup }.padding(top = 10.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -707,12 +891,12 @@ fun RoleToolList(scope: String, tools: List<Blue.Tool>, onRun: (Blue.Tool) -> Un
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
                 Icon(
-                    if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    if (open) "Collapse $name" else "Expand $name",
+                    if (isOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    if (isOpen) "Collapse $name" else "Expand $name",
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
-            if (open) for (t in list) RoleToolCard(t) { onRun(t) }
+            if (isOpen) for (t in list) RoleToolCard(t) { onRun(t) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
@@ -814,7 +998,7 @@ fun OsintQuick(model: AppModel) {
     }
 
     RoleVarsCard(model, Role.OSINT.roleVars)
-    RoleChrootRow(chroot) { chroot = it }
+    RoleChrootRow(chroot, model.status) { chroot = it }
     RoleToolList("osint", Role.OSINT.tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, osintWrapped(chroot, t, useTor, saveOut))
@@ -880,6 +1064,34 @@ fun MobileQuick(model: AppModel) {
     fun runAdbTool(title: String, adbCmd: String) {
         val tool = Blue.Tool(title, title, "adb", "adb", "android-tools", adbCmd)
         model.run(chroot, title, Blue.wrapped(chroot, tool))
+    }
+
+    var rebootChoice by remember(adbTarget) { mutableStateOf<String?>(null) }
+    rebootChoice?.let { choice ->
+        val cmd = "adb " + adbSerialArg.ifBlank { "-d " } + choice
+        AlertDialog(
+            onDismissRequest = { rebootChoice = null },
+            title = { Text("Restart the target device?") },
+            text = {
+                Text("Save open work first. The connection will drop. No package will be transferred.\n\n$cmd")
+            },
+            confirmButton = { TextButton(onClick = {
+                rebootChoice = null
+                runAdbTool("ADB · $choice", cmd)
+            }) { Text("Restart target") } },
+            dismissButton = { TextButton(onClick = { rebootChoice = null }) { Text("Cancel") } },
+        )
+    }
+    var packageMode by remember { mutableStateOf<Transfer?>(null) }
+    LaunchedEffect(model.transferRequested.value) {
+        if (model.transferRequested.value) {
+            model.transferRequested.value = false
+            packageMode = Transfer.OTA
+        }
+    }
+    packageMode?.let { mode ->
+        PackageTransfer(adbTarget, if (mode == Transfer.OTA) "" else model.vars["APK"].orEmpty(),
+            mode, close = { packageMode = null }, execute = { title, cmd -> runAdbTool(title, cmd) })
     }
 
     Card(
@@ -1023,6 +1235,22 @@ fun MobileQuick(model: AppModel) {
                 label = { Text("ADB Target (\$ADB_TARGET — ip:port or serial, empty = USB/default)") },
                 modifier = Modifier.fillMaxWidth(),
             )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(onClick = { rebootChoice = "reboot sideload" }, label = { Text("Reboot to sideload") })
+                OutlinedButton(onClick = { packageMode = Transfer.OTA }) { Text("Sideload ZIP") }
+                OutlinedButton(onClick = { packageMode = Transfer.INSTALL }) { Text("Install APK") }
+                AssistChip(onClick = { runAdbTool("ADB devices", "adb devices -l") }, label = { Text("List devices") })
+            }
+            val preset = model.diagnosticChoice.value
+            Text("Target · " + adbTarget.ifBlank { "Single connected device" })
+            org.froggerpro.common.AdbPicker(preset.first, preset.second, "Run diagnostic") { name, seconds ->
+                val suffix = ConsoleChoices.diagnostics.getValue(name)
+                val command = "adb $adbSerialArg$suffix"
+                val script = if (seconds == 0) command else
+                    "$command && sleep $seconds && $command && sleep $seconds && $command"
+                model.diagnosticChoice.value = name to seconds
+                runAdbTool("ADB · $name", script)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AssistChip(onClick = { model.setVar("ADB_TARGET", "127.0.0.1:5555") }, label = { Text("127.0.0.1:5555") })
                 AssistChip(onClick = { pairOpen = !pairOpen }, label = { Text(if (pairOpen) "Hide Pair" else "Pair Wi-Fi ADB") })
@@ -1033,7 +1261,6 @@ fun MobileQuick(model: AppModel) {
                     },
                     label = { Text("Connect") },
                 )
-                AssistChip(onClick = { runAdbTool("ADB devices", "adb devices -l") }, label = { Text("Devices") })
                 AssistChip(onClick = { runAdbTool("ADB disconnect", "adb disconnect && adb devices -l") }, label = { Text("Disconnect") })
                 AssistChip(onClick = { runAdbTool("ADB shell", "adb ${adbSerialArg}shell") }, label = { Text("ADB Shell") })
                 AssistChip(
@@ -1060,17 +1287,6 @@ fun MobileQuick(model: AppModel) {
                         runAdbTool("ADB reverse :$port", "adb ${adbSerialArg}reverse tcp:$port tcp:$port && adb ${adbSerialArg}reverse --list")
                     },
                     label = { Text("Reverse Proxy") },
-                )
-                AssistChip(
-                    onClick = {
-                        val apkPath = model.vars["APK"].orEmpty().trim()
-                        if (apkPath.isBlank()) {
-                            model.message.value = "Set \$APK first (or pull an APK below)."
-                        } else {
-                            runAdbTool("ADB install APK", "adb ${adbSerialArg}install -r -d ${Root.q(apkPath)}")
-                        }
-                    },
-                    label = { Text("Install \$APK") },
                 )
             }
             if (pairOpen) {
@@ -1127,10 +1343,10 @@ fun MobileQuick(model: AppModel) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text("Target reboot & Fastboot OTG", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AssistChip(onClick = { runAdbTool("ADB reboot", "adb ${adbSerialArg}reboot") }, label = { Text("Reboot") })
-                AssistChip(onClick = { runAdbTool("ADB recovery", "adb ${adbSerialArg}reboot recovery") }, label = { Text("Recovery") })
-                AssistChip(onClick = { runAdbTool("ADB bootloader", "adb ${adbSerialArg}reboot bootloader") }, label = { Text("Bootloader") })
-                AssistChip(onClick = { runAdbTool("ADB fastbootd", "adb ${adbSerialArg}reboot fastboot") }, label = { Text("Fastbootd") })
+                AssistChip(onClick = { rebootChoice = "reboot" }, label = { Text("Reboot") })
+                AssistChip(onClick = { rebootChoice = "reboot recovery" }, label = { Text("Recovery") })
+                AssistChip(onClick = { rebootChoice = "reboot bootloader" }, label = { Text("Bootloader") })
+                AssistChip(onClick = { rebootChoice = "reboot fastboot" }, label = { Text("Fastbootd") })
                 AssistChip(
                     onClick = {
                         val tool = Blue.Tool("Fastboot info", "Fastboot devices & slots", "fastboot", "fastboot", "android-tools",
@@ -1395,9 +1611,10 @@ fun MobileQuick(model: AppModel) {
     }
 
     RoleVarsCard(model, Role.MOBILE.roleVars)
-    RoleChrootRow(chroot) { chroot = it }
+    RoleChrootRow(chroot, model.status) { chroot = it }
     RoleToolList("mobile", Role.MOBILE.tools) { t ->
-        if (t.gui) model.launchGui(chroot, t.title, t.cmd)
+        if (t.title.startsWith("ADB install APK")) packageMode = Transfer.INSTALL
+        else if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
     Spacer(Modifier.height(20.dp))
@@ -1470,9 +1687,9 @@ fun MobileQuick(model: AppModel) {
 @Composable
 fun RedQuickTools(model: AppModel) {
     var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
-    var open by rememberSaveable { mutableStateOf(false) }
+    var quickExpanded by rememberSaveable { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { open = !open }.padding(top = 16.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().clickable { quickExpanded = !quickExpanded }.padding(top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Quick tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -1483,14 +1700,14 @@ fun RedQuickTools(model: AppModel) {
             modifier = Modifier.padding(horizontal = 6.dp),
         )
         Icon(
-            if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-            if (open) "Hide quick tools" else "Show quick tools",
+            if (quickExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            if (quickExpanded) "Hide quick tools" else "Show quick tools",
             tint = MaterialTheme.colorScheme.primary,
         )
     }
-    if (!open) return
+    if (!quickExpanded) return
     RoleVarsCard(model, Role.RED.roleVars)
-    RoleChrootRow(chroot) { chroot = it }
+    RoleChrootRow(chroot, model.status) { chroot = it }
     RoleToolList("red", Role.RED.tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
@@ -1512,10 +1729,14 @@ fun RoleQuick(model: AppModel) {
         else -> {}
     }
     RoleVarsCard(model, role.roleVars)
-    RoleChrootRow(chroot) { chroot = it }
-    val useAirgap = (role == Role.FORENSIC || role == Role.MALWARE) && model.labAirgap.value
+    RoleChrootRow(chroot, model.status) { chroot = it }
+    val useAirgap = model.labAirgap.value && (role == Role.LAB || role == Role.FORENSIC || role == Role.MALWARE)
     val useWebWrap = role == Role.WEB || role == Role.BUGBOUNTY || role == Role.CLOUD_API
-    RoleToolList(role.name, role.tools) { t ->
+    val tools = if (useAirgap) role.tools.filterNot { it.gui } else role.tools
+    if (tools.size != role.tools.size) {
+        Text("Graphical tools are unavailable when per-command airgap is enabled.", style = MaterialTheme.typography.bodySmall)
+    }
+    RoleToolList(role.name, tools) { t ->
         if (t.gui) {
             model.launchGui(chroot, t.title, t.cmd)
         } else if (useAirgap || t.title == AIRGAP_CHECK) {
@@ -1551,7 +1772,7 @@ val Role.toolCount: Int
 /** The "Choose your Role" dropdown card shown at the top of the Quick tab. */
 @Composable
 fun RolePicker(model: AppModel) {
-    var open by remember { mutableStateOf(false) }
+    var pickerExpanded by remember { mutableStateOf(false) }
     val role = model.role.value
     Box(Modifier.fillMaxWidth()) {
         Card(
@@ -1560,7 +1781,7 @@ fun RolePicker(model: AppModel) {
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         ) {
             Row(
-                Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable { pickerExpanded = true }.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -1571,7 +1792,7 @@ fun RolePicker(model: AppModel) {
                 Icon(Icons.Default.ArrowDropDown, "Choose role", tint = MaterialTheme.colorScheme.primary)
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.fillMaxWidth(0.9f)) {
+        DropdownMenu(expanded = pickerExpanded, onDismissRequest = { pickerExpanded = false }, modifier = Modifier.fillMaxWidth(0.9f)) {
             for ((i, section) in ROLE_SECTIONS.withIndex()) {
                 val members = Role.values().filter { it.section == section }
                 if (members.isEmpty()) continue
@@ -1602,7 +1823,7 @@ fun RolePicker(model: AppModel) {
                             Text(r.blurb, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
-                    onClick = { model.setRole(r); open = false },
+                    onClick = { model.setRole(r); pickerExpanded = false },
                 )
             }
         }

@@ -3,9 +3,13 @@
 package org.froggerpro.launcher.settings
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,9 +23,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -44,7 +50,7 @@ import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.core.LauncherSettings
 import org.froggerpro.launcher.core.PrefsCodec
 
-/** Nova-style Kaeru Launcher settings (home, icons, drawer), KaeruColors, dark only. */
+/** Nova-style Kaeru Launcher settings (home, icons, drawer, terminal, backup), KaeruColors, dark only. */
 class KaeruSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,18 +62,51 @@ class KaeruSettingsActivity : ComponentActivity() {
     }
 }
 
+private val TERMINAL_TAB_CHOICES = listOf(
+    "android" to "Android Shell",
+    "termux" to "Termux",
+    "cli" to "Launcher CLI",
+)
+
+private val EDGE_SIDE_CHOICES = listOf(
+    "left" to "Left",
+    "right" to "Right",
+)
+
 @Composable
 private fun SettingsScreen() {
     val ctx = LocalContext.current
     var s by remember { mutableStateOf(Prefs.get(ctx)) }
     fun set(change: (LauncherSettings) -> LauncherSettings) { s = Prefs.update(ctx, change) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val msg = runCatching { Prefs.Backup.exportToUri(ctx, uri) }
+            .getOrElse { "Export failed: ${it.message ?: it.javaClass.simpleName}" }
+        backupStatus = msg
+        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val msg = runCatching { Prefs.Backup.importFromUri(ctx, uri) }
+            .getOrElse { "Import failed: ${it.message ?: it.javaClass.simpleName}" }
+        s = Prefs.get(ctx)
+        backupStatus = msg
+        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+    }
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        KaeruTopBar(title = "Kaeru Launcher", subtitle = "Home · icons · drawer", icon = Icons.Filled.Home)
+        KaeruTopBar(title = "Kaeru Launcher", subtitle = "Home · icons · drawer · terminal", icon = Icons.Filled.Home)
         KaeruCard {
             Section("Home")
             Stepper("Grid columns", s.gridCols, PrefsCodec.GRID_RANGE) { v -> set { it.copy(gridCols = v) } }
@@ -103,6 +142,42 @@ private fun SettingsScreen() {
             Row(Modifier.fillMaxWidth().clickable { dialog = "folders" }.padding(vertical = 8.dp)) {
                 Text("Drawer folders", Modifier.weight(1f))
                 Text("${s.drawerFolders.size}", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        KaeruCard {
+            Section("Terminal & Drop-Down")
+            LabeledChoice("Default tab", TERMINAL_TAB_CHOICES, s.terminalDefaultTab) { v ->
+                set { it.copy(terminalDefaultTab = v) }
+            }
+            Stepper("Terminal font (sp)", s.terminalFontSp, PrefsCodec.TERM_FONT_RANGE) { v ->
+                set { it.copy(terminalFontSp = v) }
+            }
+            Toggle("Drop-down edge handle", s.edgeHandleEnabled) { v ->
+                set { it.copy(edgeHandleEnabled = v) }
+            }
+            LabeledChoice("Edge handle side", EDGE_SIDE_CHOICES, s.edgeHandleSide) { v ->
+                set { it.copy(edgeHandleSide = v) }
+            }
+        }
+        KaeruCard {
+            Section("Backup & Restore")
+            Text(
+                "Export or import Kaeru Launcher layout, drawer categories, and settings as JSON.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { exportLauncher.launch("kaeru-launcher-backup.json") },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Export backup") }
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Import backup") }
+            }
+            backupStatus?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }
         }
     }
@@ -147,8 +222,26 @@ private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
 private fun Choice(label: String, options: List<String>, value: String, onChange: (String) -> Unit) {
     Column {
         Text(label)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             for (o in options) FilterChip(selected = o == value, onClick = { onChange(o) }, label = { Text(o) })
+        }
+    }
+}
+
+@Composable
+private fun LabeledChoice(label: String, options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit) {
+    Column {
+        Text(label)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for ((k, title) in options) {
+                FilterChip(selected = k == value, onClick = { onChange(k) }, label = { Text(title) })
+            }
         }
     }
 }

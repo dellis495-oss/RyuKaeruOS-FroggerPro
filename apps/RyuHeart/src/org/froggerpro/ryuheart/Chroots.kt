@@ -118,6 +118,45 @@ object ChrootTools {
         return parseStatus(r)
     }
 
+    /**
+     * Fast single-shell existence and mount check for all chroots (used by StatusProvider).
+     * Avoids du, df, and entering mounted chroots to count packages.
+     */
+    suspend fun quickStatusAll(): Map<Chroot, ChrootStatus> {
+        val dir = dir() ?: return emptyMap()
+        val ids = Chroot.values().joinToString(" ") { it.id }
+        val script = """
+            for _id in $ids; do
+                CHROOT=${'$'}_id
+                BA_IMG=""; BA_MNT=""
+                . $dir/ba-common.sh 2>/dev/null || continue
+                [ -n "${'$'}BA_IMG" ] && [ -n "${'$'}BA_MNT" ] || continue
+                if [ ! -f "${'$'}BA_IMG" ]; then
+                    echo "${'$'}_id=missing"
+                elif awk -v m="${'$'}BA_MNT" '${'$'}2 == m { f = 1 } END { exit !f }' /proc/mounts; then
+                    echo "${'$'}_id=up"
+                else
+                    echo "${'$'}_id=idle"
+                fi
+            done
+        """.trimIndent()
+        val r = Root.run(script, 15)
+        if (!r.ok) return emptyMap()
+        val byId = Chroot.values().associateBy { it.id }
+        val out = LinkedHashMap<Chroot, ChrootStatus>()
+        for (line in r.out.lines()) {
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val c = byId[line.substring(0, eq).trim()] ?: continue
+            when (line.substring(eq + 1).trim()) {
+                "missing" -> out[c] = ChrootStatus(exists = false, mounted = false)
+                "up" -> out[c] = ChrootStatus(exists = true, mounted = true)
+                "idle" -> out[c] = ChrootStatus(exists = true, mounted = false)
+            }
+        }
+        return out
+    }
+
     internal fun parseStatus(r: Root.Result): ChrootStatus {
         if (!r.ok) {
             val detail = r.err.ifBlank { r.out }.trim().take(300)

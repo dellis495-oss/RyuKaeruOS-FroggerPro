@@ -1,3 +1,11 @@
-# Keep CryptoOps public API (including Kotlin default-argument bridges) so the instrumentation
-# tests in tests/ exercise the shipped, R8-optimized APK without NoSuchMethodError.
+# Keep CryptoOps, FileForensics, FileOps, and RootFs public APIs (including inner types and Kotlin
+# default-argument bridges) so the instrumentation tests in tests/ exercise the shipped, R8-optimized
+# APK without NoSuchMethodError.
 -keep class org.froggerpro.files.CryptoOps { public *; public static *** *$default(...); }
+-keep class org.froggerpro.files.CryptoOps$* { public *; }
+-keep class org.froggerpro.files.FileForensics { public *; public static *** *$default(...); }
+-keep class org.froggerpro.files.FileForensics$* { public *; }
+-keep class org.froggerpro.files.FileOps { public *; public static *** *$default(...); }
+-keep class org.froggerpro.files.FileOps$* { public *; }
+-keep class org.froggerpro.files.RootFs { public *; public static *** *$default(...); }
+-keep class org.froggerpro.files.RootFs$* { public *; }

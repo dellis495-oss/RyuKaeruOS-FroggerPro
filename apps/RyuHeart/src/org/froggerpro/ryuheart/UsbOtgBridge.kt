@@ -6,6 +6,8 @@
 // request USB permission, and communicate over bulk IN/OUT serial endpoints.
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.ConsoleChoices
+
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -169,10 +171,11 @@ object UsbOtgBridge {
         private val intf: UsbInterface,
         private val epIn: UsbEndpoint,
         private val epOut: UsbEndpoint,
+        val speedAcknowledged: Boolean,
     ) {
-        fun writeLine(text: String): Int {
-            val bytes = (text + "\r\n").toByteArray(Charsets.UTF_8)
-            return conn.bulkTransfer(epOut, bytes, bytes.size, 1500)
+        fun writeLine(text: String, ending: String = "CRLF"): Int {
+            val bytes = (text + ConsoleChoices.endings.getValue(ending)).toByteArray(Charsets.UTF_8)
+            return conn.bulkTransfer(epOut, bytes, bytes.size, 1500).takeIf { it == bytes.size } ?: -1
         }
 
         suspend fun readLoop(onChunk: suspend (String) -> Unit) = withContext(Dispatchers.IO) {
@@ -206,6 +209,9 @@ object UsbOtgBridge {
         var epOut: UsbEndpoint? = null
         for (i in 0 until device.interfaceCount) {
             val intf = device.getInterface(i)
+            if (intf.interfaceClass != UsbConstants.USB_CLASS_CDC_DATA &&
+                intf.interfaceClass != UsbConstants.USB_CLASS_VENDOR_SPEC) continue
+            if (intf.interfaceSubclass == 66 && intf.interfaceProtocol == 1) continue
             var bi: UsbEndpoint? = null
             var bo: UsbEndpoint? = null
             for (e in 0 until intf.endpointCount) {
@@ -230,7 +236,7 @@ object UsbOtgBridge {
             conn.close()
             return Result.failure(IllegalStateException("Could not claim USB interface"))
         }
-        // Send standard CDC-ACM SET_LINE_CODING (115200 8N1) + DTR/RTS (ignored harmlessly by non-CDC chips).
+        // Send standard CDC-ACM SET_LINE_CODING (selected speed, 8N1) + DTR/RTS (ignored harmlessly by non-CDC chips).
         val coding = byteArrayOf(
             (baud and 0xff).toByte(),
             ((baud shr 8) and 0xff).toByte(),
@@ -240,8 +246,12 @@ object UsbOtgBridge {
             0, // no parity
             8, // 8 data bits
         )
-        runCatching { conn.controlTransfer(0x21, 0x20, 0, 0, coding, coding.size, 500) }
-        runCatching { conn.controlTransfer(0x21, 0x22, 0x03, 0, null, 0, 500) }
-        return Result.success(SerialSession(conn, chosenIntf, epIn, epOut))
+        val control = (0 until device.interfaceCount).map { device.getInterface(it) }
+            .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_COMM }
+        val accepted = control != null && runCatching {
+            conn.controlTransfer(0x21, 0x20, 0, control.id, coding, coding.size, 500) == coding.size
+        }.getOrDefault(false)
+        if (control != null) runCatching { conn.controlTransfer(0x21, 0x22, 0x03, control.id, null, 0, 500) }
+        return Result.success(SerialSession(conn, chosenIntf, epIn, epOut, accepted))
     }
 }

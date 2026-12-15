@@ -17,5 +17,6 @@
 <permissions>
     <privapp-permissions package="org.froggerpro.launcher">
         <permission name="android.permission.ACCESS_CONTEXTUAL_SEARCH" />
+        <permission name="org.froggerpro.glyph.permission.SEND_CUE" />
     </privapp-permissions>
 </permissions>

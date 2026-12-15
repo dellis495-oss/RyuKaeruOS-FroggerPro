@@ -175,7 +175,6 @@ private data class OsSecuritySnapshot(
     val nativeDebugEnabled: Boolean = false,
     val exploitAppOverrides: List<String> = emptyList(),
     // Network compatibility switches (kaeru-mode net-compat)
-    val netcDnsRestore: Boolean = true,
     val netcDarkIms: Boolean = true,
     val netcHardenedIms: Boolean = true,
     val imsIfaces: String = "",
@@ -334,7 +333,6 @@ private object OsSecurityCtl {
             heapZeroInit = epKv["heap_zero_init"] != "0",
             nativeDebugEnabled = epKv["native_debug"] == "1",
             exploitAppOverrides = epOverrides,
-            netcDnsRestore = netcKv["netc_dns_restore"] != "0",
             netcDarkIms = netcKv["netc_dark_ims"] != "0",
             netcHardenedIms = netcKv["netc_hardened_ims"] != "0",
             imsIfaces = netcKv["ims_ifaces"].orEmpty(),
@@ -794,16 +792,9 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Mode Switch Network Compatibility", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Keeps calls, SMS and DNS working across Hardened and Dark. Firewall changes apply at once if a guard is active.",
+                        "OS modes keep your Private DNS settings. The carrier exceptions below apply immediately when a firewall guard is active.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SettingSwitchRow(
-                        title = "Restore Private DNS after Hardened/Dark",
-                        subtitle = "Saves your DNS setting before Hardened forces strict Quad9; Ops and Lab put it back",
-                        checked = s.netcDnsRestore,
-                        enabled = !busy,
-                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat dns-restore ${if (on) "on" else "off"}") } },
                     )
                     SettingSwitchRow(
                         title = "Keep carrier calls & SMS in Dark",

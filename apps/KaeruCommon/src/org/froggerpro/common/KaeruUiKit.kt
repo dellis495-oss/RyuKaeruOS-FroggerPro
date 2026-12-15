@@ -142,12 +142,13 @@ fun KaeruTopBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                SuiteMenu(accent)
                 actions()
                 if (flagSecure != null && onToggleFlagSecure != null) {
                     IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
                         Icon(
                             Icons.Filled.VisibilityOff,
-                            contentDescription = "FLAG_SECURE",
+                            contentDescription = if (flagSecure) "Screen capture blocked" else "Screen capture allowed",
                             tint = if (flagSecure) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

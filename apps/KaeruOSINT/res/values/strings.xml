@@ -66,6 +66,10 @@
     <string name="kind_hash">hash</string>
     <string name="kind_handle">username</string>
     <string name="kind_jwt">JWT</string>
+    <string name="kind_cve">CVE</string>
+    <string name="kind_asn">ASN</string>
+    <string name="kind_cidr">CIDR</string>
+    <string name="kind_crypto">crypto address</string>
     <string name="suggest_identity">Looks like an identity target. Open the Identity tab?</string>
     <string name="suggest_url">Looks like a URL. Trace it in URL/Codec?</string>
     <string name="go">Go</string>
