@@ -62,16 +62,25 @@ info = root / "out/target/product/FroggerPro/module-info.json"
 if info.exists():
     with info.open() as stream:
         known = {line.split('"')[1] for line in stream if line.startswith('  "') and line.endswith(': {\n')}
-    # Some filegroups and namespaced modules are absent from module-info.
+    # Filegroups, namespaced libraries and generated flags can be absent from module-info.
+    source_paths = {
+        "protolog-impl": "frameworks/base/core/java",
+        "com_android_launcher3_flags": "packages/apps/Launcher3/aconfig",
+        "mediaprovider_flags": "packages/providers/MediaProvider",
+        "uilatencystats_flags": "frameworks/base/services/core/java/com/android/server/uilatencystats",
+    }
     for dep in sorted(dependencies - names.keys() - known):
-        if dep.startswith("//"):
-            folder, name = dep[2:].split(":", 1)
-        else:
-            folder, name = "frameworks/base/core/java", dep
-        found = any(re.search(r'\bname:\s*"' + re.escape(name) + '"', bp.read_text())
-                    for bp in (root / folder).rglob("Android.bp"))
-        if not found:
-            print(f"REVIEW dependency missing from cached module index: {dep}")
+        folder, name = (dep[2:].split(":", 1) if dep.startswith("//")
+                        else (source_paths.get(dep), dep))
+        if folder and any(re.search(r'\bname:\s*"' + re.escape(name) + '"', bp.read_text())
+                          for bp in (root / folder).rglob("Android.bp")):
+            continue
+        flags = root / "out/soong/.intermediates/frameworks/base" / dep / "aconfig-cache.pb.rsp"
+        if flags.is_file():
+            files = re.findall(r"--declarations (\S+)", flags.read_text())
+            if files and all((root / path).is_file() for path in files):
+                continue
+        errors.append(f"Review dependency absent from cached module index and fallbacks: {dep}")
     print(f"Checked {len(dependencies)} dependency names against source and cached module index")
 else:
     print("SKIP dependency index (no prior FroggerPro module-info.json)")
