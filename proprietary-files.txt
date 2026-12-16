@@ -1,4 +1,4 @@
-# Unpinned blobs from qssi_64-user 17 CQ2A.260522.002-CP2A.260605.016 2610211625 release-keys (FroggerPro_C5.0-261021-1625)
+# Unpinned blobs from qssi_64-user 17 CQ2A.260522.002-CP2A.260605.016 2612071917 release-keys (FroggerPro_C5.0-261207-1917)
 # ACDB
 vendor/etc/acdbdata/ffv_models/ffv__5.0.2_0.1__eai_4.8_enpu_v5.pmd
 vendor/etc/acdbdata/ffv_models/ffv__7.1.1_0.1__eai_4.8_enpu_v5.pmd
@@ -2003,7 +2003,7 @@ odm/overlayfs_origin/vendor/etc/vintf/manifest/android.hardware.security.shareds
 # Preserve the optional OEM origin, but do not advertise an unavailable ROW OMAPI backend.
 odm/overlayfs_origin/vendor/etc/vintf/manifest/android.hardware.weaver-service.thales.xml:vendor/etc/vintf/manifest/android.hardware.weaver-service.thales.xml;EXTRACT_ONLY
 vendor/apex/com.android.hardware.cas.apex
-vendor/apex/com.google.android.widevine-12498615.apex
+vendor/apex/com.google.android.widevine-16195788.apex
 vendor/app/CACertService/CACertService.apk
 # Ryu KaeruOS: removed, unused here and exported to every app without a permission
 #vendor/app/ConnectionSecurityService/ConnectionSecurityService.apk
@@ -3513,7 +3513,7 @@ system_ext/lib64/libGPTEE_system.qti.so
 system_ext/lib64/libminkipcbinder_system.so
 system_ext/lib64/libQSEEComAPI_system.so
 system_ext/lib64/libQTEEConnector_system.so
-system_ext/lib64/vendor.qti.hardware.minkipcbinder-V1-ndk.so
+system_ext/lib64/vendor.qti.hardware.minkipcbinder-V1-ndk.so;MODULE_SUFFIX=_system_ext
 system_ext/lib64/vendor.qti.ims.datachannelservice-V1-ndk.so
 system_ext/lib64/vendor.qti.ims.datachannelservice-V2-ndk.so
 system_ext/lib64/vendor.qti.ims.datachannelservice-V3-ndk.so
