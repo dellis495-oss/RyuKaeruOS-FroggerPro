@@ -115,7 +115,8 @@ private fun samplePulse(ctx: Context): Pulse {
         }
         DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
             val pages = listOf("Assistant" to "assistant", "Files" to "files",
-                "Privacy Audit" to "privacyaudit", "Glyph" to "glyph")
+                "Privacy Audit" to "privacyaudit", "Glyph" to "glyph",
+                "Camera" to "camera", "QR Scanner" to "qr")
             for ((label, suffix) in pages) {
                 val pkg = "org.froggerpro.$suffix"
                 if (context.packageName == pkg) continue

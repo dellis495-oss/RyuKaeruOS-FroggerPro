@@ -13,7 +13,9 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.StatusPill
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -96,47 +98,246 @@ class SecuritySettingsActivity : ComponentActivity() {
     }
 }
 
+private data class IntrusionMeta(
+    val id: String,
+    val titleRes: Int,
+    val severity: String, // CRITICAL | HIGH | INFO
+    val shortLabel: String,
+    val autoRemediateLabel: String? = null,
+    val settingsAction: String? = null,
+)
+
+private val INTRUSION_CATALOG: List<IntrusionMeta> = listOf(
+    IntrusionMeta("selinux_restore_failed", R.string.intrusion_selinux_restore_failed, "CRITICAL", "SELinux restore fail", autoRemediateLabel = "Enforce SELinux"),
+    IntrusionMeta("adb_root", R.string.intrusion_adb_root, "CRITICAL", "ADB root daemon", autoRemediateLabel = "Disable ADB"),
+    IntrusionMeta("system_mount", R.string.intrusion_system_mount, "CRITICAL", "System mount tamper"),
+    IntrusionMeta("root_grants", R.string.intrusion_root_grants, "CRITICAL", "Root grant change"),
+    IntrusionMeta("ksu_modules", R.string.intrusion_ksu_modules, "CRITICAL", "KSU/Magisk module"),
+    IntrusionMeta("ld_preload", R.string.intrusion_ld_preload, "CRITICAL", "ld.so.preload hook"),
+    IntrusionMeta("instrumentation", R.string.intrusion_instrumentation, "CRITICAL", "Frida server"),
+    IntrusionMeta("device_admin", R.string.intrusion_device_admin, "CRITICAL", "Device admin/owner", settingsAction = Settings.ACTION_SECURITY_SETTINGS),
+    IntrusionMeta("user_ca", R.string.intrusion_user_ca, "CRITICAL", "User CA cert", settingsAction = Settings.ACTION_SECURITY_SETTINGS),
+    IntrusionMeta("setuid_tmp", R.string.intrusion_setuid_tmp, "CRITICAL", "SUID in /tmp", autoRemediateLabel = "Strip SUID"),
+    IntrusionMeta("selinux_restored", R.string.intrusion_selinux_restored, "HIGH", "SELinux Permissive", autoRemediateLabel = "Re-verify"),
+    IntrusionMeta("adb_exposure", R.string.intrusion_adb_exposure, "HIGH", "ADB in Dark/Hardened", autoRemediateLabel = "Disable ADB"),
+    IntrusionMeta("adb_keys", R.string.intrusion_adb_keys, "HIGH", "ADB RSA key added"),
+    IntrusionMeta("accessibility", R.string.intrusion_accessibility, "HIGH", "Accessibility service", settingsAction = Settings.ACTION_ACCESSIBILITY_SETTINGS),
+    IntrusionMeta("notification_listener", R.string.intrusion_notification_listener, "HIGH", "Notif listener", settingsAction = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+    IntrusionMeta("proxy_hijack", R.string.intrusion_proxy_hijack, "HIGH", "HTTP proxy change", autoRemediateLabel = "Clear Proxy"),
+    IntrusionMeta("private_dns", R.string.intrusion_private_dns, "HIGH", "Private DNS change", settingsAction = Settings.ACTION_WIRELESS_SETTINGS),
+    IntrusionMeta("net_listener", R.string.intrusion_net_listener, "HIGH", "Open network port"),
+    IntrusionMeta("always_on_vpn", R.string.intrusion_always_on_vpn, "HIGH", "Always-on VPN", settingsAction = Settings.ACTION_VPN_SETTINGS),
+    IntrusionMeta("new_user", R.string.intrusion_new_user, "HIGH", "New user/profile"),
+    IntrusionMeta("unknown_apk_sources", R.string.intrusion_unknown_apk_sources, "HIGH", "Unknown APK grant"),
+    IntrusionMeta("input_method", R.string.intrusion_input_method, "INFO", "New keyboard", settingsAction = Settings.ACTION_INPUT_METHOD_SETTINGS),
+    IntrusionMeta("boot_integrity", R.string.intrusion_boot_integrity, "INFO", "Boot integrity"),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IntrusionMonitorCard(posture: OsModeStatus) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.intrusion_monitor), style = MaterialTheme.typography.titleSmall)
+private fun IntrusionMonitorCard(
+    posture: OsModeStatus,
+    busy: Boolean,
+    onRunAction: (suspend () -> Root.Result) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showSignals by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var historyLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var confirmReset by remember { mutableStateOf(false) }
+
+    val activeMetas = INTRUSION_CATALOG.filter { it.id in posture.intrusionEvents }
+    val running = posture.intrusionMonitor == "running"
+    val borderAccent = when {
+        activeMetas.any { it.severity == "CRITICAL" } -> KaeruTokens.Crimson
+        activeMetas.isNotEmpty() -> KaeruTokens.Amber
+        running -> KaeruTokens.Emerald
+        else -> KaeruTokens.SlateMuted
+    }
+
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.55f)),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.intrusion_monitor),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusPill(
+                    if (running) "ACTIVE · ${INTRUSION_CATALOG.size} SIGNALS" else posture.intrusionMonitor.ifBlank { "OFF" }.uppercase(),
+                    if (running) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                )
+                StatusPill(
+                    if (activeMetas.isEmpty()) "0 ALERTS" else "${activeMetas.size} ACTIVE",
+                    if (activeMetas.isEmpty()) KaeruTokens.Cyan else borderAccent,
+                )
+            }
             val status = when (posture.intrusionMonitor) {
                 "running" -> R.string.intrusion_monitor_running
                 "stopped", "stopping", "restarting" -> R.string.intrusion_monitor_inactive
                 else -> R.string.intrusion_monitor_unavailable
             }
-            Text(stringResource(status), style = MaterialTheme.typography.bodySmall)
-            val alerts = mapOf(
-                "boot_integrity" to R.string.intrusion_boot_integrity,
-                "adb_exposure" to R.string.intrusion_adb_exposure,
-                "adb_root" to R.string.intrusion_adb_root,
-                "selinux_restored" to R.string.intrusion_selinux_restored,
-                "selinux_restore_failed" to R.string.intrusion_selinux_restore_failed,
-                "system_mount" to R.string.intrusion_system_mount,
-                "root_grants" to R.string.intrusion_root_grants,
-                "accessibility" to R.string.intrusion_accessibility,
-                "notification_listener" to R.string.intrusion_notification_listener,
-                "device_admin" to R.string.intrusion_device_admin,
-                "input_method" to R.string.intrusion_input_method,
-                "always_on_vpn" to R.string.intrusion_always_on_vpn,
-                "user_ca" to R.string.intrusion_user_ca,
-                "new_user" to R.string.intrusion_new_user,
-                "setuid_tmp" to R.string.intrusion_setuid_tmp,
-                "instrumentation" to R.string.intrusion_instrumentation,
-                "net_listener" to R.string.intrusion_net_listener,
-            )
-            val recorded = alerts.filterKeys { it in posture.intrusionEvents }
-            if (recorded.isEmpty() && posture.intrusionMonitor == "running") {
-                Text(stringResource(R.string.intrusion_no_events), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(status), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            // Action row: Scan Now, History, Ack All, Reset Baselines, Watched Signals
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AssistChip(
+                    enabled = !busy,
+                    onClick = { onRunAction { KaeruMode.intrusionCheck() } },
+                    label = { Text("Scan Now", fontSize = 11.sp) },
+                )
+                AssistChip(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            val r = KaeruMode.intrusionHistory()
+                            historyLines = r.out.lines().map { it.trim() }.filter { it.isNotEmpty() }.reversed()
+                            showHistory = true
+                        }
+                    },
+                    label = { Text("History (${posture.intrusionHistoryCount})", fontSize = 11.sp) },
+                )
+                if (activeMetas.isNotEmpty()) {
+                    AssistChip(
+                        enabled = !busy,
+                        onClick = { onRunAction { KaeruMode.intrusionAck("all") } },
+                        label = { Text("Ack All", fontSize = 11.sp) },
+                    )
+                }
+                AssistChip(
+                    enabled = !busy,
+                    onClick = { confirmReset = true },
+                    label = { Text("Reset Baselines", fontSize = 11.sp) },
+                )
+                AssistChip(
+                    onClick = { showSignals = !showSignals },
+                    label = { Text(if (showSignals) "Hide Signals" else "Signals (${INTRUSION_CATALOG.size})", fontSize = 11.sp) },
+                )
             }
-            for ((event, alert) in recorded) {
-                Text(stringResource(alert), color = MaterialTheme.colorScheme.error)
-                posture.intrusionDetails[event]?.let { detail ->
-                    Text(detail, style = MaterialTheme.typography.bodySmall)
+
+            if (activeMetas.isEmpty() && running) {
+                Text(stringResource(R.string.intrusion_no_events), style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Emerald)
+            }
+
+            // Active alerts with severity, timestamp, forensic detail, remediation, and Ack
+            for (meta in activeMetas) {
+                val sevColor = when (meta.severity) {
+                    "CRITICAL" -> KaeruTokens.Crimson
+                    "HIGH" -> KaeruTokens.Amber
+                    else -> KaeruTokens.Cyan
+                }
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = sevColor.copy(alpha = 0.10f)),
+                    border = BorderStroke(1.dp, sevColor.copy(alpha = 0.45f)),
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(meta.severity, sevColor)
+                            Text(meta.shortLabel, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            posture.intrusionTimes[meta.id]?.let { ts ->
+                                Text(ts, fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Text(stringResource(meta.titleRes), style = MaterialTheme.typography.bodySmall, color = sevColor)
+                        posture.intrusionDetails[meta.id]?.let { detail ->
+                            Text(detail, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            meta.autoRemediateLabel?.let { remLabel ->
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = { onRunAction { KaeruMode.intrusionRemediate(meta.id) } },
+                                ) { Text(remLabel, fontSize = 11.sp) }
+                            }
+                            meta.settingsAction?.let { act ->
+                                OutlinedButton(
+                                    onClick = { runCatching { ctx.startActivity(Intent(act)) } },
+                                ) { Text("Inspect Settings", fontSize = 11.sp) }
+                            }
+                            TextButton(
+                                enabled = !busy,
+                                onClick = { onRunAction { KaeruMode.intrusionAck(meta.id) } },
+                            ) { Text("Ack", fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
+
+            if (showSignals) {
+                HorizontalDivider()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    INTRUSION_CATALOG.forEach { m ->
+                        val triggered = m.id in posture.intrusionEvents
+                        StatusPill(
+                            m.shortLabel,
+                            if (triggered) KaeruTokens.Crimson else KaeruTokens.SlateMuted,
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset intrusion baselines?") },
+            text = {
+                Text("Re-snapshots all persistent and per-boot baselines (root grants, KSU modules, ADB keys, accessibility, VPN, proxy, DNS, CA certs, users) and clears current alerts. Only do this when you trust the device's current state.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmReset = false
+                    onRunAction { KaeruMode.intrusionResetBaselines() }
+                }) { Text("Reset Baselines") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = { Text("Intrusion Audit History (${historyLines.size})") },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (historyLines.isEmpty()) {
+                        Text("No historical intrusion events logged yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        historyLines.forEach { line ->
+                            val parts = line.split('|', limit = 4)
+                            if (parts.size == 4) {
+                                val (ts, sev, sig, msg) = parts
+                                val col = when (sev) {
+                                    "CRITICAL" -> KaeruTokens.Crimson
+                                    "HIGH" -> KaeruTokens.Amber
+                                    else -> KaeruTokens.Cyan
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        StatusPill(sev, col)
+                                        Text(sig, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(ts, fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(msg, fontSize = 11.sp)
+                                }
+                                HorizontalDivider()
+                            } else {
+                                Text(line, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+        )
     }
 }
 
@@ -508,7 +709,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 return@Column
             }
 
-            IntrusionMonitorCard(s.posture)
+            IntrusionMonitorCard(s.posture, busy = busy, onRunAction = ::runAction)
 
             // 1. OS Security Posture Hero + KPI Telemetry
             val mode = s.posture.mode

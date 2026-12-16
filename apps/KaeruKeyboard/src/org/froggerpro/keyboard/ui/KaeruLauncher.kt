@@ -21,6 +21,8 @@ object KaeruLauncher {
         AppEntry("Privacy", "org.froggerpro.privacyaudit"),
         AppEntry("Recon", "org.froggerpro.recon"),
         AppEntry("Glyph", "org.froggerpro.glyph"),
+        AppEntry("Camera", "org.froggerpro.camera"),
+        AppEntry("QR", "org.froggerpro.qr"),
     )
 
     @JvmStatic

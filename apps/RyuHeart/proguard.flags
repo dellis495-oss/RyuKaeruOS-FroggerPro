@@ -36,3 +36,6 @@
 -keep class org.froggerpro.ryuheart.HttpStatusException { *; }
 -keep class org.froggerpro.ryuheart.StandaloneBootstrap { public *; }
 -keep class org.froggerpro.ryuheart.ProotRuntime { public *; }
+-keep class org.froggerpro.ryuheart.NetHunterCore { public *; }
+-keep class org.froggerpro.ryuheart.DuckyAction { public *; }
+-keep class org.froggerpro.ryuheart.SearchSploitHit { public *; }

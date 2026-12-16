@@ -19,6 +19,8 @@ object KaeruSuite {
     const val PKG_ASSISTANT = "org.froggerpro.assistant"
     const val PKG_KEYBOARD = "org.froggerpro.keyboard"
     const val PKG_LAUNCHER = "org.froggerpro.launcher"
+    const val PKG_CAMERA = "org.froggerpro.camera"
+    const val PKG_QR = "org.froggerpro.qr"
 
     const val ACTION_GLYPH_CUE = "org.froggerpro.glyph.ACTION_CUE"
     const val ACTION_GLYPH_SHOW_PRESET = "org.froggerpro.glyph.ACTION_SHOW_PRESET"

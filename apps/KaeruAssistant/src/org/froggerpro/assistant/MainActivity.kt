@@ -719,6 +719,11 @@ private enum class Mode { Local, Cloud, System }
             }
             return@Column
         }
+        val localModelLabel = when (activeSlot) {
+            ModelSlot.PINNED_15B -> "Qwen2.5 1.5B"
+            ModelSlot.CUSTOM_GGUF -> customInfo?.name?.take(22) ?: "Custom GGUF"
+            ModelSlot.BUNDLED_05B -> "Qwen2.5 0.5B"
+        }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -726,7 +731,7 @@ private enum class Mode { Local, Cloud, System }
         ) {
             Text(
                 if (mode == Mode.Cloud) "Claude · $model · Messages sent to cloud"
-                else "Qwen2.5 ${if (large) "1.5B" else "0.5B"} · ${inferenceConfig.persona.label} · ${inferenceConfig.sampling.label}",
+                else "$localModelLabel · ${inferenceConfig.persona.label} · ${inferenceConfig.sampling.label}",
                 style = MaterialTheme.typography.labelMedium,
             )
             if (mode == Mode.Local) {
@@ -742,7 +747,7 @@ private enum class Mode { Local, Cloud, System }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (messages.isEmpty()) item {
-                Welcome(mode == Mode.Cloud, if (large) "Qwen 1.5B" else "Qwen 0.5B",
+                Welcome(mode == Mode.Cloud, localModelLabel,
                     { openSetup() }, { switchMode(Mode.System) })
             }
             items(messages) { msg ->

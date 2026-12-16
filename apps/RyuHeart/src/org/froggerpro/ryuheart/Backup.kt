@@ -383,6 +383,103 @@ object UsbBackup {
     fun chrootBackupScript(volume: Volume, c: Chroot, toolsDir: String, compress: Boolean, lockAfter: Boolean = false) =
         chrootBackupCore(volume, c, toolsDir, compress) + lockTail(volume, lockAfter)
 
+    /**
+     * Back up multiple chroot images in a single verified batch: checks combined space up front,
+     * prompts once if any selected chroot is mounted, backs up & verifies each chroot in order,
+     * remounts any that were running, and locks the encrypted drive once at the end when asked.
+     */
+    fun chrootsBackupScript(
+        volume: Volume,
+        chroots: List<Chroot>,
+        toolsDir: String,
+        compress: Boolean,
+        lockAfter: Boolean = false,
+    ): String {
+        val list = chroots.distinct()
+        require(list.isNotEmpty()) { "select at least one chroot" }
+        if (list.size == 1) return chrootBackupScript(volume, list.first(), toolsDir, compress, lockAfter)
+        require(Regex("^[A-Za-z0-9._/-]+$").matches(toolsDir)) { "unsafe tools dir" }
+        val ids = list.joinToString(" ") { it.id }
+        val total = list.size
+        return prelude(volume, compress, write = true) + "\n" + sh(
+            """
+            DIR=${Root.q(toolsDir)}
+            D="§BK/chroots"
+            [ ! -L "§D" ] && mkdir -p "§D" || die "cannot use §D"
+
+            # Pre-flight: verify every selected image exists, check combined space, and find mounted chroots.
+            TOTAL_NEED=0
+            MOUNTED_LIST=""
+            for ID in $ids; do
+                BA_IMG=""; BA_MNT=""
+                CHROOT="§ID"; . "§DIR/ba-common.sh" || die "failed loading config for §ID"
+                [ -f "§BA_IMG" ] || die "no image at §BA_IMG (for §ID)"
+                SRC=§(stat -c %s "§BA_IMG")
+                IMGKB=§(du -k "§BA_IMG" | cut -f1)
+                if [ "§COMPRESS" = 1 ]; then NEEDKB="§IMGKB"; else NEEDKB=§(awk -v s="§SRC" 'BEGIN { printf "%.0f", (s + 1023) / 1024 }'); fi
+                TOTAL_NEED=§(awk -v a="§TOTAL_NEED" -v b="§NEEDKB" 'BEGIN { printf "%.0f", a + b }')
+                echo "[backup] queued §ID: §SRC bytes (§IMGKB KiB on disk, need ~§NEEDKB KiB)"
+                if awk -v m="§BA_MNT" '§2 == m { f = 1 } END { exit !f }' /proc/mounts; then
+                    MOUNTED_LIST="§MOUNTED_LIST §ID"
+                fi
+            done
+            FREEKB=§(df -k "§USB" | tail -n 1 | awk '{ print §4 }')
+            echo "[backup] batch ($total chroots): need ~§TOTAL_NEED KiB total, drive §FST has §FREEKB KiB free"
+            awk -v n="§TOTAL_NEED" -v f="§FREEKB" 'BEGIN { exit !(f > n) }' || die "not enough space on the drive for ~§TOTAL_NEED KiB"
+
+            if [ -n "§MOUNTED_LIST" ]; then
+                echo "[backup] mounted chroot(s):§MOUNTED_LIST"
+                ${confirm("Mounted chroot(s) must be stopped for a consistent copy and programs running in them are killed. Continue?")}
+            fi
+
+            IDX=0
+            for ID in $ids; do
+                IDX=§((IDX + 1))
+                BA_IMG=""; BA_MNT=""
+                CHROOT="§ID"; . "§DIR/ba-common.sh"
+                SRC=§(stat -c %s "§BA_IMG")
+                NAME="§ID-§STAMP.img§EXT"; OUT="§D/§NAME"
+                for existing in "§OUT" "§OUT".part.* "§OUT.sha256" "§OUT.info"; do
+                    [ ! -e "§existing" ] && [ ! -L "§existing" ] || die "backup destination already exists: §existing"
+                done
+                WAS=0
+                if awk -v m="§BA_MNT" '§2 == m { f = 1 } END { exit !f }' /proc/mounts; then
+                    WAS=1
+                    echo "[backup] [§IDX/$total] stopping §ID..."
+                    CHROOT="§ID" sh "§DIR/ba-umount.sh" || die "could not stop §ID (use Unbind / force on the Chroots tab)"
+                fi
+                echo "[backup] [§IDX/$total] writing §OUT"
+                ticker "§OUT" & TK=§!
+                comp < "§BA_IMG" | emit "§OUT"
+                kill §TK 2>/dev/null; wait §TK 2>/dev/null
+                sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+                echo "[backup] [§IDX/$total] verifying §ID (reading everything back)..."
+                GOT=§(set -o pipefail; plain "§OUT" | wc -c | tr -d ' ') || GOT=unreadable
+                if [ "§GOT" != "§SRC" ]; then
+                    echo "[backup] FAILED on §ID: read back §GOT bytes, expected §SRC. Removing incomplete backup." >&2
+                    rm -f "§OUT" "§OUT".part.*
+                    [ "§WAS" = 1 ] && CHROOT="§ID" sh "§DIR/ba-mount.sh"
+                    exit 1
+                fi
+                if ! hashes "§D" "§NAME"; then
+                    [ "§WAS" = 1 ] && CHROOT="§ID" sh "§DIR/ba-mount.sh"
+                    die "could not write the backup checksum for §ID"
+                fi
+                {
+                    echo "KIND=chroot"; echo "CHROOT=§ID"; echo "STAMP=§STAMP"; echo "FILE=§NAME"
+                    echo "SRC_BYTES=§SRC"; echo "COMPRESSED=§COMPRESS"; echo "FS=§FST"
+                    echo "DEVICE=§(getprop ro.product.device)"; echo "ROM=§(getprop ro.build.fingerprint)"
+                } > "§D/§NAME.info"
+                sync
+                [ "§WAS" = 1 ] && { echo "[backup] [§IDX/$total] starting §ID again"; CHROOT="§ID" sh "§DIR/ba-mount.sh"; }
+                echo "[backup] [§IDX/$total] DONE: §OUT (verified, sha256 in §NAME.sha256)"
+            done
+            echo "[backup] ALL DONE ($total chroots backed up and verified)."
+            echo "[backup] ${ejectHint(volume)}"
+            """.trimIndent(),
+        ) + lockTail(volume, lockAfter)
+    }
+
     private fun chrootBackupCore(volume: Volume, c: Chroot, toolsDir: String, compress: Boolean): String {
         require(Regex("^[A-Za-z0-9._/-]+$").matches(toolsDir)) { "unsafe tools dir" }
         return prelude(volume, compress, write = true) + "\n" + sh(
@@ -701,7 +798,8 @@ fun UsbBackupCard(model: AppModel) {
     var selected by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
-    var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
+    var selectedChrootIds by rememberSaveable { mutableStateOf(Chroot.KALI.id) }
+    var chrootsInitialized by rememberSaveable { mutableStateOf(false) }
     var compress by rememberSaveable { mutableStateOf(true) }
     var wFiles by rememberSaveable { mutableStateOf(true) }
     var wApps by rememberSaveable { mutableStateOf(true) }
@@ -866,24 +964,62 @@ fun UsbBackupCard(model: AppModel) {
             )
 
             HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Text("Chroot", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (c in Chroot.values()) FilterChip(
-                    selected = c == chroot,
-                    onClick = { chroot = c },
-                    label = { Text(c.label) },
-                )
+            val installedChroots = Chroot.values().filter { model.status[it]?.exists == true }
+            LaunchedEffect(installedChroots) {
+                if (!chrootsInitialized && installedChroots.isNotEmpty()) {
+                    selectedChrootIds = installedChroots.joinToString(",") { it.id }
+                    chrootsInitialized = true
+                }
             }
-            val exists = model.status[chroot]?.exists == true
-            if (!exists) {
-                Text("${chroot.label} has no image on this phone yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val selectedSet = selectedChrootIds.split(',').mapNotNull { id ->
+                Chroot.values().firstOrNull { it.id == id }
+            }.toSet()
+            val readySelected = Chroot.values().filter { it in selectedSet && model.status[it]?.exists == true }
+            val allInstalledSelected = installedChroots.isNotEmpty() && installedChroots.all { it in selectedSet }
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Chroots", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                if (installedChroots.size > 1) {
+                    TextButton(onClick = {
+                        selectedChrootIds = if (allInstalledSelected) "" else installedChroots.joinToString(",") { it.id }
+                    }) {
+                        Text(if (allInstalledSelected) "Clear" else "Select all (${installedChroots.size})")
+                    }
+                }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = vol != null && exists, onClick = {
+                for (c in Chroot.values()) {
+                    val hasImg = model.status[c]?.exists == true
+                    val picked = c in selectedSet
+                    FilterChip(
+                        selected = picked,
+                        enabled = hasImg || picked,
+                        onClick = {
+                            val next = if (picked) selectedSet - c else selectedSet + c
+                            selectedChrootIds = next.joinToString(",") { it.id }
+                        },
+                        label = { Text(if (hasImg) c.label else "${c.label} (none)") },
+                    )
+                }
+            }
+            if (installedChroots.isEmpty()) {
+                Text("No chroot images installed on this phone yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (readySelected.isEmpty()) {
+                Text("Select one or more installed chroots to back up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val backupLabel = when (readySelected.size) {
+                0 -> "Back up chroots"
+                1 -> "Back up ${readySelected.first().label}"
+                installedChroots.size -> "Back up all ${readySelected.size} chroots"
+                else -> "Back up ${readySelected.size} chroots"
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = vol != null && readySelected.isNotEmpty(), onClick = {
                     withVolume { v -> withTools { d ->
-                        openTerminal("Backup ${chroot.label}", UsbBackup.chrootBackupScript(v, chroot, d, compress, lockAfter))
+                        val title = if (readySelected.size == 1) "Backup ${readySelected.first().label}" else "Backup ${readySelected.size} chroots"
+                        openTerminal(title, UsbBackup.chrootsBackupScript(v, readySelected, d, compress, lockAfter))
                     } }
-                }) { Text("Back up ${chroot.label}") }
+                }) { Text(backupLabel) }
                 OutlinedButton(enabled = vol != null, onClick = { openList("chroot") }) { Text("Restore a chroot...") }
             }
 

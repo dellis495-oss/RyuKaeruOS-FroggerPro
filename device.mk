@@ -145,12 +145,14 @@ PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 # The standalone KaeruRedTeam/BlueTeam/DarkTor/RF/Lab apps are retired to
 # frogger-build/pending/retired-apps. See HANDOFF_mode-apps-fold.md.
 
-# Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), and Offline
-# Privacy Audit suite (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruDolphy/, apps/KaeruPrivacyAudit/, GPLv3).
+# Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), Offline
+# Privacy Audit, Multi-Lens Privacy Camera (KaeruCamera), and Dedicated QR Scanner (KaeruQR).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruDolphy \
-    KaeruPrivacyAudit
+    KaeruPrivacyAudit \
+    KaeruCamera \
+    KaeruQR
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension

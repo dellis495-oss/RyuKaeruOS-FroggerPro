@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS Native Multi-Lens Privacy Camera (KaeruCamera):
+// Zero INTERNET permission, CameraX 1.7 multi-lens (0.6x/1x/3.5x + Front), CameraX Extensions
+// (Auto/HDR/Night/Bokeh), lossless EXIF/GPS scrub on capture, Pro EV/Grid/Level, Video, Glyph cue.
+
+android_app {
+    name: "KaeruCamera",
+    srcs: [
+        "core/src/**/*.kt",
+        "src/**/*.kt",
+    ],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    static_libs: [
+        "kaeru-common",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "androidx.exifinterface_exifinterface",
+        "androidx.lifecycle_lifecycle-runtime-ktx",
+        "kotlinx_coroutines_android",
+        "Aperture_androidx.camera_camera-camera2",
+        "Aperture_androidx.camera_camera-core",
+        "Aperture_androidx.camera_camera-extensions",
+        "Aperture_androidx.camera_camera-lifecycle",
+        "Aperture_androidx.camera_camera-video",
+        "Aperture_androidx.camera_camera-view",
+    ],
+    optional_uses_libs: [
+        "androidx.camera.extensions.impl",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    system_ext_specific: true,
+    use_embedded_native_libs: true,
+    overrides: [
+        "Camera2",
+        "Aperture",
+        "ApertureLensLauncher",
+        "ApertureFrameworksBaseOverlay",
+        "KaeruGrapheneCamera",
+    ],
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}

@@ -351,4 +351,10 @@
     <string name="intrusion_setuid_tmp">A setuid or setgid file appeared in /data/local/tmp.</string>
     <string name="intrusion_instrumentation">A Frida instrumentation server is running.</string>
     <string name="intrusion_net_listener">An app opened a network port in Dark or Hardened mode.</string>
+    <string name="intrusion_ksu_modules">A new KernelSU/Magisk module or root boot script was added.</string>
+    <string name="intrusion_adb_keys">A new authorized ADB RSA host key was added.</string>
+    <string name="intrusion_ld_preload">A non-empty ld.so.preload library injection file was detected.</string>
+    <string name="intrusion_proxy_hijack">Global HTTP proxy configuration changed.</string>
+    <string name="intrusion_private_dns">Private DNS configuration changed unexpectedly.</string>
+    <string name="intrusion_unknown_apk_sources">A new app was granted permission to install unknown APKs.</string>
 </resources>

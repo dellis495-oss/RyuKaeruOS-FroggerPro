@@ -71,6 +71,8 @@ private val SUITE = listOf(
     SuiteApp("Files", "org.froggerpro.files"),
     SuiteApp("Privacy", "org.froggerpro.privacyaudit"),
     SuiteApp("Glyph", "org.froggerpro.glyph"),
+    SuiteApp("Camera", "org.froggerpro.camera"),
+    SuiteApp("QR", "org.froggerpro.qr"),
     SuiteApp("Keyboard", "org.froggerpro.keyboard"),
     SuiteApp("Security", "org.froggerpro.ryuheart", "org.froggerpro.ryuheart.action.SECURITY_SETTINGS"),
 )
