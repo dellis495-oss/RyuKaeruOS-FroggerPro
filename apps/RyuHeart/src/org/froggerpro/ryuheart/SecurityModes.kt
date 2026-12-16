@@ -111,6 +111,10 @@ data class OsModeStatus(
     val intrusionEvents: Set<String> = emptySet(),
     /** What each recorded alert found (for example the package that was added), by event id. */
     val intrusionDetails: Map<String, String> = emptyMap(),
+    /** Detection timestamp (YYYY-MM-DD HH:MM:SS) per active event id. */
+    val intrusionTimes: Map<String, String> = emptyMap(),
+    /** Total persisted cross-boot intrusion history entries. */
+    val intrusionHistoryCount: Int = 0,
     val ifaces: List<String> = emptyList(),
     val usbUdc: String = "",
     val usbFuncs: String = "",
@@ -189,6 +193,11 @@ object KaeruMode {
                 .mapKeys { it.key.removePrefix("intrusion_detail_") }
                 .mapValues { it.value.take(300) }
                 .filterValues { it.isNotBlank() },
+            intrusionTimes = kv.filterKeys { it.startsWith("intrusion_time_") }
+                .mapKeys { it.key.removePrefix("intrusion_time_") }
+                .mapValues { it.value.take(32) }
+                .filterValues { it.isNotBlank() },
+            intrusionHistoryCount = clean("intrusion_history_count").toIntOrNull() ?: 0,
             ifaces = clean("ifaces").split(' ').filter { it.isNotBlank() },
             usbUdc = clean("usb_udc"),
             usbFuncs = clean("usb_funcs"),
@@ -223,6 +232,11 @@ object KaeruMode {
         exec("usb-gadget ${Root.q(profile)}" + if (iso.isNotBlank()) " ${Root.q(iso)}" else "", 25)
     // kaeru-mode finishes a burn even if this times out (it runs it in its own session).
     suspend fun burn() = exec("burn", 180)
+    suspend fun intrusionCheck() = exec("intrusion-check", 25)
+    suspend fun intrusionAck(event: String = "all") = exec("intrusion-ack ${Root.q(event)}", 15)
+    suspend fun intrusionResetBaselines() = exec("intrusion-reset-baselines", 25)
+    suspend fun intrusionHistory() = exec("intrusion-history", 15)
+    suspend fun intrusionRemediate(event: String) = exec("intrusion-remediate ${Root.q(event)}", 20)
 
     private val FIND_COMP = Root.findTool("KC", "kaeru-compartment")
 

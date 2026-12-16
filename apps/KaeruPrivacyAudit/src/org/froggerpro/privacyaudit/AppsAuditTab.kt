@@ -93,6 +93,7 @@ private enum class InspectorSection(val title: String) {
     PERMS("Perms"),
     CODE("Code / .so"),
     SANDBOX("Sandbox"),
+    CONTROL("Control"),
 }
 
 private fun formatBytes(bytes: Long): String = when {
@@ -578,6 +579,7 @@ private fun AppInspectorDialog(
                         InspectorSection.COMPONENTS -> InspectorComponentsPane(deep)
                         InspectorSection.PERMS -> InspectorPermsPane(deep)
                         InspectorSection.CODE -> InspectorCodePane(deep)
+                        InspectorSection.CONTROL -> InspectorControlPane(pkg = app.pkg)
                         InspectorSection.SANDBOX -> InspectorSandboxPane(
                             pkg = app.pkg,
                             sandboxState = sandboxState,
@@ -953,6 +955,231 @@ private fun InspectorSandboxPane(
                 onClick = { onExploitOpt(opt) },
                 label = { Text(label, fontSize = 11.sp) },
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InspectorControlPane(pkg: String) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var subMode by remember(pkg) { mutableStateOf("OPS") } // OPS | COMP | ACTIONS
+    var busy by remember(pkg) { mutableStateOf(false) }
+    var opsRootOk by remember(pkg) { mutableStateOf<Boolean?>(null) }
+    var appOps by remember(pkg) { mutableStateOf<List<AppControlEngine.AppOpState>>(emptyList()) }
+    var components by remember(pkg) { mutableStateOf<List<AppControlEngine.ManagedComponent>>(emptyList()) }
+    var compFilter by remember(pkg) { mutableStateOf("TRACKERS") } // TRACKERS | DISABLED | ALL
+    var appEnabled by remember(pkg) { mutableStateOf(AppControlEngine.isAppEnabled(ctx, pkg)) }
+    var confirmWipeData by remember(pkg) { mutableStateOf(false) }
+
+    fun reloadOps() {
+        scope.launch {
+            busy = true
+            val (ok, list) = AppControlEngine.readAppOps(pkg)
+            opsRootOk = ok
+            appOps = list
+            busy = false
+        }
+    }
+
+    fun reloadComponents() {
+        scope.launch {
+            busy = true
+            components = AppControlEngine.listComponents(ctx, pkg)
+            busy = false
+        }
+    }
+
+    LaunchedEffect(pkg, subMode) {
+        if (subMode == "OPS" && appOps.isEmpty()) reloadOps()
+        if (subMode == "COMP" && components.isEmpty()) reloadComponents()
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        FilterChip(selected = subMode == "OPS", onClick = { subMode = "OPS" }, label = { Text("App Ops", fontSize = 11.sp) })
+        FilterChip(selected = subMode == "COMP", onClick = { subMode = "COMP" }, label = { Text("Component Blocker", fontSize = 11.sp) })
+        FilterChip(selected = subMode == "ACTIONS", onClick = { subMode = "ACTIONS" }, label = { Text("Freeze / APK / Data", fontSize = 11.sp) })
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+    when (subMode) {
+        "OPS" -> {
+            if (opsRootOk == false) {
+                Text(
+                    "Grant root to Kaeru Privacy in KernelSU-Next to inspect and toggle App Ops (background execution, clipboard, wakelock, sensors, overlays).",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = { reloadOps() }) { Text("Retry", fontSize = 11.sp) }
+            } else {
+                appOps.forEach { st ->
+                    val blocked = st.mode == "ignore" || st.mode == "deny"
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(st.spec.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(
+                                "${st.spec.description} · mode: ${st.mode}",
+                                fontSize = 10.sp,
+                                color = if (blocked) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = !blocked,
+                            enabled = !busy,
+                            onCheckedChange = { allow ->
+                                scope.launch {
+                                    busy = true
+                                    val (ok, msg) = AppControlEngine.setAppOp(pkg, st.spec.op, if (allow) "allow" else "ignore")
+                                    if (!ok) Toast.makeText(ctx, msg.ifBlank { "AppOp update failed" }, Toast.LENGTH_SHORT).show()
+                                    val (rok, list) = AppControlEngine.readAppOps(pkg)
+                                    opsRootOk = rok
+                                    appOps = list
+                                    busy = false
+                                }
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+        "COMP" -> {
+            val trackerCount = components.count { it.isTracker }
+            val disabledCount = components.count { !it.enabled }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                FilterChip(selected = compFilter == "TRACKERS", onClick = { compFilter = "TRACKERS" }, label = { Text("Trackers ($trackerCount)", fontSize = 10.sp) })
+                FilterChip(selected = compFilter == "DISABLED", onClick = { compFilter = "DISABLED" }, label = { Text("Blocked ($disabledCount)", fontSize = 10.sp) })
+                FilterChip(selected = compFilter == "ALL", onClick = { compFilter = "ALL" }, label = { Text("All (${components.size})", fontSize = 10.sp) })
+            }
+            if (trackerCount > 0) {
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val (_, msg) = AppControlEngine.blockAllTrackerComponents(pkg, components)
+                            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                            components = AppControlEngine.listComponents(ctx, pkg)
+                            busy = false
+                        }
+                    },
+                ) { Text("Block All Tracker Components ($trackerCount)", fontSize = 11.sp) }
+            }
+            val shown = remember(components, compFilter) {
+                when (compFilter) {
+                    "TRACKERS" -> components.filter { it.isTracker }
+                    "DISABLED" -> components.filter { !it.enabled }
+                    else -> components
+                }.take(80)
+            }
+            if (shown.isEmpty()) {
+                Text("No matching components.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                shown.forEach { c ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                StatusPill(c.kind, if (c.isTracker) KaeruTokens.Crimson else KaeruTokens.Cyan)
+                                if (c.isTracker) StatusPill("TRACKER", KaeruTokens.Amber)
+                                if (!c.enabled) StatusPill("BLOCKED", KaeruTokens.Emerald)
+                            }
+                            Text(c.className.substringAfterLast('.'), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            Text(c.className, fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = c.enabled,
+                            enabled = !busy,
+                            onCheckedChange = { nextEnabled ->
+                                scope.launch {
+                                    busy = true
+                                    val (ok, msg) = AppControlEngine.setComponentEnabled(pkg, c.className, nextEnabled)
+                                    if (!ok) Toast.makeText(ctx, msg.ifBlank { "Root required to toggle components" }, Toast.LENGTH_SHORT).show()
+                                    components = AppControlEngine.listComponents(ctx, pkg)
+                                    busy = false
+                                }
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+        "ACTIONS" -> {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val targetFreeze = appEnabled
+                            val (ok, msg) = AppControlEngine.setAppFrozen(pkg, targetFreeze)
+                            if (ok) appEnabled = !targetFreeze
+                            Toast.makeText(ctx, if (ok) (if (targetFreeze) "App frozen" else "App unfrozen") else msg.ifBlank { "Root required" }, Toast.LENGTH_SHORT).show()
+                            busy = false
+                        }
+                    },
+                ) { Text(if (appEnabled) "Freeze App" else "Unfreeze App", fontSize = 11.sp) }
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val (ok, msg) = AppControlEngine.forceStop(pkg)
+                            Toast.makeText(ctx, if (ok) "Force-stopped" else msg.ifBlank { "Root required" }, Toast.LENGTH_SHORT).show()
+                            busy = false
+                        }
+                    },
+                ) { Text("Force Stop", fontSize = 11.sp) }
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val (ok, msg) = AppControlEngine.clearCache(pkg)
+                            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                            busy = false
+                        }
+                    },
+                ) { Text("Clear Cache", fontSize = 11.sp) }
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            AppControlEngine.exportApksToDownloads(ctx, pkg)
+                                .onSuccess { n -> Toast.makeText(ctx, "Exported $n APK file(s) to Download/KaeruAudit", Toast.LENGTH_SHORT).show() }
+                                .onFailure { err -> Toast.makeText(ctx, "Export failed: ${err.message}", Toast.LENGTH_SHORT).show() }
+                            busy = false
+                        }
+                    },
+                ) { Text("Export APK(s)", fontSize = 11.sp) }
+            }
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(4.dp))
+            if (!confirmWipeData) {
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = { confirmWipeData = true },
+                ) { Text("Wipe App Data (pm clear)", fontSize = 11.sp, color = KaeruTokens.Crimson) }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            confirmWipeData = false
+                            scope.launch {
+                                busy = true
+                                val (_, msg) = AppControlEngine.clearData(pkg)
+                                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                                busy = false
+                            }
+                        },
+                    ) { Text("Confirm Wipe Data", fontSize = 11.sp) }
+                    TextButton(onClick = { confirmWipeData = false }) { Text("Cancel", fontSize = 11.sp) }
+                }
+            }
         }
     }
 }

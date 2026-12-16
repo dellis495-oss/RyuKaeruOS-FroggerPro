@@ -276,4 +276,46 @@ class ReconAndToolsTest {
         val baseStatus = ChrootTools.parseStatus(Root.Result(0, "img=/x\nmnt=/y\nexists=1\nmounted=1\ndesktop=base\n"))
         assertEquals("base", baseStatus.desktopState)
     }
+
+    @Test fun netHunterCoreDuckyMacAndSearchSploit() {
+        val actions = NetHunterCore.compileDuckyScript("REM test\nDELAY 250\nGUI r\nSTRINGLN hi!\nENTER")
+        assertTrue(actions.first().delayMs == 250)
+        assertTrue(actions.any { it.modifier == 0x08 && it.keycode == 0x15 }) // GUI r
+        assertTrue(actions.any { it.keycode == 0x28 }) // ENTER
+        val hidCmd = NetHunterCore.buildHidg0ShellCommand(actions)
+        assertTrue(hidCmd.contains("/dev/hidg0"))
+        assertTrue(hidCmd.contains("sleep 0.250"))
+
+        val mac = NetHunterCore.generateMacWithOui("F0:18:98")
+        assertTrue(mac.startsWith("F0:18:98:"))
+        assertTrue(NetHunterCore.isValidMac(mac))
+        assertFalse(NetHunterCore.isValidMac("not-a-mac"))
+        assertTrue(NetHunterCore.isValidIface("wlan0"))
+        assertFalse(NetHunterCore.isValidIface("wlan0;rm -rf /"))
+
+        val hits = NetHunterCore.parseSearchSploitOutput(
+            "Exploit Title | Path\n---------------------------------\nOpenSSH 8.2 - Test | linux/remote/50123.py\n",
+        )
+        assertEquals(1, hits.size)
+        assertEquals("OpenSSH 8.2 - Test", hits[0].title)
+        assertEquals("linux/remote/50123.py", hits[0].path)
+    }
+
+    @Test fun multiChrootUsbBackupScriptBatchesAndChecksSpace() {
+        val vol = UsbBackup.Volume("/mnt/kaeru-backup", "ext4", totalKb = 64_000_000, freeKb = 50_000_000)
+        val batch = UsbBackup.chrootsBackupScript(
+            volume = vol,
+            chroots = listOf(Chroot.KALI, Chroot.BLACKARCH, Chroot.PARROT),
+            toolsDir = "/system_ext/bin",
+            compress = true,
+            lockAfter = true,
+        )
+        assertTrue(batch.contains("for ID in kali blackarch parrot; do"))
+        assertTrue(batch.contains("TOTAL_NEED"))
+        assertTrue(batch.contains("ALL DONE (3 chroots backed up and verified)."))
+        assertTrue(batch.contains("cryptsetup"))
+
+        val single = UsbBackup.chrootsBackupScript(vol, listOf(Chroot.KALI), "/system_ext/bin", compress = true, lockAfter = false)
+        assertTrue(single.contains("ID='kali'"))
+    }
 }

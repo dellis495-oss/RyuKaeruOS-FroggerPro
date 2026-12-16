@@ -23,6 +23,8 @@
         <package android:name="org.froggerpro.dolphy" />
         <package android:name="org.froggerpro.osint" />
         <package android:name="org.froggerpro.recon" />
+        <package android:name="org.froggerpro.camera" />
+        <package android:name="org.froggerpro.qr" />
     </queries>
     <application
         android:icon="@mipmap/ic_kaeru_assistant"

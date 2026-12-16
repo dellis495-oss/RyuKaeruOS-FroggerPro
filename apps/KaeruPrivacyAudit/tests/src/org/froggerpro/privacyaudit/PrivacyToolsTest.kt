@@ -301,4 +301,21 @@ class PrivacyToolsTest {
         assertEquals("p\u0430ypal.com", report.cleaned)
         assertEquals("paypal.com", report.deconfusable)
     }
+
+    @Test fun appControlComponentSafetyAndAppOpsParser() {
+        assertTrue(AppControlEngine.isSafeComponentName("com.example.app", "com.example.app.MySvc\$Inner"))
+        assertFalse(AppControlEngine.isSafeComponentName("com.example;rm -rf /", "com.example.Svc"))
+        assertFalse(AppControlEngine.isSafeComponentName("com.example.app", "../evil"))
+        assertTrue(AppControlEngine.isTrackerComponentName("com.google.android.gms.measurement.AppMeasurementReceiver"))
+        assertTrue(AppControlEngine.isTrackerComponentName("com.appsflyer.SingleInstallBroadcastReceiver"))
+        assertFalse(AppControlEngine.isTrackerComponentName("org.froggerpro.files.MainActivity"))
+
+        val ops = AppControlEngine.parseAppOpsOutput(
+            "Uid mode: COARSE_LOCATION: ignore\nREAD_CLIPBOARD: ignore; time=+2m ago\nWAKE_LOCK: allow; duration=+1s\nRUN_IN_BACKGROUND: deny\n",
+        )
+        assertEquals("ignore", ops["COARSE_LOCATION"])
+        assertEquals("ignore", ops["READ_CLIPBOARD"])
+        assertEquals("allow", ops["WAKE_LOCK"])
+        assertEquals("deny", ops["RUN_IN_BACKGROUND"])
+    }
 }

@@ -1,0 +1,1106 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS Native Multi-Lens Privacy Camera UI (zero INTERNET / zero LOCATION).
+package org.froggerpro.camera
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.MediaStore
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.extensions.ExtensionsManager
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Exposure
+import androidx.compose.material.icons.filled.FlashAuto
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.GridOff
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.froggerpro.camera.core.CameraMath
+import org.froggerpro.camera.core.LensFacing
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruSuite
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.StatusPill
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.math.atan2
+
+private enum class CaptureMode { PHOTO, VIDEO }
+private enum class FlashOption(val label: String) { OFF("Off"), AUTO("Auto"), ON("On"), TORCH("Torch") }
+private enum class GridOverlay(val label: String) { OFF("Off"), THIRDS("3×3"), GOLDEN("Phi"), CROSS("Cross") }
+private enum class TimerOption(val label: String, val seconds: Int) { OFF("Off", 0), S3("3s", 3), S10("10s", 10) }
+
+class MainActivity : ComponentActivity() {
+    private val hardwareShutterSeq: MutableState<Long> = mutableLongStateOf(0L)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
+
+        val action = intent?.action.orEmpty()
+        val isExternalImageCapture = action == MediaStore.ACTION_IMAGE_CAPTURE ||
+            action == MediaStore.ACTION_IMAGE_CAPTURE_SECURE
+        val startInVideo = action == MediaStore.INTENT_ACTION_VIDEO_CAMERA || action == MediaStore.ACTION_VIDEO_CAPTURE
+        val externalOutputUri: Uri? = if (isExternalImageCapture) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(MediaStore.EXTRA_OUTPUT)
+            }.getOrNull()
+        } else null
+
+        setContent {
+            MaterialTheme(colorScheme = KaeruColors) {
+                Surface(Modifier.fillMaxSize(), color = Color.Black) {
+                    KaeruCameraApp(
+                        startInVideo = startInVideo,
+                        isExternalImageCapture = isExternalImageCapture,
+                        externalOutputUri = externalOutputUri,
+                        hardwareShutterSeq = hardwareShutterSeq.value,
+                        onExternalCaptureDone = { uri ->
+                            setResult(Activity.RESULT_OK, Intent().setData(uri))
+                            finish()
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_CAMERA) {
+            hardwareShutterSeq.value = System.currentTimeMillis()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+}
+
+private fun pulseShutterHaptic(ctx: Context) {
+    runCatching {
+        val vib = if (Build.VERSION.SDK_INT >= 31) {
+            ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)
+        }
+        vib?.vibrate(VibrationEffect.createOneShot(24L, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Composable
+private fun KaeruCameraApp(
+    startInVideo: Boolean,
+    isExternalImageCapture: Boolean,
+    externalOutputUri: Uri?,
+    hardwareShutterSeq: Long,
+    onExternalCaptureDone: (Uri) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { ctx.getSharedPreferences("kaeru_camera", Context.MODE_PRIVATE) }
+    val captureExecutor = remember { Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) { onDispose { captureExecutor.shutdown() } }
+
+    var hasCameraPerm by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var hasAudioPerm by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { map ->
+        hasCameraPerm = map[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        hasAudioPerm = map[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+
+    // Persistent settings
+    var stripExif by remember { mutableStateOf(prefs.getBoolean("strip_exif", true)) }
+    var glyphCue by remember { mutableStateOf(prefs.getBoolean("glyph_cue", true)) }
+    var showLevel by remember { mutableStateOf(prefs.getBoolean("show_level", true)) }
+    var recordAudio by remember { mutableStateOf(prefs.getBoolean("record_audio", true)) }
+    var gridOverlay by remember {
+        mutableStateOf(GridOverlay.entries.firstOrNull { it.name == prefs.getString("grid", null) } ?: GridOverlay.THIRDS)
+    }
+    var videoQuality by remember {
+        mutableStateOf(VideoQualityOption.entries.firstOrNull { it.name == prefs.getString("vid_q", null) } ?: VideoQualityOption.FHD_1080)
+    }
+
+    // Live camera state
+    var mode by remember { mutableStateOf(if (startInVideo) CaptureMode.VIDEO else CaptureMode.PHOTO) }
+    var flash by remember { mutableStateOf(FlashOption.OFF) }
+    var timer by remember { mutableStateOf(TimerOption.OFF) }
+    var extMode by remember { mutableStateOf(CameraExtMode.OFF) }
+    var showEvBar by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var lenses by remember { mutableStateOf<List<DetectedCameraLens>>(emptyList()) }
+    var activeLensId by remember { mutableStateOf<String?>(null) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var extensionsManager by remember { mutableStateOf<ExtensionsManager?>(null) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var activeRecording by remember { mutableStateOf<Recording?>(null) }
+    var recordingSeconds by remember { mutableLongStateOf(0L) }
+    var zoomRatio by remember { mutableFloatStateOf(1.0f) }
+    var evIndex by remember { mutableIntStateOf(0) }
+    var evMin by remember { mutableIntStateOf(-6) }
+    var evMax by remember { mutableIntStateOf(6) }
+    var evStep by remember { mutableFloatStateOf(1f / 3f) }
+    var capturing by remember { mutableStateOf(false) }
+    var shutterFlashAlpha by remember { mutableFloatStateOf(0f) }
+    var countdownLeft by remember { mutableIntStateOf(0) }
+    var focusRing by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    var lastCapture by remember { mutableStateOf<SavedCapture?>(null) }
+    var lastThumb by remember { mutableStateOf<Bitmap?>(null) }
+    var reviewCapture by remember { mutableStateOf<SavedCapture?>(null) }
+    var rollDeg by remember { mutableFloatStateOf(0f) }
+
+    // Horizon accelerometer sensor
+    DisposableEffect(showLevel) {
+        if (!showLevel) return@DisposableEffect onDispose {}
+        val sm = ctx.getSystemService(SensorManager::class.java)
+        val accel = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (sm == null || accel == null) return@DisposableEffect onDispose {}
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val ax = event.values[0]
+                val ay = event.values[1]
+                rollDeg = Math.toDegrees(atan2(ax.toDouble(), ay.toDouble())).toFloat()
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm.unregisterListener(listener) }
+    }
+
+    // Initialize CameraProvider + ExtensionsManager + discover all physical/logical lenses
+    LaunchedEffect(hasCameraPerm) {
+        if (!hasCameraPerm) return@LaunchedEffect
+        val providerFuture = ProcessCameraProvider.getInstance(ctx)
+        providerFuture.addListener({
+            val provider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
+            cameraProvider = provider
+            val extFuture = ExtensionsManager.getInstanceAsync(ctx, provider)
+            extFuture.addListener({
+                val extMgr = runCatching { extFuture.get() }.getOrNull()
+                extensionsManager = extMgr
+                val found = CameraHardware.discoverLenses(provider, extMgr)
+                lenses = found
+                if (activeLensId == null || found.none { it.spec.cameraId == activeLensId }) {
+                    activeLensId = found.firstOrNull { it.spec.isDefaultMain }?.spec?.cameraId
+                        ?: found.firstOrNull()?.spec?.cameraId
+                }
+            }, ContextCompat.getMainExecutor(ctx))
+        }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    val activeLens = remember(lenses, activeLensId) {
+        lenses.firstOrNull { it.spec.cameraId == activeLensId } ?: lenses.firstOrNull()
+    }
+    val backLenses = remember(lenses) { lenses.filter { it.spec.facing == LensFacing.BACK } }
+    val frontLens = remember(lenses) { lenses.firstOrNull { it.spec.facing == LensFacing.FRONT } }
+
+    // Keep extMode valid when switching lenses or switching to VIDEO
+    LaunchedEffect(activeLens, mode) {
+        if (mode == CaptureMode.VIDEO) {
+            extMode = CameraExtMode.OFF
+        } else if (activeLens != null && extMode !in activeLens.supportedExtensions) {
+            extMode = CameraExtMode.OFF
+        }
+    }
+
+    val previewView = remember {
+        PreviewView(ctx).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+
+    // Bind CameraX use-cases whenever lens, mode, extension, or video quality changes
+    DisposableEffect(lifecycleOwner, cameraProvider, activeLens, mode, extMode, videoQuality, hasCameraPerm) {
+        val provider = cameraProvider
+        val lens = activeLens
+        if (!hasCameraPerm || provider == null || lens == null) return@DisposableEffect onDispose {}
+
+        runCatching {
+            activeRecording?.stop()
+            activeRecording = null
+            provider.unbindAll()
+
+            val preview = Preview.Builder().build().also {
+                it.surfaceProvider = previewView.surfaceProvider
+            }
+            val effectiveExt = if (mode == CaptureMode.PHOTO) extMode else CameraExtMode.OFF
+            val selector = CameraHardware.selectorWithExtension(lens, effectiveExt, extensionsManager)
+
+            val cam = if (mode == CaptureMode.PHOTO) {
+                val ic = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setFlashMode(
+                        when (flash) {
+                            FlashOption.AUTO -> ImageCapture.FLASH_MODE_AUTO
+                            FlashOption.ON -> ImageCapture.FLASH_MODE_ON
+                            else -> ImageCapture.FLASH_MODE_OFF
+                        },
+                    )
+                    .build()
+                imageCapture = ic
+                videoCapture = null
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, ic)
+            } else {
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(videoQuality.selector())
+                    .build()
+                val vc = VideoCapture.withOutput(recorder)
+                videoCapture = vc
+                imageCapture = null
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, vc)
+            }
+            boundCamera = cam
+            zoomRatio = 1.0f
+            val expState = cam.cameraInfo.exposureState
+            if (expState.isExposureCompensationSupported) {
+                evMin = expState.exposureCompensationRange.lower
+                evMax = expState.exposureCompensationRange.upper
+                evStep = expState.exposureCompensationStep.toFloat()
+                evIndex = 0
+            }
+            cam.cameraControl.enableTorch(flash == FlashOption.TORCH)
+        }.onFailure { err ->
+            Toast.makeText(ctx, "Camera bind failed: ${err.message}", Toast.LENGTH_SHORT).show()
+        }
+        onDispose {
+            runCatching { activeRecording?.stop() }
+        }
+    }
+
+    // Sync flash / torch without rebinding
+    LaunchedEffect(flash, boundCamera, imageCapture) {
+        runCatching {
+            boundCamera?.cameraControl?.enableTorch(flash == FlashOption.TORCH)
+            imageCapture?.flashMode = when (flash) {
+                FlashOption.AUTO -> ImageCapture.FLASH_MODE_AUTO
+                FlashOption.ON -> ImageCapture.FLASH_MODE_ON
+                else -> ImageCapture.FLASH_MODE_OFF
+            }
+        }
+    }
+
+    // Sync EV compensation
+    LaunchedEffect(evIndex, boundCamera) {
+        val cam = boundCamera ?: return@LaunchedEffect
+        if (cam.cameraInfo.exposureState.isExposureCompensationSupported) {
+            runCatching { cam.cameraControl.setExposureCompensationIndex(evIndex.coerceIn(evMin, evMax)) }
+        }
+    }
+
+    // Clear focus ring automatically
+    LaunchedEffect(focusRing) {
+        if (focusRing != null) {
+            delay(1000)
+            focusRing = null
+        }
+    }
+
+    // Fade shutter flash
+    LaunchedEffect(shutterFlashAlpha) {
+        if (shutterFlashAlpha > 0f) {
+            delay(110)
+            shutterFlashAlpha = 0f
+        }
+    }
+
+    fun takePhotoNow() {
+        val ic = imageCapture ?: return
+        if (capturing) return
+        capturing = true
+        shutterFlashAlpha = 0.72f
+        pulseShutterHaptic(ctx)
+        if (glyphCue) KaeruSuite.sendGlyphCue(ctx, "frog")
+
+        ic.takePicture(
+            captureExecutor,
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val rot = image.imageInfo.rotationDegrees
+                    val buf = image.planes[0].buffer
+                    val bytes = ByteArray(buf.remaining())
+                    buf.get(bytes)
+                    image.close()
+
+                    scope.launch {
+                        val saved = CameraHardware.saveJpegPhoto(
+                            ctx = ctx,
+                            rawJpeg = bytes,
+                            rotationDegrees = rot,
+                            stripExif = stripExif,
+                            externalOutputUri = externalOutputUri,
+                        )
+                        capturing = false
+                        saved.onSuccess { cap ->
+                            lastCapture = cap
+                            if (isExternalImageCapture) {
+                                onExternalCaptureDone(cap.uri)
+                                return@onSuccess
+                            }
+                            lastThumb = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                                }.getOrNull()
+                            }
+                        }.onFailure { err ->
+                            Toast.makeText(ctx, "Save failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    scope.launch {
+                        capturing = false
+                        Toast.makeText(ctx, "Capture error: ${exception.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
+    }
+
+    fun toggleVideoRecording() {
+        val current = activeRecording
+        if (current != null) {
+            current.stop()
+            activeRecording = null
+            recordingSeconds = 0L
+            return
+        }
+        val vc = videoCapture ?: return
+        val outputOpts = CameraHardware.buildVideoOutputOptions(ctx)
+        var pending = vc.output.prepareRecording(ctx, outputOpts)
+        if (recordAudio && hasAudioPerm) {
+            pending = pending.withAudioEnabled()
+        }
+        pulseShutterHaptic(ctx)
+        if (glyphCue) KaeruSuite.sendGlyphCue(ctx, "ops")
+        activeRecording = pending.start(ContextCompat.getMainExecutor(ctx)) { ev ->
+            when (ev) {
+                is VideoRecordEvent.Status -> {
+                    recordingSeconds = ev.recordingStats.recordedDurationNanos / 1_000_000_000L
+                }
+                is VideoRecordEvent.Finalize -> {
+                    activeRecording = null
+                    recordingSeconds = 0L
+                    if (!ev.hasError()) {
+                        val uri = ev.outputResults.outputUri
+                        lastCapture = SavedCapture(uri, isVideo = true, exifStripped = false, byteSize = 0L)
+                        Toast.makeText(ctx, "Video saved to Movies/KaeruCamera", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(ctx, "Recording failed (${ev.error})", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    fun triggerShutter() {
+        if (mode == CaptureMode.VIDEO) {
+            toggleVideoRecording()
+            return
+        }
+        if (capturing || countdownLeft > 0) return
+        if (timer.seconds > 0) {
+            scope.launch {
+                for (sec in timer.seconds downTo 1) {
+                    countdownLeft = sec
+                    if (glyphCue) KaeruSuite.sendGlyphCue(ctx, "frog")
+                    delay(1000)
+                }
+                countdownLeft = 0
+                takePhotoNow()
+            }
+        } else {
+            takePhotoNow()
+        }
+    }
+
+    LaunchedEffect(hardwareShutterSeq) {
+        if (hardwareShutterSeq > 0L && hasCameraPerm && reviewCapture == null) {
+            triggerShutter()
+        }
+    }
+
+    if (!hasCameraPerm) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), contentAlignment = Alignment.Center) {
+            EmptyStateCard(
+                icon = Icons.Filled.PhotoCamera,
+                title = "Kaeru Camera",
+                subtitle = "Zero network access · Zero location access · Lossless EXIF/GPS scrub on by default. Grant Camera (and optional Microphone for video) to begin.",
+                actionLabel = "Grant Camera",
+                onAction = {
+                    permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+                },
+            )
+        }
+        return
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // Live viewfinder with pinch-to-zoom & tap-to-focus
+        AndroidView(
+            factory = {
+                val scaleDetector = ScaleGestureDetector(
+                    ctx,
+                    object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        override fun onScale(detector: ScaleGestureDetector): Boolean {
+                            val cam = boundCamera ?: return false
+                            val zs = cam.cameraInfo.zoomState.value ?: return false
+                            val next = (zs.zoomRatio * detector.scaleFactor).coerceIn(zs.minZoomRatio, zs.maxZoomRatio)
+                            cam.cameraControl.setZoomRatio(next)
+                            zoomRatio = next
+                            return true
+                        }
+                    },
+                )
+                previewView.setOnTouchListener { v, ev ->
+                    scaleDetector.onTouchEvent(ev)
+                    if (ev.action == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
+                        val cam = boundCamera
+                        if (cam != null) {
+                            val pt = previewView.meteringPointFactory.createPoint(ev.x, ev.y)
+                            val act = FocusMeteringAction.Builder(pt)
+                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                .build()
+                            runCatching { cam.cameraControl.startFocusAndMetering(act) }
+                            focusRing = ev.x to ev.y
+                        }
+                        v.performClick()
+                    }
+                    true
+                }
+                previewView
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Grid + horizon level + focus ring overlay
+        Canvas(Modifier.fillMaxSize()) {
+            val gridColor = Color.White.copy(alpha = 0.28f)
+            val stroke = 1.dp.toPx()
+            when (gridOverlay) {
+                GridOverlay.THIRDS -> {
+                    for (i in 1..2) {
+                        val x = size.width * i / 3f
+                        val y = size.height * i / 3f
+                        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), stroke)
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), stroke)
+                    }
+                }
+                GridOverlay.GOLDEN -> {
+                    val ratios = listOf(0.382f, 0.618f)
+                    for (r in ratios) {
+                        drawLine(gridColor, Offset(size.width * r, 0f), Offset(size.width * r, size.height), stroke)
+                        drawLine(gridColor, Offset(0f, size.height * r), Offset(size.width, size.height * r), stroke)
+                    }
+                }
+                GridOverlay.CROSS -> {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val arm = 22.dp.toPx()
+                    drawLine(gridColor, Offset(cx - arm, cy), Offset(cx + arm, cy), stroke * 1.5f)
+                    drawLine(gridColor, Offset(cx, cy - arm), Offset(cx, cy + arm), stroke * 1.5f)
+                }
+                GridOverlay.OFF -> {}
+            }
+
+            if (showLevel) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val level = CameraMath.isLevelAngle(rollDeg)
+                val levelColor = if (level) KaeruTokens.Emerald else Color.White.copy(alpha = 0.55f)
+                val half = 42.dp.toPx()
+                val rad = Math.toRadians(rollDeg.toDouble())
+                val dx = (kotlin.math.cos(rad) * half).toFloat()
+                val dy = (kotlin.math.sin(rad) * half).toFloat()
+                drawLine(levelColor, Offset(cx - dx, cy - dy), Offset(cx + dx, cy + dy), 2.dp.toPx())
+            }
+
+            focusRing?.let { (fx, fy) ->
+                drawCircle(
+                    color = KaeruTokens.Emerald,
+                    radius = 30.dp.toPx(),
+                    center = Offset(fx, fy),
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+
+        // Shutter flash animation
+        if (shutterFlashAlpha > 0f) {
+            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = shutterFlashAlpha)))
+        }
+
+        // Timer countdown banner
+        if (countdownLeft > 0) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "$countdownLeft",
+                    fontSize = 84.sp,
+                    fontWeight = FontWeight.Black,
+                    color = KaeruTokens.Emerald,
+                )
+            }
+        }
+
+        // Top HUD bar
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(Color(0x88090D12))
+                .statusBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // EXIF privacy badge toggle
+                Surface(
+                    color = if (stripExif) KaeruTokens.Emerald.copy(alpha = 0.22f) else KaeruTokens.Amber.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.clickable {
+                        stripExif = !stripExif
+                        prefs.edit().putBoolean("strip_exif", stripExif).apply()
+                    },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Shield,
+                            null,
+                            tint = if (stripExif) KaeruTokens.Emerald else KaeruTokens.Amber,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            if (stripExif) "EXIF SCRUB ON" else "EXIF KEPT",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (stripExif) KaeruTokens.Emerald else KaeruTokens.Amber,
+                        )
+                    }
+                }
+
+                if (activeRecording != null) {
+                    StatusPill("REC ${CameraMath.formatDurationSec(recordingSeconds)}", KaeruTokens.Crimson)
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = {
+                        val all = FlashOption.entries
+                        flash = all[(flash.ordinal + 1) % all.size]
+                    }) {
+                        Icon(
+                            when (flash) {
+                                FlashOption.OFF -> Icons.Filled.FlashOff
+                                FlashOption.AUTO -> Icons.Filled.FlashAuto
+                                FlashOption.ON, FlashOption.TORCH -> Icons.Filled.FlashOn
+                            },
+                            "Flash",
+                            tint = if (flash == FlashOption.OFF) Color.White else KaeruTokens.Amber,
+                        )
+                    }
+                    if (mode == CaptureMode.PHOTO) {
+                        IconButton(onClick = {
+                            val all = TimerOption.entries
+                            timer = all[(timer.ordinal + 1) % all.size]
+                        }) {
+                            Icon(
+                                Icons.Filled.Timer,
+                                "Timer",
+                                tint = if (timer == TimerOption.OFF) Color.White else KaeruTokens.Cyan,
+                            )
+                        }
+                    }
+                    IconButton(onClick = { showEvBar = !showEvBar }) {
+                        Icon(
+                            Icons.Filled.Exposure,
+                            "Exposure",
+                            tint = if (showEvBar || evIndex != 0) KaeruTokens.Emerald else Color.White,
+                        )
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Filled.Settings, "Camera Settings", tint = Color.White)
+                    }
+                }
+            }
+
+            // Extensions / Video Quality strip
+            if (mode == CaptureMode.PHOTO && (activeLens?.supportedExtensions?.size ?: 0) > 1) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    activeLens?.supportedExtensions?.forEach { m ->
+                        FilterChip(
+                            selected = extMode == m,
+                            onClick = { extMode = m },
+                            label = { Text(m.label, fontSize = 10.sp) },
+                        )
+                    }
+                }
+            } else if (mode == CaptureMode.VIDEO && activeRecording == null) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VideoQualityOption.entries.forEach { q ->
+                        FilterChip(
+                            selected = videoQuality == q,
+                            onClick = {
+                                videoQuality = q
+                                prefs.edit().putString("vid_q", q.name).apply()
+                            },
+                            label = { Text(q.label, fontSize = 10.sp) },
+                        )
+                    }
+                    FilterChip(
+                        selected = recordAudio && hasAudioPerm,
+                        onClick = {
+                            if (!hasAudioPerm) {
+                                permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                            } else {
+                                recordAudio = !recordAudio
+                                prefs.edit().putBoolean("record_audio", recordAudio).apply()
+                            }
+                        },
+                        label = { Text(if (recordAudio && hasAudioPerm) "Mic ON" else "Mic OFF", fontSize = 10.sp) },
+                    )
+                }
+            }
+
+            // Optional Pro EV exposure slider
+            if (showEvBar) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        CameraMath.formatEv(evIndex, evStep),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = KaeruTokens.Emerald,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Slider(
+                        value = evIndex.toFloat(),
+                        onValueChange = { evIndex = it.toInt() },
+                        valueRange = evMin.toFloat()..evMax.toFloat(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { evIndex = 0 }) { Text("Reset", fontSize = 10.sp) }
+                }
+            }
+        }
+
+        // Bottom control deck
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color(0xB8090D12))
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Multi-lens selector pills (0.6x / 1x / 3.5x on FroggerPro) + live zoom readout
+            if (activeLens?.spec?.facing == LensFacing.BACK && backLenses.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    backLenses.forEach { lens ->
+                        val selected = lens.spec.cameraId == activeLens.spec.cameraId
+                        val label = if (selected && zoomRatio > 1.08f) {
+                            String.format(Locale.US, "%.1f×", lens.spec.relativeZoom * zoomRatio)
+                        } else {
+                            lens.spec.label
+                        }
+                        Surface(
+                            color = if (selected) KaeruTokens.Emerald else Color(0xAA1B2430),
+                            shape = CircleShape,
+                            modifier = Modifier.clickable { activeLensId = lens.spec.cameraId },
+                        ) {
+                            Text(
+                                label,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color(0xFF071014) else Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mode switcher: PHOTO | VIDEO | QR (opens dedicated KaeruQR)
+            if (!isExternalImageCapture) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "PHOTO",
+                        fontSize = 12.sp,
+                        fontWeight = if (mode == CaptureMode.PHOTO) FontWeight.Bold else FontWeight.Medium,
+                        color = if (mode == CaptureMode.PHOTO) KaeruTokens.Emerald else Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.clickable(enabled = activeRecording == null) { mode = CaptureMode.PHOTO }.padding(4.dp),
+                    )
+                    Text(
+                        "VIDEO",
+                        fontSize = 12.sp,
+                        fontWeight = if (mode == CaptureMode.VIDEO) FontWeight.Bold else FontWeight.Medium,
+                        color = if (mode == CaptureMode.VIDEO) KaeruTokens.Emerald else Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.clickable(enabled = activeRecording == null) { mode = CaptureMode.VIDEO }.padding(4.dp),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.clickable(enabled = activeRecording == null) {
+                            val launch = ctx.packageManager.getLaunchIntentForPackage(KaeruSuite.PKG_QR)
+                            if (launch != null) {
+                                runCatching { ctx.startActivity(launch) }
+                            } else {
+                                Toast.makeText(ctx, "Kaeru QR not installed", Toast.LENGTH_SHORT).show()
+                            }
+                        }.padding(4.dp),
+                    ) {
+                        Icon(Icons.Filled.QrCodeScanner, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(14.dp))
+                        Text("QR", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                    }
+                }
+            }
+
+            // Capture row: Thumbnail | Shutter | Flip
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Last capture preview button
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF17202A))
+                        .border(1.5.dp, if (lastCapture != null) KaeruTokens.Emerald else Color.White.copy(alpha = 0.25f), CircleShape)
+                        .clickable(enabled = lastCapture != null) { reviewCapture = lastCapture },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val bmp = lastThumb
+                    if (bmp != null) {
+                        Image(bmp.asImageBitmap(), "Last photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(
+                            if (lastCapture?.isVideo == true) Icons.Filled.Videocam else Icons.Filled.PhotoCamera,
+                            null,
+                            tint = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                // Main Shutter / Record button
+                val isRec = activeRecording != null
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .border(4.dp, if (isRec) KaeruTokens.Crimson else Color.White, CircleShape)
+                        .padding(6.dp)
+                        .clip(if (isRec) RoundedCornerShape(12.dp) else CircleShape)
+                        .background(
+                            when {
+                                isRec -> KaeruTokens.Crimson
+                                mode == CaptureMode.VIDEO -> KaeruTokens.Crimson
+                                else -> KaeruTokens.Emerald
+                            },
+                        )
+                        .clickable(enabled = !capturing) { triggerShutter() },
+                )
+
+                // Front / Back camera switch
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF17202A))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                        .clickable(enabled = activeRecording == null && frontLens != null && backLenses.isNotEmpty()) {
+                            activeLensId = if (activeLens?.spec?.facing == LensFacing.FRONT) {
+                                backLenses.firstOrNull { it.spec.isDefaultMain }?.spec?.cameraId ?: backLenses.first().spec.cameraId
+                            } else {
+                                frontLens!!.spec.cameraId
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Cameraswitch, "Switch lens", tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+
+    // Settings dialog
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Kaeru Camera Settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Lossless EXIF/GPS scrub", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("Strips GPS, device model, timestamps & comments before saving.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = stripExif, onCheckedChange = {
+                            stripExif = it
+                            prefs.edit().putBoolean("strip_exif", it).apply()
+                        })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Glyph shutter & timer cue", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("Pulse Nothing Glyph Matrix on capture & countdown.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = glyphCue, onCheckedChange = {
+                            glyphCue = it
+                            prefs.edit().putBoolean("glyph_cue", it).apply()
+                        })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Horizon spirit level", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("Turns emerald when phone is level within ±1.5°.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = showLevel, onCheckedChange = {
+                            showLevel = it
+                            prefs.edit().putBoolean("show_level", it).apply()
+                        })
+                    }
+                    Text("Composition grid", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        GridOverlay.entries.forEach { g ->
+                            FilterChip(
+                                selected = gridOverlay == g,
+                                onClick = {
+                                    gridOverlay = g
+                                    prefs.edit().putString("grid", g.name).apply()
+                                },
+                                label = { Text(g.label, fontSize = 11.sp) },
+                            )
+                        }
+                    }
+                    Text(
+                        "Detected lenses: ${lenses.joinToString(" · ") { "${it.spec.label} (id ${it.spec.cameraId})" }}",
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } },
+        )
+    }
+
+    // Quick capture review dialog
+    reviewCapture?.let { cap ->
+        Dialog(
+            onDismissRequest = { reviewCapture = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            StatusPill(if (cap.isVideo) "VIDEO" else "PHOTO", KaeruTokens.Cyan)
+                            if (!cap.isVideo) {
+                                StatusPill(if (cap.exifStripped) "EXIF SCRUBBED" else "EXIF PRESENT", if (cap.exifStripped) KaeruTokens.Emerald else KaeruTokens.Amber)
+                            }
+                        }
+                        IconButton(onClick = { reviewCapture = null }) { Icon(Icons.Filled.Close, "Close") }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val bmp = lastThumb
+                        if (!cap.isVideo && bmp != null) {
+                            Image(bmp.asImageBitmap(), "Captured photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        } else {
+                            Text("Saved to gallery (${cap.uri})", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val i = Intent(Intent.ACTION_VIEW).setDataAndType(cap.uri, if (cap.isVideo) "video/*" else "image/*")
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                runCatching { ctx.startActivity(i) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Gallery", fontSize = 12.sp) }
+                        if (!cap.isVideo) {
+                            OutlinedButton(
+                                onClick = {
+                                    val i = Intent(Intent.ACTION_SEND).setType("image/jpeg")
+                                        .setPackage(KaeruSuite.PKG_FILES)
+                                        .putExtra(Intent.EXTRA_STREAM, cap.uri)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    val ok = runCatching { ctx.startActivity(i); true }.getOrDefault(false)
+                                    if (!ok) Toast.makeText(ctx, "KaeruFiles not installed", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Inspect EXIF", fontSize = 12.sp) }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { ctx.contentResolver.delete(cap.uri, null, null) }
+                                if (lastCapture?.uri == cap.uri) {
+                                    lastCapture = null
+                                    lastThumb = null
+                                }
+                                reviewCapture = null
+                                Toast.makeText(ctx, "Deleted", Toast.LENGTH_SHORT).show()
+                            },
+                        ) { Icon(Icons.Filled.Delete, "Delete", tint = KaeruTokens.Crimson) }
+                    }
+                }
+            }
+        }
+    }
+}

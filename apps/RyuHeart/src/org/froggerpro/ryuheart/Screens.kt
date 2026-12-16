@@ -139,6 +139,7 @@ fun ChrootsScreen(model: AppModel) {
         }
         Spacer(Modifier.height(10.dp))
         GuiDisplaySettingsCard(model)
+        NetHunterArsenalCard(model)
         SectionHeader("Linux Environments", count = Chroot.values().size, accent = KaeruTokens.Emerald)
         Spacer(Modifier.height(8.dp))
         if (model.rootOk.value == false) {

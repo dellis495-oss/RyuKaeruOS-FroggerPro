@@ -7,3 +7,5 @@
 -keep class org.froggerpro.privacyaudit.DexScanner$* { public *; public static *** *$default(...); }
 -keep class org.froggerpro.privacyaudit.PrivacyTools { public *; public static *** *$default(...); }
 -keep class org.froggerpro.privacyaudit.PrivacyTools$* { public *; public static *** *$default(...); }
+-keep class org.froggerpro.privacyaudit.AppControlEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.privacyaudit.AppControlEngine$* { public *; public static *** *$default(...); }

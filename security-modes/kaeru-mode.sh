@@ -1794,20 +1794,48 @@ SELINUX_MARKER="/data/adb/selinux-switch/permissive-boot"
 SELINUX_GUARD_LOG="$STATE_DIR/selinux-guard.log"
 INTRUSION_DIR="$STATE_DIR/intrusion"
 INTRUSION_EVENTS="boot_integrity adb_exposure adb_root selinux_restored selinux_restore_failed \
-system_mount root_grants accessibility notification_listener device_admin input_method \
-always_on_vpn user_ca new_user setuid_tmp instrumentation net_listener"
+system_mount root_grants ksu_modules adb_keys ld_preload accessibility notification_listener \
+device_admin input_method always_on_vpn proxy_hijack private_dns user_ca new_user setuid_tmp \
+instrumentation net_listener unknown_apk_sources"
 INTRUSION_BASE="$INTRUSION_DIR/baseline"
+INTRUSION_HIST="$INTRUSION_DIR/history.log"
+
+intrusion_severity() {
+    case "$1" in
+        selinux_restore_failed|adb_root|system_mount|root_grants|ksu_modules|ld_preload|instrumentation|device_admin|user_ca|setuid_tmp)
+            echo "CRITICAL" ;;
+        selinux_restored|adb_exposure|adb_keys|accessibility|notification_listener|proxy_hijack|private_dns|net_listener|always_on_vpn|new_user|unknown_apk_sources)
+            echo "HIGH" ;;
+        *)
+            echo "INFO" ;;
+    esac
+}
 
 record_intrusion() {
-    # One record and alert per signal per boot. Store only fixed identifiers and the boot ID.
+    # One record and alert per signal per boot (unless acknowledged). Store boot_id, detail, timestamp.
     [ -n "$boot_id" ] || return 0
     event_file="$INTRUSION_DIR/$1"
+    ack_file="$INTRUSION_DIR/$1.ack"
     if [ -f "$event_file" ] && read -r event_boot < "$event_file" && [ "$event_boot" = "$boot_id" ]; then
         return 0
     fi
-    (umask 077; printf '%s\n' "$boot_id" "$2" > "$event_file.tmp.$$") &&
+    if [ -f "$ack_file" ] && [ "$(cat "$ack_file" 2>/dev/null)" = "$boot_id" ]; then
+        return 0
+    fi
+    now_ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "unknown")
+    sev=$(intrusion_severity "$1")
+    (umask 077; printf '%s\n' "$boot_id" "$2" "$now_ts" > "$event_file.tmp.$$") &&
         mv -f "$event_file.tmp.$$" "$event_file" || return 1
-    /system/bin/log -p w -t kaeru-intrusion "$2" 2>/dev/null || true
+    # Append bounded cross-boot audit trail (last 150 events).
+    (umask 077; printf '%s|%s|%s|%s\n' "$now_ts" "$sev" "$1" "$2" >> "$INTRUSION_HIST") 2>/dev/null || true
+    if [ -f "$INTRUSION_HIST" ] && [ "$(wc -l < "$INTRUSION_HIST" 2>/dev/null || echo 0)" -gt 180 ]; then
+        (umask 077; tail -n 150 "$INTRUSION_HIST" > "$INTRUSION_HIST.tmp.$$" && mv -f "$INTRUSION_HIST.tmp.$$" "$INTRUSION_HIST") 2>/dev/null || true
+    fi
+    # Pulse hardware Glyph Matrix on CRITICAL/HIGH alerts (skip boot_integrity to avoid boot noise).
+    if [ "$1" != "boot_integrity" ] && [ "$sev" != "INFO" ] && [ -x /system_ext/bin/kaeru-glyph ]; then
+        /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1 || true
+    fi
+    /system/bin/log -p w -t kaeru-intrusion "[$sev][$1] $2" 2>/dev/null || true
 }
 
 post_pending_intrusions() {
@@ -1952,6 +1980,40 @@ monitor_footholds() {
 "
     done
     watch_list root_grants "Root access grants" "$rg" persist 0
+    # KernelSU / Magisk modules and boot scripts (common root persistence vectors).
+    km=$(
+        for d in /data/adb/modules/*; do
+            [ -d "$d" ] || continue
+            [ -f "$d/disable" ] && continue
+            echo "mod:$(basename "$d")"
+        done
+        for d in /data/adb/service.d /data/adb/post-fs-data.d; do
+            [ -d "$d" ] || continue
+            for s in "$d"/*; do
+                [ -f "$s" ] && echo "script:$(basename "$d")/$(basename "$s")"
+            done
+        done
+    )
+    watch_list ksu_modules "Root module or boot script" "$km" persist 1
+    # Authorized ADB RSA host keys (silent persistent USB debugging trust).
+    ak=$(
+        for f in /data/misc/adb/adb_keys /adb_keys; do
+            [ -f "$f" ] || continue
+            while IFS= read -r kline; do
+                [ -n "$kline" ] || continue
+                fp=$(printf '%s' "$kline" | sha256sum 2>/dev/null | cut -c1-16)
+                host=$(printf '%s' "$kline" | awk '{ print $2 }')
+                echo "${fp}:${host:-unknown}"
+            done < "$f"
+        done
+    )
+    watch_list adb_keys "Authorized ADB host key" "$ak" persist 1
+    # Dynamic linker preload files (process-wide shared library injection).
+    for ldp in /etc/ld.so.preload /system/etc/ld.so.preload; do
+        if [ -s "$ldp" ]; then
+            record_intrusion ld_preload "$(intrusion_text "Non-empty dynamic preload file: $ldp")"
+        fi
+    done
     # setuid/setgid files dropped in the world-writable scratch directory.
     suid=$(find /data/local/tmp -xdev -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | head -n 3 | tr '\n' ' ')
     [ -n "$suid" ] && record_intrusion setuid_tmp "$(intrusion_text "setuid or setgid file in /data/local/tmp: $suid")"
@@ -1970,11 +2032,33 @@ monitor_footholds() {
     watch_list input_method "Keyboard" "$(secure_list enabled_input_methods)"
     vpn=$(settings get secure always_on_vpn_app 2>/dev/null); [ "$vpn" = null ] && vpn=""
     watch_list always_on_vpn "Always-on VPN" "$vpn"
+    # Global HTTP proxy & Private DNS changes (MITM / DNS hijack detection).
+    px=$(settings get global http_proxy 2>/dev/null)
+    case "$px" in ""|null|:0) px="" ;; esac
+    watch_list proxy_hijack "Global HTTP proxy" "$px"
+    pd_mode=$(settings get global private_dns_mode 2>/dev/null); [ "$pd_mode" = null ] && pd_mode=""
+    pd_host=$(settings get global private_dns_specifier 2>/dev/null); [ "$pd_host" = null ] && pd_host=""
+    pd_cur=""
+    [ -n "$pd_mode" ] && pd_cur="${pd_mode}:${pd_host}"
+    watch_list private_dns "Private DNS configuration" "$pd_cur"
     watch_list device_admin "Device admin or owner" \
         "$( { grep -o 'admin name="[^"]*"' /data/system/device_policies.xml 2>/dev/null | cut -d'"' -f2
               ls /data/system/device_owner*.xml 2>/dev/null; } )"
     watch_list user_ca "User CA certificate" "$(ls /data/misc/user/*/cacerts-added/ 2>/dev/null | grep -v ':$')"
-    watch_list new_user "User or work profile" "$(ls /data/system/users 2>/dev/null | grep -E '^[0-9]+$' | sed 's/^/user /')"
+    # Exclude intentional Kaeru Dark/Lab compartment UIDs from new_user alerts.
+    known_dark="$STATE_DIR/dark-users"
+    users_cur=$(
+        for u in $(ls /data/system/users 2>/dev/null | grep -E '^[0-9]+$'); do
+            if [ -f "$known_dark" ] && grep -qx "$u" "$known_dark" 2>/dev/null; then
+                continue
+            fi
+            echo "user $u"
+        done
+    )
+    watch_list new_user "User or work profile" "$users_cur"
+    # Apps newly granted REQUEST_INSTALL_PACKAGES (sideload dropper staging).
+    unk=$(cmd appops query-op --user 0 REQUEST_INSTALL_PACKAGES allow 2>/dev/null | sort -u)
+    watch_list unknown_apk_sources "Install-unknown-apps grant" "$unk"
 }
 
 print_intrusion_status() {
@@ -1991,9 +2075,84 @@ print_intrusion_status() {
     fi
     echo "intrusion_monitor=$(getprop init.svc.kaeru_selinux_guard)"
     echo "intrusion_events=$status_events"
+    hist_n=0
+    [ -f "$INTRUSION_HIST" ] && hist_n=$(wc -l < "$INTRUSION_HIST" 2>/dev/null | tr -d ' ')
+    echo "intrusion_history_count=${hist_n:-0}"
     for event in $status_events; do
         echo "intrusion_detail_$event=$(sed -n 2p "$INTRUSION_DIR/$event" 2>/dev/null)"
+        echo "intrusion_time_$event=$(sed -n 3p "$INTRUSION_DIR/$event" 2>/dev/null)"
     done
+}
+
+intrusion_ack() {
+    target="${1:-all}"
+    read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    [ -d "$INTRUSION_DIR" ] || mkdir -p "$INTRUSION_DIR" && chmod 700 "$INTRUSION_DIR"
+    if [ "$target" = "all" ]; then
+        for ev in $INTRUSION_EVENTS; do
+            rm -f "$INTRUSION_DIR/$ev" "$INTRUSION_DIR/$ev.notified"
+            [ -n "$boot_id" ] && (umask 077; printf '%s\n' "$boot_id" > "$INTRUSION_DIR/$ev.ack")
+        done
+        log "Acknowledged all active intrusion alerts for this boot."
+        return 0
+    fi
+    found=0
+    for ev in $INTRUSION_EVENTS; do
+        [ "$ev" = "$target" ] && found=1 && break
+    done
+    [ "$found" = 1 ] || die "unknown intrusion signal '$target'"
+    rm -f "$INTRUSION_DIR/$target" "$INTRUSION_DIR/$target.notified"
+    [ -n "$boot_id" ] && (umask 077; printf '%s\n' "$boot_id" > "$INTRUSION_DIR/$target.ack")
+    log "Acknowledged intrusion alert '$target' for this boot."
+}
+
+intrusion_reset_baselines() {
+    read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    rm -rf "$INTRUSION_BASE"
+    for ev in $INTRUSION_EVENTS; do
+        rm -f "$INTRUSION_DIR/$ev" "$INTRUSION_DIR/$ev.notified" "$INTRUSION_DIR/$ev.ack"
+    done
+    mkdir -p "$INTRUSION_DIR" "$INTRUSION_BASE" && chmod 700 "$INTRUSION_DIR" "$INTRUSION_BASE"
+    monitor_footholds full
+    log "Intrusion baselines re-snapshotted and active alerts cleared."
+}
+
+intrusion_history() {
+    [ -f "$INTRUSION_HIST" ] || return 0
+    tail -n 40 "$INTRUSION_HIST"
+}
+
+intrusion_remediate() {
+    target="${1:-}"
+    case "$target" in
+        adb_exposure|adb_root)
+            settings put global adb_enabled 0 2>/dev/null || true
+            settings put global adb_wifi_enabled 0 2>/dev/null || true
+            setprop service.adb.tcp.port -1 2>/dev/null || true
+            intrusion_ack "$target"
+            log "Remediation: disabled USB & wireless ADB."
+            ;;
+        proxy_hijack)
+            settings put global http_proxy :0 2>/dev/null || true
+            settings delete global global_http_proxy_host 2>/dev/null || true
+            settings delete global global_http_proxy_port 2>/dev/null || true
+            intrusion_ack proxy_hijack
+            log "Remediation: cleared global HTTP proxy."
+            ;;
+        selinux_restored|selinux_restore_failed)
+            echo 1 > /sys/fs/selinux/enforce 2>/dev/null || die "could not enforce SELinux"
+            intrusion_ack "$target"
+            log "Remediation: SELinux Enforcing restored."
+            ;;
+        setuid_tmp)
+            find /data/local/tmp -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} + 2>/dev/null || true
+            intrusion_ack setuid_tmp
+            log "Remediation: stripped SUID/SGID bits in /data/local/tmp."
+            ;;
+        *)
+            die "no automated remediation for '$target' (inspect in Android Settings or acknowledge)"
+            ;;
+    esac
 }
 # One debugging-exposure check, started by init the moment adbd or the ADB ports change
 # (kaeru_intrusion_check), so ADB exposure is recorded without waiting for the next sample.
@@ -2403,6 +2562,10 @@ case "$cmd" in
     setup-apply)         setup_apply ;;
     selinux-guard)       selinux_guard "$@" ;;
     intrusion-check)     intrusion_check ;;
+    intrusion-ack)       intrusion_ack "${1:-all}" ;;
+    intrusion-reset-baselines) intrusion_reset_baselines ;;
+    intrusion-history)   intrusion_history ;;
+    intrusion-remediate) intrusion_remediate "${1:-}" ;;
     usb-autoload)        usb_autoload "$@" ;;
     usb-autoload-set)    usb_autoload_set "$@" ;;
     usb-autoload-check)  usb_autoload_check "$@" ;;
