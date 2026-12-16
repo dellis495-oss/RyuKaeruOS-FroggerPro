@@ -443,7 +443,7 @@ internal fun DomainTab(
                         Triple(Icons.Filled.Public, "Web Surface & TLS", "Headers, cert chain, robots/security.txt, stack"),
                         Triple(Icons.Filled.History, "Wayback Timeline", "Historical snapshots & archive links"),
                         Triple(Icons.Filled.Badge, "RDAP / WHOIS / ASN", "${rdapServer.label} domains, IPs & ASNs"),
-                        Triple(Icons.Filled.PersonSearch, "Identity & IOCs", "29 platforms, PGP/email, CVE/BTC, headers"),
+                        Triple(Icons.Filled.PersonSearch, "Identity & IOCs", "${OsintEngine.PLATFORMS.size} social & dev sites, PGP/email, CVE/BTC"),
                         Triple(Icons.Filled.Link, "URL & CyberChef", "Anatomy, unwrapper, defang, 12 codecs"),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

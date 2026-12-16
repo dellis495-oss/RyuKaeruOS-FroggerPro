@@ -13,6 +13,7 @@
 -keep class org.froggerpro.osint.IpIntelSource { public *; }
 -keep class org.froggerpro.osint.WebProbe { public *; }
 -keep class org.froggerpro.osint.PlatformCategory { public *; }
+-keep class org.froggerpro.osint.SocialPivot { public *; }
 -keep class org.froggerpro.osint.EmailSource { public *; }
 -keep class org.froggerpro.osint.IocOnlineSource { public *; }
 -keep class org.froggerpro.osint.SearchEngine { public *; }

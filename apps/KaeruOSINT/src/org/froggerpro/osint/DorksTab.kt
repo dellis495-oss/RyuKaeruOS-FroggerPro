@@ -86,7 +86,7 @@ internal fun DorksCasebookTab(
     // Selectable Dork Engine, Categories & Custom Dork Composer
     var engineId by tabStringPreference("dorks_engine", SearchEngine.DUCKDUCKGO.id)
     val searchEngine = remember(engineId) { SearchEngine.fromId(engineId) }
-    var categoryIds by tabSetPreference("dorks_categories", DorkCategory.DEFAULT_IDS)
+    var categoryIds by tabSetPreference("dorks_categories_v2", DorkCategory.DEFAULT_IDS)
     val selectedCategories = remember(categoryIds) {
         DorkCategory.values().filterTo(linkedSetOf()) { it.id in categoryIds }.ifEmpty { DorkCategory.values().toSet() }
     }

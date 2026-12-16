@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Identity & IOC OSINT tab: 29 selectable API username platforms with rich profile metadata +
+// Identity & IOC OSINT tab: 50 selectable Social Media, Fediverse, Dev & Gaming username platforms
+// with JSON + OpenGraph metadata extraction, Social Media direct-profile & dork pivot matrix,
 // custom Fediverse instance, deep multi-source email intelligence (DNS auth, Gravatar, OpenPGP/
 // Ubuntu keyservers, GitHub, EmailRep), offline & opt-in online IOC enrichment (CVE, IP, ASN,
 // BTC, MAC), bulk IOC extractor, and offline RFC 5322 email header analyzer.
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -89,13 +91,19 @@ internal fun IdentityTab(
     var headerReport by remember { mutableStateOf<OsintAnalyzers.EmailHeaderReport?>(null) }
     var showWorkbenchPanel by remember { mutableStateOf<String?>(null) } // null | "bulk" | "headers"
     var workbenchText by remember { mutableStateOf("") }
+    var showSocialPivots by remember { mutableStateOf(false) }
     var onlyFound by remember { mutableStateOf(false) }
     var categoryFilter by remember { mutableStateOf<PlatformCategory?>(null) }
     val kind = remember(target) { detectTargetKind(target) }
 
-    // Selectable OSINT sources
+    // Selectable OSINT sources (v2 key auto-enables new Social Media platforms on existing installs)
     val allPlatformNames = remember { OsintEngine.PLATFORMS.map { it.name }.toSet() }
-    var selectedPlatforms by tabSetPreference("id_platforms", allPlatformNames)
+    val socialPlatformNames = remember {
+        OsintEngine.PLATFORMS.filter { it.category == PlatformCategory.MAINSTREAM_SOCIAL }.map { it.name }.toSet()
+    }
+    var selectedPlatforms by tabSetPreference("id_platforms_v2", allPlatformNames)
+    var dorkEngineId by tabStringPreference("dorks_engine", SearchEngine.DUCKDUCKGO.id)
+    val searchEngine = remember(dorkEngineId) { SearchEngine.fromId(dorkEngineId) }
     var customFediverse by remember { mutableStateOf("") }
     var emailSourceIds by tabSetPreference("id_email_sources", EmailSource.DEFAULT_IDS)
     val emailSources = remember(emailSourceIds) { EmailSource.fromIds(emailSourceIds) }
@@ -110,13 +118,13 @@ internal fun IdentityTab(
     val activePlatformCount = remember(selectedPlatforms, customFediverse) {
         OsintEngine.PLATFORMS.count { it.name in selectedPlatforms } + if (customFediverse.isNotBlank()) 1 else 0
     }
-    val hasResults = iocInfo.isNotEmpty() || emailIntel != null || profiles.isNotEmpty() || onlineIoc != null || bulkIocs != null || headerReport != null
+    val hasResults = iocInfo.isNotEmpty() || emailIntel != null || profiles.isNotEmpty() || onlineIoc != null || bulkIocs != null || headerReport != null || showSocialPivots
 
     fun toggleSet(current: Set<String>, id: String): Set<String> =
         if (id in current && current.size > 1) current - id else current + id
 
     TabOptions("Identity", "$activePlatformCount sites · ${emailSources.size} email · ${iocSources.size} IOC") {
-        OptionSection("Username Platforms ($activePlatformCount / ${OsintEngine.PLATFORMS.size} selected)", "Public JSON/API endpoints with profile metadata")
+        OptionSection("Username & Social Media Platforms ($activePlatformCount / ${OsintEngine.PLATFORMS.size} selected)", "Public Social Media, Fediverse, Dev & Gaming endpoints with metadata extraction")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { selectedPlatforms = allPlatformNames }) { Text("All (${OsintEngine.PLATFORMS.size})") }
             for (cat in PlatformCategory.values()) {
@@ -205,6 +213,17 @@ internal fun IdentityTab(
                 )
             }
         }
+        val socialScanAction = {
+            work {
+                categoryFilter = PlatformCategory.MAINSTREAM_SOCIAL
+                profiles = OsintEngine.checkUsername(
+                    rawHandle = target,
+                    useTor = useTor,
+                    selectedPlatformNames = socialPlatformNames,
+                    customFediverseHost = null,
+                )
+            }
+        }
         val emailAction = { work { emailIntel = OsintEngine.inspectEmail(target, useTor, emailSources, dohProvider) } }
         val iocAction = { iocInfo = OsintEngine.classifyIoc(target) }
         val onlineIocAction = { work { onlineIoc = OsintEngine.lookupOnlineIoc(target, useTor, iocSources) } }
@@ -217,9 +236,15 @@ internal fun IdentityTab(
         } else {
             OutlinedButton(enabled = !localOnly && !busy && target.isNotBlank(), onClick = usernameAction) { Text("Username ($activePlatformCount)") }
         }
+        OutlinedButton(enabled = !localOnly && !busy && target.isNotBlank(), onClick = socialScanAction) { Text("Social (${socialPlatformNames.size})") }
         if (!emailFirst) OutlinedButton(enabled = !localOnly && !busy && target.contains('@'), onClick = emailAction) { Text(stringResource(R.string.email_intel)) }
         if (!offlineFirst) OutlinedButton(enabled = target.isNotBlank(), onClick = iocAction) { Text(stringResource(R.string.offline_ioc_jwt)) }
         if (!onlineIocFirst) OutlinedButton(enabled = !localOnly && !busy && target.isNotBlank(), onClick = onlineIocAction) { Text("Online IOC") }
+        FilterChip(
+            selected = showSocialPivots,
+            onClick = { showSocialPivots = !showSocialPivots },
+            label = { Text("Social Pivots", fontSize = 11.sp) },
+        )
         AssistChip(
             onClick = { showWorkbenchPanel = if (showWorkbenchPanel == "bulk") null else "bulk" },
             label = { Text("Bulk Extract", fontSize = 11.sp) },
@@ -324,7 +349,7 @@ internal fun IdentityTab(
                     HeroPanel(
                         eyebrow = stringResource(R.string.identity),
                         title = stringResource(R.string.identity_hero_title),
-                        body = "Probe $activePlatformCount selectable API platforms with metadata extraction, inspect email DNS auth + Gravatar + OpenPGP/Ubuntu keyservers + GitHub + EmailRep, enrich CVEs/IPs/BTC/MACs, or run offline IOC extraction & email header forensics.",
+                        body = "Probe $activePlatformCount selectable Social Media, Fediverse, Dev & Gaming platforms (YouTube, X, Instagram, TikTok, Facebook, LinkedIn, Telegram, Twitch, Kick, Linktree & more) with metadata extraction, 1-tap Social Pivots & dorks, email DNS/PGP/Gravatar intel, CVE/IP/BTC/MAC enrichment, or offline IOC extraction & header forensics.",
                         accent = KaeruTokens.Violet,
                     ) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -333,8 +358,62 @@ internal fun IdentityTab(
                                 useTor -> StatusPill(stringResource(R.string.route_tor), KaeruTokens.Emerald)
                                 else -> StatusPill(stringResource(R.string.route_direct), KaeruTokens.Amber)
                             }
-                            StatusPill("$activePlatformCount platforms", KaeruTokens.Violet)
-                            StatusPill("${emailSources.size} email sources", KaeruTokens.Cyan)
+                            StatusPill("${socialPlatformNames.size} social media", KaeruTokens.Cyan)
+                            StatusPill("$activePlatformCount total sites", KaeruTokens.Violet)
+                            StatusPill("${emailSources.size} email sources", KaeruTokens.Emerald)
+                        }
+                    }
+                }
+            }
+            if (showSocialPivots) {
+                val cleanHandle = target.trim().removePrefix("@")
+                item(key = "social_pivots") {
+                    SectionCard("Social Media Direct Lookup & Dork Matrix (${SOCIAL_PIVOTS.size})") {
+                        if (cleanHandle.isBlank()) {
+                            Text(
+                                "Enter a username, handle, or name above to generate 1-tap profile links & search dorks for X, Instagram, TikTok, YouTube, Facebook, LinkedIn, Threads, Snapchat, Telegram & more.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Text(
+                                "Auth-walled networks (Instagram, X, LinkedIn, Facebook, TikTok) often block anonymous checks. Tap Open to inspect the profile directly or Search to run a ${searchEngine.label} dork.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            OptionList(SearchEngine.values().filter { it != SearchEngine.GITHUB_CODE }.map { it.label }, searchEngine.label) { picked ->
+                                SearchEngine.values().firstOrNull { it.label == picked }?.let { dorkEngineId = it.id }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            SOCIAL_PIVOTS.forEach { pivot ->
+                                val profUrl = pivot.profileUrl(cleanHandle)
+                                val dorkQ = pivot.dorkQuery(cleanHandle)
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(pivot.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            profUrl,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    IconButton(onClick = { copyText(ctx, pivot.name, profUrl) }) {
+                                        Icon(Icons.Filled.ContentCopy, "Copy profile URL")
+                                    }
+                                    IconButton(onClick = { openHttpUrl(ctx, searchEngine.searchUrl(dorkQ)) }) {
+                                        Icon(Icons.Filled.Search, "Search dork on ${searchEngine.label}", tint = KaeruTokens.Cyan)
+                                    }
+                                    IconButton(onClick = { openHttpUrl(ctx, profUrl) }) {
+                                        Icon(Icons.Filled.OpenInBrowser, "Open profile", tint = KaeruTokens.Violet)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -541,12 +620,26 @@ internal fun IdentityTab(
                                     maxLines = 1,
                                 )
                             }
-                            if (p.found) {
-                                IconButton(onClick = { copyText(ctx, p.platform, p.url) }) {
-                                    Icon(Icons.Filled.ContentCopy, "Copy URL")
+                            if (p.found || p.unknown) {
+                                val dorkQ = remember(p.platform, target) { socialDorkQueryFor(p.platform, target) }
+                                if (p.found) {
+                                    IconButton(onClick = { copyText(ctx, p.platform, p.url) }) {
+                                        Icon(Icons.Filled.ContentCopy, "Copy URL")
+                                    }
                                 }
-                                IconButton(onClick = { openHttpUrl(ctx, p.url) }) {
-                                    Icon(Icons.Filled.OpenInBrowser, "Open profile", tint = KaeruTokens.Violet)
+                                if (dorkQ != null) {
+                                    IconButton(onClick = { openHttpUrl(ctx, searchEngine.searchUrl(dorkQ)) }) {
+                                        Icon(Icons.Filled.Search, "Search dork via ${searchEngine.label}", tint = KaeruTokens.Cyan)
+                                    }
+                                }
+                                if (p.url.startsWith("https://")) {
+                                    IconButton(onClick = { openHttpUrl(ctx, p.url) }) {
+                                        Icon(
+                                            Icons.Filled.OpenInBrowser,
+                                            "Open profile",
+                                            tint = if (p.found) KaeruTokens.Violet else KaeruTokens.Amber,
+                                        )
+                                    }
                                 }
                             }
                         }

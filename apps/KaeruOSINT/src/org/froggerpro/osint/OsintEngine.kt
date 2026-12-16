@@ -1234,6 +1234,14 @@ object OsintEngine {
         JSON_STATUS_OK,
         /** 200 with JSON containing "users":[...] non-empty (Duolingo). */
         JSON_USERS_NONEMPTY,
+        /** Telegram t.me HTML preview page: real users/channels include tgme_page_extra or custom title. */
+        TELEGRAM,
+        /** Steam community HTML profile: missing profiles show "The specified profile could not be found". */
+        STEAM,
+        /** Twitch public page: avoids 200 soft-404 by verifying profile-specific metadata. */
+        TWITCH,
+        /** Public HTML social media profile: 404/soft-404 = absent, auth/login/challenge wall = unknown. */
+        HTML_PROFILE,
     }
 
     data class Platform(
@@ -1245,8 +1253,39 @@ object OsintEngine {
         val readBodyForMeta: Boolean = false,
     )
 
-    /** Prefer each site's public JSON API: HTML profile pages often answer 200 for any name or block HEAD. */
+    /** Public JSON APIs and passive HTML social profile checks (login/challenge walls cleanly report Unknown). */
     val PLATFORMS = listOf(
+        // Mainstream Social Media
+        Platform("YouTube", "https://www.youtube.com/@%s", "https://www.youtube.com/@%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("X (Twitter)", "https://x.com/%s", "https://x.com/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Instagram", "https://www.instagram.com/%s/", "https://www.instagram.com/%s/", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("TikTok", "https://www.tiktok.com/@%s", "https://www.tiktok.com/@%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Facebook", "https://www.facebook.com/%s", "https://www.facebook.com/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("LinkedIn", "https://www.linkedin.com/in/%s", "https://www.linkedin.com/in/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Threads", "https://www.threads.net/@%s", "https://www.threads.net/@%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Snapchat", "https://www.snapchat.com/add/%s", "https://www.snapchat.com/add/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Telegram", "https://t.me/%s", "https://t.me/%s", Rule.TELEGRAM, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Twitch", "https://www.twitch.tv/%s", "https://www.twitch.tv/%s", Rule.TWITCH, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Kick", "https://kick.com/api/v2/channels/%s", "https://kick.com/%s", Rule.STATUS, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Pinterest", "https://www.pinterest.com/%s/", "https://www.pinterest.com/%s/", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Tumblr", "https://www.tumblr.com/%s", "https://www.tumblr.com/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Medium", "https://medium.com/@%s", "https://medium.com/@%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Substack", "https://substack.com/@%s", "https://substack.com/@%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Linktree", "https://linktr.ee/%s", "https://linktr.ee/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Patreon", "https://www.patreon.com/%s", "https://www.patreon.com/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("SoundCloud", "https://soundcloud.com/%s", "https://soundcloud.com/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Vimeo", "https://vimeo.com/%s", "https://vimeo.com/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        Platform("Rumble", "https://rumble.com/user/%s", "https://rumble.com/user/%s", Rule.HTML_PROFILE, PlatformCategory.MAINSTREAM_SOCIAL, true),
+        // Fediverse & Forums
+        Platform("Reddit", "https://www.reddit.com/user/%s/about.json", "https://www.reddit.com/user/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
+        Platform("Bluesky", "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=%s", "https://bsky.app/profile/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
+        Platform("Mastodon.social", "https://mastodon.social/api/v1/accounts/lookup?acct=%s", "https://mastodon.social/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
+        Platform("Fosstodon", "https://fosstodon.org/api/v1/accounts/lookup?acct=%s", "https://fosstodon.org/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
+        Platform("Infosec.exchange", "https://infosec.exchange/api/v1/accounts/lookup?acct=%s", "https://infosec.exchange/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
+        Platform("Hachyderm", "https://hachyderm.io/api/v1/accounts/lookup?acct=%s", "https://hachyderm.io/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
+        Platform("Lemmy.world", "https://lemmy.world/api/v3/user?username=%s", "https://lemmy.world/u/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
+        Platform("Keybase", "https://keybase.io/_/api/1.0/user/lookup.json?usernames=%s", "https://keybase.io/%s", Rule.KEYBASE, PlatformCategory.SOCIAL, true),
+        Platform("Gravatar", "https://en.gravatar.com/%s.json", "https://gravatar.com/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
         // Code & Dev
         Platform("GitHub", "https://api.github.com/users/%s", "https://github.com/%s", Rule.STATUS, PlatformCategory.DEV, true),
         Platform("GitLab", "https://gitlab.com/api/v4/users?username=%s", "https://gitlab.com/%s", Rule.JSON_ARRAY_NONEMPTY, PlatformCategory.DEV, true),
@@ -1261,17 +1300,8 @@ object OsintEngine {
         Platform("Lobsters", "https://lobste.rs/~%s.json", "https://lobste.rs/~%s", Rule.STATUS, PlatformCategory.DEV, true),
         Platform("Launchpad", "https://api.launchpad.net/1.0/~%s", "https://launchpad.net/~%s", Rule.STATUS, PlatformCategory.DEV, true),
         Platform("HuggingFace", "https://huggingface.co/api/users/%s/overview", "https://huggingface.co/%s", Rule.STATUS, PlatformCategory.DEV, true),
-        // Social & Fediverse
-        Platform("Reddit", "https://www.reddit.com/user/%s/about.json", "https://www.reddit.com/user/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
-        Platform("Bluesky", "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=%s", "https://bsky.app/profile/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
-        Platform("Mastodon.social", "https://mastodon.social/api/v1/accounts/lookup?acct=%s", "https://mastodon.social/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
-        Platform("Fosstodon", "https://fosstodon.org/api/v1/accounts/lookup?acct=%s", "https://fosstodon.org/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
-        Platform("Infosec.exchange", "https://infosec.exchange/api/v1/accounts/lookup?acct=%s", "https://infosec.exchange/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
-        Platform("Hachyderm", "https://hachyderm.io/api/v1/accounts/lookup?acct=%s", "https://hachyderm.io/@%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
-        Platform("Lemmy.world", "https://lemmy.world/api/v3/user?username=%s", "https://lemmy.world/u/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
-        Platform("Keybase", "https://keybase.io/_/api/1.0/user/lookup.json?usernames=%s", "https://keybase.io/%s", Rule.KEYBASE, PlatformCategory.SOCIAL, true),
-        Platform("Gravatar", "https://en.gravatar.com/%s.json", "https://gravatar.com/%s", Rule.STATUS, PlatformCategory.SOCIAL, true),
         // Wiki, Sec & Gaming
+        Platform("Steam", "https://steamcommunity.com/id/%s", "https://steamcommunity.com/id/%s", Rule.STEAM, PlatformCategory.KNOWLEDGE_SEC, true),
         Platform("Wikipedia", "https://en.wikipedia.org/w/api.php?action=query&list=users&ususers=%s&usprop=editcount|registration|groups&format=json", "https://en.wikipedia.org/wiki/User:%s", Rule.WIKIPEDIA, PlatformCategory.KNOWLEDGE_SEC, true),
         Platform("Archive.org", "https://archive.org/metadata/@%s", "https://archive.org/details/@%s", Rule.JSON_NONEMPTY_OBJECT, PlatformCategory.KNOWLEDGE_SEC, true),
         Platform("TryHackMe", "https://tryhackme.com/api/v2/public-profile?username=%s", "https://tryhackme.com/p/%s", Rule.JSON_STATUS_OK, PlatformCategory.KNOWLEDGE_SEC, true),
@@ -1279,6 +1309,40 @@ object OsintEngine {
         Platform("Lichess", "https://lichess.org/api/user/%s", "https://lichess.org/@/%s", Rule.STATUS, PlatformCategory.KNOWLEDGE_SEC, true),
         Platform("Scratch", "https://api.scratch.mit.edu/users/%s", "https://scratch.mit.edu/users/%s/", Rule.STATUS, PlatformCategory.KNOWLEDGE_SEC, true),
         Platform("Duolingo", "https://www.duolingo.com/2017-06-30/users?username=%s", "https://www.duolingo.com/profile/%s", Rule.JSON_USERS_NONEMPTY, PlatformCategory.KNOWLEDGE_SEC, true),
+    )
+
+    private val LOGIN_OR_GATE_MARKERS = listOf(
+        "accounts/login",
+        "login_required",
+        "authwall",
+        "checkpoint/challenge",
+        "just a moment...",
+        "cf-browser-verification",
+        "challenge-platform",
+        "verify you are human",
+        "before you continue to youtube",
+        "consent.youtube.com",
+        "please log in to continue",
+        "sign in to x",
+        "log in to facebook",
+        "login • instagram",
+        "join linkedin",
+    )
+
+    private val SOFT_404_MARKERS = listOf(
+        "this page isn't available",
+        "this page isn&#039;t available",
+        "couldn't find this account",
+        "this account doesn't exist",
+        "this account doesn&#39;t exist",
+        "the specified profile could not be found",
+        "page not found",
+        "profile not found",
+        "user not found",
+        "404 - not found",
+        "the page you were looking for doesn't exist",
+        "we couldn't find that page",
+        "sorry, this content isn't available",
     )
 
     /** Decides found / missing / unknown from an HTTP answer. Pure, for tests. */
@@ -1332,13 +1396,57 @@ object OsintEngine {
                 b.contains("\"users\":[{") -> true to "HTTP 200"
                 else -> null to "unexpected body"
             }
+            Rule.TELEGRAM -> when {
+                code == 404 -> false to "HTTP 404"
+                code != 200 -> null to "HTTP $code"
+                b.contains("tgme_page_extra") -> true to "HTTP 200"
+                b.contains("tgme_page_title") && !b.contains("Telegram: Contact @", ignoreCase = true) -> true to "HTTP 200"
+                b.contains("tgme_page_icon") || b.contains("Telegram: Contact @", ignoreCase = true) -> false to "no public profile"
+                else -> null to "unexpected body"
+            }
+            Rule.STEAM -> when {
+                code == 404 -> false to "HTTP 404"
+                code != 200 -> null to "HTTP $code"
+                b.contains("The specified profile could not be found", ignoreCase = true) -> false to "no profile"
+                b.contains("actual_persona_name") || b.contains("profile_header") -> true to "HTTP 200"
+                else -> null to "unexpected body"
+            }
+            Rule.TWITCH -> when {
+                code == 404 -> false to "HTTP 404"
+                code in setOf(401, 403, 429) -> null to "auth/rate limit ($code)"
+                code != 200 -> null to "HTTP $code"
+                b.contains("isLiveBroadcast") || b.contains(" - Twitch\"") || b.contains(" - Twitch<") -> true to "HTTP 200"
+                b.contains("time machine", ignoreCase = true) || b.contains("<title>Twitch</title>", ignoreCase = true) -> false to "no channel"
+                else -> null to "gated / unverified"
+            }
+            Rule.HTML_PROFILE -> {
+                val lower = b.lowercase(Locale.US)
+                when {
+                    code == 404 || code == 410 -> false to "HTTP $code"
+                    code in setOf(401, 403, 429, 999) -> null to "auth/rate limit ($code)"
+                    code != 200 -> null to "HTTP $code"
+                    b.length < 128 -> null to "empty/gated"
+                    LOGIN_OR_GATE_MARKERS.any { lower.contains(it) } -> null to "login/gate wall"
+                    SOFT_404_MARKERS.any { lower.contains(it) } -> false to "not found"
+                    lower.contains("og:title") || lower.contains("<title") -> true to "HTTP 200"
+                    else -> null to "unverified HTML"
+                }
+            }
         }
     }
 
-    /** Extracts structured OSINT metadata (name, bio, location, links, stats, dates) from a found JSON profile. */
+    private fun extractMetaTag(html: String, propertyOrName: String): String? {
+        val esc = Regex.escape(propertyOrName)
+        val p1 = Regex("""<meta\s+[^>]*(?:property|name)=["']$esc["'][^>]*content=["']([^"']{1,300})["']""", RegexOption.IGNORE_CASE)
+        val p2 = Regex("""<meta\s+[^>]*content=["']([^"']{1,300})["'][^>]*(?:property|name)=["']$esc["']""", RegexOption.IGNORE_CASE)
+        val raw = p1.find(html)?.groupValues?.getOrNull(1) ?: p2.find(html)?.groupValues?.getOrNull(1) ?: return null
+        return OsintAnalyzers.htmlDecode(raw).replace(Regex("\\s+"), " ").trim().takeIf { it.isNotBlank() }
+    }
+
+    /** Extracts structured OSINT metadata (name, bio, location, links, stats, dates) from a found JSON or HTML profile. */
     fun extractProfileMeta(platformName: String, body: String): Pair<String?, List<Pair<String, String>>> {
         val b = body.trim()
-        if (b.isEmpty() || (!b.startsWith("{") && !b.startsWith("["))) return null to emptyList()
+        if (b.isEmpty()) return null to emptyList()
         val details = mutableListOf<Pair<String, String>>()
         var displayName: String? = null
         fun stripTags(s: String): String = OsintAnalyzers.htmlDecode(s.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim())
@@ -1347,8 +1455,55 @@ object OsintEngine {
             if (!clean.isNullOrBlank() && clean != "null") details += label to clean
         }
 
+        if (!b.startsWith("{") && !b.startsWith("[")) {
+            runCatching {
+                val ogTitle = extractMetaTag(b, "og:title")
+                val ogDesc = extractMetaTag(b, "og:description") ?: extractMetaTag(b, "description")
+                val htmlTitle = Regex("""<title[^>]*>([^<]{1,200})</title>""", RegexOption.IGNORE_CASE)
+                    .find(b)?.groupValues?.getOrNull(1)?.let { stripTags(it) }?.takeIf { it.isNotBlank() }
+
+                when (platformName) {
+                    "Telegram" -> {
+                        displayName = ogTitle?.removePrefix("Telegram: Contact @")?.takeIf { it.isNotBlank() }
+                        val extra = Regex("""class=["']tgme_page_extra["'][^>]*>([^<]{1,120})<""", RegexOption.IGNORE_CASE)
+                            .find(b)?.groupValues?.getOrNull(1)?.let { stripTags(it) }
+                        addIf("Audience / Handle", extra)
+                        addIf("Bio", ogDesc)
+                    }
+                    "Steam" -> {
+                        val persona = Regex("""class=["']actual_persona_name["'][^>]*>([^<]{1,120})<""", RegexOption.IGNORE_CASE)
+                            .find(b)?.groupValues?.getOrNull(1)?.let { stripTags(it) }
+                        displayName = persona ?: ogTitle?.removePrefix("Steam Community :: ")
+                        addIf("Summary", ogDesc)
+                    }
+                    else -> {
+                        displayName = (ogTitle ?: htmlTitle)
+                            ?.removeSuffix(" - YouTube")
+                            ?.removeSuffix(" - Twitch")
+                            ?.removeSuffix(" | Linktree")
+                            ?.removeSuffix(" – Medium")
+                            ?.removeSuffix(" - Medium")
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() && !it.equals(platformName, ignoreCase = true) }
+                        addIf("Bio / Meta", ogDesc)
+                    }
+                }
+            }
+            return displayName to details
+        }
+
         runCatching {
             when (platformName) {
+                "Kick" -> {
+                    val j = JSONObject(b)
+                    val user = j.optJSONObject("user")
+                    displayName = user?.optString("username")?.takeIf { it.isNotBlank() } ?: j.optString("slug").takeIf { it.isNotBlank() }
+                    addIf("Bio", user?.optString("bio"))
+                    addIf("Followers", j.optInt("followers_count").toString())
+                    if (j.optBoolean("verified", false)) addIf("Verified", "Yes")
+                    val live = j.optJSONObject("livestream")
+                    if (live != null) addIf("Live Now", live.optString("session_title").ifBlank { "Streaming" })
+                }
                 "GitHub" -> {
                     val j = JSONObject(b)
                     displayName = j.optString("name").takeIf { it.isNotBlank() && it != "null" }
@@ -1557,14 +1712,21 @@ object OsintEngine {
                         val enc = URLEncoder.encode(effectiveHandle, "UTF-8")
                         val profile = pf.profileUrl.format(enc)
                         try {
+                            val isHtmlRule = pf.rule in setOf(Rule.TELEGRAM, Rule.STEAM, Rule.TWITCH, Rule.HTML_PROFILE)
                             val needBody = pf.rule != Rule.STATUS || pf.readBodyForMeta
                             val resp = fetchHttp(
                                 urlStr = pf.apiUrl.format(enc),
                                 useTor = useTor,
                                 method = "GET",
-                                extraHeaders = mapOf("Accept" to "application/json, text/html;q=0.8"),
+                                extraHeaders = mapOf(
+                                    "Accept" to if (isHtmlRule) "text/html,application/xhtml+xml;q=0.9,application/json;q=0.8" else "application/json, text/html;q=0.8",
+                                ),
                                 timeoutMs = 8000,
-                                maxBodyBytes = if (needBody) 32 * 1024 else 0,
+                                maxBodyBytes = when {
+                                    !needBody -> 0
+                                    isHtmlRule -> 64 * 1024
+                                    else -> 32 * 1024
+                                },
                                 followRedirects = true,
                             )
                             val (found, status) = judge(pf.rule, resp.code, resp.body)
@@ -2206,6 +2368,20 @@ object OsintEngine {
             DorkLink("$engLabel · $label", desc, engine.searchUrl(query), cat, query)
 
         val all = buildList {
+            // Social Media OSINT Dorks & Cross-Platform Sweeps
+            if (DorkCategory.SOCIAL_MEDIA in categories) {
+                val handle = t.removePrefix("@")
+                add(searchDork("All Major Socials", "Sweep X, Instagram, TikTok, Facebook & Threads for \"$handle\"", "(site:x.com OR site:instagram.com OR site:tiktok.com OR site:facebook.com OR site:threads.net) \"$handle\"", DorkCategory.SOCIAL_MEDIA))
+                add(searchDork("X / Twitter", "Profiles, replies & mentions on X / Twitter", "(site:x.com OR site:twitter.com) \"$handle\"", DorkCategory.SOCIAL_MEDIA))
+                add(searchDork("Instagram & Threads", "Instagram & Threads profiles, captions & tagged mentions", "(site:instagram.com OR site:threads.net) \"$handle\"", DorkCategory.SOCIAL_MEDIA))
+                add(searchDork("TikTok & YouTube", "TikTok handles, YouTube channels & video mentions", "(site:tiktok.com OR site:youtube.com) (\"@$handle\" OR \"$handle\")", DorkCategory.SOCIAL_MEDIA))
+                add(searchDork("Facebook & LinkedIn", "Facebook pages/profiles & LinkedIn people/companies", "(site:facebook.com OR site:linkedin.com) \"$handle\"", DorkCategory.SOCIAL_MEDIA))
+                add(searchDork("Telegram & Messaging", "Public Telegram channels/users & Discord invites", "(site:t.me OR site:snapchat.com/add OR site:discord.gg) \"$handle\"", DorkCategory.SOCIAL_MEDIA))
+                add(searchDork("Link-in-Bio & Creators", "Linktree, Substack, Medium, Patreon & SoundCloud hubs", "(site:linktr.ee OR site:substack.com OR site:medium.com OR site:patreon.com OR site:soundcloud.com) \"$handle\"", DorkCategory.SOCIAL_MEDIA))
+                add(searchDork("Streaming & Gaming", "Twitch, Kick, Rumble, Reddit & Steam profiles", "(site:twitch.tv OR site:kick.com OR site:rumble.com OR site:reddit.com OR site:steamcommunity.com) \"$handle\"", DorkCategory.SOCIAL_MEDIA))
+                add(DorkLink("Wayback Social Snapshots", "Archived social profiles for \"$handle\" on Wayback", "https://web.archive.org/web/*/*$encT*", DorkCategory.SOCIAL_MEDIA))
+            }
+
             // Infrastructure & Threat Intelligence pivots
             if (DorkCategory.INFRA_INTEL in categories) {
                 if (!isIp && asn == null) {
