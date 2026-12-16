@@ -204,8 +204,11 @@ fun QuickScreen(model: AppModel) {
         GuiDisplaySettingsCard(model)
         val backend = model.displayBackend
         Text(
-            if (backend == GuiBackend.X11) stringResource(R.string.gui_x11_hint)
-            else stringResource(R.string.gui_vnc_hint, Gui.port(guiChroot).toString()),
+            when (backend) {
+                GuiBackend.X11 -> stringResource(R.string.gui_x11_hint)
+                GuiBackend.EMBEDDED -> "Built-in RyuHeart Viewer (loopback 127.0.0.1:${Gui.port(guiChroot)}) — zero external X11 or VNC app required."
+                GuiBackend.VNC -> stringResource(R.string.gui_vnc_hint, Gui.port(guiChroot).toString())
+            },
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(4.dp))
@@ -413,17 +416,18 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
                 Mono(Gui.setupPackages(c, b), maxLines = 3)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    if (b == GuiBackend.X11)
-                        "Installs in the Terminal tab and automatically launches ${c.label}'s full ISO desktop in Termux:X11 when complete."
-                    else
-                        "Installs the desktop and sets a localhost-only VNC password (127.0.0.1:${Gui.port(c)}), then opens your VNC viewer.",
+                    when (b) {
+                        GuiBackend.X11 -> "Installs in the Terminal tab and automatically launches ${c.label}'s full ISO desktop in Termux:X11 when complete."
+                        GuiBackend.EMBEDDED -> "Installs the desktop and seeds a localhost VNC password (127.0.0.1:${Gui.port(c)}), then opens directly inside RyuHeart's Built-in Viewer (no extra app needed)."
+                        GuiBackend.VNC -> "Installs the desktop and sets a localhost-only VNC password (127.0.0.1:${Gui.port(c)}), then opens your external VNC viewer."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
         confirmButton = {
             Button(onClick = { dismiss(); model.setupGuiAndConnect(c) }) {
-                Text(if (b == GuiBackend.VNC) "Install ISO + Password" else "Install ISO Desktop")
+                Text(if (b.usesVncServer) "Install ISO + Password" else "Install ISO Desktop")
             }
         },
         dismissButton = {
@@ -431,7 +435,7 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
                 if (canSkip) {
                     TextButton(onClick = { model.launchPendingGuiWithoutSetup() }) { Text("Basic XFCE") }
                 }
-                if (b == GuiBackend.VNC) {
+                if (b.usesVncServer) {
                     TextButton(onClick = { dismiss(); model.terminal(c, "VNC password", Gui.passwordCommand()) }) { Text(stringResource(R.string.password_only)) }
                 }
                 TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) }

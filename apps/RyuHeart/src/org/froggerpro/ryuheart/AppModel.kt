@@ -173,7 +173,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** GUI tool that is not installed: chroot and package to offer. */
     val guiMissing = mutableStateOf<Pair<Chroot, String>?>(null)
     /** Termux:X11 when installed, else VNC, unless the user picked one. */
-    val guiBackend = mutableStateOf(GuiBackend.VNC)
+    val guiBackend = mutableStateOf(GuiBackend.EMBEDDED)
     val guiTouchMode = mutableStateOf(GuiTouchMode.TRACKPAD)
     val guiScale = mutableStateOf(GuiScalePreset.AUTO)
     val guiOrientation = mutableStateOf(GuiOrientation.AUTO)
@@ -181,7 +181,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val guiClipboardSync = mutableStateOf(true)
     val guiExternalMonitor = mutableStateOf(false)
     internal val displayBackend: GuiBackend
-        get() = if (useProot) GuiBackend.VNC else guiBackend.value
+        get() = if (useProot) {
+            if (guiBackend.value == GuiBackend.VNC) GuiBackend.VNC else GuiBackend.EMBEDDED
+        } else {
+            guiBackend.value
+        }
     fun currentGuiPrefs(): GuiDisplayPrefs = GuiDisplayPrefs(
         touchMode = guiTouchMode.value,
         scale = guiScale.value,
@@ -208,7 +212,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         labAirgap.value = Store.labAirgap(ctx)
         webTor.value = Store.webTor(ctx)
         webSaveOutput.value = Store.webSaveOutput(ctx)
-        guiBackend.value = Store.guiBackend(ctx) ?: if (Gui.x11Installed(ctx)) GuiBackend.X11 else GuiBackend.VNC
+        guiBackend.value = Store.guiBackend(ctx) ?: if (Gui.x11Installed(ctx)) GuiBackend.X11 else GuiBackend.EMBEDDED
         guiTouchMode.value = Store.guiTouchMode(ctx)
         guiScale.value = Store.guiScale(ctx)
         guiOrientation.value = Store.guiOrientation(ctx)
@@ -980,7 +984,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 else -> "command -v ${Root.q(requiredExe)} >/dev/null || { echo NEED_TOOL; exit 6; }\n"
             }
             val r = if (ramOverlay) {
-                if (backend == GuiBackend.VNC) {
+                if (backend.usesVncServer) {
                     val vncRes = Root.run(ChrootTools.enter(d, c, Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second)), 60)
                     if (stoppingSessions.value) return@launch
                     val vo = vncRes.out.lines().map { it.trim() }
@@ -998,7 +1002,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 }
                 Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx), prefs)), 90)
             } else {
-                val server = if (backend == GuiBackend.VNC) Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n" else ""
+                val server = if (backend.usesVncServer) Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n" else ""
                 Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx), prefs)), 90)
             }
             if (stoppingSessions.value) return@launch
@@ -1075,13 +1079,27 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Show [c]'s display in the current backend's viewer. */
+    /** Show [c]'s display in the current backend's viewer (Built-in RFB viewer, Termux:X11, or external VNC). */
     fun showDisplay(c: Chroot) {
         if (stoppingSessions.value) return
-        if (displayBackend == GuiBackend.X11) {
-            if (!Gui.openX11(ctx, c)) message.value = Gui.NO_X11
-        } else if (!Gui.openVnc(ctx, c)) {
-            message.value = Gui.NO_VIEWER.format(Gui.port(c))
+        when (displayBackend) {
+            GuiBackend.X11 -> if (!Gui.openX11(ctx, c)) message.value = Gui.NO_X11
+            GuiBackend.VNC -> if (!Gui.openVnc(ctx, c)) message.value = Gui.NO_VIEWER.format(Gui.port(c))
+            GuiBackend.EMBEDDED -> {
+                viewModelScope.launch {
+                    val pw = runCatching {
+                        val res = if (useProot) {
+                            ProotRuntime.runInProot(ctx, c, Gui.vncPasswordReadScript(), 10)
+                        } else {
+                            val d = ensureDir()
+                            if (d != null) Root.run(ChrootTools.enter(d, c, Gui.vncPasswordReadScript()), 10)
+                            else Root.Result(1, "", "")
+                        }
+                        res.out.trim().takeIf { it.isNotBlank() && it != "NO_SAVED_PASSWORD" } ?: ""
+                    }.getOrDefault("")
+                    EmbeddedVncActivity.launch(ctx, Gui.port(c), "${c.label} Desktop", pw)
+                }
+            }
         }
     }
 

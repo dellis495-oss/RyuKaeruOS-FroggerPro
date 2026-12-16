@@ -67,6 +67,14 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Built-in loopback RFB 3.8 GUI viewer (zero external Termux:X11 or AVNC required). -->
+        <activity
+            android:name=".EmbeddedVncActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
         <!-- Native Android Settings entry: Ryū KaeruOS Security Center (injected dynamically
              into Settings -> Security and Settings -> Privacy via IA_SETTINGS). -->
         <activity

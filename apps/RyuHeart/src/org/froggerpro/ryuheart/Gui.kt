@@ -46,7 +46,13 @@ data class GuiApp(
  * - [VNC]: TigerVNC Xvnc inside the chroot on 127.0.0.1, VNC password required, shown by any
  *   vnc:// viewer (AVNC). Fallback when Termux:X11 is not installed.
  */
-enum class GuiBackend(val label: String) { X11("Termux:X11"), VNC("VNC") }
+enum class GuiBackend(val label: String) {
+    EMBEDDED("Built-in Viewer"),
+    X11("Termux:X11"),
+    VNC("External VNC");
+
+    val usesVncServer: Boolean get() = this == EMBEDDED || this == VNC
+}
 
 /** Touchscreen behavior sent to Termux:X11's LoriePreferences$Receiver. */
 enum class GuiTouchMode(val label: String, val x11Value: String) {
@@ -434,7 +440,7 @@ object Gui {
                 "{ for p in $iso; do apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \"\$p\" || true; done; $isoNote; }; }; rc=\$?; " +
                 "[ -z \"\$rc_guard\" ] || rm -f /usr/sbin/policy-rc.d; rm -f /root/.config/ryuheart-iso-profile; [ \$rc -eq 0 ]"
         }
-        return install + if (b == GuiBackend.VNC) " && " + passwordCommand() else ""
+        return install + if (b.usesVncServer) " && " + passwordCommand() else ""
     }
 
     fun passwordCommand() =
