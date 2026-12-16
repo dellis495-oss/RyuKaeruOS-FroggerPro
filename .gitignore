@@ -11,3 +11,6 @@
 *:Zone.Identifier
 *_Zone.Identifier
 *.bak
+
+# Keep project documentation local
+/docs/
