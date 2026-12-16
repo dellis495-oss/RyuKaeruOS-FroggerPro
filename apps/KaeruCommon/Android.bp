@@ -28,5 +28,5 @@ java_library {
 // Keep Play-style Android update ordering and the standalone release labels in sync.
 java_defaults {
     name: "kaeru_standalone_release_version",
-    aaptflags: ["--replace-version", "--version-code", "42", "--version-name", "1.0.5"],
+    aaptflags: ["--replace-version", "--version-code", "43", "--version-name", "1.0.6"],
 }
