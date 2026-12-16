@@ -767,12 +767,13 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 MetricTile("Button", if (s.buttonRunning) "LIVE" else "OFF", if (s.buttonRunning) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
             }
 
-            // Root Takeover Mode (for rooted standalone Android devices; status badge on native Ryū KaeruOS)
+            // Root Takeover Mode & Dual-Boot Slot Switcher (Nura Linux)
             RootTakeoverCard(
                 status = s.takeover,
                 busy = busy,
                 onEnable = { withModule -> runAction { RootTakeover.enable(ctx, withModule) } },
                 onDisable = { runAction { RootTakeover.disable() } },
+                onSwitchSlot = { runAction { RootTakeover.switchSlotAndReboot(s.takeover.activeSlot) } },
             )
 
             // 2. BFU Auto-Reboot & Lock-Screen USB Lockdown
