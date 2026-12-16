@@ -767,7 +767,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 MetricTile("Button", if (s.buttonRunning) "LIVE" else "OFF", if (s.buttonRunning) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
             }
 
-            // Root Takeover Mode & Dual-Boot Slot Switcher (Nura Linux)
+            // Root Takeover Mode & Dual-Boot Slot Switcher (Ryu Linux)
             RootTakeoverCard(
                 status = s.takeover,
                 busy = busy,

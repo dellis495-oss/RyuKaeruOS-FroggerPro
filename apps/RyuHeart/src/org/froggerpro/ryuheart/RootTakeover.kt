@@ -106,7 +106,7 @@ object RootTakeover {
         )
     }
 
-    /** Switch active A/B boot slot (e.g. to bare-metal Nura Linux on the inactive slot) and reboot. */
+    /** Switch active A/B boot slot (e.g. to bare-metal Ryu Linux on the inactive slot) and reboot. */
     suspend fun switchSlotAndReboot(currentSlot: String): Root.Result = withContext(Dispatchers.IO) {
         val targetIdx = when (currentSlot.lowercase()) {
             "a" -> "1"
@@ -210,11 +210,11 @@ fun RootTakeoverCard(
     if (confirmSlotSwitch && otherSlot != null && onSwitchSlot != null) {
         AlertDialog(
             onDismissRequest = { confirmSlotSwitch = false },
-            title = { Text("Reboot to Slot $otherSlot (Nura Linux)?") },
+            title = { Text("Reboot to Slot $otherSlot (Ryu Linux)?") },
             text = {
                 Text(
                     "Switches the active A/B boot slot from ${status.activeSlot.uppercase()} to $otherSlot via bootctl and reboots immediately.\n\n" +
-                        "Only use this when bare-metal Nura Linux (or another bootable OS) is flashed to Slot $otherSlot. " +
+                        "Only use this when bare-metal Ryu Linux (or another bootable OS) is flashed to Slot $otherSlot. " +
                         "You can switch back anytime via `sudo qbootctl -s ${status.activeSlot.lowercase()} && sudo reboot` or `fastboot set_active ${status.activeSlot.lowercase()}`."
                 )
             },
@@ -343,7 +343,7 @@ fun RootTakeoverCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Dual-Boot A/B Slot Switcher (Nura Linux)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                        Text("Dual-Boot A/B Slot Switcher (Ryu Linux)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
                         Text("Active: Slot ${status.activeSlot.uppercase()} · Inactive: Slot $otherSlot", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(enabled = !busy, onClick = { confirmSlotSwitch = true }) {
