@@ -61,10 +61,12 @@ TARGET_KERNEL_VERSION := 6.6
 TARGET_KERNEL_CLANG_VERSION := r563880c
 TARGET_KERNEL_SOURCE := device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750
 TARGET_KERNEL_CONFIG := gki_defconfig vendor/sun_perf.config vendor/FroggerPro.config
-# Private Nura kernel (DEVTMPFS, FHANDLE, release suffix -nura). Opt-in only:
-# NURA_KERNEL=true is set by nura/build-nura-kernel.sh, which also uses a
-# separate OUT_DIR. Unset (every LineageOS build) = no change.
-ifeq ($(NURA_KERNEL),true)
+# Private Ryu Linux kernel (DEVTMPFS, FHANDLE, DM, USB_STORAGE, release suffix -ryu).
+# Opt-in only: RYU_LINUX_KERNEL=true is set by ryu-linux/build-ryu-kernel.sh (with a separate
+# OUT_DIR). Unset (every Android ROM build) = no change. Legacy NURA_KERNEL kept as alias.
+ifeq ($(RYU_LINUX_KERNEL),true)
+TARGET_KERNEL_CONFIG += vendor/ryu-linux.config
+else ifeq ($(NURA_KERNEL),true)
 TARGET_KERNEL_CONFIG += vendor/nura.config
 endif
 TARGET_KERNEL_EXT_MODULE_ROOT := device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750/vendor
