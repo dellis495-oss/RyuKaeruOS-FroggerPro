@@ -1,0 +1,3 @@
+# Keep JNI callbacks in Termux terminal emulator & Compose launcher host classes.
+-keep class com.termux.terminal.JNI { *; }
+-keep class org.froggerpro.launcher.standalone.StandaloneLauncherActivity { *; }

@@ -105,8 +105,8 @@ fun GuiDisplaySettingsCard(model: AppModel) {
                     for (b in GuiBackend.values()) {
                         FilterChip(
                             selected = b == backend,
-                            enabled = !model.useProot || b == GuiBackend.VNC,
-                            onClick = { if (!model.useProot) model.setGuiBackend(b) },
+                            enabled = !model.useProot || b.usesVncServer,
+                            onClick = { if (!model.useProot || b.usesVncServer) model.setGuiBackend(b) },
                             label = { Text(b.label) },
                         )
                     }

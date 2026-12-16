@@ -343,6 +343,7 @@ private fun IntrusionMonitorCard(
 
 private data class OsSecuritySnapshot(
     val rootOk: Boolean = false,
+    val takeover: RootTakeoverStatus = RootTakeoverStatus(),
     val posture: OsModeStatus = OsModeStatus(),
     val bfuHours: Int = 0,
     val usbLockdown: Boolean = false,
@@ -408,6 +409,7 @@ private object OsSecurityCtl {
         val rootOk = Root.available()
         if (!rootOk) return@coroutineScope OsSecuritySnapshot(rootOk = false)
 
+        val takeoverJob = async { RootTakeover.probe() }
         val postureJob = async { KaeruMode.readStatus() }
         val bfuJob = async { runTool("kaeru-bfu", "status", 15) }
         val glyphJob = async { runTool("kaeru-glyph", "status", 15) }
@@ -503,6 +505,7 @@ private object OsSecurityCtl {
 
         OsSecuritySnapshot(
             rootOk = true,
+            takeover = takeoverJob.await(),
             ramExpansionMib = ramMib,
             ramExpansionActiveMib = ((v("active").toLongOrNull() ?: 0L).takeIf { it > 0 }
                 ?: v("backing").toLongOrNull() ?: 0L) shr 20,
@@ -763,6 +766,14 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 MetricTile("Vaults", "${s.vaults.size}", KaeruTokens.Violet, modifier = Modifier.weight(1f))
                 MetricTile("Button", if (s.buttonRunning) "LIVE" else "OFF", if (s.buttonRunning) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
             }
+
+            // Root Takeover Mode (for rooted standalone Android devices; status badge on native Ryū KaeruOS)
+            RootTakeoverCard(
+                status = s.takeover,
+                busy = busy,
+                onEnable = { withModule -> runAction { RootTakeover.enable(ctx, withModule) } },
+                onDisable = { runAction { RootTakeover.disable() } },
+            )
 
             // 2. BFU Auto-Reboot & Lock-Screen USB Lockdown
             Card(

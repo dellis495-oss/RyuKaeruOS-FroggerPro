@@ -345,7 +345,7 @@ fun ChrootsScreen(model: AppModel) {
                                     onClick = { model.readGuiLog(c) },
                                     label = { Text("View GUI Logs") },
                                 )
-                                if (model.displayBackend == GuiBackend.VNC) {
+                                if (model.displayBackend.usesVncServer) {
                                     AssistChip(
                                         enabled = busy == null,
                                         onClick = { model.readVncPassword(c) },
