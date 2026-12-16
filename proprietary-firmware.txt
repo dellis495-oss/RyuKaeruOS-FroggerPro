@@ -1,4 +1,4 @@
-# Stock firmware (FroggerPro_C5.0-261021-1625), shipped in the A/B OTA like stock Nothing OTAs.
+# Stock firmware (FroggerPro_C5.0-261207-1917), shipped in the A/B OTA like stock Nothing OTAs.
 # Every image was checked byte-identical to both slots of the phone on 2026-11-26 and fits its
 # partition. Qualcomm secure boot verifies xbl/abl/tz/hyp/etc. with Nothing's fused keys.
 # pvmfw is NOT here: the ROM builds and signs its own (PRODUCT_BUILD_PVMFW_IMAGE, see

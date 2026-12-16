@@ -102,11 +102,23 @@ blob_fixups: blob_fixups_user_type = {
         r'(service vendor\.dpmd /vendor/bin/vendor\.dpmd\n)(?!    user root\n)',
         r'\1    user root\n',
     ),
+    # Quiet ST NFC HAL verbose/FW debug logging (matches FroggerPro vendor commit a73f954).
+    ('vendor/etc/libnfc-hal-st.conf',
+     'vendor/etc/libnfc-hal-st21.conf',
+     'vendor/etc/libnfc-hal-st-felica.conf'): blob_fixup().regex_replace(
+        r'(?m)^STNFC_HAL_LOGLEVEL=0x13$', 'STNFC_HAL_LOGLEVEL=0x11',
+    ).regex_replace(
+        r'(?m)^STNFC_FW_DEBUG_ENABLED=1$', 'STNFC_FW_DEBUG_ENABLED=0',
+    ),
 }
 
 
 def lib_fixup_nothing(lib: str, partition: str) -> str:
     return f'{lib}_nothing' if partition in ('vendor', 'odm') else lib
+
+
+def lib_fixup_system_ext(lib: str, partition: str) -> str:
+    return f'{lib}_system_ext' if partition == 'system_ext' else lib
 
 
 link_only_aidl = (
@@ -125,6 +137,7 @@ link_only_aidl = (
 lib_fixups: lib_fixups_user_type = {
     'libprotobuf-cpp-full-6.33.5': lib_fixup_remove_proto_version_suffix,
     ('libprotobuf-cpp-full-21.12', 'libprotobuf-cpp-lite-21.12'): lib_fixup_vendorcompat,
+    'vendor.qti.hardware.minkipcbinder-V1-ndk': lib_fixup_system_ext,
     link_only_aidl: lib_fixup_nothing,
 }
 
