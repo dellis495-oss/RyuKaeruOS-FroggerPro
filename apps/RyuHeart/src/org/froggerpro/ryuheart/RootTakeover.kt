@@ -53,6 +53,8 @@ data class RootTakeoverStatus(
     val bootModuleSupported: Boolean = false,
     val bootModuleInstalled: Boolean = false,
     val idsRunning: Boolean = false,
+    val activeSlot: String = "",
+    val bootctlAvailable: Boolean = false,
 )
 
 object RootTakeover {
@@ -81,6 +83,8 @@ object RootTakeover {
             echo "mod_sup=$([ -d /data/adb/modules ] && echo 1 || echo 0)"
             echo "mod_inst=$([ -f $MOD_DIR/module.prop ] && echo 1 || echo 0)"
             echo "ids=$([ -f /data/local/kaeru/intrusion.pid ] && kill -0 "$(cat /data/local/kaeru/intrusion.pid 2>/dev/null)" 2>/dev/null && echo 1 || echo 0)"
+            echo "slot=$(getprop ro.boot.slot_suffix 2>/dev/null | tr -d '_')"
+            echo "bootctl=$(command -v bootctl >/dev/null 2>&1 && echo 1 || echo 0)"
             """.trimIndent(),
             15,
         )
@@ -97,7 +101,19 @@ object RootTakeover {
             bootModuleSupported = kv["mod_sup"] == "1",
             bootModuleInstalled = kv["mod_inst"] == "1",
             idsRunning = kv["ids"] == "1",
+            activeSlot = kv["slot"].orEmpty(),
+            bootctlAvailable = kv["bootctl"] == "1",
         )
+    }
+
+    /** Switch active A/B boot slot (e.g. to bare-metal Nura Linux on the inactive slot) and reboot. */
+    suspend fun switchSlotAndReboot(currentSlot: String): Root.Result = withContext(Dispatchers.IO) {
+        val targetIdx = when (currentSlot.lowercase()) {
+            "a" -> "1"
+            "b" -> "0"
+            else -> return@withContext Root.Result(2, "", "Unknown active A/B slot '$currentSlot'")
+        }
+        Root.run("bootctl set-active-boot-slot $targetIdx && sync && svc power reboot", 15)
     }
 
     /** Deploy Kaeru scripts, initialize 23-signal IDS, and optionally install boot-persistent KSU/Magisk module. */
@@ -176,6 +192,7 @@ fun RootTakeoverCard(
     busy: Boolean,
     onEnable: (installBootModule: Boolean) -> Unit,
     onDisable: () -> Unit,
+    onSwitchSlot: (() -> Unit)? = null,
 ) {
     if (!status.rootAvailable) return
     var installModule by remember(status.bootModuleSupported, status.bootModuleInstalled) {
@@ -183,6 +200,32 @@ fun RootTakeoverCard(
     }
     var confirmEnable by remember { mutableStateOf(false) }
     var confirmDisable by remember { mutableStateOf(false) }
+    var confirmSlotSwitch by remember { mutableStateOf(false) }
+    val otherSlot = when (status.activeSlot.lowercase()) {
+        "a" -> "B"
+        "b" -> "A"
+        else -> null
+    }
+
+    if (confirmSlotSwitch && otherSlot != null && onSwitchSlot != null) {
+        AlertDialog(
+            onDismissRequest = { confirmSlotSwitch = false },
+            title = { Text("Reboot to Slot $otherSlot (Nura Linux)?") },
+            text = {
+                Text(
+                    "Switches the active A/B boot slot from ${status.activeSlot.uppercase()} to $otherSlot via bootctl and reboots immediately.\n\n" +
+                        "Only use this when bare-metal Nura Linux (or another bootable OS) is flashed to Slot $otherSlot. " +
+                        "You can switch back anytime via `sudo qbootctl -s ${status.activeSlot.lowercase()} && sudo reboot` or `fastboot set_active ${status.activeSlot.lowercase()}`."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { confirmSlotSwitch = false; onSwitchSlot() }) {
+                    Text("Switch to Slot $otherSlot & Reboot")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmSlotSwitch = false }) { Text("Cancel") } },
+        )
+    }
 
     if (confirmEnable) {
         AlertDialog(
@@ -290,6 +333,21 @@ fun RootTakeoverCard(
                         OutlinedButton(enabled = !busy, onClick = { confirmDisable = true }) {
                             Text("Revert Takeover", color = KaeruTokens.Crimson)
                         }
+                    }
+                }
+            }
+            if (otherSlot != null && status.bootctlAvailable && onSwitchSlot != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Dual-Boot A/B Slot Switcher (Nura Linux)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                        Text("Active: Slot ${status.activeSlot.uppercase()} · Inactive: Slot $otherSlot", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(enabled = !busy, onClick = { confirmSlotSwitch = true }) {
+                        Text("Boot Slot $otherSlot", fontSize = 11.sp)
                     }
                 }
             }
