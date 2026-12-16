@@ -3,6 +3,7 @@
 package org.froggerpro.ryuheart
 
 import org.froggerpro.common.ConsoleChoices
+import org.froggerpro.common.KaeruSuite
 
 import android.app.Application
 import android.content.Context
@@ -71,6 +72,7 @@ suspend fun burnSession(ctx: Context, root: Boolean, model: AppModel? = activeAp
     } else {
         Store.setLastRole(ctx, Role.BLUE)
     }
+    KaeruSuite.sendGlyphCue(ctx, "burn")
     text
 }
 
@@ -162,14 +164,32 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val shared = mutableStateOf<SharedTarget?>(null)
     /** Untrusted ACTION_SHELL intent (e.g. static launcher shortcut or external app) awaiting user confirmation. */
     val pendingShell = mutableStateOf<Chroot?>(null)
-    /** Chroot whose display needs setup (no Xvnc or no VNC password yet). */
+    /** Chroot whose display needs setup (base XFCE or distro ISO desktop profile). */
     val guiSetup = mutableStateOf<Chroot?>(null)
+    /** True when startxfce4 already exists and only the distro ISO profile is missing (allows skipping). */
+    val guiSetupCanSkip = mutableStateOf(false)
+    /** Display log dialog payload: chroot and collected log output. */
+    val guiLogOutput = mutableStateOf<Pair<Chroot, String>?>(null)
     /** GUI tool that is not installed: chroot and package to offer. */
     val guiMissing = mutableStateOf<Pair<Chroot, String>?>(null)
     /** Termux:X11 when installed, else VNC, unless the user picked one. */
     val guiBackend = mutableStateOf(GuiBackend.VNC)
+    val guiTouchMode = mutableStateOf(GuiTouchMode.TRACKPAD)
+    val guiScale = mutableStateOf(GuiScalePreset.AUTO)
+    val guiOrientation = mutableStateOf(GuiOrientation.AUTO)
+    val guiShowExtraKeys = mutableStateOf(true)
+    val guiClipboardSync = mutableStateOf(true)
+    val guiExternalMonitor = mutableStateOf(false)
     internal val displayBackend: GuiBackend
         get() = if (useProot) GuiBackend.VNC else guiBackend.value
+    fun currentGuiPrefs(): GuiDisplayPrefs = GuiDisplayPrefs(
+        touchMode = guiTouchMode.value,
+        scale = guiScale.value,
+        orientation = guiOrientation.value,
+        showExtraKeys = guiShowExtraKeys.value,
+        clipboardSync = guiClipboardSync.value,
+        externalMonitor1080p = guiExternalMonitor.value,
+    )
 
     init {
         activeAppModel = WeakReference(this)
@@ -189,6 +209,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         webTor.value = Store.webTor(ctx)
         webSaveOutput.value = Store.webSaveOutput(ctx)
         guiBackend.value = Store.guiBackend(ctx) ?: if (Gui.x11Installed(ctx)) GuiBackend.X11 else GuiBackend.VNC
+        guiTouchMode.value = Store.guiTouchMode(ctx)
+        guiScale.value = Store.guiScale(ctx)
+        guiOrientation.value = Store.guiOrientation(ctx)
+        guiShowExtraKeys.value = Store.guiShowExtraKeys(ctx)
+        guiClipboardSync.value = Store.guiClipboardSync(ctx)
+        guiExternalMonitor.value = Store.guiExternalMonitor(ctx)
         refreshAll()
     }
 
@@ -346,8 +372,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val res = ProotRuntime.bootstrapAndPrepareCmd(ctx, c) { step -> busy[c] = step }
             busy.remove(c)
             res.onSuccess { cmd ->
-                Sessions.openLocal("Bootstrap ${c.label}", cmd)
+                val session = Sessions.openLocal("Bootstrap ${c.label}", cmd)
                 tab.value = Tab.TERMINAL
+                viewModelScope.launch {
+                    while (!session.finished.value) delay(500)
+                    if (session.exitCode.value == 0) {
+                        KaeruSuite.sendGlyphCue(ctx, "ops")
+                        refresh(c)
+                    }
+                }
             }.onFailure { err ->
                 message.value = "Rootless ${c.label} bootstrap failed: ${err.message}"
             }
@@ -360,8 +393,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         busy.remove(c)
         res.onSuccess { cmd ->
-            Sessions.open("Bootstrap ${c.label}", cmd)
+            val session = Sessions.open("Bootstrap ${c.label}", cmd)
             tab.value = Tab.TERMINAL
+            viewModelScope.launch {
+                while (!session.finished.value) delay(500)
+                if (session.exitCode.value == 0) {
+                    KaeruSuite.sendGlyphCue(ctx, "ops")
+                    refresh(c)
+                }
+            }
         }.onFailure { err ->
             message.value = "${c.label} bootstrap failed: ${err.message}"
         }
@@ -675,6 +715,82 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- GUI display
 
     fun setGuiBackend(b: GuiBackend) { guiBackend.value = b; Store.setGuiBackend(ctx, b) }
+    fun setGuiTouchMode(m: GuiTouchMode) { guiTouchMode.value = m; Store.setGuiTouchMode(ctx, m) }
+    fun setGuiScale(s: GuiScalePreset) { guiScale.value = s; Store.setGuiScale(ctx, s) }
+    fun setGuiOrientation(o: GuiOrientation) { guiOrientation.value = o; Store.setGuiOrientation(ctx, o) }
+    fun setGuiShowExtraKeys(show: Boolean) { guiShowExtraKeys.value = show; Store.setGuiShowExtraKeys(ctx, show) }
+    fun setGuiClipboardSync(enable: Boolean) { guiClipboardSync.value = enable; Store.setGuiClipboardSync(ctx, enable) }
+    fun setGuiExternalMonitor(enable: Boolean) { guiExternalMonitor.value = enable; Store.setGuiExternalMonitor(ctx, enable) }
+
+    /** Clears the ISO desktop stamp/scale markers and cleanly restarts the GUI with the full ISO look. */
+    fun reapplyIsoDesktop(c: Chroot) = viewModelScope.launch {
+        if (stoppingSessions.value) return@launch
+        busy[c] = "Re-applying ${c.label} ISO desktop"
+        try {
+            if (useProot) {
+                if (!ProotRuntime.isInstalled(ctx, c)) {
+                    message.value = "${c.label} is not installed yet."
+                    return@launch
+                }
+                ProotRuntime.runInProot(ctx, c, Gui.vncStopScript(c) + "\n" + Gui.reapplyIsoMarkerScript(), 30)
+            } else {
+                val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+                Root.run(Gui.x11StopScript(d, c), 30)
+                Root.run(ChrootTools.enter(d, c, Gui.vncStopScript(c) + "\n" + Gui.reapplyIsoMarkerScript()), 30)
+            }
+        } finally {
+            busy.remove(c)
+        }
+        startGuiX11(c, allowSetupPrompt = true)
+    }
+
+    /** Loads the latest Termux:X11 & XFCE desktop logs into a dialog for quick troubleshooting. */
+    fun readGuiLog(c: Chroot) = viewModelScope.launch {
+        busy[c] = "Reading GUI logs"
+        try {
+            val text = if (useProot) {
+                val r = ProotRuntime.runInProot(
+                    ctx,
+                    c,
+                    "echo '=== ${c.label} PRoot Desktop Log ==='; [ -f /root/.vnc/gui-last.log ] && tail -n 50 /root/.vnc/gui-last.log || echo '(no log)'; echo; echo '=== Xvnc Log ==='; [ -f /root/.vnc/xvnc${Gui.display(c)}.log ] && tail -n 25 /root/.vnc/xvnc${Gui.display(c)}.log || echo '(no log)'",
+                    20,
+                )
+                (r.out + "\n" + r.err).trim()
+            } else {
+                val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+                val r = Root.run(Gui.guiLogScript(d, c), 20)
+                (r.out + "\n" + r.err).trim()
+            }
+            guiLogOutput.value = c to text.ifBlank { "(no display logs yet)" }
+        } finally {
+            busy.remove(c)
+        }
+    }
+
+    /** Reads the auto-seeded VNC password file inside [c] and shows/reports it. */
+    fun readVncPassword(c: Chroot) = viewModelScope.launch {
+        val r = if (useProot) {
+            ProotRuntime.runInProot(ctx, c, Gui.vncPasswordReadScript(), 15)
+        } else {
+            val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
+            Root.run(ChrootTools.enter(d, c, Gui.vncPasswordReadScript()), 15)
+        }
+        val pw = r.out.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        message.value = if (pw.isEmpty() || pw == "NO_SAVED_PASSWORD") {
+            "${c.label} has no auto-saved VNC password. Tap Setup → Password only to set one."
+        } else {
+            "${c.label} VNC (127.0.0.1:${Gui.port(c)}) password: $pw"
+        }
+    }
+
+    /** Launches the pending GUI desktop skipping ISO profile setup (used by "Launch Basic XFCE"). */
+    fun launchPendingGuiWithoutSetup() {
+        val p = pendingGui ?: return
+        pendingGui = null
+        guiSetup.value = null
+        guiSetupCanSkip.value = false
+        launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe, desktop = p.desktop)
+    }
 
     private data class PendingGui(
         val chroot: Chroot,
@@ -706,6 +822,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 while (!session.finished.value) delay(400)
                 if (session.exitCode.value == 0) {
+                    KaeruSuite.sendGlyphCue(ctx, "ops")
+                    refresh(c)
                     val p = pendingGui?.takeIf { it.chroot == c }
                     pendingGui = null
                     if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe, desktop = p.desktop)
@@ -728,6 +846,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 delay(400)
             }
             if (session.exitCode.value == 0) {
+                KaeruSuite.sendGlyphCue(ctx, "ops")
+                refresh(c)
                 val p = pendingGui?.takeIf { it.chroot == c }
                 pendingGui = null
                 if (p != null) launchGui(p.chroot, p.title, p.cmd, allowSetupPrompt = false, ramOverlay = p.ramOverlay, requiredExe = p.requiredExe, desktop = p.desktop)
@@ -767,10 +887,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         desktop: Boolean = false,
     ) = viewModelScope.launch {
         if (stoppingSessions.value) return@launch
-        // A desktop request on a chroot without XFCE offers setup once; after setup (or if the
-        // user skips it) it falls back to openbox + xterm instead of prompting forever.
-        val desktopCheck = if (desktop && allowSetupPrompt)
-            "command -v startxfce4 >/dev/null 2>&1 || { echo NEED_SETUP; exit 4; }\n" else ""
+        // A desktop request verifies BOTH startxfce4 AND the distro's authentic ISO desktop profile
+        // (themes, icons, wallpaper, menus). If only stock XFCE is present, reports NEED_ISO_PROFILE
+        // so the user can install the full ISO look in one tap or skip straight into basic XFCE.
+        val desktopCheck = if (desktop && allowSetupPrompt) {
+            "command -v startxfce4 >/dev/null 2>&1 || { echo NEED_SETUP; exit 4; }\n" +
+                "(${Gui.isoProfileCheckScript(c)}) || { echo NEED_ISO_PROFILE; exit 4; }\n"
+        } else ""
+        val prefs = currentGuiPrefs()
         if (!scopeChecked && gatedByScope(c, title, cmd, gui = true, allowSetupPrompt, ramOverlay, requiredExe, desktop)) return@launch
         val start = coroutineContext.job
         displayStarts.add(start)
@@ -789,14 +913,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             busy[c] = if (cmd.isBlank()) "Starting VNC display" else "Starting $title"
             try {
                 val server = Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n"
-                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + desktopCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx)), 90)
+                val r = ProotRuntime.runInProot(ctx, c, Vars.exports(vars) + server + desktopCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx), prefs), 90)
                 if (stoppingSessions.value) return@launch
                 val out = r.out.lines().map { it.trim() }
                 when {
                     "STARTED" in out -> showDisplay(c)
+                    "NEED_ISO_PROFILE" in out -> {
+                        if (allowSetupPrompt) {
+                            pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop)
+                            guiSetupCanSkip.value = true
+                            guiSetup.value = c
+                        } else {
+                            message.value = "${c.label} ISO desktop profile is still missing; check the terminal tab."
+                        }
+                    }
                     "NEED_SETUP" in out || "NEED_PASSWORD" in out -> {
-                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
-                        else message.value = "${c.label} display packages still missing after setup; check the terminal tab."
+                        if (allowSetupPrompt) {
+                            pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop)
+                            guiSetupCanSkip.value = false
+                            guiSetup.value = c
+                        } else message.value = "${c.label} display packages still missing after setup; check the terminal tab."
                     }
                     "NEED_TOOL" in out -> guiMissing.value = c to (requiredExe ?: cmd.trim().substringBefore(' '))
                     else -> message.value = tail(r, "Rootless VNC display failed to start (${r.code}).")
@@ -818,7 +954,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     message.value = x11Err
                     return@launch
                 }
-                val s = Root.run(Gui.x11ServerScript(d, c, desktop), 60)
+                val s = Root.run(Gui.x11ServerScript(d, c, desktop, prefs), 60)
                 if (stoppingSessions.value) return@launch
                 val so = s.out.lines().map { it.trim() }
                 when {
@@ -828,8 +964,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                         return@launch
                     }
                     "NEED_SETUP" in so -> {
-                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
-                        else message.value = "${c.label} XKB/WM files not found after setup; check the terminal tab."
+                        if (allowSetupPrompt) {
+                            pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop)
+                            guiSetupCanSkip.value = false
+                            guiSetup.value = c
+                        } else message.value = "${c.label} XKB/WM files not found after setup; check the terminal tab."
                         return@launch
                     }
                     "STARTED" !in so && "RUNNING" !in so -> { message.value = tail(s, "Termux:X11 failed to start (${s.code})."); return@launch }
@@ -846,26 +985,39 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     if (stoppingSessions.value) return@launch
                     val vo = vncRes.out.lines().map { it.trim() }
                     if ("NEED_SETUP" in vo || "NEED_PASSWORD" in vo) {
-                        if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
-                        else message.value = "${c.label} display setup incomplete; check the terminal tab."
+                        if (allowSetupPrompt) {
+                            pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop)
+                            guiSetupCanSkip.value = false
+                            guiSetup.value = c
+                        } else message.value = "${c.label} display setup incomplete; check the terminal tab."
                         return@launch
                     } else if (!vncRes.ok) {
                         message.value = tail(vncRes, "VNC display failed to start (${vncRes.code}).")
                         return@launch
                     }
                 }
-                Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx))), 90)
+                Root.run(KaeruMode.darkOverlayGuiCmd(d, c, Vars.exports(vars) + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx), prefs)), 90)
             } else {
                 val server = if (backend == GuiBackend.VNC) Gui.vncServerScript(c, Gui.size(ctx).first, Gui.size(ctx).second) + "\n" else ""
-                Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx))), 90)
+                Root.run(ChrootTools.enter(d, c, Vars.exports(vars) + server + exeCheck + Gui.clientScript(c, cmd, desktop, Gui.screen(ctx), prefs)), 90)
             }
             if (stoppingSessions.value) return@launch
             val out = r.out.lines().map { it.trim() }
             when {
                 "STARTED" in out -> showDisplay(c)
+                "NEED_ISO_PROFILE" in out -> {
+                    if (allowSetupPrompt) {
+                        pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop)
+                        guiSetupCanSkip.value = true
+                        guiSetup.value = c
+                    } else message.value = "${c.label} ISO desktop profile still incomplete; check the terminal tab."
+                }
                 "NEED_SETUP" in out || "NEED_PASSWORD" in out -> {
-                    if (allowSetupPrompt) { pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop); guiSetup.value = c }
-                    else message.value = "${c.label} display setup incomplete; check the terminal tab."
+                    if (allowSetupPrompt) {
+                        pendingGui = PendingGui(c, title, cmd, ramOverlay, requiredExe, desktop)
+                        guiSetupCanSkip.value = false
+                        guiSetup.value = c
+                    } else message.value = "${c.label} display setup incomplete; check the terminal tab."
                 }
                 "NEED_TOOL" in out -> guiMissing.value = c to (requiredExe ?: cmd.trim().substringBefore(' '))
                 else -> message.value = tail(r, "Display failed to start (${r.code}).")

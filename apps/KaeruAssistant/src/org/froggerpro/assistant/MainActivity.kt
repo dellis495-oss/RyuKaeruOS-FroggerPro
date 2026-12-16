@@ -23,6 +23,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import org.froggerpro.assistant.core.AssistantPersona
+import org.froggerpro.assistant.core.AssistantStats
+import org.froggerpro.assistant.core.ChatTemplate
+import org.froggerpro.assistant.core.ContextTurnsPreset
+import org.froggerpro.assistant.core.InferenceConfig
+import org.froggerpro.assistant.core.ReplyLengthPreset
+import org.froggerpro.assistant.core.SamplingPreset
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruWindow
 
@@ -36,11 +43,29 @@ open class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("assistant", MODE_PRIVATE) }
     private var unlock: CancellationSignal? = null
     private var epoch = 0
+    internal var incomingDraft by mutableStateOf<Pair<Long, String>?>(null)
+    private var incomingSeq = 0L
+
+    private fun consumeSharedIntent(i: Intent?) {
+        if (i?.action != Intent.ACTION_SEND) return
+        if (i.type?.startsWith("text/") != true) return
+        val text = runCatching { i.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()?.trim() ?: return
+        if (text.isNotEmpty()) {
+            // Bounded to stay comfortably inside Local model INPUT_LIMIT (3,450 UTF-8 bytes) and never auto-sent.
+            incomingDraft = ++incomingSeq to text.take(3200)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        consumeSharedIntent(intent)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        consumeSharedIntent(intent)
         gated = prefs.getBoolean("lock", false)
         opened = !gated
         setContent {
@@ -165,8 +190,10 @@ private enum class Mode { Local, Cloud, System }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val threads = remember { mutableStateListOf<List<ChatMessage>>() }
     var drawer by remember { mutableStateOf(false) }
-    var large by remember { mutableStateOf(ModelLibrary.selected(activity)) }
+    var activeSlot by remember { mutableStateOf(ModelLibrary.selectedSlot(activity)) }
     var available by remember { mutableStateOf(ModelLibrary.installed(activity)) }
+    var customInfo by remember { mutableStateOf(ModelLibrary.customInfo(activity)) }
+    var customTemplate by remember { mutableStateOf(customInfo?.template ?: ChatTemplate.CHATML) }
     val list = rememberLazyListState()
     var session by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
@@ -175,6 +202,28 @@ private enum class Mode { Local, Cloud, System }
     var task by remember { mutableStateOf<Job?>(null) }
     var file by remember { mutableStateOf<Attachment?>(null) }
     var setup by remember { mutableStateOf(false) }
+    var showTuning by remember { mutableStateOf(false) }
+    var showWorkflows by remember { mutableStateOf(false) }
+    var inferenceConfig by remember {
+        mutableStateOf(
+            InferenceConfig(
+                persona = AssistantPersona.fromId(prefs.getString("local_persona", null)),
+                sampling = SamplingPreset.fromId(prefs.getString("local_sampling", null)),
+                replyLength = ReplyLengthPreset.fromId(prefs.getString("local_length", null)),
+                contextTurns = ContextTurnsPreset.fromId(prefs.getString("local_turns", null)),
+            )
+        )
+    }
+    var lastLocalTelemetry by remember { mutableStateOf("") }
+    fun updateInferenceConfig(next: InferenceConfig) {
+        inferenceConfig = next
+        prefs.edit()
+            .putString("local_persona", next.persona.id)
+            .putString("local_sampling", next.sampling.id)
+            .putString("local_length", next.replyLength.id)
+            .putString("local_turns", next.contextTurns.id)
+            .apply()
+    }
     var previousMode by remember { mutableStateOf(Mode.Local) }
     val drafts = remember { mutableMapOf<Mode, Pair<String, Attachment?>>() }
     fun switchMode(next: Mode) {
@@ -191,6 +240,14 @@ private enum class Mode { Local, Cloud, System }
     fun openSetup() {
         setupPage = if (mode == Mode.Cloud) "Cloud" else "Models"
         setup = true
+    }
+    LaunchedEffect(activity.incomingDraft, gated) {
+        if (gated) return@LaunchedEffect
+        val shared = activity.incomingDraft ?: return@LaunchedEffect
+        activity.incomingDraft = null
+        setup = false
+        switchMode(Mode.Local)
+        draft = shared.second
     }
     var save by remember { mutableStateOf(prefs.getBoolean("history", false)) }
     var loaded by remember { mutableStateOf(false) }
@@ -213,7 +270,8 @@ private enum class Mode { Local, Cloud, System }
             if (q.author == "You · Local" && a.author == "Local model" && !a.isError &&
                 !q.text.endsWith("[Attachment]")) localContext.add(q.text to a.text)
         }
-        while (localContext.size > 3) localContext.removeAt(0)
+        val cap = inferenceConfig.contextTurns.turns
+        while (localContext.size > cap) localContext.removeAt(0)
     }
     fun append(item: ChatMessage) {
         messages.add(item)
@@ -322,11 +380,13 @@ private enum class Mode { Local, Cloud, System }
                     }
                 }
                 val reply = if (cloud) ChatEngine.send(prompt, session, chosen, attachment?.image, update)
-                    else OfflineModel.reply(activity, prompt, localContext.toList(), update)
+                    else OfflineModel.reply(activity, prompt, localContext.toList(), update, inferenceConfig)
                 if (!cloud && !reply.isError && attachment == null) {
                     localContext.add(question to reply.text)
-                    while (localContext.size > 3) localContext.removeAt(0)
+                    val cap = inferenceConfig.contextTurns.turns
+                    while (localContext.size > cap) localContext.removeAt(0)
                 }
+                if (!cloud && !reply.isError) lastLocalTelemetry = reply.telemetry.orEmpty()
                 if (reply.isError) { draft = question; file = attachment }
                 if (cloud && !reply.isError) session = reply.sessionId ?: session
                 append(ChatMessage(if (cloud) "Claude · $chosen" else "Local model", reply.text.take(32000), reply.isError))
@@ -359,6 +419,8 @@ private enum class Mode { Local, Cloud, System }
             drawer = false
             clearRequested = false
             confirm = false
+            showTuning = false
+            showWorkflows = false
         }
     }
     fun transfer(uri: Uri, secret: String, all: Boolean, rom: Boolean) {
@@ -402,9 +464,9 @@ private enum class Mode { Local, Cloud, System }
     }
     // Keep activity-result registrations while the system picker is open.
     // No conversation content or dialog is composed while locked.
-    fun chooseLarge(value: Boolean) {
-        setFlag("large", value)
-        large = value
+    fun chooseSlot(slot: ModelSlot) {
+        ModelLibrary.selectSlot(activity, slot)
+        activeSlot = ModelLibrary.selectedSlot(activity)
         localContext.clear()
     }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -415,12 +477,32 @@ private enum class Mode { Local, Cloud, System }
                     progress = 0f
                     ModelLibrary.install(activity, uri) { progress = it }
                     available = true
-                    chooseLarge(true)
+                    chooseSlot(ModelSlot.PINNED_15B)
                     activity.notice("Verified Qwen 1.5B ready")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     activity.notice("Import failed. Check the model version and free space.")
+                } finally { progress = null; operation = ""; task = null }
+            }
+            task?.start()
+        }
+    }
+    val importCustomModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && task == null) {
+            task = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    operation = "Verifying & importing Custom GGUF"
+                    progress = 0f
+                    val info = ModelLibrary.installCustom(activity, uri) { progress = it }
+                    customInfo = info
+                    customTemplate = info.template
+                    chooseSlot(ModelSlot.CUSTOM_GGUF)
+                    activity.notice("Custom GGUF ready (${info.template.label})")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (err: Exception) {
+                    activity.notice(err.message ?: "Custom GGUF import failed. Check format and free space.")
                 } finally { progress = null; operation = ""; task = null }
             }
             task?.start()
@@ -448,12 +530,34 @@ private enum class Mode { Local, Cloud, System }
                     session = null
                     file = null
                     draft = ""
+                    lastLocalTelemetry = ""
                     drafts.clear()
                     mode = Mode.Local
                     setup = false
                     drawer = false
                     historyVersion++
+                },
+                exportMarkdown = {
+                    val title = messages.firstOrNull()?.text?.take(48) ?: "Kaeru Assistant Chat"
+                    val md = AssistantStats.formatChatMarkdown(title, messages.map { it.author to it.text })
+                    org.froggerpro.common.copyText(activity, "Chat Markdown", md)
+                    activity.notice("Conversation copied as Markdown")
+                    drawer = false
                 })
+        }
+        if (showTuning && !busy) {
+            LocalInferenceDialog(
+                config = inferenceConfig,
+                onChange = ::updateInferenceConfig,
+                onDismiss = { showTuning = false },
+            )
+        }
+        if (showWorkflows && !busy) {
+            PromptWorkflowDialog(
+                hasAttachment = file != null,
+                onPick = { picked -> draft = picked },
+                onDismiss = { showWorkflows = false },
+            )
         }
         backupFile?.let { uri ->
             BackupDialog(writing, threads.size + 1, { backupFile = null }) { secret, all, rom ->
@@ -551,14 +655,31 @@ private enum class Mode { Local, Cloud, System }
             Setup(setupState, setupPage, { setupPage = it },
                 { runCatching { export.launch("kaeru-assistant.kau") }.onFailure { activity.notice("Document picker unavailable") } },
                 { runCatching { importFile.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
-                activity, available, large, ::chooseLarge,
+                activity, available, activeSlot, ::chooseSlot,
                 { runCatching { importModel.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
                 {
                     if (ModelLibrary.file(activity).delete() || !ModelLibrary.installed(activity)) {
-                        chooseLarge(false)
+                        if (activeSlot == ModelSlot.PINNED_15B) chooseSlot(ModelSlot.BUNDLED_05B)
                         available = false
                     } else activity.notice("Could not remove model")
-                }, model, { model = it; prefs.edit().putString("model", it).apply(); session = null }, locked, {
+                },
+                customInfo,
+                { runCatching { importCustomModel.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
+                {
+                    if (ModelLibrary.removeCustom(activity)) {
+                        customInfo = null
+                        activeSlot = ModelLibrary.selectedSlot(activity)
+                        localContext.clear()
+                    } else activity.notice("Could not remove custom model")
+                },
+                customTemplate,
+                { tpl ->
+                    customTemplate = tpl
+                    ModelLibrary.setCustomTemplate(activity, tpl)
+                    customInfo = ModelLibrary.customInfo(activity)
+                    localContext.clear()
+                },
+                model, { model = it; prefs.edit().putString("model", it).apply(); session = null }, locked, {
                 if (locked) { locked = false; setFlag("lock", false) }
                 else activity.runAuth(false) { ok, msg ->
                     if (ok) { locked = true; setFlag("lock", true) } else activity.notice(msg)
@@ -584,15 +705,41 @@ private enum class Mode { Local, Cloud, System }
         }
         if (!gated) SectionPicker(Mode.entries.map { it.name }, mode.name, !busy) { switchMode(Mode.valueOf(it)) }
         if (mode == Mode.System) {
-            Dashboard(activity, gated) {
+            Dashboard(
+                activity = activity,
+                hidden = gated,
+                onAskLocal = { prefill ->
+                    switchMode(Mode.Local)
+                    draft = prefill.take(8000)
+                },
+            ) {
                 model = prefs.getString("model", null) ?: "default"
                 cue = prefs.getBoolean("cue", false)
                 session = null
             }
             return@Column
         }
-        Text(if (mode == Mode.Cloud) "Claude · $model · Messages sent to cloud" else "Qwen2.5 ${if (large) "1.5B" else "0.5B"} · On device",
-            style = MaterialTheme.typography.labelMedium)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(
+                if (mode == Mode.Cloud) "Claude · $model · Messages sent to cloud"
+                else "Qwen2.5 ${if (large) "1.5B" else "0.5B"} · ${inferenceConfig.persona.label} · ${inferenceConfig.sampling.label}",
+                style = MaterialTheme.typography.labelMedium,
+            )
+            if (mode == Mode.Local) {
+                TextButton(enabled = !busy, onClick = { showTuning = true }) { Text("Tuning ▾") }
+            }
+        }
+        if (mode == Mode.Local && lastLocalTelemetry.isNotEmpty()) {
+            Text(
+                "Last local reply: $lastLocalTelemetry",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (messages.isEmpty()) item {
                 Welcome(mode == Mode.Cloud, if (large) "Qwen 1.5B" else "Qwen 0.5B",
@@ -682,6 +829,7 @@ private enum class Mode { Local, Cloud, System }
                     .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)) }
                     .onFailure { activity.notice("Install Whisper+ and set up its model") }
             }) { Text("Dictate") }
+            TextButton(enabled = !busy, onClick = { showWorkflows = true }) { Text("Workflows") }
             TextButton(enabled = !busy, onClick = {
                 clearRequested = true
             }) { Text("Clear chat") }

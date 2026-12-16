@@ -14,6 +14,7 @@ import androidx.compose.ui.window.PopupProperties
 @Composable internal fun ConversationShelf(
     threads: List<List<ChatMessage>>, current: Boolean, saved: Boolean,
     close: () -> Unit, delete: (Int) -> Unit, selectThread: (Int) -> Unit,
+    exportMarkdown: () -> Unit = {},
 ) {
     Popup(alignment = Alignment.TopStart, onDismissRequest = close,
         properties = PopupProperties(focusable = true)) {
@@ -23,7 +24,10 @@ import androidx.compose.ui.window.PopupProperties
                 Text("Conversations", style = MaterialTheme.typography.headlineSmall)
                 Text(if (saved) "Encrypted on this device" else "In memory only · Enable history in Setup")
                 TextButton(onClick = close) { Text("Back to current chat") }
-                Button(enabled = current && threads.size < 5, onClick = { selectThread(-1) }) { Text("New chat") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = current && threads.size < 5, onClick = { selectThread(-1) }) { Text("New chat") }
+                    if (current) OutlinedButton(onClick = exportMarkdown) { Text("Copy MD") }
+                }
                 if (threads.size == 5) Text("Six chats open. Delete a previous chat to make room.")
                 if (threads.isEmpty()) Text("Start a new chat to keep this conversation here.")
                 var pending by remember { mutableStateOf<Int?>(null) }

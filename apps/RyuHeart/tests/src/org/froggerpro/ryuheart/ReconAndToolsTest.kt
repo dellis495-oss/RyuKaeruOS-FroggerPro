@@ -228,4 +228,52 @@ class ReconAndToolsTest {
         assertTrue(TerminalSearch.findMatches(transcript, "").isEmpty())
         assertEquals(3, KeyBarProfile.values().size)
     }
+
+    @Test fun guiIsoProfileAndDisplayPrefs() {
+        for (c in Chroot.values()) {
+            assertTrue(c.id, Gui.isoProfilePackages(c).isNotBlank())
+            assertTrue(c.id, Gui.isoProfileCheckScript(c).isNotBlank())
+            val setup = Gui.setupCommand(c, GuiBackend.X11)
+            assertFalse(c.id, setup.contains("--no-install-recommends"))
+        }
+        assertTrue(Gui.isoProfilePackages(Chroot.KALI).contains("kali-themes"))
+        assertTrue(Gui.isoProfilePackages(Chroot.PARROT).contains("parrot-themes"))
+        assertTrue(Gui.isoProfilePackages(Chroot.BLACKARCH).contains("blackarch-wallpaper"))
+
+        val prefs = GuiDisplayPrefs(
+            touchMode = GuiTouchMode.DIRECT,
+            scale = GuiScalePreset.S150,
+            orientation = GuiOrientation.LANDSCAPE,
+            showExtraKeys = false,
+            clipboardSync = true,
+            externalMonitor1080p = false,
+        )
+        val x11 = Gui.x11ServerScript("/data/local/chroots", Chroot.KALI, desktop = true, prefs = prefs)
+        assertTrue(x11.contains("--es touchMode 3"))
+        assertTrue(x11.contains("--es showAdditionalKbd false"))
+        assertTrue(x11.contains("--es forceOrientation landscape"))
+        assertTrue(x11.contains("--es clipboardEnable true"))
+        assertTrue(x11.contains("--es displayResolutionMode native"))
+
+        val extPrefs = prefs.copy(clipboardSync = false, externalMonitor1080p = true)
+        val x11Ext = Gui.x11ServerScript("/data/local/chroots", Chroot.KALI, desktop = true, prefs = extPrefs)
+        assertTrue(x11Ext.contains("--es clipboardEnable false"))
+        assertTrue(x11Ext.contains("--es displayResolutionMode exact"))
+        assertTrue(x11Ext.contains("--es displayResolutionExact 1920x1080"))
+
+        val client = Gui.clientScript(Chroot.KALI, "startxfce4", desktop = true, screen = Gui.Screen(420, 2400, 1080), prefs = prefs)
+        assertTrue(client.contains("pct=150"))
+        assertTrue(client.contains("find -L"))
+        assertTrue(client.contains("Kali-Dark"))
+        assertTrue(client.contains("use_compositing"))
+
+        val clientExt = Gui.clientScript(Chroot.KALI, "startxfce4", desktop = true, screen = Gui.Screen(420, 2400, 1080), prefs = extPrefs)
+        assertTrue(clientExt.contains("pct=100"))
+        assertTrue(Gui.setupCommand(Chroot.KALI, GuiBackend.X11).contains("xclip"))
+
+        val isoStatus = ChrootTools.parseStatus(Root.Result(0, "img=/x\nmnt=/y\nexists=1\nsize=100\ndiskk=10\nmounted=1\nbinds=3\nusedk=5\nfreek=5\npkgs=42\ndesktop=iso\n"))
+        assertEquals("iso", isoStatus.desktopState)
+        val baseStatus = ChrootTools.parseStatus(Root.Result(0, "img=/x\nmnt=/y\nexists=1\nmounted=1\ndesktop=base\n"))
+        assertEquals("base", baseStatus.desktopState)
+    }
 }

@@ -144,6 +144,33 @@ object Store {
 
     fun setGuiBackend(ctx: Context, b: GuiBackend) { p(ctx).edit().putString("guiBackend", b.name).apply() }
 
+    fun guiTouchMode(ctx: Context): GuiTouchMode =
+        p(ctx).getString("guiTouchMode", null)?.let { n -> GuiTouchMode.values().firstOrNull { it.name == n } } ?: GuiTouchMode.TRACKPAD
+
+    fun setGuiTouchMode(ctx: Context, m: GuiTouchMode) { p(ctx).edit().putString("guiTouchMode", m.name).apply() }
+
+    fun guiScale(ctx: Context): GuiScalePreset =
+        p(ctx).getString("guiScale", null)?.let { n -> GuiScalePreset.values().firstOrNull { it.name == n } } ?: GuiScalePreset.AUTO
+
+    fun setGuiScale(ctx: Context, s: GuiScalePreset) { p(ctx).edit().putString("guiScale", s.name).apply() }
+
+    fun guiOrientation(ctx: Context): GuiOrientation =
+        p(ctx).getString("guiOrientation", null)?.let { n -> GuiOrientation.values().firstOrNull { it.name == n } } ?: GuiOrientation.AUTO
+
+    fun setGuiOrientation(ctx: Context, o: GuiOrientation) { p(ctx).edit().putString("guiOrientation", o.name).apply() }
+
+    fun guiShowExtraKeys(ctx: Context): Boolean = p(ctx).getBoolean("guiShowExtraKeys", true)
+
+    fun setGuiShowExtraKeys(ctx: Context, show: Boolean) { p(ctx).edit().putBoolean("guiShowExtraKeys", show).apply() }
+
+    fun guiClipboardSync(ctx: Context): Boolean = p(ctx).getBoolean("guiClipboardSync", true)
+
+    fun setGuiClipboardSync(ctx: Context, enable: Boolean) { p(ctx).edit().putBoolean("guiClipboardSync", enable).apply() }
+
+    fun guiExternalMonitor(ctx: Context): Boolean = p(ctx).getBoolean("guiExternalMonitor", false)
+
+    fun setGuiExternalMonitor(ctx: Context, enable: Boolean) { p(ctx).edit().putBoolean("guiExternalMonitor", enable).apply() }
+
     fun lastChroot(ctx: Context): Chroot = chroot(p(ctx).getString("lastChroot", null)) ?: Chroot.KALI
 
     fun setLastChroot(ctx: Context, c: Chroot) { p(ctx).edit().putString("lastChroot", c.id).apply() }

@@ -1,225 +1,193 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
+// Android-free inference personas, sampling presets, health sample statistics, and chat export helpers.
 package org.froggerpro.assistant.core
 
 import java.util.Locale
 
-/**
- * Pure-Kotlin catalog for local offline inference personas, sampling/length presets,
- * ChatML prompt assembly, CLI argument construction and per-reply telemetry formatting.
- */
-object InferencePresets {
-    const val MAX_PROMPT_BYTES = 3600
-    const val MAX_CUSTOM_PROMPT_CHARS = 480
-    const val MAX_CONTEXT_TURNS = 8
-    val CONTEXT_TURN_OPTIONS = listOf(2, 4, 8)
+enum class AssistantPersona(val id: String, val label: String, val systemPrompt: String) {
+    CONCISE(
+        "concise",
+        "Concise",
+        "You are Kaeru Assistant. Answer briefly and accurately.",
+    ),
+    CODE_SHELL(
+        "code",
+        "Code & Shell",
+        "You are Kaeru Assistant, a concise POSIX shell, Linux, Python, and Kotlin coding helper. Prefer minimal, correct commands and code blocks with brief explanations.",
+    ),
+    SECURITY_BLUE(
+        "security",
+        "Blue-Team",
+        "You are Kaeru Assistant, a defensive security and privacy analyst. Help triage logs, crashes, permissions, and hardening steps clearly and accurately.",
+    ),
+    EDITOR(
+        "editor",
+        "Editor",
+        "You are Kaeru Assistant, a clear technical editor. Summarize, restructure, or tighten text while preserving facts and avoiding filler.",
+    ),
+    CUSTOM(
+        "custom",
+        "Custom",
+        "You are Kaeru Assistant. Answer briefly and accurately.",
+    );
 
-    private val SAFE_TEMP_REGEX = Regex("""^\d+(?:\.\d{1,2})?$""")
-
-    enum class Persona(
-        val id: String,
-        val label: String,
-        val tagline: String,
-        val systemPrompt: String,
-    ) {
-        CONCISE(
-            id = "concise",
-            label = "Concise",
-            tagline = "Brief and direct offline answers",
-            systemPrompt = "You are Kaeru Assistant. Answer briefly and accurately.",
-        ),
-        CODE_SHELL(
-            id = "code_shell",
-            label = "Code & Shell",
-            tagline = "POSIX/Bash, Python and Kotlin snippets",
-            systemPrompt = "You are Kaeru Assistant, a concise systems and software engineer. Give minimal, idiomatic POSIX shell, Bash, Python, or Kotlin solutions with brief explanations and safe defaults.",
-        ),
-        BLUE_TEAM(
-            id = "blue_team",
-            label = "Blue-Team / Security",
-            tagline = "Defensive triage, logs and hardening",
-            systemPrompt = "You are Kaeru Assistant, a defensive security analyst. Focus on log triage, IOC extraction, incident containment, least-privilege hardening checklists, and clear risk explanations. Stay strictly defensive.",
-        ),
-        EDITOR(
-            id = "editor",
-            label = "Editor & Rewrite",
-            tagline = "Clarity, summaries and action items",
-            systemPrompt = "You are Kaeru Assistant, a crisp technical editor. Improve clarity, preserve intent, and produce concise summaries or structured bulleted takeaways without fluff.",
-        ),
-        CUSTOM(
-            id = "custom",
-            label = "Custom",
-            tagline = "Your own bounded local system prompt",
-            systemPrompt = "You are Kaeru Assistant. Answer briefly and accurately.",
-        ),
-        ;
-
-        companion object {
-            fun fromId(raw: String?): Persona =
-                entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: CONCISE
-        }
+    companion object {
+        fun fromId(id: String?): AssistantPersona = entries.firstOrNull { it.id == id } ?: CONCISE
     }
+}
 
-    enum class SamplingPreset(
-        val id: String,
-        val label: String,
-        val shortLabel: String,
-        val tempArg: String,
-    ) {
-        PRECISE("precise", "Precise (0.0)", "0.0", "0"),
-        BALANCED("balanced", "Balanced (0.4)", "0.4", "0.4"),
-        CREATIVE("creative", "Creative (0.75)", "0.75", "0.75"),
-        ;
+enum class SamplingPreset(val id: String, val label: String, val temp: String, val topP: String?) {
+    PRECISE("precise", "Precise (0.0)", "0", null),
+    BALANCED("balanced", "Balanced (0.4)", "0.4", "0.9"),
+    CREATIVE("creative", "Creative (0.75)", "0.75", "0.92");
 
-        companion object {
-            fun fromId(raw: String?): SamplingPreset =
-                entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: PRECISE
-        }
+    companion object {
+        fun fromId(id: String?): SamplingPreset = entries.firstOrNull { it.id == id } ?: PRECISE
     }
+}
 
-    enum class ReplyLength(
-        val id: String,
-        val label: String,
-        val maxTokens: Int,
-    ) {
-        SHORT("short", "Short (256)", 256),
-        MEDIUM("medium", "Medium (512)", 512),
-        LONG("long", "Long (1024)", 1024),
-        ;
+enum class ReplyLengthPreset(val id: String, val label: String, val tokens: Int?) {
+    AUTO("auto", "Auto", null),
+    SHORT("short", "Short (192)", 192),
+    MEDIUM("medium", "Medium (384)", 384),
+    LONG("long", "Long (640)", 640);
 
-        companion object {
-            fun fromId(raw: String?): ReplyLength =
-                entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: MEDIUM
-        }
+    companion object {
+        fun fromId(id: String?): ReplyLengthPreset = entries.firstOrNull { it.id == id } ?: AUTO
     }
+}
 
-    data class Config(
-        val persona: Persona = Persona.CONCISE,
-        val customSystemPrompt: String = "",
-        val sampling: SamplingPreset = SamplingPreset.PRECISE,
-        val replyLength: ReplyLength = ReplyLength.MEDIUM,
-        val contextTurns: Int = 4,
-    )
+enum class ContextTurnsPreset(val id: String, val label: String, val turns: Int) {
+    T2("2", "2 turns", 2),
+    T3("3", "3 turns", 3),
+    T6("6", "6 turns", 6);
 
-    data class BuiltPrompt(
-        val text: String,
-        val promptBytes: Int,
-        val budgetBytes: Int,
-        val includedTurns: Int,
-    )
-
-    fun clampContextTurns(turns: Int): Int = turns.coerceIn(1, MAX_CONTEXT_TURNS)
-
-    fun sanitizeCustomPrompt(raw: String?): String {
-        if (raw.isNullOrBlank()) return ""
-        val cleaned = raw
-            .replace("<|", "< |")
-            .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"), " ")
-            .trim()
-        return cleaned.take(MAX_CUSTOM_PROMPT_CHARS)
+    companion object {
+        fun fromId(id: String?): ContextTurnsPreset = entries.firstOrNull { it.id == id } ?: T3
     }
+}
 
-    fun resolveSystemPrompt(config: Config): String {
-        if (config.persona != Persona.CUSTOM) return config.persona.systemPrompt
-        val custom = sanitizeCustomPrompt(config.customSystemPrompt)
-        return custom.ifBlank { Persona.CONCISE.systemPrompt }
-    }
-
-    /**
-     * Resolves safe output token limit. When constrained by thermal pressure or power saver,
-     * never exceeds the profile's safety cap.
-     */
-    fun effectiveOutputTokens(
-        requested: ReplyLength,
-        profileOutputCap: Int,
-        constrained: Boolean = false,
-    ): Int {
-        val safeCap = profileOutputCap.coerceIn(64, 1024)
-        return if (constrained) {
-            minOf(requested.maxTokens, safeCap)
+data class InferenceConfig(
+    val persona: AssistantPersona = AssistantPersona.CONCISE,
+    val customSystemPrompt: String = "",
+    val sampling: SamplingPreset = SamplingPreset.PRECISE,
+    val replyLength: ReplyLengthPreset = ReplyLengthPreset.AUTO,
+    val contextTurns: ContextTurnsPreset = ContextTurnsPreset.T3,
+) {
+    fun resolveSystemPrompt(): String {
+        val raw = if (persona == AssistantPersona.CUSTOM && customSystemPrompt.isNotBlank()) {
+            customSystemPrompt
         } else {
-            requested.maxTokens.coerceIn(64, 1024)
+            persona.systemPrompt
         }
+        return raw.replace("<|", "< |").trim().take(420).ifEmpty { AssistantPersona.CONCISE.systemPrompt }
     }
 
-    fun buildLlamaArgs(
-        executable: String,
-        modelPath: String,
-        threads: Int,
-        profileOutputCap: Int,
-        config: Config,
-        constrained: Boolean = false,
-    ): List<String> {
-        require(executable.isNotBlank() && !executable.contains('\u0000'))
-        require(modelPath.isNotBlank() && !modelPath.contains('\u0000'))
-        require(SAFE_TEMP_REGEX.matches(config.sampling.tempArg))
-        val safeThreads = threads.coerceIn(1, 8)
-        val safeTokens = effectiveOutputTokens(config.replyLength, profileOutputCap, constrained)
-        return listOf(
-            executable,
-            "-m", modelPath,
-            "-t", safeThreads.toString(),
-            "-c", "4096",
-            "-n", safeTokens.toString(),
-            "--no-display-prompt",
-            "--no-conversation",
-            "--no-warmup",
-            "--no-escape",
-            "--temp", config.sampling.tempArg,
-            "-f", "/dev/stdin",
+    /** Computes effective output token limit respecting low-power Saver/Gaming caps. */
+    fun effectiveOutputTokens(profileOutput: Int): Int {
+        val requested = replyLength.tokens ?: return profileOutput
+        // Under severe power-saving profiles (<=192), never exceed profile budget.
+        return if (profileOutput <= 192) minOf(requested, profileOutput) else requested.coerceIn(64, 768)
+    }
+
+    fun samplingArgs(): List<String> = buildList {
+        add("--temp")
+        add(sampling.temp)
+        sampling.topP?.let {
+            add("--top-p")
+            add(it)
+        }
+    }
+}
+
+data class HealthSampleSummary(
+    val count: Int,
+    val batteryMin: Int,
+    val batteryMax: Int,
+    val batteryLatest: Int,
+    val batteryDelta: Int,
+    val ramMinMb: Long,
+    val ramAvgMb: Long,
+    val ramLatestMb: Long,
+    val peakThermal: Int,
+    val chargingSamples: Int,
+) {
+    fun headline(): String {
+        val sign = if (batteryDelta > 0) "+" else ""
+        return "$count samples · Battery $batteryMin–$batteryMax% (now $batteryLatest%, $sign$batteryDelta%) · " +
+            "Free RAM avg $ramAvgMb MiB (min $ramMinMb, now $ramLatestMb) · Peak thermal $peakThermal"
+    }
+}
+
+object AssistantStats {
+    fun summarizeHealthSamples(rows: String): HealthSampleSummary? {
+        var count = 0
+        var batMin = Int.MAX_VALUE
+        var batMax = Int.MIN_VALUE
+        var batFirst = 0
+        var batLast = 0
+        var ramMin = Long.MAX_VALUE
+        var ramSum = 0L
+        var ramLast = 0L
+        var peakThermal = 0
+        var charging = 0
+        for (line in rows.lineSequence()) {
+            if (line.isBlank()) continue
+            val f = line.split(',')
+            if (f.size < 6) continue
+            f[0].toLongOrNull() ?: continue
+            val bat = f[1].toIntOrNull() ?: continue
+            val ram = f[2].toLongOrNull() ?: continue
+            val chg = f[4].toIntOrNull() ?: 0
+            val therm = f[5].toIntOrNull() ?: 0
+            if (count == 0) batFirst = bat
+            batLast = bat
+            if (bat < batMin) batMin = bat
+            if (bat > batMax) batMax = bat
+            if (ram < ramMin) ramMin = ram
+            ramSum += ram
+            ramLast = ram
+            if (therm > peakThermal) peakThermal = therm
+            if (chg == 1) charging++
+            count++
+        }
+        if (count == 0) return null
+        return HealthSampleSummary(
+            count = count,
+            batteryMin = batMin,
+            batteryMax = batMax,
+            batteryLatest = batLast,
+            batteryDelta = batLast - batFirst,
+            ramMinMb = ramMin,
+            ramAvgMb = ramSum / count,
+            ramLatestMb = ramLast,
+            peakThermal = peakThermal,
+            chargingSamples = charging,
         )
     }
 
-    private fun turn(role: String, text: String): String =
-        "<|im_start|>$role\n" + text.replace("<|", "< |") + "<|im_end|>\n"
-
-    /**
-     * Builds a ChatML prompt bounded by UTF-8 byte budget so tokens stay bounded even
-     * under byte fallback. Returns null if the system prompt + user question alone exceeds budget.
-     */
-    fun buildChatPrompt(
-        question: String,
-        previous: List<Pair<String, String>>,
-        config: Config,
-        budgetBytes: Int = MAX_PROMPT_BYTES,
-    ): BuiltPrompt? {
-        val safeBudget = budgetBytes.coerceAtLeast(512)
-        val systemBlock = turn("system", resolveSystemPrompt(config))
-        var conversation = turn("user", question) + "<|im_start|>assistant\n"
-        val minBytes = (systemBlock + conversation).toByteArray(Charsets.UTF_8).size
-        if (minBytes > safeBudget) return null
-
-        val maxTurns = clampContextTurns(config.contextTurns)
-        var included = 0
-        for ((q, a) in previous.takeLast(maxTurns).asReversed()) {
-            val candidate = turn("user", q) + turn("assistant", a) + conversation
-            val totalBytes = (systemBlock + candidate).toByteArray(Charsets.UTF_8).size
-            if (totalBytes > safeBudget) break
-            conversation = candidate
-            included++
-        }
-        val full = systemBlock + conversation
-        return BuiltPrompt(
-            text = full,
-            promptBytes = full.toByteArray(Charsets.UTF_8).size,
-            budgetBytes = safeBudget,
-            includedTurns = included,
+    fun formatTelemetry(elapsedMs: Long, outputChars: Int, promptBytes: Int, inputLimit: Int): String {
+        val sec = (elapsedMs.coerceAtLeast(1L)) / 1000.0
+        val approxTokens = (outputChars / 4.0).coerceAtLeast(1.0)
+        val tokPerSec = approxTokens / sec
+        return String.format(
+            Locale.US,
+            "%.1fs · ~%.1f tok/s · %d/%d B prompt",
+            sec,
+            tokPerSec,
+            promptBytes,
+            inputLimit,
         )
     }
 
-    fun formatTelemetry(
-        elapsedMs: Long,
-        outputChars: Int,
-        promptBytes: Int,
-        budgetBytes: Int,
-        modelLabel: String,
-        personaLabel: String,
-    ): String {
-        val safeElapsedMs = elapsedMs.coerceAtLeast(1L)
-        val elapsedSec = safeElapsedMs / 1000.0
-        val approxTokens = if (outputChars <= 0) 0 else maxOf(1, (outputChars + 3) / 4)
-        val tokPerSec = if (approxTokens == 0) 0.0 else approxTokens / maxOf(0.05, elapsedSec)
-        val secStr = String.format(Locale.US, "%.1fs", elapsedSec)
-        val speedStr = String.format(Locale.US, "~%.1f tok/s", tokPerSec)
-        return "$secStr · $speedStr · $promptBytes/$budgetBytes B · $modelLabel · $personaLabel"
-    }
+    fun formatChatMarkdown(title: String, messages: List<Pair<String, String>>): String = buildString {
+        appendLine("# ${title.ifBlank { "Kaeru Assistant Chat" }}")
+        appendLine()
+        for ((author, body) in messages) {
+            appendLine("## $author")
+            appendLine(body.trim())
+            appendLine()
+        }
+    }.trim()
 }

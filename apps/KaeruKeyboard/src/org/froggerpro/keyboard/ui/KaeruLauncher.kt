@@ -9,6 +9,7 @@ import android.net.Uri
 
 data class AppEntry(val label: String, val pkg: String)
 data class FavEntry(val title: String, val command: String)
+data class TargetVarEntry(val key: String, val value: String)
 
 object KaeruLauncher {
     private val SUITE_APPS = listOf(
@@ -77,6 +78,31 @@ object KaeruLauncher {
                     val title = if (titleIdx >= 0) c.getString(titleIdx) ?: "" else ""
                     val cmd = if (cmdIdx >= 0) c.getString(cmdIdx) ?: "" else ""
                     if (cmd.isNotBlank()) out.add(FavEntry(title.ifBlank { cmd.take(24) }, cmd))
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    @JvmStatic
+    fun activeTargets(ctx: Context): List<TargetVarEntry> {
+        if (LockGate.isLocked(ctx)) return emptyList()
+        val uri = Uri.parse("content://${ryuheartPkg(ctx)}.favorites/vars")
+        return runCatching {
+            val out = mutableListOf<TargetVarEntry>()
+            ctx.contentResolver.query(
+                uri,
+                arrayOf("key", "value"),
+                null,
+                null,
+                null,
+            )?.use { c ->
+                val keyIdx = c.getColumnIndex("key")
+                val valIdx = c.getColumnIndex("value")
+                while (c.moveToNext()) {
+                    val key = if (keyIdx >= 0) c.getString(keyIdx) ?: "" else ""
+                    val value = if (valIdx >= 0) c.getString(valIdx) ?: "" else ""
+                    if (key.isNotBlank() && value.isNotBlank()) out.add(TargetVarEntry(key, value))
                 }
             }
             out

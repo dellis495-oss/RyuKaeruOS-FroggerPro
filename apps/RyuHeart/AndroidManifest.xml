@@ -18,6 +18,8 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- Non-root Mobile Analyst & Blue Team audit: list user apps, inspect exports, pull base APKs. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Hardware Glyph Matrix cues (session ready, burn, security posture). -->
+    <uses-permission android:name="org.froggerpro.glyph.permission.SEND_CUE" />
 
     <!-- Optional USB OTG Host hardware inspection & non-root USB-Serial console. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />

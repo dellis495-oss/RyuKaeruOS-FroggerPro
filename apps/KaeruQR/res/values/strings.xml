@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kaeru QR</string>
+    <string name="subtitle">Offline QR &amp; Barcode Scanner</string>
+    <string name="tab_scan">Scan</string>
+    <string name="tab_generate">Generate</string>
+    <string name="tab_history">History</string>
+</resources>

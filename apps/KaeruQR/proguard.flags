@@ -1,0 +1,5 @@
+# Keep native JNI bridge for zxing-cpp and ZXing QR encoder classes.
+-keep class zxingcpp.** { *; }
+-dontwarn zxingcpp.**
+-keep class com.google.zxing.** { *; }
+-dontwarn androidx.camera.extensions.impl.advanced.**

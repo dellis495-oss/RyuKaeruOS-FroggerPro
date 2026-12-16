@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter
 
 enum class SnippetCategory(val label: String) {
     FAVORITES("Ryu Favs"),
+    TARGETS("Targets"),
     SHELL("Shell"),
     GIT_DEV("Git / Dev"),
     REGEX_SQL("Regex / SQL"),

@@ -106,9 +106,20 @@ class FavoritesProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?,
     ): Cursor {
+        val ctx = context ?: return MatrixCursor(arrayOf("id", "title", "command", "chroot"))
+        if (uri.path == "/vars") {
+            val cursor = MatrixCursor(arrayOf("key", "value"))
+            val priority = listOf("TARGET", "DOMAIN", "URL", "IFACE", "ADB_TARGET", "PKG")
+            val vars = Store.vars(ctx)
+            val orderedKeys = (priority.filter { it in vars } + vars.keys.filter { it !in priority }.sorted())
+            for (k in orderedKeys) {
+                val v = vars[k]?.trim().orEmpty()
+                if (v.isNotEmpty()) cursor.addRow(arrayOf(k, v))
+            }
+            return cursor
+        }
         val cursor = MatrixCursor(arrayOf("id", "title", "command", "chroot"))
         if (uri.path != "/favorites") return cursor
-        val ctx = context ?: return cursor
         for (fav in Store.favorites(ctx)) {
             cursor.addRow(arrayOf(fav.id, fav.title, fav.command, fav.chroot.id))
         }

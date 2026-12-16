@@ -3,6 +3,7 @@
 package org.froggerpro.ryuheart
 
 import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -200,18 +201,8 @@ fun QuickScreen(model: AppModel) {
 
         // ------------------------------------------------------------ GUI tools
         Section(stringResource(R.string.sec_graphical_tools))
+        GuiDisplaySettingsCard(model)
         val backend = model.displayBackend
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.display), style = MaterialTheme.typography.labelMedium)
-            for (b in GuiBackend.values()) {
-                FilterChip(
-                    selected = b == backend,
-                    enabled = !model.useProot || b == GuiBackend.VNC,
-                    onClick = { if (!model.useProot) model.setGuiBackend(b) },
-                    label = { Text(b.label) },
-                )
-            }
-        }
         Text(
             if (backend == GuiBackend.X11) stringResource(R.string.gui_x11_hint)
             else stringResource(R.string.gui_vnc_hint, Gui.port(guiChroot).toString()),
@@ -221,6 +212,26 @@ fun QuickScreen(model: AppModel) {
         Picker(guiChroot) { guiChroot = it }
         model.busy[guiChroot]?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = model.busy[guiChroot] == null,
+                onClick = { model.startGuiX11(guiChroot) },
+            ) {
+                Icon(Icons.Default.DesktopWindows, null)
+                Spacer(Modifier.width(6.dp))
+                Text("${guiChroot.label} Desktop")
+            }
+            OutlinedButton(onClick = { model.showDisplay(guiChroot) }) { Text(stringResource(R.string.show)) }
+            OutlinedButton(enabled = model.busy[guiChroot] == null, onClick = { model.reapplyIsoDesktop(guiChroot) }) { Text("Re-apply ISO") }
+            TextButton(onClick = { model.stopGui(guiChroot) }) { Text(stringResource(R.string.stop)) }
+            TextButton(onClick = { model.guiSetup.value = guiChroot; model.guiSetupCanSkip.value = false }) { Text(stringResource(R.string.setup)) }
+            TextButton(onClick = { model.readGuiLog(guiChroot) }) { Text("Logs") }
+            TextButton(
+                enabled = !model.stoppingSessions.value,
+                onClick = { model.stopAllSessions() },
+            ) { Text(stringResource(R.string.kill_all_sessions)) }
+        }
+        Spacer(Modifier.height(4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (app in Gui.APPS) {
                 val cmd = app.command(guiChroot) ?: continue
                 AssistChip(
@@ -229,16 +240,6 @@ fun QuickScreen(model: AppModel) {
                     leadingIcon = { Icon(Icons.Default.DesktopWindows, null) },
                 )
             }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { model.launchGui(guiChroot, "${guiChroot.label} display", "") }) { Text(stringResource(R.string.start_display)) }
-            OutlinedButton(onClick = { model.showDisplay(guiChroot) }) { Text(stringResource(R.string.show)) }
-            TextButton(onClick = { model.stopGui(guiChroot) }) { Text(stringResource(R.string.stop)) }
-            TextButton(
-                enabled = !model.stoppingSessions.value,
-                onClick = { model.stopAllSessions() },
-            ) { Text(stringResource(R.string.kill_all_sessions)) }
-            TextButton(onClick = { model.guiSetup.value = guiChroot }) { Text(stringResource(R.string.setup)) }
         }
 
         // ------------------------------------------------------------ recent
@@ -381,39 +382,55 @@ fun ShareDialog(model: AppModel, target: SharedTarget) {
     )
 }
 
-/** First use of a chroot's display: install the X server bits and set the VNC password. */
+/** First use of a chroot's display (or missing ISO look): install base XFCE + authentic distro ISO desktop. */
 @Composable
 fun GuiSetupDialog(model: AppModel, c: Chroot) {
-    val dismiss = { model.guiSetup.value = null }
+    val dismiss = { model.guiSetup.value = null; model.guiSetupCanSkip.value = false }
     val b = model.displayBackend
+    val canSkip = model.guiSetupCanSkip.value
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.s_1_s_display_setup, c.label)) },
+        title = {
+            Text(
+                if (canSkip) "${c.label} ISO Desktop Look"
+                else stringResource(R.string.s_1_s_display_setup, c.label),
+            )
+        },
         text = {
-            Column {
-                Text(stringResource(R.string.graphical_tools_in_1_s_need_these_packag, c.label), style = MaterialTheme.typography.bodyMedium)
-                Mono(Gui.setupPackages(c, b), maxLines = 3)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    if (canSkip)
+                        "Basic XFCE is installed, but ${c.label}'s authentic ISO desktop theme, icon pack, wallpaper, and Whisker menu are not installed yet."
+                    else
+                        stringResource(R.string.graphical_tools_in_1_s_need_these_packag, c.label),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.iso_profile_packages, c.label), style = MaterialTheme.typography.bodySmall)
+                Text("${c.label} ISO look (theme, icons, wallpaper & menus):", style = MaterialTheme.typography.labelMedium, color = KaeruTokens.Cyan)
                 Mono(Gui.isoProfilePackages(c), maxLines = 4)
+                Spacer(Modifier.height(6.dp))
+                Text("Base display & window manager:", style = MaterialTheme.typography.labelMedium)
+                Mono(Gui.setupPackages(c, b), maxLines = 3)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (b == GuiBackend.X11)
-                        "Termux:X11 itself is an Android app; it reads the keyboard layouts from the chroot."
+                        "Installs in the Terminal tab and automatically launches ${c.label}'s full ISO desktop in Termux:X11 when complete."
                     else
-                        "Then it asks for a VNC password (6-8 characters). The display only listens on 127.0.0.1, " +
-                            "but other apps on the phone can reach that, so the password is required.",
+                        "Installs the desktop and sets a localhost-only VNC password (127.0.0.1:${Gui.port(c)}), then opens your VNC viewer.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
         confirmButton = {
             Button(onClick = { dismiss(); model.setupGuiAndConnect(c) }) {
-                Text(if (b == GuiBackend.VNC) "Install + set password" else "Install & Connect")
+                Text(if (b == GuiBackend.VNC) "Install ISO + Password" else "Install ISO Desktop")
             }
         },
         dismissButton = {
             Row {
+                if (canSkip) {
+                    TextButton(onClick = { model.launchPendingGuiWithoutSetup() }) { Text("Basic XFCE") }
+                }
                 if (b == GuiBackend.VNC) {
                     TextButton(onClick = { dismiss(); model.terminal(c, "VNC password", Gui.passwordCommand()) }) { Text(stringResource(R.string.password_only)) }
                 }

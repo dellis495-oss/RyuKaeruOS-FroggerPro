@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -97,6 +99,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.BarSegment
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.SegmentedBar
@@ -427,6 +430,7 @@ internal fun HexAndTextViewerDialog(
     onFileSaved: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var activeTab by remember(file.absolutePath) {
         mutableStateOf(startTab ?: if (startInHex) ViewerTab.HEX else ViewerTab.TEXT)
@@ -562,6 +566,43 @@ internal fun HexAndTextViewerDialog(
                                 activeTab = t
                             },
                             label = { Text(t.label, fontSize = 11.sp) },
+                        )
+                    }
+                    val exportSnippet = remember(activeTab, textLines, hexLines, extractedStrings, forensicsReport, file.name, fileSize) {
+                        when (activeTab) {
+                            ViewerTab.TEXT -> textLines.take(80).joinToString("\n")
+                            ViewerTab.STRINGS -> extractedStrings.take(80).joinToString("\n") { it.value }
+                            ViewerTab.FORENSICS -> forensicsReport?.let { rep ->
+                                buildString {
+                                    appendLine("File: ${file.name} (${FileOps.formatBytes(fileSize)})")
+                                    appendLine("Magic: ${rep.magic.label} (mismatch=${rep.magic.extensionMismatch})")
+                                    appendLine("Entropy: ${String.format(Locale.US, "%.2f", rep.entropy.bitsPerByte)} bits/byte (${rep.entropy.classification.name})")
+                                    if (rep.sampleStrings.isNotEmpty()) {
+                                        appendLine("Sample strings:")
+                                        rep.sampleStrings.take(30).forEach { appendLine(it.value) }
+                                    }
+                                }
+                            }.orEmpty()
+                            ViewerTab.HEX -> hexLines.take(32).joinToString("\n") { it.formatted }
+                        }.trim().take(3000)
+                    }
+                    if (exportSnippet.isNotEmpty()) {
+                        AssistChip(
+                            onClick = {
+                                if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_OSINT, exportSnippet, subject = file.name, maxChars = 3000)) {
+                                    Toast.makeText(ctx, "KaeruOSINT not installed", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            label = { Text("To OSINT", fontSize = 11.sp) },
+                        )
+                        AssistChip(
+                            onClick = {
+                                val prompt = "Inspect this local file excerpt (${file.name}, ${activeTab.label}):\n\n$exportSnippet"
+                                if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_ASSISTANT, prompt, subject = file.name, maxChars = 3000)) {
+                                    Toast.makeText(ctx, "Kaeru Assistant not installed", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            label = { Text("Ask Assistant", fontSize = 11.sp) },
                         )
                     }
                 }

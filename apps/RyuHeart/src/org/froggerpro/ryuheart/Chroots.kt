@@ -33,6 +33,7 @@ data class ChrootStatus(
     val fsUsedBytes: Long = 0,
     val fsFreeBytes: Long = 0,
     val packages: Int = -1,
+    val desktopState: String? = null, // "iso" | "base" | "none" when mounted
     val error: String? = null,
 )
 
@@ -110,6 +111,15 @@ object ChrootTools {
                 else
                     echo pkgs=${'$'}(ba_run_in "${'$'}BA_MNT" /usr/bin/dpkg-query -W -f=. 2>/dev/null | wc -c)
                 fi
+                if [ -x "${'$'}BA_MNT/usr/bin/startxfce4" ] || [ -L "${'$'}BA_MNT/usr/bin/startxfce4" ]; then
+                    if [ -f "${'$'}BA_MNT/root/.config/ryuheart-iso-profile" ] || [ -d "${'$'}BA_MNT/usr/share/themes/Kali-Dark" ] || [ -d "${'$'}BA_MNT/usr/share/themes/blackarch-xfce" ] || [ -d "${'$'}BA_MNT/usr/share/themes/ARK-Dark" ] || [ -d "${'$'}BA_MNT/usr/share/themes/Ara-Dark" ]; then
+                        echo desktop=iso
+                    else
+                        echo desktop=base
+                    fi
+                else
+                    echo desktop=none
+                fi
             else
                 echo mounted=0
             fi
@@ -179,6 +189,7 @@ object ChrootTools {
             fsUsedBytes = (kv["usedk"]?.toLongOrNull() ?: 0) * 1024,
             fsFreeBytes = (kv["freek"]?.toLongOrNull() ?: 0) * 1024,
             packages = kv["pkgs"]?.toIntOrNull() ?: -1,
+            desktopState = kv["desktop"]?.takeIf { it in setOf("iso", "base", "none") },
         )
     }
 

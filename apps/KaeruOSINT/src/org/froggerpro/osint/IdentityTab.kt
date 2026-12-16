@@ -59,6 +59,7 @@ import kotlinx.coroutines.withContext
 import org.froggerpro.common.BarSegment
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.SectionCard
@@ -246,6 +247,25 @@ internal fun IdentityTab(
                 },
                 label = { Text("Save Case", fontSize = 11.sp) },
                 leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
+            )
+            if (target.isNotBlank()) {
+                AssistChip(
+                    onClick = {
+                        if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_RYUHEART, target.trim(), subject = "OSINT identity")) {
+                            Toast.makeText(ctx, "RyuHeart not installed", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    label = { Text("To RyuHeart", fontSize = 11.sp) },
+                )
+            }
+            AssistChip(
+                onClick = {
+                    val md = buildIdentityMarkdownDossier(target.ifBlank { "identity" }, emailIntel, profiles, iocInfo, onlineIoc)
+                    if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_FILES, md, subject = "identity_${target.trim().take(40)}")) {
+                        Toast.makeText(ctx, "KaeruFiles not installed", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                label = { Text("Encrypt (.kaeru)", fontSize = 11.sp) },
             )
         }
     }

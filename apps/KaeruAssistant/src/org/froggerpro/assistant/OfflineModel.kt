@@ -6,6 +6,11 @@ import android.os.PowerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
+import org.froggerpro.assistant.core.AssistantStats
+import org.froggerpro.assistant.core.ChatTemplate
+import org.froggerpro.assistant.core.GgufInspector
+import org.froggerpro.assistant.core.GgufMetadata
+import org.froggerpro.assistant.core.InferenceConfig
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -37,7 +42,23 @@ internal object OfflineModel {
     private fun ready() = File(EXE).canExecute() && File(CPU).canRead() && hasGgufMagic(File(MODEL))
 
     suspend fun check(): String = runInterruptible(Dispatchers.IO) {
-        if (ready()) "Qwen model and CPU runtime found." else "Missing model or CPU runtime. Check your ROM version."
+        if (ready()) {
+            val meta = GgufInspector.inspectFile(File(MODEL))
+            if (meta != null) "Qwen runtime ready · ${meta.summaryLine()}"
+            else "Qwen model and CPU runtime found."
+        } else {
+            "Missing model or CPU runtime. Check your ROM version."
+        }
+    }
+
+    suspend fun inspectModel(ctx: Context, useLarge: Boolean): GgufMetadata? = runInterruptible(Dispatchers.IO) {
+        val target = if (useLarge && ModelLibrary.installed(ctx)) ModelLibrary.file(ctx) else File(MODEL)
+        GgufInspector.inspectFile(target)
+    }
+
+    suspend fun inspectCustomModel(ctx: Context): GgufMetadata? = runInterruptible(Dispatchers.IO) {
+        if (!ModelLibrary.customInstalled(ctx)) return@runInterruptible null
+        GgufInspector.inspectFile(ModelLibrary.customFile(ctx))
     }
 
     private fun turn(role: String, text: String) =
@@ -47,8 +68,13 @@ internal object OfflineModel {
     private fun request(question: String) = turn("user", question) + "<|im_start|>assistant\n"
     fun requestBytes(question: String) = request(question).toByteArray().size
 
-    suspend fun reply(ctx: Context, question: String, previous: List<Pair<String, String>>,
-                      update: (String) -> Unit): ChatEngine.Reply = runInterruptible(Dispatchers.IO) {
+    suspend fun reply(
+        ctx: Context,
+        question: String,
+        previous: List<Pair<String, String>>,
+        update: (String) -> Unit,
+        config: InferenceConfig = InferenceConfig(),
+    ): ChatEngine.Reply = runInterruptible(Dispatchers.IO) {
         fun failure(msg: String) = ChatEngine.Reply(msg, isError = true)
         if (!ready()) return@runInterruptible failure("Offline package missing. Check the bundled model in Setup.")
         val budget = profile(ctx)
@@ -56,20 +82,35 @@ internal object OfflineModel {
         fun hot() = (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE
         if (hot()) return@runInterruptible failure("Phone is hot. Let it cool before using local chat.")
         // The byte budget bounds tokens even with byte fallback on unfamiliar scripts.
-        var input = request(question)
-        if (input.toByteArray().size > INPUT_LIMIT) return@runInterruptible failure("Shorten your text or document to fit the local context (3,450 UTF-8 bytes).")
-        for ((q, a) in previous.asReversed()) {
-            val candidate = turn("user", q) + turn("assistant", a) + input
-            if (candidate.toByteArray().size > INPUT_LIMIT) break
-            input = candidate
-        }
-        input = turn("system", "You are Kaeru Assistant. Answer briefly and accurately.") + input
+        val template = ModelLibrary.activeTemplate(ctx)
+        val formatted = template.formatConversation(
+            systemPrompt = config.resolveSystemPrompt(),
+            previous = previous,
+            question = question,
+            maxTurns = config.contextTurns.turns,
+            inputLimitBytes = INPUT_LIMIT,
+        )
+        if (!formatted.fits) return@runInterruptible failure("Shorten your text or document to fit the local context (3,450 UTF-8 bytes).")
+        val promptBytes = formatted.bodyBytes
+        val input = formatted.fullPrompt
         if (!slot.tryLock()) return@runInterruptible failure("Local model is busy in another window.")
         try {
-            val weights = if (ModelLibrary.selected(ctx)) ModelLibrary.file(ctx).absolutePath else MODEL
-            val builder = ProcessBuilder(EXE, "-m", weights, "-t", budget.threads.toString(), "-c", "4096",
-                "-n", budget.output.toString(), "--no-display-prompt", "--no-conversation",
-                "--no-warmup", "--no-escape", "--temp", "0", "-f", "/dev/stdin")
+            val startedMs = android.os.SystemClock.elapsedRealtime()
+            val weights = when (ModelLibrary.selectedSlot(ctx)) {
+                ModelSlot.PINNED_15B -> ModelLibrary.file(ctx).absolutePath
+                ModelSlot.CUSTOM_GGUF -> ModelLibrary.customFile(ctx).absolutePath
+                ModelSlot.BUNDLED_05B -> MODEL
+            }
+            val maxOut = config.effectiveOutputTokens(budget.output)
+            val argv = mutableListOf(
+                EXE, "-m", weights, "-t", budget.threads.toString(), "-c", "4096",
+                "-n", maxOut.toString(), "--no-display-prompt", "--no-conversation",
+                "--no-warmup", "--no-escape",
+            )
+            argv.addAll(config.samplingArgs())
+            argv.add("-f")
+            argv.add("/dev/stdin")
+            val builder = ProcessBuilder(argv)
             builder.directory(File("/system_ext/bin/kaeru-ai"))
             builder.environment().apply {
                 clear()
@@ -134,8 +175,11 @@ internal object OfflineModel {
                         else "Local inference failed. Check the CPU runtime.",
                     )
                 }
-                val answer = output.toString().trim().removeSuffix(END).trim()
-                if (answer.isEmpty()) failure("The model returned no text.") else ChatEngine.Reply(answer)
+                val answer = template.cleanOutput(output.toString())
+                val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedMs
+                val telemetry = AssistantStats.formatTelemetry(elapsedMs, answer.length, promptBytes, INPUT_LIMIT)
+                if (answer.isEmpty()) failure("The model returned no text.")
+                else ChatEngine.Reply(answer, telemetry = telemetry)
             } finally {
                 if (process.isAlive) process.destroyForcibly()
                 runCatching { process.inputStream.close() }

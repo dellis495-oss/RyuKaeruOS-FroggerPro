@@ -136,6 +136,8 @@ private enum class SortMode(val label: String) { NAME("Name"), SIZE("Size"), DAT
 
 private data class SharedImageEvent(val uri: Uri, val seq: Long)
 
+private data class SharedTextEvent(val text: String, val subject: String?, val seq: Long)
+
 /** Deep link from another Kaeru app: open a folder/file or jump to the Vaults tab. */
 private data class OpenRequest(val path: String?, val vaults: Boolean, val seq: Long)
 
@@ -165,6 +167,7 @@ private data class ClipboardFile(val file: File, val move: Boolean)
 
 class MainActivity : ComponentActivity() {
     private val sharedImage: MutableState<SharedImageEvent?> = mutableStateOf(null)
+    private val sharedText: MutableState<SharedTextEvent?> = mutableStateOf(null)
     private val openRequest: MutableState<OpenRequest?> = mutableStateOf(null)
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
     private var shareSeq = 0L
@@ -185,6 +188,7 @@ class MainActivity : ComponentActivity() {
                     KaeruFilesApp(
                         lifecycle = this@MainActivity.lifecycle,
                         sharedImage = sharedImage,
+                        sharedText = sharedText,
                         openRequest = openRequest,
                         secureScreen = secureFlag.value,
                         onToggleSecure = { on ->
@@ -215,6 +219,12 @@ class MainActivity : ComponentActivity() {
                 if (u?.scheme == android.content.ContentResolver.SCHEME_CONTENT && !u.authority.isNullOrEmpty()) {
                     sharedImage.value = SharedImageEvent(u, ++shareSeq)
                 }
+            } else if (i.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true) {
+                val text = i.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(256 * 1024)
+                if (!text.isNullOrEmpty()) {
+                    val subj = i.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.take(80)
+                    sharedText.value = SharedTextEvent(text, subj, ++shareSeq)
+                }
             }
         } catch (_: BadParcelableException) {
             return
@@ -229,6 +239,7 @@ class MainActivity : ComponentActivity() {
 private fun KaeruFilesApp(
     lifecycle: Lifecycle,
     sharedImage: MutableState<SharedImageEvent?>,
+    sharedText: MutableState<SharedTextEvent?>,
     openRequest: MutableState<OpenRequest?>,
     secureScreen: Boolean,
     onToggleSecure: (Boolean) -> Unit,
@@ -2097,6 +2108,109 @@ private fun KaeruFilesApp(
                 }
             },
             confirmButton = { TextButton(onClick = { previewTitle = null; previewText = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+
+    sharedText.value?.let { ev ->
+        val defaultName = remember(ev.seq) {
+            val base = (ev.subject ?: "kaeru_report")
+                .lowercase()
+                .replace(Regex("[^a-z0-9._-]"), "_")
+                .trim('_')
+                .ifBlank { "kaeru_report" }
+                .take(48)
+            if (base.endsWith(".md") || base.endsWith(".txt")) base else "$base.md"
+        }
+        var reportName by remember(ev.seq) { mutableStateOf(defaultName) }
+        var pass by remember(ev.seq) { mutableStateOf("") }
+        var pass2 by remember(ev.seq) { mutableStateOf("") }
+        val longEnough = pass.length >= CryptoOps.MIN_PASSPHRASE
+        val matches = pass == pass2
+        val safeName = reportName.trim().replace('/', '_').replace("..", "_")
+        val validName = safeName.isNotEmpty() && !safeName.startsWith(".")
+        AlertDialog(
+            onDismissRequest = { sharedText.value = null },
+            title = { Text("Encrypt Evidence Report (.kaeru)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Received ${ev.text.length} chars · saves AES-256-GCM .kaeru in ${curDir.name.ifBlank { "storage" }} and shreds the plaintext staging file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = reportName,
+                        onValueChange = { reportName = it },
+                        singleLine = true,
+                        label = { Text("Report filename (.kaeru added)") },
+                        isError = !validName,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.passphrase_min_1_s_chars, CryptoOps.MIN_PASSPHRASE)) },
+                        isError = pass.isNotEmpty() && !longEnough,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pass2,
+                        onValueChange = { pass2 = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.confirm_passphrase)) },
+                        isError = pass2.isNotEmpty() && !matches,
+                        supportingText = { if (pass2.isNotEmpty() && !matches) Text(stringResource(R.string.passphrases_do_not_match)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = validName && longEnough && matches && !busy,
+                    onClick = {
+                        val destDir = curDir
+                        val name = safeName
+                        val p = pass
+                        val body = ev.text
+                        sharedText.value = null
+                        scope.launch {
+                            busyCount++
+                            try {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val staging = File(destDir, name)
+                                        if (staging.exists()) {
+                                            error("File already exists: $name")
+                                        }
+                                        staging.writeText(body, Charsets.UTF_8)
+                                        val enc = CryptoOps.encryptFile(staging, p, shredOriginal = true)
+                                        if (enc.isFailure) {
+                                            runCatching { CryptoOps.shredFile(staging) }
+                                        }
+                                        enc.getOrThrow()
+                                    }
+                                }
+                                msg = result.fold(
+                                    onSuccess = { out ->
+                                        tab = FilesTab.FILES
+                                        dirNonce++
+                                        "Encrypted evidence bundle: ${out.name}"
+                                    },
+                                    onFailure = { err -> "Encrypt failed: ${err.message}" },
+                                )
+                            } finally {
+                                busyCount = (busyCount - 1).coerceAtLeast(0)
+                            }
+                        }
+                    },
+                ) { Text("Encrypt") }
+            },
+            dismissButton = {
+                TextButton(onClick = { sharedText.value = null }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
 

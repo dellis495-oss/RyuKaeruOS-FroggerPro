@@ -254,7 +254,9 @@ class HealthJob : JobService() {
         }
     }) { Text(if (enabled) "Stop monitoring and delete samples" else "Monitor battery and RAM every 30 minutes") }
     if (enabled) {
-        Text("Up to 96 local samples. Android may defer sampling while idle.")
+        val summary = remember(rows) { org.froggerpro.assistant.core.AssistantStats.summarizeHealthSamples(rows) }
+        Text(summary?.headline() ?: "Up to 96 local samples. Android may defer sampling while idle.",
+            style = MaterialTheme.typography.bodySmall)
         rows.lines().takeLast(6).forEach { row ->
             val f = row.split(',')
             val ts = f.getOrNull(0)?.toLongOrNull()

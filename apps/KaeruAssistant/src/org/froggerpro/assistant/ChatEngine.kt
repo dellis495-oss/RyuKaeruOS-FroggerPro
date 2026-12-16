@@ -21,7 +21,12 @@ internal object ChatEngine {
     private val observer = "$chroot $ENTER /bin/sh -c ${KaeruRoot.q(checkIdentity)} sh"
     val signInCommand = "su -c ${KaeruRoot.q("$observer $CLAUDE auth login")}"
 
-    data class Reply(val text: String, val sessionId: String? = null, val isError: Boolean = false)
+    data class Reply(
+        val text: String,
+        val sessionId: String? = null,
+        val isError: Boolean = false,
+        val telemetry: String? = null,
+    )
 
     private val networkPreflight = """
         [ "${'$'}(id -u)" = 0 ] || exit 73

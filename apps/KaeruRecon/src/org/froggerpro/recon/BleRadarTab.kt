@@ -75,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
@@ -99,7 +100,13 @@ private enum class BleFilterMode(val label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("MissingPermission")
 @Composable
-internal fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, onRequestPerms: () -> Unit) {
+internal fun BleRadarTab(
+    ctx: Context,
+    lifecycle: Lifecycle,
+    permVersion: Int,
+    glyphAlerts: Boolean = true,
+    onRequestPerms: () -> Unit,
+) {
     var userWantedScan by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf("Idle — tap Start Radar to scan BLE, beacons & AirTag/FindMy/Tile/Flipper trackers") }
@@ -296,6 +303,13 @@ internal fun BleRadarTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, o
                 minDurationSec = followDurSec,
                 minHits = followMinHits,
             )
+        }
+    }
+    var followingPulsed by remember { mutableStateOf(false) }
+    LaunchedEffect(followingTrackers.isNotEmpty(), glyphAlerts) {
+        if (glyphAlerts && followingTrackers.isNotEmpty() && !followingPulsed) {
+            followingPulsed = true
+            KaeruSuite.sendGlyphCue(ctx, "rf")
         }
     }
 

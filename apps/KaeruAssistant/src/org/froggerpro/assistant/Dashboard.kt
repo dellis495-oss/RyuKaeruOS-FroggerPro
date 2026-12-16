@@ -16,7 +16,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
-@Composable internal fun Dashboard(activity: MainActivity, hidden: Boolean, onRestored: () -> Unit) {
+@Composable internal fun Dashboard(
+    activity: MainActivity,
+    hidden: Boolean,
+    onAskLocal: (String) -> Unit = {},
+    onRestored: () -> Unit,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf("") }
@@ -143,7 +148,15 @@ import kotlinx.coroutines.*
                     org.froggerpro.common.DevicePulse()
                     Text("Device health", style = MaterialTheme.typography.titleLarge)
                     Text(report)
-                    TextButton(onClick = { refresh++ }) { Text("Refresh") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { refresh++ }) { Text("Refresh") }
+                        if (report.isNotBlank()) {
+                            TextButton(onClick = {
+                                val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(report).take(2200)
+                                onAskLocal("Analyze this device health and recent exits report and note anything unusual:\n\n$redacted")
+                            }) { Text("Ask Local Assistant") }
+                        }
+                    }
                     var wear by remember { mutableStateOf("") }
                     TextButton(enabled = wear != "Reading…", onClick = {
                         wear = "Reading…"
@@ -154,7 +167,13 @@ import kotlinx.coroutines.*
                         trends = "Reading…"
                         scope.launch { trends = backgroundTrends() }
                     }) { Text("Read background trends & drain (root)") }
-                    if (trends.isNotEmpty()) Text(trends)
+                    if (trends.isNotEmpty()) {
+                        Text(trends)
+                        TextButton(onClick = {
+                            val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(trends).take(2200)
+                            onAskLocal("Summarize the top battery or background drain items in this report:\n\n$redacted")
+                        }) { Text("Analyze drain locally") }
+                    }
                 }
                 "Apps" -> {
                     Text("App diagnostics", style = MaterialTheme.typography.titleMedium)
@@ -173,7 +192,13 @@ import kotlinx.coroutines.*
                             try { sample = counters(selected) } finally { checking = false }
                         }
                     }) { Text(if (checking) "Reading…" else "Read counters") }
-                    if (sample.isNotEmpty()) Text(sample)
+                    if (sample.isNotEmpty()) {
+                        Text(sample)
+                        TextButton(onClick = {
+                            val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(sample).take(2200)
+                            onAskLocal("Interpret these diagnostics counters for org.froggerpro.$selected:\n\n$redacted")
+                        }) { Text("Analyze counters locally") }
+                    }
                     TextButton(onClick = { exportCrashReport.launch("kaeru-redacted-report.txt") }) {
                         Text("Export redacted crash & health report")
                     }
