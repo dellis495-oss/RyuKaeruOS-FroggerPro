@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import org.froggerpro.common.BarSegment
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SegmentedBar
@@ -630,7 +631,33 @@ private fun AppInspectorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = {
+                        val summary = buildString {
+                            appendLine("Analyze this offline Android app privacy audit summary and suggest concrete hardening steps:")
+                            appendLine("App: ${app.label} (${app.pkg}) v${app.versionName}")
+                            appendLine("Risk score (${activePolicy.name}): ${PrivacyAuditEngine.scoreApp(app, activePolicy)}/100 · Target SDK ${app.targetSdk} · Internet=${app.hasInternet} · Sideloaded=${app.isSideloaded}")
+                            if (app.flags.isNotEmpty()) appendLine("Flags: ${app.flags.joinToString(", ")}")
+                            if (app.trackers.isNotEmpty()) appendLine("Trackers (${app.trackers.size}): ${app.trackers.take(12).joinToString(", ")}")
+                            if (app.grantedSensitivePerms.isNotEmpty()) {
+                                appendLine("Granted sensitive perms: ${app.grantedSensitivePerms.take(12).joinToString(", ")}")
+                            }
+                            appendLine("Unprotected exported components: ${app.unprotectedExported}")
+                            deep?.let { d ->
+                                val unprot = d.exportedComponents.filter { it.unprotected }.take(8)
+                                if (unprot.isNotEmpty()) {
+                                    appendLine("Exported: ${unprot.joinToString("; ") { "${it.kind}:${it.name.substringAfterLast('.')}" }}")
+                                }
+                            }
+                        }
+                        if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_ASSISTANT, summary, subject = "Privacy audit: ${app.pkg}", maxChars = 3000)) {
+                            Toast.makeText(ctx, "Kaeru Assistant not installed", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ) { Text("Ask Assistant") }
+                TextButton(onClick = onDismiss) { Text("Done") }
+            }
         },
         dismissButton = {
             TextButton(

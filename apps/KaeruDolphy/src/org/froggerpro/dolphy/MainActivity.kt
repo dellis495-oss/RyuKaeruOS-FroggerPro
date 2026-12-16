@@ -105,6 +105,7 @@ import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -1415,6 +1416,9 @@ private fun NfcTabScreen(
                 val dump = withContext(Dispatchers.IO) { NfcEngine.dumpRawMemory(tag, keyPreset) }
                 latestRawDump = dump
                 status = dump.summary
+                if (dump.pages.isNotEmpty() || dump.sectors.isNotEmpty()) {
+                    KaeruSuite.sendGlyphCue(ctx, "frog")
+                }
             }
             mode == "APDU" -> {
                 status = "Transceiving ISO-DEP APDU..."
@@ -1890,6 +1894,7 @@ private fun HidTabScreen(
                                 scope.launch {
                                     try {
                                         HidEngine.runMacroScript(scriptText, useUsb, keyLayout, speedProfile) { status = it }
+                                        KaeruSuite.sendGlyphCue(ctx, "frog")
                                     } finally {
                                         running = false
                                     }

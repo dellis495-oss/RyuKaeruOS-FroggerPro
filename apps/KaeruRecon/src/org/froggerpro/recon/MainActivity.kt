@@ -21,7 +21,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +41,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -135,6 +139,7 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
     var privacyInfo by remember { mutableStateOf(false) }
     var permVersion by remember { mutableStateOf(0) }
     var covered by remember { mutableStateOf(false) }
+    var glyphAlerts by remember { mutableStateOf(true) }
 
     val neededPerms = remember(tab) {
         buildList {
@@ -169,6 +174,20 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
                         Text(name.replaceFirstChar { it.uppercase() } + if (hasPerm(ctx, permission)) " · Allowed" else " · Off")
                     }
                     Text("Nearby devices and location can reveal sensitive information.")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Glyph threat alerts", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Pulse Glyph Matrix once per session on Evil-Twin, following BLE tracker, or 2G downgrade.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(checked = glyphAlerts, onCheckedChange = { glyphAlerts = it })
+                    }
                     OutlinedButton(onClick = { covered = true; privacyInfo = false }) { Text("Hide and clear this view") }
                 }
             },
@@ -247,9 +266,9 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
                     OutlinedButton(onClick = { covered = false }) { Text("Return") }
                 }
             } else when (tab) {
-                ReconTab.WIFI -> WifiTab(ctx, permVersion) { permLauncher.launch(neededPerms) }
-                ReconTab.BLE -> BleRadarTab(ctx, lifecycle, permVersion) { permLauncher.launch(neededPerms) }
-                ReconTab.CELL_GNSS -> CellGnssTab(ctx, lifecycle, permVersion) { permLauncher.launch(neededPerms) }
+                ReconTab.WIFI -> WifiTab(ctx, permVersion, glyphAlerts) { permLauncher.launch(neededPerms) }
+                ReconTab.BLE -> BleRadarTab(ctx, lifecycle, permVersion, glyphAlerts) { permLauncher.launch(neededPerms) }
+                ReconTab.CELL_GNSS -> CellGnssTab(ctx, lifecycle, permVersion, glyphAlerts) { permLauncher.launch(neededPerms) }
                 ReconTab.LAN -> LanTab()
             }
         }

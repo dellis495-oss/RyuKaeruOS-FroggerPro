@@ -56,6 +56,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.PolarRadarPlot
@@ -67,12 +68,26 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("MissingPermission")
 @Composable
-internal fun CellGnssTab(ctx: Context, lifecycle: Lifecycle, permVersion: Int, onRequestPerms: () -> Unit) {
+internal fun CellGnssTab(
+    ctx: Context,
+    lifecycle: Lifecycle,
+    permVersion: Int,
+    glyphAlerts: Boolean = true,
+    onRequestPerms: () -> Unit,
+) {
     var cells by remember { mutableStateOf<List<ReconEngine.CellTower>>(emptyList()) }
     var cellErr by remember { mutableStateOf<String?>(null) }
     var cellFilter by remember { mutableStateOf(ReconAnalyzers.CellFilter.ALL) }
     var cellBaseline by remember { mutableStateOf<ReconAnalyzers.CellBaseline?>(null) }
     var cellAnomalies by remember { mutableStateOf<List<ReconAnalyzers.CellAnomaly>>(emptyList()) }
+    var cellAlertPulsed by remember { mutableStateOf(false) }
+    val hasHighCellAnomaly = cellAnomalies.any { it.severity == ReconAnalyzers.Severity.HIGH }
+    LaunchedEffect(hasHighCellAnomaly, glyphAlerts) {
+        if (glyphAlerts && hasHighCellAnomaly && !cellAlertPulsed) {
+            cellAlertPulsed = true
+            KaeruSuite.sendGlyphCue(ctx, "warn")
+        }
+    }
 
     var gnssFilter by remember { mutableStateOf(ReconAnalyzers.GnssFilter.ALL) }
     var gnssSats by remember { mutableStateOf<List<ReconAnalyzers.GnssSat>>(emptyList()) }

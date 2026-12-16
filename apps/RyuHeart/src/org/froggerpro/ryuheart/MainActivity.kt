@@ -421,6 +421,7 @@ fun App(
         )
     }
     model.guiSetup.value?.let { GuiSetupDialog(model, it) }
+    model.guiLogOutput.value?.let { (c, text) -> GuiLogDialog(model, c, text) }
     model.guiMissing.value?.let { (c, exe) -> GuiMissingDialog(model, c, exe) }
     model.message.value?.let { msg ->
         AlertDialog(

@@ -437,6 +437,7 @@ class KaeruPanelView @JvmOverloads constructor(
 
         when (cmdCategory) {
             SnippetCategory.FAVORITES -> renderRyuFavorites()
+            SnippetCategory.TARGETS -> renderRyuTargets()
             SnippetCategory.SHELL,
             SnippetCategory.GIT_DEV,
             SnippetCategory.REGEX_SQL -> renderStaticSnippets(SnippetBank.snippetsFor(cmdCategory))
@@ -474,6 +475,36 @@ class KaeruPanelView @JvmOverloads constructor(
                 for (fav in favs) {
                     addSnippetCard(fav.title, fav.command, EMERALD) {
                         listener?.onCommitText(fav.command.trimEnd('\r', '\n'))
+                        listener?.onClosePanel()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun renderRyuTargets() {
+        val gen = ++cmdLoadGen
+        addMutedText("Loading live RyuHeart engagement variables…")
+        val appCtx = context.applicationContext
+        Thread {
+            val vars = KaeruLauncher.activeTargets(appCtx)
+            post {
+                if (gen != cmdLoadGen || currentMode != Mode.COMMANDS || cmdCategory != SnippetCategory.TARGETS) {
+                    return@post
+                }
+                while (body.childCount > 1) body.removeViewAt(body.childCount - 1)
+                if (LockGate.isLocked(context)) {
+                    listener?.onClosePanel()
+                    return@post
+                }
+                if (vars.isEmpty()) {
+                    addMutedText("No active RyuHeart targets set (\$TARGET, \$DOMAIN, \$URL, \$IFACE, \$ADB_TARGET). Set engagement variables in RyuHeart to insert them here in 1 tap.")
+                    return@post
+                }
+                addMutedText("Tap any active RyuHeart variable to paste its value into the current field:")
+                for (entry in vars) {
+                    addSnippetCard("\$${entry.key}", entry.value, AMBER) {
+                        listener?.onCommitText(entry.value)
                         listener?.onClosePanel()
                     }
                 }

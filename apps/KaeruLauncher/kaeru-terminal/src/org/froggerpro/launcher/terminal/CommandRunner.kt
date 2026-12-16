@@ -26,6 +26,7 @@ import org.froggerpro.launcher.bridge.RyuBridge
 import org.froggerpro.launcher.core.CliTools
 import org.froggerpro.launcher.core.Command
 import org.froggerpro.launcher.core.CommandParser
+import org.froggerpro.launcher.panel.BurnCleanup
 import org.froggerpro.launcher.panel.GlyphBridge
 import org.froggerpro.launcher.settings.NotesStore
 import org.froggerpro.launcher.settings.Prefs
@@ -112,12 +113,12 @@ class CommandRunner(
         }
     }
 
-    /** Hold-to-burn fired from a "burn" line: RyuHeart wipe + launcher traces, then close. */
+    /** Hold-to-burn fired from a "burn" line: RyuHeart wipe + notes + clipboard + glyph + launcher traces, then close. */
     fun burn() {
         TerminalSession.log.removeAll { it.kind == LineKind.BURN }
         val sent = bridge.sendBurn()
-        SessionWipe.wipe()
-        if (!sent) err("burn failed: RyuHeart bridge unavailable")
+        BurnCleanup.wipeLocalTraces(ctx)
+        if (!sent) err("local traces burned (RyuHeart bridge unavailable)")
         close()
     }
 

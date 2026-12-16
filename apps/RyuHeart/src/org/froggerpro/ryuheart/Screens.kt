@@ -34,10 +34,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AssistChip
@@ -136,6 +138,7 @@ fun ChrootsScreen(model: AppModel) {
             MetricTile("Runtime", if (useProot) "PROOT" else "ROOT", if (useProot) KaeruTokens.Amber else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
+        GuiDisplaySettingsCard(model)
         SectionHeader("Linux Environments", count = Chroot.values().size, accent = KaeruTokens.Emerald)
         Spacer(Modifier.height(8.dp))
         if (model.rootOk.value == false) {
@@ -191,15 +194,37 @@ fun ChrootsScreen(model: AppModel) {
                             mounted -> "MOUNTED"
                             else -> "STOPPED"
                         }
-                        Text(
-                            badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeFg,
-                            modifier = Modifier
-                                .background(badgeBg, androidx.compose.foundation.shape.RoundedCornerShape(50))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            when (s?.desktopState) {
+                                "iso" -> Text(
+                                    "ISO READY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KaeruTokens.Emerald,
+                                    modifier = Modifier
+                                        .background(KaeruTokens.Emerald.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                                "base" -> Text(
+                                    "BASE XFCE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KaeruTokens.Amber,
+                                    modifier = Modifier
+                                        .background(KaeruTokens.Amber.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                            Text(
+                                badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeFg,
+                                modifier = Modifier
+                                    .background(badgeBg, androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                     if (busy != null) {
                         Text(busy, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -250,114 +275,134 @@ fun ChrootsScreen(model: AppModel) {
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (s != null && !s.exists) {
-                            val btnLabel = when (c) {
-                                Chroot.ALPINE -> "Bootstrap Alpine (4 MB)"
-                                Chroot.KALI -> "Bootstrap Kali Minimal (120 MB)"
-                                Chroot.BLACKARCH -> "Bootstrap BlackArch (790 MB)"
-                                Chroot.PARROT -> "Bootstrap Parrot (190 MB)"
-                            }
+                    var manageOpen by rememberSaveable(c.id) { mutableStateOf(false) }
+                    if (s != null && !s.exists) {
+                        val btnLabel = when (c) {
+                            Chroot.ALPINE -> "Bootstrap Alpine (4 MB)"
+                            Chroot.KALI -> "Bootstrap Kali Minimal (120 MB)"
+                            Chroot.BLACKARCH -> "Bootstrap BlackArch (790 MB)"
+                            Chroot.PARROT -> "Bootstrap Parrot (190 MB)"
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 enabled = busy == null,
                                 onClick = { model.bootstrapChroot(c) },
                             ) { Text(btnLabel) }
-                        } else if (!useProot) {
-                            Button(onClick = { model.shell(c) }) { Text(stringResource(R.string.shell)) }
+                            TextButton(onClick = { model.refresh(c) }) { Text(stringResource(R.string.refresh)) }
+                        }
+                    } else {
+                        // Primary action bar: Shell + Start in GUI (authentic ISO desktop) + quick Show / Reset + Manage drawer.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Button(enabled = busy == null, onClick = { model.shell(c) }) {
+                                Icon(Icons.Default.Terminal, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.shell))
+                            }
                             Button(
                                 enabled = busy == null,
                                 onClick = { model.startGuiX11(c) },
-                            ) { Text(stringResource(R.string.start_in_gui)) }
+                            ) {
+                                Icon(Icons.Default.DesktopWindows, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (useProot) "GUI (VNC)" else stringResource(R.string.start_in_gui))
+                            }
+                            OutlinedButton(
+                                enabled = busy == null,
+                                onClick = { model.showDisplay(c) },
+                            ) { Text(stringResource(R.string.show)) }
                             OutlinedButton(
                                 enabled = busy == null,
                                 onClick = { model.stopGui(c) },
                             ) { Text(stringResource(R.string.reset_gui)) }
-                            if (mounted) {
-                                OutlinedButton(onClick = { model.unmount(c, force = false) }) {
-                                    Text(if (c == Chroot.KALI) "Unbind" else "Unmount")
-                                }
-                            } else {
-                                OutlinedButton(onClick = { model.mount(c) }) { Text(stringResource(R.string.mount)) }
-                            }
-                            OutlinedButton(onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) }) { Text(stringResource(R.string.update)) }
-                            OutlinedButton(
-                                enabled = busy == null,
-                                onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) },
-                            ) { Text("Trim storage") }
-                            OutlinedButton(
-                                enabled = busy == null,
-                                onClick = { model.terminal(c, "${c.label} basics", Basics.installCmd(c)) },
-                            ) { Text(stringResource(R.string.install_basics)) }
-                            if (c == Chroot.BLACKARCH) {
-                                OutlinedButton(
-                                    enabled = busy == null,
-                                    onClick = { model.terminal(c, "Rate Mirrors", Pkg.rateMirrors()) },
-                                ) { Text(stringResource(R.string.rate_mirrors)) }
-                                OutlinedButton(
-                                    enabled = busy == null,
-                                    onClick = { model.terminal(c, "Fix Keys", Pkg.fixPacmanKeys()) },
-                                ) { Text(stringResource(R.string.fix_keys)) }
-                            }
-                            if (s != null && s.exists) {
-                                val curGb = s.imageBytes / (1024L * 1024L * 1024L)
-                                if (curGb < 90L) {
-                                    OutlinedButton(
-                                        enabled = busy == null,
-                                        onClick = { expandTarget = c to curGb },
-                                    ) { Text(if (curGb < 60L) "Expand → 64G" else "Expand…") }
-                                }
-                            }
-                        } else {
-                            Button(enabled = busy == null, onClick = { model.shell(c) }) { Text(stringResource(R.string.shell)) }
-                            Button(
-                                enabled = busy == null,
-                                onClick = { model.startGuiX11(c) },
-                            ) { Text("GUI (VNC)") }
-                            OutlinedButton(
-                                enabled = busy == null,
-                                onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) },
-                            ) { Text(stringResource(R.string.update)) }
-                            OutlinedButton(
-                                enabled = busy == null,
-                                onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) },
-                            ) { Text("Trim storage") }
-                            OutlinedButton(
-                                enabled = busy == null,
-                                onClick = { model.terminal(c, "${c.label} basics", Basics.installCmd(c)) },
-                            ) { Text(stringResource(R.string.install_basics)) }
-                            if (c == Chroot.BLACKARCH) {
-                                OutlinedButton(
-                                    enabled = busy == null,
-                                    onClick = { model.terminal(c, "Rate Mirrors", Pkg.rateMirrors()) },
-                                ) { Text(stringResource(R.string.rate_mirrors)) }
-                                OutlinedButton(
-                                    enabled = busy == null,
-                                    onClick = { model.terminal(c, "Fix Keys", Pkg.fixPacmanKeys()) },
-                                ) { Text(stringResource(R.string.fix_keys)) }
-                            }
-                            var confirmRemove by remember(c) { mutableStateOf(false) }
-                            OutlinedButton(
-                                enabled = busy == null,
-                                onClick = { confirmRemove = true },
-                            ) { Text(stringResource(R.string.remove)) }
-                            if (confirmRemove) {
-                                AlertDialog(
-                                    onDismissRequest = { confirmRemove = false },
-                                    title = { Text("Remove ${c.label}?") },
-                                    text = { Text("Deletes the rootless ${c.label} rootfs directory and all tools installed inside it.") },
-                                    confirmButton = {
-                                        Button(
-                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                            onClick = { confirmRemove = false; model.deleteProotChroot(c) },
-                                        ) { Text(stringResource(R.string.remove)) }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.cancel)) }
-                                    },
+                            TextButton(onClick = { manageOpen = !manageOpen }) {
+                                Text(if (manageOpen) "Hide tools" else "Manage")
+                                Icon(
+                                    if (manageOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
                                 )
                             }
                         }
-                        TextButton(onClick = { model.refresh(c) }) { Text(stringResource(R.string.refresh)) }
+                        if (manageOpen) {
+                            Spacer(Modifier.height(8.dp))
+                            HorizontalDivider()
+                            Spacer(Modifier.height(6.dp))
+                            Text("Desktop & ISO Look", style = MaterialTheme.typography.labelMedium, color = KaeruTokens.Cyan)
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AssistChip(
+                                    enabled = busy == null,
+                                    onClick = { model.guiSetupCanSkip.value = false; model.guiSetup.value = c },
+                                    label = { Text("Install / Repair ISO Desktop") },
+                                )
+                                AssistChip(
+                                    enabled = busy == null,
+                                    onClick = { model.reapplyIsoDesktop(c) },
+                                    label = { Text("Re-apply ISO Look") },
+                                )
+                                AssistChip(
+                                    enabled = busy == null,
+                                    onClick = { model.readGuiLog(c) },
+                                    label = { Text("View GUI Logs") },
+                                )
+                                if (model.displayBackend == GuiBackend.VNC) {
+                                    AssistChip(
+                                        enabled = busy == null,
+                                        onClick = { model.readVncPassword(c) },
+                                        label = { Text("VNC Password") },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text("Image & Packages", style = MaterialTheme.typography.labelMedium, color = KaeruTokens.Emerald)
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (!useProot) {
+                                    if (mounted) {
+                                        OutlinedButton(onClick = { model.unmount(c, force = false) }) {
+                                            Text(if (c == Chroot.KALI) "Unbind" else "Unmount")
+                                        }
+                                    } else {
+                                        OutlinedButton(onClick = { model.mount(c) }) { Text(stringResource(R.string.mount)) }
+                                    }
+                                }
+                                OutlinedButton(enabled = busy == null, onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) }) { Text(stringResource(R.string.update)) }
+                                OutlinedButton(enabled = busy == null, onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) }) { Text("Trim storage") }
+                                OutlinedButton(enabled = busy == null, onClick = { model.terminal(c, "${c.label} basics", Basics.installCmd(c)) }) { Text(stringResource(R.string.install_basics)) }
+                                if (c == Chroot.BLACKARCH) {
+                                    OutlinedButton(enabled = busy == null, onClick = { model.terminal(c, "Rate Mirrors", Pkg.rateMirrors()) }) { Text(stringResource(R.string.rate_mirrors)) }
+                                    OutlinedButton(enabled = busy == null, onClick = { model.terminal(c, "Fix Keys", Pkg.fixPacmanKeys()) }) { Text(stringResource(R.string.fix_keys)) }
+                                }
+                                if (!useProot && s != null && s.exists) {
+                                    val curGb = s.imageBytes / (1024L * 1024L * 1024L)
+                                    if (curGb < 90L) {
+                                        OutlinedButton(enabled = busy == null, onClick = { expandTarget = c to curGb }) {
+                                            Text(if (curGb < 60L) "Expand → 64G" else "Expand…")
+                                        }
+                                    }
+                                }
+                                if (useProot) {
+                                    var confirmRemove by remember(c) { mutableStateOf(false) }
+                                    OutlinedButton(enabled = busy == null, onClick = { confirmRemove = true }) { Text(stringResource(R.string.remove)) }
+                                    if (confirmRemove) {
+                                        AlertDialog(
+                                            onDismissRequest = { confirmRemove = false },
+                                            title = { Text("Remove ${c.label}?") },
+                                            text = { Text("Deletes the rootless ${c.label} rootfs directory and all tools installed inside it.") },
+                                            confirmButton = {
+                                                Button(
+                                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                                    onClick = { confirmRemove = false; model.deleteProotChroot(c) },
+                                                ) { Text(stringResource(R.string.remove)) }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.cancel)) }
+                                            },
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { model.refresh(c) }) { Text(stringResource(R.string.refresh)) }
+                            }
+                        }
                     }
                     if (s != null && s.exists) {
                         Spacer(Modifier.height(6.dp))

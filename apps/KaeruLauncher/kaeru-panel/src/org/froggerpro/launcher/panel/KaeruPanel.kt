@@ -264,9 +264,9 @@ fun KaeruPanel(close: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         BurnTile(onBurn = {
             val sent = bridge.sendBurn()
-            SessionWipe.wipe()
+            BurnCleanup.wipeLocalTraces(ctx)
             close()
-            if (!sent) Toast.makeText(ctx, "Burn failed: RyuHeart bridge unavailable", Toast.LENGTH_LONG).show()
+            if (!sent) Toast.makeText(ctx, "Burn local traces wiped (RyuHeart bridge unavailable)", Toast.LENGTH_LONG).show()
         })
     }
 

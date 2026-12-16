@@ -63,6 +63,7 @@ import kotlinx.coroutines.withContext
 import org.froggerpro.common.FeatureTile
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
@@ -344,6 +345,25 @@ internal fun DomainTab(
                 },
                 label = { Text("Save Case", fontSize = 11.sp) },
                 leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
+            )
+            AssistChip(
+                onClick = {
+                    val t = target.trim()
+                    if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_RYUHEART, t, subject = "OSINT target")) {
+                        Toast.makeText(ctx, "RyuHeart not installed", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                label = { Text("To RyuHeart", fontSize = 11.sp) },
+            )
+            AssistChip(
+                onClick = {
+                    val md = buildMarkdownDossier(target.ifBlank { "target" }, dns, rdap, http, crt, ipIntel, footprint, wayback)
+                    if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_FILES, md, subject = "osint_${target.trim().take(40)}")) {
+                        Toast.makeText(ctx, "KaeruFiles not installed", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                label = { Text("Encrypt (.kaeru)", fontSize = 11.sp) },
+                leadingIcon = { Icon(Icons.Filled.Lock, null) },
             )
             AssistChip(
                 enabled = !busy,

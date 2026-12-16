@@ -64,6 +64,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SignalBars
@@ -76,7 +77,12 @@ private const val WIFI_SCAN_TIMEOUT_MS = 15_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit) {
+internal fun WifiTab(
+    ctx: Context,
+    permVersion: Int,
+    glyphAlerts: Boolean = true,
+    onRequestPerms: () -> Unit,
+) {
     var aps by remember { mutableStateOf<List<ReconEngine.WifiAp>>(emptyList()) }
     var err by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -171,6 +177,13 @@ internal fun WifiTab(ctx: Context, permVersion: Int, onRequestPerms: () -> Unit)
     val evilTwinAlerts = remember(aps) { ReconAnalyzers.analyzeWifiEvilTwins(aps) }
     val evilTwinBssids = remember(evilTwinAlerts) { evilTwinAlerts.flatMap { it.bssids }.toSet() }
     val channelAdvice = remember(aps) { ReconAnalyzers.adviseWifiChannels(aps) }
+    var evilTwinPulsed by remember { mutableStateOf(false) }
+    LaunchedEffect(evilTwinAlerts.isNotEmpty(), glyphAlerts) {
+        if (glyphAlerts && evilTwinAlerts.isNotEmpty() && !evilTwinPulsed) {
+            evilTwinPulsed = true
+            KaeruSuite.sendGlyphCue(ctx, "warn")
+        }
+    }
 
     // Top action row
     FlowRow(
