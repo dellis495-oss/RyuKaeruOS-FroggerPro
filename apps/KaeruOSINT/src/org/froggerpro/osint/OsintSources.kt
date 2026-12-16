@@ -189,13 +189,71 @@ enum class InfraPipelineModule(val id: String, val label: String) {
 
 /** Username platform categories for Identity tab source selection. */
 enum class PlatformCategory(val id: String, val label: String) {
+    MAINSTREAM_SOCIAL("mainstream", "Social Media"),
+    SOCIAL("social", "Fediverse & Forums"),
     DEV("dev", "Code & Dev"),
-    SOCIAL("social", "Social & Fediverse"),
     KNOWLEDGE_SEC("knowledge", "Wiki, Sec & Gaming");
 
     companion object {
         val DEFAULT_IDS = values().map { it.id }.toSet()
     }
+}
+
+/** Direct social media profile + search-engine dork pivot entry. */
+data class SocialPivot(
+    val name: String,
+    val siteDomain: String,
+    val profileUrlTemplate: String,
+    val dorkTemplate: String,
+) {
+    fun profileUrl(rawHandle: String): String {
+        val clean = rawHandle.trim().removePrefix("@")
+        val enc = URLEncoder.encode(clean, "UTF-8")
+        return profileUrlTemplate.replace("%s", enc)
+    }
+
+    fun dorkQuery(rawHandle: String): String {
+        val clean = rawHandle.trim().removePrefix("@")
+        return dorkTemplate.replace("%s", clean)
+    }
+}
+
+/** Major social media networks for 1-tap direct profile inspection & search-engine dork verification. */
+val SOCIAL_PIVOTS: List<SocialPivot> = listOf(
+    SocialPivot("X (Twitter)", "x.com", "https://x.com/%s", "(site:x.com OR site:twitter.com) \"%s\""),
+    SocialPivot("Instagram", "instagram.com", "https://www.instagram.com/%s/", "site:instagram.com \"%s\""),
+    SocialPivot("TikTok", "tiktok.com", "https://www.tiktok.com/@%s", "site:tiktok.com \"@%s\" OR site:tiktok.com \"%s\""),
+    SocialPivot("YouTube", "youtube.com", "https://www.youtube.com/@%s", "site:youtube.com \"@%s\" OR site:youtube.com \"%s\""),
+    SocialPivot("Facebook", "facebook.com", "https://www.facebook.com/%s", "site:facebook.com \"%s\""),
+    SocialPivot("LinkedIn", "linkedin.com", "https://www.linkedin.com/in/%s", "site:linkedin.com/in \"%s\""),
+    SocialPivot("Threads", "threads.net", "https://www.threads.net/@%s", "site:threads.net \"@%s\""),
+    SocialPivot("Snapchat", "snapchat.com", "https://www.snapchat.com/add/%s", "site:snapchat.com/add \"%s\""),
+    SocialPivot("Telegram", "t.me", "https://t.me/%s", "site:t.me \"%s\""),
+    SocialPivot("Twitch", "twitch.tv", "https://www.twitch.tv/%s", "site:twitch.tv \"%s\""),
+    SocialPivot("Kick", "kick.com", "https://kick.com/%s", "site:kick.com \"%s\""),
+    SocialPivot("Reddit", "reddit.com", "https://www.reddit.com/user/%s", "site:reddit.com/user \"%s\""),
+    SocialPivot("Pinterest", "pinterest.com", "https://www.pinterest.com/%s/", "site:pinterest.com \"%s\""),
+    SocialPivot("Tumblr", "tumblr.com", "https://www.tumblr.com/%s", "site:tumblr.com \"%s\""),
+    SocialPivot("Medium", "medium.com", "https://medium.com/@%s", "site:medium.com \"@%s\""),
+    SocialPivot("Substack", "substack.com", "https://substack.com/@%s", "site:substack.com \"%s\""),
+    SocialPivot("Linktree", "linktr.ee", "https://linktr.ee/%s", "site:linktr.ee \"%s\""),
+    SocialPivot("Patreon", "patreon.com", "https://www.patreon.com/%s", "site:patreon.com \"%s\""),
+    SocialPivot("SoundCloud", "soundcloud.com", "https://soundcloud.com/%s", "site:soundcloud.com \"%s\""),
+    SocialPivot("Vimeo", "vimeo.com", "https://vimeo.com/%s", "site:vimeo.com \"%s\""),
+    SocialPivot("Rumble", "rumble.com", "https://rumble.com/user/%s", "site:rumble.com \"%s\""),
+    SocialPivot("Bluesky", "bsky.app", "https://bsky.app/profile/%s", "site:bsky.app \"%s\""),
+    SocialPivot("Steam", "steamcommunity.com", "https://steamcommunity.com/id/%s", "site:steamcommunity.com \"%s\""),
+)
+
+/** Builds a platform-scoped search dork query for a given platform name & handle. */
+fun socialDorkQueryFor(platformName: String, rawHandle: String): String? {
+    val clean = rawHandle.trim().removePrefix("@")
+    if (clean.isBlank()) return null
+    val match = SOCIAL_PIVOTS.firstOrNull { it.name.equals(platformName, ignoreCase = true) }
+    if (match != null) return match.dorkQuery(clean)
+    val pf = OsintEngine.PLATFORMS.firstOrNull { it.name.equals(platformName, ignoreCase = true) } ?: return null
+    val host = OsintEngine.extractHost(pf.profileUrl.format(clean)).removePrefix("www.")
+    return if (host.isNotBlank()) "site:$host \"$clean\"" else null
 }
 
 /** Selectable Email OSINT sources. */
@@ -249,6 +307,7 @@ enum class SearchEngine(val id: String, val label: String, val queryPrefix: Stri
 
 /** Categorized OSINT dorks & external pivot sources. */
 enum class DorkCategory(val id: String, val label: String) {
+    SOCIAL_MEDIA("social_media", "Social Media"),
     INFRA_INTEL("infra", "Infra & Threat"),
     ARCHIVES("archives", "Archives"),
     SEARCH_DORKS("dorks", "Search Dorks"),
