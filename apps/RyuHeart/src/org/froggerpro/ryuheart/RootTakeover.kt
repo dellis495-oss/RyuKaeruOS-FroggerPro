@@ -84,7 +84,13 @@ object RootTakeover {
             echo "mod_inst=$([ -f $MOD_DIR/module.prop ] && echo 1 || echo 0)"
             echo "ids=$([ -f /data/local/kaeru/intrusion.pid ] && kill -0 "$(cat /data/local/kaeru/intrusion.pid 2>/dev/null)" 2>/dev/null && echo 1 || echo 0)"
             echo "slot=$(getprop ro.boot.slot_suffix 2>/dev/null | tr -d '_')"
-            echo "bootctl=$(command -v bootctl >/dev/null 2>&1 && echo 1 || echo 0)"
+            boot_ok=0
+            if [ -x /system/bin/bootctl ] || [ -x /data/local/kaeru/bootctl ] || [ -x /data/local/tmp/bootctl ]; then
+              boot_ok=1
+            elif /system/bin/service check android.hardware.boot.IBootControl/default 2>/dev/null | grep -qi "found" && ! /system/bin/service check android.hardware.boot.IBootControl/default 2>/dev/null | grep -qi "not found"; then
+              boot_ok=1
+            fi
+            echo "bootctl=${'$'}boot_ok"
             """.trimIndent(),
             15,
         )
@@ -108,12 +114,32 @@ object RootTakeover {
 
     /** Switch active A/B boot slot (e.g. to bare-metal Ryu Linux on the inactive slot) and reboot. */
     suspend fun switchSlotAndReboot(currentSlot: String): Root.Result = withContext(Dispatchers.IO) {
-        val targetIdx = when (currentSlot.lowercase()) {
+        val norm = currentSlot.trim().lowercase().removePrefix("_")
+        val targetIdx = when (norm) {
             "a" -> "1"
             "b" -> "0"
             else -> return@withContext Root.Result(2, "", "Unknown active A/B slot '$currentSlot'")
         }
-        Root.run("bootctl set-active-boot-slot $targetIdx && sync && svc power reboot", 15)
+        Root.run(
+            """
+            BC=""
+            for c in /system/bin/bootctl /data/local/kaeru/bootctl /data/local/tmp/bootctl; do
+                [ -x "${'$'}c" ] && BC="${'$'}c" && break
+            done
+            if [ -n "${'$'}BC" ]; then
+                "${'$'}BC" set-active-boot-slot $targetIdx || exit 1
+                got=$("${'$'}BC" get-active-boot-slot 2>/dev/null | tr -d '\r\n ')
+                [ "${'$'}got" = "$targetIdx" ] || { echo "bootctl verify failed (active=${'$'}got, wanted=$targetIdx)"; exit 1; }
+            else
+                out=$(/system/bin/service call android.hardware.boot.IBootControl/default 9 i32 $targetIdx 2>&1)
+                echo "${'$'}out"
+                echo "${'$'}out" | grep -Eq "Result: Parcel\((00000000|NULL)" || exit 1
+            fi
+            sync
+            svc power reboot
+            """.trimIndent(),
+            15,
+        )
     }
 
     /** Deploy Kaeru scripts, initialize 23-signal IDS, and optionally install boot-persistent KSU/Magisk module. */
