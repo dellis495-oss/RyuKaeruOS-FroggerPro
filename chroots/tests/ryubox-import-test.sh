@@ -1,0 +1,104 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Tests for ryubox-import.sh with stubbed root, block device size, loop and mount (no device
+# needed; nothing is mounted for real).
+#   sh ryubox-import-test.sh <path/to/chroots>
+SRCDIR="$1"
+[ -f "$SRCDIR/ryubox-import.sh" ] || { echo "usage: $0 <chroots dir>" >&2; exit 2; }
+T=$(mktemp -d) || exit 2
+T=$(cd "$T" && pwd -P)
+trap 'rm -rf "$T"' EXIT
+FAILED=0
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1: $2"; FAILED=1; }
+
+# Any real block device stands in for ryu_linux ([ -b ] only); stubs answer every other call.
+BLK=$(ls /dev/loop0 /dev/sda /dev/nvme0n1 /dev/vda /dev/block/sda 2>/dev/null | head -n 1)
+[ -n "$BLK" ] || { echo "SKIP no block device to stand in for ryu_linux"; exit 0; }
+
+mkdir -p "$T/bin" "$T/scripts" "$T/fixture/etc" "$T/fixture/home/ryu/RyuBox"
+cp "$SRCDIR/ryubox-import.sh" "$SRCDIR/ba-common.sh" "$T/scripts/"
+echo 'ID=kali' > "$T/fixture/etc/os-release"
+for c in ba-create.sh parrot-create.sh alpine-create.sh; do
+    cat > "$T/scripts/$c" <<EOS
+#!/bin/sh
+echo "CREATE $c \$*" >> "$T/created"
+EOS
+done
+cat > "$T/bin/id" <<'EOS'
+#!/bin/sh
+if [ "$1" = -u ]; then echo 0; else /usr/bin/id "$@"; fi
+EOS
+cat > "$T/bin/blockdev" <<'EOS'
+#!/bin/sh
+echo 48318382080
+EOS
+cat > "$T/bin/losetup" <<EOS
+#!/bin/sh
+echo "\$*" >> "$T/losetup.args"
+case "\$1" in -d) exit 0 ;; esac
+echo "$BLK"
+EOS
+cat > "$T/bin/mount" <<EOS
+#!/bin/sh
+echo "\$*" > "$T/mount.args"
+for last; do :; done
+cp -R "$T/fixture/." "\$last/"
+EOS
+cat > "$T/bin/umount" <<'EOS'
+#!/bin/sh
+exit 0
+EOS
+chmod 755 "$T/bin/"* "$T/scripts/"*
+
+run() {
+    rm -f "$T/created"
+    PATH="$T/bin:$PATH" BA_IN_GLOBAL_NS=1 BA_DIR="$T/chroots" RYU_LINUX_DEV="$BLK" \
+        sh "$T/scripts/ryubox-import.sh" "$@" > "$T/out" 2>&1
+}
+fresh() { rm -rf "$T/chroots" "$T/losetup.args"; mkdir -p "$T/chroots"; }
+put() { (cd "$T/fixture/home/ryu/RyuBox" && echo "$2" > "$1" && sha256sum "$1" > "$1.sha256"); }
+
+put blackarch-rootfs-20261201-000000.tar.gz old
+put blackarch-rootfs-20261217-120000.tar.gz new
+
+fresh
+if run blackarch \
+    && grep -q "CREATE ba-create.sh $T/chroots/import/blackarch-rootfs-20261217-120000.tar.gz" "$T/created" \
+    && grep -q -- "-r " "$T/losetup.args" && grep -q "ro,noload" "$T/mount.args" \
+    && [ ! -e "$T/chroots/import/blackarch-rootfs-20261217-120000.tar.gz" ]; then
+    pass newest_readonly_and_cleanup; else fail newest_readonly_and_cleanup "$(cat "$T/out")"; fi
+
+fresh
+if run blackarch blackarch-rootfs-20261201-000000.tar.gz 16G \
+    && grep -q "20261201-000000.tar.gz 16G" "$T/created"; then
+    pass named_and_size; else fail named_and_size "$(cat "$T/out")"; fi
+
+for bad in ../etc/passwd parrot-rootfs-1.tar.gz .hidden "a b" blackarch-rootfs-x.tar; do
+    fresh
+    if run blackarch "$bad"; then fail "refuse $bad" "accepted"
+    elif [ -e "$T/created" ]; then fail "refuse $bad" "created"
+    else pass "refuse $bad"; fi
+done
+
+echo tampered > "$T/fixture/home/ryu/RyuBox/blackarch-rootfs-20261217-120000.tar.gz"
+fresh
+if run blackarch; then fail sha_mismatch "accepted"
+elif grep -q "sha256 mismatch" "$T/out" && [ ! -e "$T/created" ]; then pass sha_mismatch
+else fail sha_mismatch "$(cat "$T/out")"; fi
+
+fresh
+if run parrot; then fail missing_archive "accepted"
+elif grep -q "export-rootfs parrot" "$T/out"; then pass missing_archive
+else fail missing_archive "$(cat "$T/out")"; fi
+
+fresh
+if run kali; then fail unknown_box "accepted"; else pass unknown_box; fi
+
+fresh
+: > "$T/chroots/alpine.img"
+if run alpine; then fail existing_image "accepted"
+elif grep -q "already exists" "$T/out"; then pass existing_image
+else fail existing_image "$(cat "$T/out")"; fi
+
+exit $FAILED

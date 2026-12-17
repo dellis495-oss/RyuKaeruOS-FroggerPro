@@ -53,6 +53,13 @@ sh_binary {
 }
 
 sh_binary {
+    name: "frogger_ryubox_import",
+    src: "ryubox-import.sh",
+    filename: "ryubox-import.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
     name: "frogger_oci_apply_layers",
     src: "oci-apply-layers.sh",
     filename: "oci-apply-layers.sh",
@@ -123,6 +130,7 @@ sh_binary {
         "frogger_kali_create",
         "frogger_parrot_create",
         "frogger_oci_apply_layers",
+        "frogger_ryubox_import",
         "frogger_ba_expand",
         "frogger_ba_mount",
         "frogger_ba_enter",
