@@ -66,7 +66,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -236,6 +241,61 @@ private fun BrandHeader(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                         color = if (mounted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            if (model.rootOk.value == true) {
+                var confirmLinux by remember { mutableStateOf(false) }
+                var switchingLinux by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
+                if (confirmLinux) {
+                    AlertDialog(
+                        onDismissRequest = { if (!switchingLinux) confirmLinux = false },
+                        title = { Text("Reboot to Ryu Linux?") },
+                        text = {
+                            Text("Switches the active A/B boot slot to bare-metal Ryu Linux (Slot B) and reboots immediately. You can return to Android anytime from RyuHeart or Boot Android (Slot A).")
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !switchingLinux,
+                                onClick = {
+                                    switchingLinux = true
+                                    scope.launch {
+                                        val slot = Root.run("getprop ro.boot.slot_suffix 2>/dev/null | tr -d '_'", 5).out.trim().ifBlank { "a" }
+                                        val res = RootTakeover.switchSlotAndReboot(slot)
+                                        if (!res.ok) {
+                                            switchingLinux = false
+                                            confirmLinux = false
+                                            model.message.value = "Ryu Linux switch failed: ${res.err.ifBlank { res.out }}"
+                                        }
+                                    }
+                                },
+                            ) { Text(if (switchingLinux) "Switching…" else "Reboot to Ryu Linux", color = KaeruTokens.Cyan) }
+                        },
+                        dismissButton = {
+                            TextButton(enabled = !switchingLinux, onClick = { confirmLinux = false }) { Text("Cancel") }
+                        },
+                    )
+                }
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                        .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .clickable { confirmLinux = true }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(KaeruTokens.Cyan))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        "Ryu Linux",
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = KaeruTokens.Cyan,
                         maxLines = 1,
                         softWrap = false,
                     )

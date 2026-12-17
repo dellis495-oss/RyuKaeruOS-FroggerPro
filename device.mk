@@ -124,7 +124,7 @@ PRODUCT_PACKAGES += frogger_chroot_firstboot
 
 # RyuHeart (apps/RyuHeart/, GPLv3): tool browser with tldr examples, chroot control,
 # package management and an embedded Termux terminal for the BlackArch and Kali chroots.
-PRODUCT_PACKAGES += RyuHeart
+PRODUCT_PACKAGES += RyuHeart bootctl
 
 # Hardened File & Vault Manager (apps/KaeruFiles/, GPLv3): zero INTERNET permission,
 # AES-256-GCM file encryption, cryptographic file shredder, EXIF/GPS stripper, LUKS2 vault browser.
