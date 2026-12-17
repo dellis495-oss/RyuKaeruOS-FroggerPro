@@ -24,4 +24,11 @@
     <string name="config_wlan_data_service_package" translatable="false">vendor.qti.iwlan</string>
     <string name="config_wlan_network_service_package" translatable="false">vendor.qti.iwlan</string>
     <string name="config_qualified_networks_service_package" translatable="false">vendor.qti.iwlan</string>
+
+    <!-- KaeruLauncher replaces Trebuchet as home, recents and gesture provider. -->
+    <string name="config_recentsComponentName" translatable="false">org.froggerpro.launcher/com.android.quickstep.RecentsActivity</string>
+    <string name="config_secondaryHomePackage" translatable="false">org.froggerpro.launcher</string>
+    <string-array name="config_desktopHomePackageFreeformActivities" translatable="false">
+        <item>com.android.launcher3.settings.SettingsActivity</item>
+    </string-array>
 </resources>

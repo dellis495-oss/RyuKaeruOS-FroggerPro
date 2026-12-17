@@ -100,7 +100,6 @@ endif
 # Preserve the verified on-device navigation, SystemUI, Launcher, branding, and telephony overlays.
 PRODUCT_PACKAGES += \
     FroggerFrameworkOverlay \
-    FroggerLauncherOverlay \
     FroggerLineageOverlay \
     FroggerSystemUIOverlay \
     FroggerSettingsOverlay \
@@ -139,6 +138,10 @@ PRODUCT_PACKAGES += KaeruFiles
 # Kaeru Keyboard (apps/KaeruKeyboard/, forked LatinIME): zero INTERNET permission,
 # automatic terminal mode + sticky modifiers, Kaeru panel & signature-guarded RyuHeart bridge.
 PRODUCT_PACKAGES += KaeruKeyboard
+
+# KaeruLauncher (apps/KaeruLauncher/, Launcher3 Quickstep fork): home, recents and gesture provider.
+# Its `overrides` keep Trebuchet (Launcher3QuickStep) and Launcher3Overlay off the image.
+PRODUCT_PACKAGES += KaeruLauncher
 
 # Mode apps fully folded into RyuHeart (Role boards + launcher aliases): Red/Blue/DarkTor/RF/Lab.
 # The standalone KaeruRedTeam/BlueTeam/DarkTor/RF/Lab apps are retired to
