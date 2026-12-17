@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// KaeruLauncher Kaeru-owned modules. The app itself is in launcher3/Android.bp (forked Launcher3).
+
+// Android-free decision logic (swipe routing, hold-to-fire, terminal parsing), host-tested by
+// tests/run-host-tests.sh.
+java_library {
+    name: "kaeru-launcher-core",
+    srcs: ["core/src/**/*.kt"],
+    sdk_version: "core_current",
+}
+
+// Kaeru-owned interfaces the Kaeru modules use instead of Launcher3 internals, plus
+// implementations that need no Launcher3 code (SystemAppCatalog).
+android_library {
+    name: "kaeru-launcher-api",
+    srcs: ["kaeru-api/src/**/*.kt"],
+    static_libs: ["kaeru-launcher-core"],
+    manifest: "kaeru-api/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
+
+// Home page panels, swipe routing and the all-apps drawer (Compose, KaeruColors).
+android_library {
+    name: "kaeru-launcher-home",
+    srcs: ["kaeru-home/src/**/*.kt"],
+    static_libs: [
+        "kaeru-launcher-api",
+        "kaeru-launcher-settings",
+        "kaeru-common",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+    ],
+    manifest: "kaeru-home/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
+
+// Client for RyuHeart's signature-guarded bridge (actions, status, favorites).
+android_library {
+    name: "kaeru-launcher-bridge",
+    srcs: ["kaeru-bridge/src/**/*.kt"],
+    static_libs: [
+        "kaeru-bridge-core",
+        "kaeru-launcher-core",
+        "kotlinx_coroutines_android",
+    ],
+    manifest: "kaeru-bridge/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
+
+// The swipe-left Kaeru panel: status, suite, role boards, shortcuts, hold-only Burn.
+android_library {
+    name: "kaeru-launcher-panel",
+    srcs: ["kaeru-panel/src/**/*.kt"],
+    static_libs: [
+        "kaeru-launcher-home",
+        "kaeru-launcher-bridge",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+    ],
+    manifest: "kaeru-panel/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
+
+// The swipe-up terminal: T-UI style prompt over CommandParser, aliases, ryu bridge commands.
+android_library {
+    name: "kaeru-launcher-terminal",
+    srcs: ["kaeru-terminal/src/**/*.kt"],
+    static_libs: [
+        "kaeru-launcher-panel",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+    ],
+    manifest: "kaeru-terminal/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
+
+// Nova-style settings: grid, dock, icons and icon packs, drawer, double-tap (KaeruColors).
+android_library {
+    name: "kaeru-launcher-settings",
+    srcs: ["kaeru-settings/src/**/*.kt"],
+    static_libs: [
+        "kaeru-launcher-api",
+        "kaeru-common",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+    ],
+    manifest: "kaeru-settings/AndroidManifest.xml",
+    sdk_version: "current",
+    min_sdk_version: "31",
+}
