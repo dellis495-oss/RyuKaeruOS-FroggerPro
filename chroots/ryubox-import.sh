@@ -6,7 +6,7 @@
 # On Linux:   sudo ryu-box export-rootfs <box>   -> ~/RyuBox/<box>-rootfs-<date>.tar.gz (+ .sha256)
 # On Android: su -c sh /system_ext/bin/ryubox-import.sh <blackarch|parrot|alpine> [archive] [size]
 #
-# Mounts the 45 GiB ryu_linux partition's pmOS_root read-only (loop, offset into its nested
+# Mounts the ryu_linux partition's (45 or 55 GiB) pmOS_root read-only (loop, offset into its nested
 # GPT, no journal replay), copies the newest matching archive (or the one named) and its
 # .sha256 into /data/local/chroots/import, unmounts, then runs the normal create script for
 # that chroot, which checks the sha256 and refuses to replace an existing image.
@@ -30,11 +30,14 @@ SIZE="$3"
 [ -e "$BA_IMG" ] && ba_die "$BA_IMG already exists; remove that chroot first"
 
 DEV=${RYU_LINUX_DEV:-/dev/block/by-name/ryu_linux}   # override only for tests
-DISK_BYTES=48318382080          # 45 GiB (frogger-build/ryu_linux_layout.py)
-ROOT_OFFSET=$((124928 * 4096))  # nested GPT p2 pmOS_root
-ROOT_BYTES=$((11671547 * 4096))
-[ -b "$DEV" ] || ba_die "no ryu_linux partition ($DEV); slot b is not on the 45 GiB layout"
-[ "$(blockdev --getsize64 "$DEV")" = "$DISK_BYTES" ] || ba_die "$DEV is not the 45 GiB ryu_linux partition"
+ROOT_OFFSET=$((124928 * 4096))  # nested GPT p2 pmOS_root (frogger-build/ryu_linux_layout.py)
+[ -b "$DEV" ] || ba_die "no ryu_linux partition ($DEV); slot b is not on the ryu_linux layout"
+# p2 ends 6 blocks before the partition end (backup GPT). 45 GiB until the 55 GiB grow.
+case "$(blockdev --getsize64 "$DEV")" in
+    48318382080) ROOT_BYTES=$((11671547 * 4096)) ;;   # 45 GiB
+    59055800320) ROOT_BYTES=$((14292987 * 4096)) ;;   # 55 GiB
+    *) ba_die "$DEV is not a 45 or 55 GiB ryu_linux partition" ;;
+esac
 
 MNT="$BA_DIR/.ryu_linux"
 IMPORT="$BA_DIR/import"
