@@ -31,7 +31,7 @@ if [ "$1" = -u ]; then echo 0; else /usr/bin/id "$@"; fi
 EOS
 cat > "$T/bin/blockdev" <<'EOS'
 #!/bin/sh
-echo 48318382080
+echo "${FAKE_RYU_LINUX_BYTES:-48318382080}"
 EOS
 cat > "$T/bin/losetup" <<EOS
 #!/bin/sh
@@ -94,6 +94,19 @@ else fail missing_archive "$(cat "$T/out")"; fi
 
 fresh
 if run kali; then fail unknown_box "accepted"; else pass unknown_box; fi
+
+# Root loop size follows the partition: 45 GiB now, 55 GiB after the grow.
+put blackarch-rootfs-20261217-120000.tar.gz new
+fresh
+if run blackarch && grep -q -- "-S $((11671547 * 4096))" "$T/losetup.args"; then
+    pass root_size_45g; else fail root_size_45g "$(cat "$T/out" "$T/losetup.args" 2>/dev/null)"; fi
+fresh
+if FAKE_RYU_LINUX_BYTES=59055800320 run blackarch && grep -q -- "-S $((14292987 * 4096))" "$T/losetup.args"; then
+    pass root_size_55g; else fail root_size_55g "$(cat "$T/out" "$T/losetup.args" 2>/dev/null)"; fi
+fresh
+if FAKE_RYU_LINUX_BYTES=53687091200 run blackarch; then fail other_size "accepted 50 GiB"
+elif grep -q "not a 45 or 55 GiB" "$T/out" && [ ! -e "$T/losetup.args" ]; then pass other_size
+else fail other_size "$(cat "$T/out")"; fi
 
 fresh
 : > "$T/chroots/alpine.img"
