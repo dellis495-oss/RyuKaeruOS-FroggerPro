@@ -5,7 +5,6 @@ package org.froggerpro.ryuheart
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -40,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +50,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.froggerpro.ryuheart.red.Finding
 import org.froggerpro.ryuheart.red.RedSteps
 import org.froggerpro.ryuheart.red.Scope
 import org.froggerpro.ryuheart.red.Severity
@@ -85,15 +86,15 @@ fun RedBoard(model: AppModel) {
 
 @Composable
 private fun CreateEngagementCard(model: AppModel) {
-    var name by remember { mutableStateOf("") }
-    var scope by remember { mutableStateOf("") }
-    var roe by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var scope by rememberSaveable { mutableStateOf("") }
+    var roe by rememberSaveable { mutableStateOf("") }
     Card(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(12.dp)) {
-            Text(stringResource(R.string.red_new_engagement), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.red_new_engagement), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
             OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 label = { Text(stringResource(R.string.red_name)) })
             OutlinedTextField(scope, { scope = it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -170,11 +171,11 @@ private fun BoardScreen(model: AppModel) {
 
     Spacer(Modifier.height(16.dp))
 
-    if (editScope) ScopeDialog(eng.scope, eng.roe, onDismiss = { editScope = false }) { s, r ->
+    if (editScope) ScopeDialog(eng.scope, eng.roe, onDismiss = { editScope = false }) { _, s, r ->
         editScope = false; red.editEngagement(eng.id, s, r)
     }
-    if (newEng) ScopeDialog(emptyList(), "", title = stringResource(R.string.red_new_engagement), onDismiss = { newEng = false }) { s, r ->
-        newEng = false; red.createEngagement(ctx.getString(R.string.red_untitled), s, r)
+    if (newEng) ScopeDialog(emptyList(), "", isNew = true, onDismiss = { newEng = false }) { n, s, r ->
+        newEng = false; red.createEngagement(n, s, r)
     }
 }
 
@@ -199,6 +200,8 @@ private fun TargetCard(model: AppModel, t: Target) {
         Column(
             Modifier.fillMaxWidth().combinedClickable(
                 onClick = { red.openTargetId.value = t.id },
+                onClickLabel = "Open",
+                onLongClickLabel = stringResource(R.string.red_delete),
                 onLongClick = { confirmDelete = true },
             ).padding(12.dp),
         ) {
@@ -213,14 +216,15 @@ private fun TargetCard(model: AppModel, t: Target) {
             Text(summary, style = MaterialTheme.typography.bodySmall)
         }
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text(stringResource(R.string.red_delete_target)) },
-        text = { Text(t.value) },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; red.removeTarget(t.id) }) { Text(stringResource(R.string.red_delete)) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
-    )
+    if (confirmDelete) DeleteTargetDialog(t, onDismiss = { confirmDelete = false }) { red.removeTarget(t.id) }
 }
+
+@Composable
+private fun DeleteTargetDialog(t: Target, onDismiss: () -> Unit, onDelete: () -> Unit) = ConfirmDialog(
+    title = stringResource(R.string.red_delete_target),
+    text = stringResource(R.string.red_delete_target_body, t.value),
+    confirm = stringResource(R.string.red_delete), danger = true, onDismiss = onDismiss,
+) { onDismiss(); onDelete() }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -228,8 +232,9 @@ private fun TargetScreen(model: AppModel, t: Target) {
     val red = model.red
     val eng = red.active() ?: return
     val inScope = Scope.inScope(t.value, t.type, eng.scope)
-    var step by remember { mutableStateOf(RedSteps.steps(t.type).firstOrNull() ?: Step.RECON) }
+    var step by rememberSaveable(t.id) { mutableStateOf(RedSteps.steps(t.type).firstOrNull() ?: Step.RECON) }
     var addFinding by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(t.id) { red.refreshResults(t) }
 
@@ -265,7 +270,7 @@ private fun TargetScreen(model: AppModel, t: Target) {
         }
 
         // Found
-        Text(stringResource(R.string.red_found), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Text(stringResource(R.string.red_found), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().padding(top = 12.dp))
         if (red.active()?.targets?.firstOrNull { it.id == t.id }?.let { it.services.isEmpty() && it.suggested.isEmpty() } != false) {
             Text(stringResource(R.string.red_nothing_yet), style = MaterialTheme.typography.bodySmall)
         }
@@ -280,14 +285,19 @@ private fun TargetScreen(model: AppModel, t: Target) {
 
         // Findings
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
-            Text(stringResource(R.string.red_findings), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.red_findings), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().weight(1f))
             TextButton(onClick = { addFinding = true }) { Text(stringResource(R.string.add)) }
         }
         for (f in eng.findings.filter { it.targetId == t.id }) {
             Text("• ${f.severity} — ${f.title}", style = MaterialTheme.typography.bodySmall)
         }
+        TextButton(onClick = { confirmDelete = true }, modifier = Modifier.padding(top = 12.dp)) {
+            Text(stringResource(R.string.red_delete_this_target), color = MaterialTheme.colorScheme.error)
+        }
         Spacer(Modifier.height(24.dp))
     }
+
+    if (confirmDelete) DeleteTargetDialog(t, onDismiss = { confirmDelete = false }) { red.removeTarget(t.id) }
 
     if (addFinding) AddFindingDialog(model, t, onDismiss = { addFinding = false })
 }
@@ -296,15 +306,15 @@ private fun TargetScreen(model: AppModel, t: Target) {
 @Composable
 private fun AddFindingDialog(model: AppModel, t: Target, onDismiss: () -> Unit) {
     var sev by remember { mutableStateOf(Severity.MEDIUM) }
-    var title by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     var evidence by remember { mutableStateOf<String?>(null) }
     val outputs = model.red.outputsFor(t)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.red_add_finding)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (s in Severity.values()) FilterChip(selected = s == sev, onClick = { sev = s }, label = { Text(s.name) })
                 }
@@ -325,20 +335,22 @@ private fun AddFindingDialog(model: AppModel, t: Target, onDismiss: () -> Unit) 
 }
 
 @Composable
-private fun ScopeDialog(scope: List<String>, roe: String, title: String? = null, onDismiss: () -> Unit, onSave: (List<String>, String) -> Unit) {
-    var s by remember { mutableStateOf(scope.joinToString("\n")) }
-    var r by remember { mutableStateOf(roe) }
+private fun ScopeDialog(scope: List<String>, roe: String, isNew: Boolean = false, onDismiss: () -> Unit, onSave: (String, List<String>, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var s by rememberSaveable { mutableStateOf(scope.joinToString("\n")) }
+    var r by rememberSaveable { mutableStateOf(roe) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title ?: stringResource(R.string.red_edit_scope)) },
+        title = { Text(stringResource(if (isNew) R.string.red_new_engagement else R.string.red_edit_scope)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (isNew) OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.red_name)) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(s, { s = it }, label = { Text(stringResource(R.string.red_scope_hint)) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(r, { r = it }, label = { Text(stringResource(R.string.red_roe)) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(s.lines().map { it.trim() }.filter { it.isNotEmpty() }, r.trim()) }) { Text(stringResource(R.string.save)) }
+            TextButton(enabled = !isNew || name.isNotBlank(), onClick = { onSave(name.trim(), s.lines().map { it.trim() }.filter { it.isNotEmpty() }, r.trim()) }) { Text(stringResource(R.string.save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

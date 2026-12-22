@@ -10,6 +10,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -51,7 +52,7 @@ fun ParrotPrivacyCard(model: AppModel) {
     LaunchedEffect(model.rootOk.value) { model.refreshAnonState() }
     val reason = PrivacyGate.startBlockedReason(osMode, state)
     Panel() {
-        Text(stringResource(R.string.parrot_privacy), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.parrot_privacy), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         Text(stringResource(R.string.parrot_privacy_blurb), style = MaterialTheme.typography.bodySmall)
         Text(stringResource(R.string.parrot_tor_state, state.name.lowercase()), style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

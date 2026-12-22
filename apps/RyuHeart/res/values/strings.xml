@@ -208,7 +208,6 @@
     <string name="red_scope_hint">In-scope targets (one per line)</string>
     <string name="red_roe">Rules of engagement</string>
     <string name="red_create">Create engagement</string>
-    <string name="red_untitled">Untitled</string>
     <string name="red_menu">Engagement menu</string>
     <string name="red_edit_scope">Edit scope &amp; RoE</string>
     <string name="red_no_scope">No scope set — every target counts as out of scope.</string>
@@ -220,6 +219,8 @@
     <string name="red_n_findings">%1$d findings</string>
     <string name="red_delete_target">Delete target?</string>
     <string name="red_delete">Delete</string>
+    <string name="red_delete_target_body">%1$s, its findings and its run list are removed. Saved output files stay.</string>
+    <string name="red_delete_this_target">Delete this target</string>
     <string name="red_report">Report</string>
     <string name="red_report_saved">Red-team report saved to %1$s</string>
     <string name="red_oos_title">Out of scope</string>
