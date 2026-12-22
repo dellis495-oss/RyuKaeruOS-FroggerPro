@@ -650,7 +650,7 @@ private fun ScrollbackSearchPanel(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(4.dp))
                             .background(if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
-                            .clickable { onCopyLine(m.line) }
+                            .clickable(onClickLabel = "Copy line") { onCopyLine(m.line) }
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
