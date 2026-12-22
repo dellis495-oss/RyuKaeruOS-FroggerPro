@@ -67,6 +67,7 @@ import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
+import org.froggerpro.common.SavedTargetChip
 import org.froggerpro.common.ScanPipeline
 import org.froggerpro.common.ScanStep
 import org.froggerpro.common.ScoreRing
@@ -272,6 +273,10 @@ internal fun DomainTab(
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
+    SavedTargetChip(hostOnly = true) {
+        if (it != target) clearResults()
+        onTargetChange(it)
+    }
     if (showHints && kind != null) {
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

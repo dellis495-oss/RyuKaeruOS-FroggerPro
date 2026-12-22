@@ -56,6 +56,7 @@ import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.LanAccessCard
+import org.froggerpro.common.SavedTargetChip
 import org.froggerpro.common.ScanPipeline
 import org.froggerpro.common.ScanStep
 import org.froggerpro.common.SectionHeader
@@ -248,6 +249,7 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
                 updateArp(ReconEngine.readArpTable())
             }
         }) { Text(stringResource(R.string.refresh)) }
+        SavedTargetChip(hostOnly = true) { targetIp = it }
         if (targetIp.isNotBlank()) {
             SuiteSendChip(text = { targetIp.trim() }, subject = "LAN target")
         }
