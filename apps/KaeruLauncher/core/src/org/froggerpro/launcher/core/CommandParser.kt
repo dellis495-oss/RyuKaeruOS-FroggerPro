@@ -135,7 +135,7 @@ class CommandParser(val aliases: Map<String, String>) {
             "settings | wifi | bt    open settings panels",
             "torch                   toggle the flashlight",
             "clear                   clear this session",
-            "burn                    show the hold-to-burn button",
+            "burn                    show the hold-to-erase button (with root: factory reset)",
             "help                    this list",
         )
         private val WS = Regex("\\s+")
