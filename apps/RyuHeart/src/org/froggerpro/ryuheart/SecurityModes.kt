@@ -662,7 +662,7 @@ fun WirelessQuick(model: AppModel) {
 
     Panel() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.wireless_rf_control), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.wireless_rf_control), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
             if (st.mode != OsMode.RF) {
                 OutlinedButton(enabled = !busy, onClick = { model.switchOsMode(OsMode.RF) }) { Text(stringResource(R.string.rf_silent)) }
             }
@@ -747,7 +747,7 @@ fun HardwareQuick(model: AppModel) {
 
     Panel() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.usb_configfs_gadget_otg), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.usb_configfs_gadget_otg), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
             TextButton(enabled = !busy, onClick = { model.refreshOsMode() }) { Text(stringResource(R.string.refresh)) }
         }
         Text(
@@ -825,7 +825,7 @@ fun AirgapQuickCard(model: AppModel, chroot: Chroot) {
     val perCmdAirgap = model.labAirgap.value
 
     Panel() {
-        Text(stringResource(R.string.sandbox_isolation), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.sandbox_isolation), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
         SettingSwitchRow(
             title = "Isolate commands offline (unshare -n)",
             subtitle = if (perCmdAirgap) "Tools run in an empty network namespace (no outbound sockets)" else "Normal chroot network",
@@ -931,7 +931,7 @@ fun NetworkQuickCard(model: AppModel) {
     }
 
     Panel() {
-        Text(stringResource(R.string.local_network_context), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.local_network_context), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
         Text(
             if (subnet.isNotBlank()) "Detected local subnet: $subnet on $iface"
             else "Interfaces: ${(allIfaces.ifEmpty { st.ifaces }).joinToString(", ").ifBlank { "none" }}",
@@ -972,7 +972,7 @@ fun NetworkQuickCard(model: AppModel) {
 @Composable
 fun CrackerQuickCard(model: AppModel) {
     Panel() {
-        Text(stringResource(R.string.quick_wordlists), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.quick_wordlists), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((label, path) in listOf(
                 "rockyou.txt" to "/usr/share/wordlists/rockyou.txt",
@@ -996,7 +996,7 @@ fun WebRoutingQuickCard(model: AppModel) {
     val useTor = model.webTor.value
     val saveOut = model.webSaveOutput.value
     Panel() {
-        Text(stringResource(R.string.engagement_routing_output), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.engagement_routing_output), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
         SettingSwitchRow(
             title = "Route via Tor (proxychains4)",
             subtitle = if (useTor) "Commands run through proxychains4 -q" else "Direct connection",

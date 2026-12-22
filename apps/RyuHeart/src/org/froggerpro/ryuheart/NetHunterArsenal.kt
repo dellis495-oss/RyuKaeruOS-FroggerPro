@@ -426,7 +426,7 @@ private fun ArsenalUsbDuckPane(model: AppModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Usb, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("USB Arsenal (ConfigFS Gadget)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("USB Arsenal (ConfigFS Gadget)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().weight(1f))
             StatusPill(if (hidReady) "/dev/hidg0 UP" else "HID OFF", if (hidReady) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
         }
         Text(usbStatus, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -479,7 +479,7 @@ private fun ArsenalUsbDuckPane(model: AppModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Keyboard, null, tint = KaeruTokens.Amber, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("DuckHunter (USB HID DuckyScript)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("DuckHunter (USB HID DuckyScript)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().weight(1f))
             val compiledCount = remember(duckScript) { NetHunterCore.compileDuckyScript(duckScript).size }
             StatusPill("$compiledCount frames", KaeruTokens.Cyan)
         }
@@ -564,7 +564,7 @@ private fun ArsenalMacRfPane(model: AppModel) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Wifi, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text("MAC Changer & RF Monitor Mode", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text("MAC Changer & RF Monitor Mode", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().weight(1f))
         IconButton(onClick = { refreshIfaces() }) { Icon(Icons.Filled.Refresh, "Refresh interfaces") }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -678,7 +678,7 @@ private fun ArsenalExploitMitmPane(
     Panel() {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Filled.Search, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
-            Text("SearchSploit (Offline Exploit-DB)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+            Text("SearchSploit (Offline Exploit-DB)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -731,7 +731,7 @@ private fun ArsenalExploitMitmPane(
     Panel() {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Filled.Build, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
-            Text("Classic NetHunter Launchers (${chroot.label})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+            Text("Classic NetHunter Launchers (${chroot.label})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(

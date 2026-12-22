@@ -1632,7 +1632,7 @@ private fun SocketsTab() {
     LaunchedEffect(Unit) { refresh() }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.sockets_on_this_phone), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.sockets_on_this_phone), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         OutlinedButton({ refresh() }, enabled = !busy) { Text(stringResource(R.string.refresh)) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -1829,7 +1829,7 @@ private fun AuditTab(model: AppModel) {
     fun refresh() { scope.launch { items = null; items = Recon.audit(ctx, model) } }
     LaunchedEffect(Unit) { refresh() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(stringResource(R.string.device_audit), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.device_audit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         OutlinedButton({ model.refreshAll(); refresh() }) { Text(stringResource(R.string.refresh)) }
     }
     val list = items
