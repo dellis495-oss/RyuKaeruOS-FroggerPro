@@ -625,7 +625,7 @@ private fun ScrollbackSearchPanel(
             }
             Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             TextButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                Text("Refresh", fontSize = 11.sp)
+                Text("Refresh", fontSize = 12.sp)
             }
         }
         if (matches.isNotEmpty()) {
@@ -634,7 +634,7 @@ private fun ScrollbackSearchPanel(
             LazyColumn(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 140.dp)
+                    .heightIn(max = 160.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color(0xFF0A0F14))
                     .padding(4.dp),
@@ -657,13 +657,13 @@ private fun ScrollbackSearchPanel(
                         Text(
                             "L${m.lineNumber}",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
                             annotated,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 2,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -730,7 +730,7 @@ private fun ExtraKeys(
                     Text(
                         "${profile.label} ▾",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )
