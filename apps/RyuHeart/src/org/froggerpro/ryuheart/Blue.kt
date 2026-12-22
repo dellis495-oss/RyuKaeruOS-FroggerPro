@@ -522,7 +522,7 @@ fun BlueQuick(model: AppModel) {
     // ---------------------------------------------------------------- quick settings
     Panel() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
             TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
         }
         if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -614,7 +614,7 @@ fun BlueQuick(model: AppModel) {
     }
 
     // ---------------------------------------------------------------- phone check
-    Text(stringResource(R.string.phone_check), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(stringResource(R.string.phone_check), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().padding(top = 16.dp, bottom = 4.dp))
     Text(stringResource(R.string.who_has_root_accessibility_or_admin_acce),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(enabled = !checking, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = {
@@ -639,7 +639,7 @@ fun BlueQuick(model: AppModel) {
     }
 
     // ---------------------------------------------------------------- live monitors
-    Text(stringResource(R.string.live_monitors), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(stringResource(R.string.live_monitors), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().padding(top = 16.dp, bottom = 4.dp))
     if (isRoot) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((title, cmd) in Blue.MONITORS) OutlinedButton(onClick = {
@@ -670,7 +670,7 @@ fun BlueQuick(model: AppModel) {
     // ---------------------------------------------------------------- inline variables + defensive tools
     RoleVarsCard(model, Blue.ROLE_VARS)
 
-    Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+    Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().padding(top = 14.dp))
     RoleChrootRow(chroot) { chroot = it }
     RoleToolList(model, "blue", Blue.TOOLS) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t))

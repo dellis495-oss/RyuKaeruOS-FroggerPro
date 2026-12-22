@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -305,11 +307,11 @@ private fun IntrusionMonitorCard(
             onDismissRequest = { showHistory = false },
             title = { Text("Intrusion Audit History (${historyLines.size})") },
             text = {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (historyLines.isEmpty()) {
-                        Text("No historical intrusion events logged yet.", style = MaterialTheme.typography.bodySmall)
+                        item { Text("No historical intrusion events logged yet.", style = MaterialTheme.typography.bodySmall) }
                     } else {
-                        historyLines.forEach { line ->
+                        items(historyLines) { line ->
                             val parts = line.split('|', limit = 4)
                             if (parts.size == 4) {
                                 val (ts, sev, sig, msg) = parts
@@ -781,7 +783,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.physical_idle_defense_kaeru_bfu), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.physical_idle_defense_kaeru_bfu), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     SettingSwitchRow(
                         title = "Lock-screen USB data lockdown",
                         subtitle = if (s.usbLockdown) "Active — forces charging-only USB while locked" else "Off — USB data stays allowed while locked",
@@ -816,7 +818,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Hardware Security Button (kaeru-button)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Hardware Security Button (kaeru-button)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     Text(
                         if (s.buttonRunning) "Active on ${s.buttonDevice.ifBlank { "gpio-keys" }} • Short: cycle mode • Double: Dark+Tor+Lock • Hold/5×: Panic Burn"
                         else "Daemon not running (${s.buttonDevice.ifBlank { "no keycode 250 device" }})",
@@ -877,7 +879,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Lock-Screen Duress PIN (kaeru-duress)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Lock-Screen Duress PIN (kaeru-duress)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     Text(
                         if (!s.duressConfigured) "Not configured — set a secondary PIN/password distinct from your real unlock PIN."
                         else if (s.duressFactoryReset) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen destroys the keys " +
@@ -936,7 +938,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Exploit protections", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Exploit protections", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     Text(
                         "For apps started from now on. These switches set flags that Ryū KaeruOS reads; on another ROM they do nothing. Per-app overrides are in Kaeru Privacy.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1001,7 +1003,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Mode Switch Network Compatibility", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Mode Switch Network Compatibility", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     Text(
                         "OS modes keep your Private DNS settings. The carrier exceptions below apply immediately when a firewall guard is active.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1041,7 +1043,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Privacy & Network Telemetry", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Privacy & Network Telemetry", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     Text(
                         "Direct system privacy toggles for radio scanning, GNSS assistance, captive-portal probing, time sync, and DNS-over-TLS.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1135,7 +1137,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.ram_expansion_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.ram_expansion_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     Text(stringResource(R.string.ram_expansion_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val chosenGib = s.ramExpansionMib?.let { (it + 512) / 1024 }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1168,7 +1170,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val myUserId = remember { android.os.Process.myUid() / 100000 }
-                    Text(stringResource(R.string.android_compartments_qubes_style), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.android_compartments_qubes_style), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     Text(stringResource(R.string.minimal_base_necessity_secondary_users_w),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1236,7 +1238,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.encrypted_vaults_hardware_cues), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.encrypted_vaults_hardware_cues), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     SettingSwitchRow(
                         title = "Nothing Glyph hardware security cues",
                         subtitle = if (s.glyphHw) (if (s.glyphEnabled) "Matrix LEDs pulse on mode changes & burn" else "Disabled") else "Matrix LED sysfs not present",
@@ -1274,7 +1276,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.kernel_runtime_hardening), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.kernel_runtime_hardening), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
                     for ((k, v) in s.kernelFlags) {
                         val isAlert = v.startsWith("Failed:") || (k.startsWith("SELinux guard") && !v.startsWith("0"))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
