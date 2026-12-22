@@ -228,7 +228,7 @@ private fun PostureWarnCard(item: PrivacyAuditEngine.PostureItem) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(item.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
-                Text(item.category.title, fontSize = 10.sp, color = KaeruTokens.SlateMuted)
+                Text(item.category.title, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
                 Text(item.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
             }
             if (advice != null) {
@@ -254,7 +254,7 @@ private fun PosturePassRow(item: PrivacyAuditEngine.PostureItem) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(item.label, fontSize = 13.sp)
-                Text("· ${item.category.title}", fontSize = 10.sp, color = KaeruTokens.SlateMuted)
+                Text("· ${item.category.title}", fontSize = 11.sp, color = KaeruTokens.SlateMuted)
             }
             Text(item.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

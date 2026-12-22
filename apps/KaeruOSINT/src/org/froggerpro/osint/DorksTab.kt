@@ -417,7 +417,7 @@ internal fun DorksCasebookTab(
                         }
                         Text(d.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         d.queryPreview?.let { q ->
-                            Text(q, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Cyan, maxLines = 2)
+                            Text(q, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Cyan, maxLines = 2)
                         }
                     }
                     IconButton(onClick = { copyText(ctx, d.label, d.queryPreview ?: d.url) }) {
@@ -447,7 +447,7 @@ private fun NotePivotRow(
         items.take(20).forEach { v ->
             AssistChip(
                 onClick = { onPivot(v, dest) },
-                label = { Text(v.take(40), fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
+                label = { Text(v.take(40), fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
             )
         }
     }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -61,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,7 +164,7 @@ internal fun StorageAnalyzerDialog(
                                 val frac = (entry.totalBytes.toDouble() / denom.toDouble()).toFloat().coerceIn(0f, 1f)
                                 val pct = String.format(Locale.US, "%.1f%%", frac * 100f)
                                 Card(
-                                    Modifier.fillMaxWidth().clickable {
+                                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                         onDismiss()
                                         if (mode == StorageViewMode.FOLDERS) onJumpFolder(entry.file)
                                         else onInspectFile(entry.file)
@@ -204,7 +206,7 @@ internal fun StorageAnalyzerDialog(
                                             if (mode == StorageViewMode.FOLDERS) "$pct of folder · ${entry.fileCount} files · tap to open"
                                             else "$pct of folder · tap to inspect",
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -333,7 +335,7 @@ internal fun DuplicateFinderDialog(
                                         Text(
                                             "SHA-256: ${grp.sha256.take(24)}…",
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -341,21 +343,20 @@ internal fun DuplicateFinderDialog(
                                             val sel = f.absolutePath in checkedPaths
                                             val rel = f.absolutePath.removePrefix(rootPrefix).trimStart('/')
                                             Row(
-                                                Modifier.fillMaxWidth().clickable {
+                                                Modifier.fillMaxWidth().toggleable(sel, role = Role.Checkbox) {
                                                     checkedPaths = if (sel) checkedPaths - f.absolutePath else checkedPaths + f.absolutePath
                                                 },
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Checkbox(
                                                     checked = sel,
-                                                    onCheckedChange = { on ->
-                                                        checkedPaths = if (on) checkedPaths + f.absolutePath else checkedPaths - f.absolutePath
-                                                    },
+                                                    onCheckedChange = null, // the whole row toggles
+                                                    modifier = Modifier.padding(12.dp),
                                                 )
                                                 Column(Modifier.weight(1f)) {
                                                     Text(rel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                     if (idx == 0) {
-                                                        Text("Keep (primary)", fontSize = 10.sp, color = KaeruTokens.Emerald)
+                                                        Text("Keep (primary)", fontSize = 11.sp, color = KaeruTokens.Emerald)
                                                     }
                                                 }
                                                 TextButton(
@@ -614,7 +615,7 @@ internal fun ChecksumStudioDialog(
                                         Text(
                                             preview.take(4096),
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             modifier = Modifier.padding(8.dp),
                                         )
                                     }
@@ -793,21 +794,20 @@ internal fun BatchMetadataScrubberSection(
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 border = BorderStroke(1.dp, if (item.gps != null) KaeruTokens.Crimson.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth().clickable {
+                                modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
                                     checkedPaths = if (checked) checkedPaths - item.file.absolutePath else checkedPaths + item.file.absolutePath
                                 },
                             ) {
                                 Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(
                                         checked = checked,
-                                        onCheckedChange = { on ->
-                                            checkedPaths = if (on) checkedPaths + item.file.absolutePath else checkedPaths - item.file.absolutePath
-                                        },
+                                        onCheckedChange = null, // the whole row toggles
+                                        modifier = Modifier.padding(12.dp),
                                     )
                                     Column(Modifier.weight(1f)) {
                                         Text(item.relPath, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(item.summary, fontSize = 10.sp, color = if (item.gps != null) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(item.summary, fontSize = 11.sp, color = if (item.gps != null) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurfaceVariant)
                                             if (item.gps != null) StatusPill("GPS", KaeruTokens.Crimson)
                                         }
                                     }
@@ -817,7 +817,7 @@ internal fun BatchMetadataScrubberSection(
                         if (rep.leakingItems.size > 40) {
                             Text(
                                 "… and ${rep.leakingItems.size - 40} more leaking image(s) included in selection.",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
