@@ -9,7 +9,6 @@ package org.froggerpro.ryuheart
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -717,7 +716,7 @@ private fun ArsenalExploitMitmPane(
         if (searchNote.isNotEmpty()) Text(searchNote, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Amber)
         hits.take(20).forEach { hit ->
             Column(
-                Modifier.fillMaxWidth().clickable {
+                Modifier.listAction("Open") {
                     model.run(chroot, "Exploit: ${hit.title.take(28)}", "searchsploit -x ${Root.q(hit.path)}")
                 }.padding(vertical = 4.dp),
             ) {
