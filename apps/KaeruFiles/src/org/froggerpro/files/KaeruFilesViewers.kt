@@ -822,6 +822,8 @@ internal fun HexAndTextViewerDialog(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         ) {
                             SelectionContainer {
+                                // A 16-byte row is wider than a phone. One shared state keeps every row aligned.
+                                val hexScroll = rememberScrollState()
                                 LazyColumn(modifier = Modifier.fillMaxSize().padding(8.dp)) {
                                     itemsIndexed(hexLines) { _, entry ->
                                         val isHitRow = activeMatchOff != null &&
@@ -834,7 +836,9 @@ internal fun HexAndTextViewerDialog(
                                             color = if (isHitRow) KaeruTokens.Amber else KaeruTokens.Emerald,
                                             fontWeight = if (isHitRow) FontWeight.Bold else FontWeight.Normal,
                                             softWrap = false,
-                                            modifier = if (isHitRow) Modifier.fillMaxWidth().background(KaeruTokens.Amber.copy(alpha = 0.14f)) else Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth()
+                                                .then(if (isHitRow) Modifier.background(KaeruTokens.Amber.copy(alpha = 0.14f)) else Modifier)
+                                                .horizontalScroll(hexScroll),
                                         )
                                     }
                                 }
