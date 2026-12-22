@@ -9,7 +9,6 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
@@ -308,7 +307,7 @@ object ShizukuBridge {
             val hashAlgo: String
 
             when (chroot) {
-                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Install Parrot from the Chroots tab via one-tap PRoot OCI pull (no Shizuku required)"))
+                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Install Parrot under Linux > Environments (no Shizuku required)"))
                 Chroot.ALPINE -> {
                     fname = "alpine-minirootfs-${StandaloneBootstrap.ALPINE_VER}-aarch64.tar.gz"
                     url = StandaloneBootstrap.ALPINE_URL

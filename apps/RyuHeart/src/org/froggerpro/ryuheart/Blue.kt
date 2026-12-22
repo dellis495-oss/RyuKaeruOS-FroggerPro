@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Blue team side of the Quick tab: live device hardening quick settings (SELinux, ADB USB/Wi-Fi/
+// Blue team side of the Workspace page: live device hardening quick settings (SELinux, ADB USB/Wi-Fi/
 // TCP, Private DNS, HTTP proxy, ARP flush), a one-tap check of the phone itself, live monitors on
 // Android, inline variables, and defensive chroot tools that offer to install themselves.
 package org.froggerpro.ryuheart
@@ -11,35 +11,24 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,15 +46,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 object Blue {
     /** A defensive or role tool run inside a chroot terminal. [exe] is checked first; [pkg] per chroot. */
     data class Tool(val title: String, val desc: String, val exe: String, val kaliPkg: String,
-                    val archPkg: String, val cmd: String, val gui: Boolean = false)
+                    val archPkg: String, val cmd: String, val gui: Boolean = false,
+                    /** Set for a tool the user added; its package name is used as typed on every distro. */
+                    val customId: String? = null)
 
     private const val DL = "d=/mnt/sdcard/Download; [ -d \"\$d\" ] || d=/root; "
 
@@ -216,6 +205,7 @@ object Blue {
      * tool is not available there (see [Pkg.installSpec]).
      */
     fun pkgSpec(c: Chroot, t: Tool) = when {
+        t.customId != null -> t.kaliPkg
         c.usesPacman -> t.archPkg
         c.usesApk -> ALPINE[t.exe] ?: t.kaliPkg
         else -> t.kaliPkg
@@ -224,6 +214,7 @@ object Blue {
     /** Shell prefix that offers to install [t] when its executable is missing (exits 127 if declined). */
     fun installCheck(c: Chroot, t: Tool): String {
         val spec = pkgSpec(c, t)
+        if (t.customId != null && spec.isBlank()) return ""
         val alias = Pkg.linkAlias(t.exe).let { if (it.isEmpty()) "" else "$it; " }
         if (spec.isBlank()) return alias + "command -v ${t.exe} >/dev/null || { ${Pkg.installSpec(c, spec, t.exe)}; }; "
         val shown = spec.removePrefix("pipx:").removePrefix("recipe:")
@@ -263,7 +254,10 @@ object Blue {
         val osMode: String = "",
         val adbUsb: Boolean = false,
         val adbWifi: Boolean = false,
-        val adbTcpPort: String = "",
+        val adbListener: AdbCore.Listener? = null,
+        /** Port of the encrypted wireless debugging service, when it is running. */
+        val adbWifiPort: Int? = null,
+        val adbTimeoutMs: Long = AdbCore.DEFAULT_TIMEOUT_MS,
         val privateDnsMode: String = "",
         val privateDnsHost: String = "",
         val httpProxy: String = "",
@@ -272,7 +266,7 @@ object Blue {
         val vpnApp: String = "",
     ) {
         val selinuxEnforcing get() = selinux.equals("Enforcing", true)
-        val adbTcpActive get() = adbTcpPort.isNotBlank() && adbTcpPort != "-1" && adbTcpPort != "0"
+        val adbAnyOn get() = adbUsb || adbWifi || adbListener != null
         val proxyActive get() = httpProxy.isNotBlank() && httpProxy != ":0" && httpProxy != "null"
     }
 
@@ -282,6 +276,9 @@ object Blue {
         echo "adb_usb=${'$'}(settings get global adb_enabled 2>/dev/null)"
         echo "adb_wifi=${'$'}(settings get global adb_wifi_enabled 2>/dev/null)"
         echo "adb_tcp=${'$'}(getprop service.adb.tcp.port 2>/dev/null)"
+        echo "adb_listen=${'$'}(getprop service.adb.listen_addrs 2>/dev/null)"
+        echo "adb_tls=${'$'}(getprop service.adb.tls.port 2>/dev/null)"
+        echo "adb_timeout=${'$'}(settings get global adb_allowed_connection_time 2>/dev/null)"
         echo "dns_mode=${'$'}(settings get global private_dns_mode 2>/dev/null)"
         echo "dns_host=${'$'}(settings get global private_dns_specifier 2>/dev/null)"
         echo "proxy=${'$'}(settings get global http_proxy 2>/dev/null)"
@@ -312,7 +309,10 @@ object Blue {
             osMode = clean("osmode"),
             adbUsb = adbUsbStr == "1",
             adbWifi = adbWifiStr == "1",
-            adbTcpPort = clean("adb_tcp"),
+            adbListener = AdbCore.listener(clean("adb_listen"), clean("adb_tcp")),
+            adbWifiPort = clean("adb_tls").toIntOrNull()?.takeIf { it in 1..65535 },
+            adbTimeoutMs = clean("adb_timeout").ifBlank { gStr("adb_allowed_connection_time") }.toLongOrNull()
+                ?: AdbCore.DEFAULT_TIMEOUT_MS,
             privateDnsMode = dnsMode,
             privateDnsHost = dnsHost,
             httpProxy = proxy,
@@ -325,8 +325,12 @@ object Blue {
     suspend fun setSelinuxEnforcing() = Root.run("setenforce 1", 15)
     suspend fun setAdbUsb(on: Boolean) = Root.runHost("settings put global adb_enabled ${if (on) 1 else 0}", 15)
     suspend fun setAdbWifi(on: Boolean) = Root.runHost("settings put global adb_wifi_enabled ${if (on) 1 else 0}", 15)
-    suspend fun setAdbTcp(port: Int): Root.Result =
-        Root.run("setprop service.adb.tcp.port $port && stop adbd && start adbd", 20)
+    /** Opens the unencrypted network listener, or closes it when null. */
+    suspend fun setAdbListener(listener: AdbCore.Listener?): Root.Result =
+        Root.run(AdbCore.listenerScript(listener), 20)
+
+    suspend fun setAdbTimeout(ms: Long): Root.Result =
+        Root.runHost("settings put global adb_allowed_connection_time ${ms.coerceAtLeast(0)}", 15)
 
     suspend fun setPrivateDns(mode: String, host: String? = null): Root.Result {
         val cmd = buildString {
@@ -375,6 +379,7 @@ object Blue {
         echo '##listen'; netstat -tunlp 2>/dev/null | grep -E '^(tcp|udp)' | awk '{print ${'$'}1, ${'$'}4, ${'$'}NF}'
         echo '##adb'; echo "USB debugging: ${'$'}(settings get global adb_enabled)"; echo "Wireless debugging: ${'$'}(settings get global adb_wifi_enabled)"
           echo "adb TCP port: ${'$'}(getprop service.adb.tcp.port)"
+          echo "adb listen address: ${'$'}(getprop service.adb.listen_addrs)"
         echo '##net'; echo "Always-on VPN: ${'$'}(settings get secure always_on_vpn_app)"
           echo "Private DNS: ${'$'}(settings get global private_dns_mode) ${'$'}(settings get global private_dns_specifier)"
           echo "HTTP proxy: ${'$'}(settings get global http_proxy)"
@@ -391,6 +396,7 @@ object Blue {
         echo '##listen'; netstat -tuna 2>/dev/null | awk '/^tcp.*LISTEN/ { print ${'$'}1, ${'$'}4 } /^udp/ { print ${'$'}1, ${'$'}4 }'
         echo '##adb'; echo "USB debugging: ${'$'}(settings get global adb_enabled 2>/dev/null)"; echo "Wireless debugging: ${'$'}(settings get global adb_wifi_enabled 2>/dev/null)"
           echo "adb TCP port: ${'$'}(getprop service.adb.tcp.port 2>/dev/null)"
+          echo "adb listen address: ${'$'}(getprop service.adb.listen_addrs 2>/dev/null)"
         echo '##net'; echo "Always-on VPN: ${'$'}(settings get secure always_on_vpn_app 2>/dev/null)"
           echo "Private DNS: ${'$'}(settings get global private_dns_mode 2>/dev/null) ${'$'}(settings get global private_dns_specifier 2>/dev/null)"
           echo "HTTP proxy: ${'$'}(settings get global http_proxy 2>/dev/null)"
@@ -441,7 +447,7 @@ object Blue {
                 Finding("Sideloaded apps (not from a store)", sideloaded,
                     note = "Installed via adb or APK file (checked natively via PackageManager)."),
                 Finding("SELinux", listOf(st.selinux), warn = !st.selinuxEnforcing && st.selinux != "?",
-                    note = "Authorize Shizuku on the Chroots tab to also inspect listening sockets, device admins and notification listeners."),
+                    note = "Authorize Shizuku under Linux to also inspect listening sockets, device admins and notification listeners."),
                 Finding("ADB", adbLines, warn = st.adbUsb || st.adbWifi),
                 Finding("VPN, DNS and proxy", netLines),
             )
@@ -468,7 +474,8 @@ object Blue {
             add(Finding("SELinux", selinux, warn = selinux.firstOrNull()?.equals("Enforcing", true) != true,
                 note = if (isRoot) "Permissive usually means an app ran setenforce 0 (NetHunter does)." else "Checked via Shizuku (uid=2000)."))
             add(Finding("Listening sockets", s("listen"), note = "Protocol, address:port. Details: Recon → Sockets."))
-            add(Finding("ADB", adb, warn = adb.any { it.endsWith(": 1") || (it.startsWith("adb TCP port") && it.substringAfter(": ").isNotBlank() && it.substringAfter(": ") != "-1") }))
+            add(Finding("ADB", adb, warn = adb.any { it.endsWith(": 1") || (it.startsWith("adb TCP port") && it.substringAfter(": ").isNotBlank() && it.substringAfter(": ") != "-1") ||
+                (it.startsWith("adb listen address") && it.substringAfter(": ").isNotBlank()) }))
             add(Finding("VPN, DNS and proxy", s("net")))
         }
     }
@@ -513,121 +520,95 @@ fun BlueQuick(model: AppModel) {
     }
 
     // ---------------------------------------------------------------- quick settings
-    Card(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Panel() {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
+        }
+        if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val st = state
+        if (st != null) {
+            // SELinux status + one-tap Enforce
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
-            }
-            if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            val st = state
-            if (st != null) {
-                // SELinux status + one-tap Enforce
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.selinux), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(
-                            st.selinux + if (!st.selinuxEnforcing) " (weakened — tap Enforce)" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (st.selinuxEnforcing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    if (!st.selinuxEnforcing && isRoot) {
-                        Button(enabled = !busySetting, onClick = { applySetting({ Blue.setSelinuxEnforcing() }) }) {
-                            Text(stringResource(R.string.enforce))
-                        }
-                    }
-                }
-                if (!isRoot) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.selinux), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(
-                        if (shizukuReady) "Shizuku active (uid=2000): settings toggles, phone check and snapshots enabled."
-                        else "Read-only without root. Authorize Shizuku on the Chroots tab to toggle settings & inspect sockets.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (shizukuReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        st.selinux + if (!st.selinuxEnforcing) " (weakened — tap Enforce)" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (st.selinuxEnforcing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                SettingSwitchRow(
-                    title = "USB debugging (ADB)",
-                    subtitle = when {
-                        st.adbUsb && st.osMode == "hardened" -> "On — overrides HARDENED lockdown (ADB was meant to be off)"
-                        st.adbUsb -> "On — turn off when untrusted USB hosts are nearby"
-                        else -> "Off"
-                    },
-                    checked = st.adbUsb,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setAdbUsb(on) }) },
-                )
-                SettingSwitchRow(
-                    title = "Wireless debugging",
-                    subtitle = if (st.adbWifi) "On — listening on Wi-Fi" else "Off",
-                    checked = st.adbWifi,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setAdbWifi(on) }) },
-                )
-                if (st.adbTcpActive) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.adb_over_tcp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(stringResource(R.string.listening_on_port_1_s, st.adbTcpPort), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
-                        OutlinedButton(enabled = !busySetting, onClick = { applySetting({ Blue.setAdbTcp(-1) }) }) {
-                            Text(stringResource(R.string.close_port))
-                        }
+                if (!st.selinuxEnforcing && isRoot) {
+                    Button(enabled = !busySetting, onClick = { applySetting({ Blue.setSelinuxEnforcing() }) }) {
+                        Text(stringResource(R.string.enforce))
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                val dnsSummary = when (st.privateDnsMode) {
-                    "off" -> "Off"
-                    "hostname" -> st.privateDnsHost.ifBlank { "Custom hostname" }
-                    "opportunistic", "" -> "Auto (opportunistic)"
-                    else -> st.privateDnsMode
-                }
-                Text(stringResource(R.string.private_dns_1_s, dnsSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = st.privateDnsMode == "off",
-                        onClick = { applySetting({ Blue.setPrivateDns("off") }) },
-                        label = { Text(stringResource(R.string.off)) },
-                    )
-                    FilterChip(
-                        selected = st.privateDnsMode == "opportunistic" || st.privateDnsMode.isBlank(),
-                        onClick = { applySetting({ Blue.setPrivateDns("opportunistic") }) },
-                        label = { Text(stringResource(R.string.auto)) },
-                    )
-                    FilterChip(
-                        selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "dns.quad9.net",
-                        onClick = { applySetting({ Blue.setPrivateDns("hostname", "dns.quad9.net") }) },
-                        label = { Text(stringResource(R.string.quad9)) },
-                    )
-                    FilterChip(
-                        selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "1dot1dot1dot1.cloudflare-dns.com",
-                        onClick = { applySetting({ Blue.setPrivateDns("hostname", "1dot1dot1dot1.cloudflare-dns.com") }) },
-                        label = { Text(stringResource(R.string.cloudflare)) },
-                    )
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(
-                        onClick = { applySetting({ Blue.setHttpProxy(null) }, "HTTP proxy cleared.") },
-                        label = { Text(if (st.proxyActive) "Clear proxy (${st.httpProxy})" else "Clear HTTP proxy") },
-                    )
-                    AssistChip(
-                        onClick = { applySetting({ Blue.flushArp() }, "ARP / neighbor cache flushed.") },
-                        label = { Text(stringResource(R.string.flush_arp)) },
-                    )
-                    AssistChip(
-                        onClick = { model.reconTab.value = 5; model.tab.value = Tab.RECON },
-                        label = { Text(stringResource(R.string.device_audit)) },
-                    )
-                    AssistChip(
-                        onClick = { model.reconTab.value = 3; model.tab.value = Tab.RECON },
-                        label = { Text(stringResource(R.string.sockets)) },
-                    )
-                }
+            }
+            if (!isRoot) {
+                Text(
+                    if (shizukuReady) "Shizuku active (uid=2000): settings toggles, phone check and snapshots enabled."
+                    else "Read-only without root. Authorize Shizuku under Linux to toggle settings & inspect sockets.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (shizukuReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ActionRow(
+                title = "Debugging (ADB)",
+                subtitle = when {
+                    !st.adbAnyOn -> "Off"
+                    st.osMode == "hardened" -> "On, although Hardened mode turns it off"
+                    else -> "On. Turn it off when you are not using it"
+                },
+                leads = true,
+            ) { model.go(Page.PHONE) }
+            ThinDivider()
+            val dnsSummary = when (st.privateDnsMode) {
+                "off" -> "Off"
+                "hostname" -> st.privateDnsHost.ifBlank { "Custom hostname" }
+                "opportunistic", "" -> "Auto (opportunistic)"
+                else -> st.privateDnsMode
+            }
+            Text(stringResource(R.string.private_dns_1_s, dnsSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = st.privateDnsMode == "off",
+                    onClick = { applySetting({ Blue.setPrivateDns("off") }) },
+                    label = { Text(stringResource(R.string.off)) },
+                )
+                FilterChip(
+                    selected = st.privateDnsMode == "opportunistic" || st.privateDnsMode.isBlank(),
+                    onClick = { applySetting({ Blue.setPrivateDns("opportunistic") }) },
+                    label = { Text(stringResource(R.string.auto)) },
+                )
+                FilterChip(
+                    selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "dns.quad9.net",
+                    onClick = { applySetting({ Blue.setPrivateDns("hostname", "dns.quad9.net") }) },
+                    label = { Text(stringResource(R.string.quad9)) },
+                )
+                FilterChip(
+                    selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "1dot1dot1dot1.cloudflare-dns.com",
+                    onClick = { applySetting({ Blue.setPrivateDns("hostname", "1dot1dot1dot1.cloudflare-dns.com") }) },
+                    label = { Text(stringResource(R.string.cloudflare)) },
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = { applySetting({ Blue.setHttpProxy(null) }, "HTTP proxy cleared.") },
+                    label = { Text(if (st.proxyActive) "Clear proxy (${st.httpProxy})" else "Clear HTTP proxy") },
+                )
+                AssistChip(
+                    onClick = { applySetting({ Blue.flushArp() }, "ARP / neighbor cache flushed.") },
+                    label = { Text(stringResource(R.string.flush_arp)) },
+                )
+                AssistChip(
+                    onClick = { model.reconTab.value = 5; model.go(Page.RECON) },
+                    label = { Text(stringResource(R.string.device_audit)) },
+                )
+                AssistChip(
+                    onClick = { model.reconTab.value = 3; model.go(Page.RECON) },
+                    label = { Text(stringResource(R.string.sockets)) },
+                )
             }
         }
     }
@@ -645,19 +626,12 @@ fun BlueQuick(model: AppModel) {
         SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
                 for (f in list) {
-                    Card(
-                        Modifier.fillMaxWidth(),
-                        colors = if (f.warn) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                                 else CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        border = BorderStroke(1.dp, if (f.warn) MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(f.title + if (f.lines.isEmpty()) ": none" else " (${f.lines.size})", fontWeight = FontWeight.SemiBold)
-                            for (l in f.lines.take(40)) Text(l, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                            if (f.lines.size > 40) Text(stringResource(R.string.s_1_s_more, f.lines.size - 40), fontSize = 12.sp)
-                            if (f.note.isNotEmpty()) Text(f.note, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    Panel(tone = if (f.warn) Tone.WARN else null) {
+                        Text(f.title + if (f.lines.isEmpty()) ": none" else " (${f.lines.size})", fontWeight = FontWeight.SemiBold)
+                        for (l in f.lines.take(40)) Text(l, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        if (f.lines.size > 40) Text(stringResource(R.string.s_1_s_more, f.lines.size - 40), style = MaterialTheme.typography.bodySmall)
+                        if (f.note.isNotEmpty()) Text(f.note, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -669,7 +643,7 @@ fun BlueQuick(model: AppModel) {
     if (isRoot) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((title, cmd) in Blue.MONITORS) OutlinedButton(onClick = {
-                Sessions.open(title, cmd); model.tab.value = Tab.TERMINAL
+                Sessions.open(title, cmd); model.go(Page.TERMINAL)
             }) { Text(title) }
         }
     } else {
@@ -678,7 +652,7 @@ fun BlueQuick(model: AppModel) {
                 enabled = !busySetting,
                 onClick = {
                     if (!shizukuReady) {
-                        model.message.value = "Authorize Shizuku on the Chroots tab to run $title without root."
+                        model.message.value = "Authorize Shizuku under Linux to run $title without root."
                         return@OutlinedButton
                     }
                     scope.launch {
@@ -698,10 +672,9 @@ fun BlueQuick(model: AppModel) {
 
     Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
     RoleChrootRow(chroot) { chroot = it }
-    RoleToolList("blue", Blue.TOOLS) { t ->
+    RoleToolList(model, "blue", Blue.TOOLS) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
-    Spacer(Modifier.height(20.dp))
 
     monitorOutput?.let { (title, txt) ->
         AlertDialog(
@@ -712,7 +685,7 @@ fun BlueQuick(model: AppModel) {
                     Text(
                         txt,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp, max = 420.dp)

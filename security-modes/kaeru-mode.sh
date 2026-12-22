@@ -972,15 +972,34 @@ raise SystemExit(0 if resp.count('250 OK') >= 2 else 1)
     die "could not send SIGNAL NEWNYM (python3 not found in mounted chroot)"
 }
 
+# Prints where adbd accepts plain network connections, or nothing. adbd prefers
+# service.adb.listen_addrs (RyuHeart sets it for a loopback-only listener) over the TCP port.
+adb_net_listener() {
+    adb_addrs=$(getprop service.adb.listen_addrs 2>/dev/null)
+    adb_tcp=$(getprop service.adb.tcp.port 2>/dev/null)
+    if [ -n "$adb_addrs" ]; then
+        echo "$adb_addrs"
+    elif [ "${adb_tcp:-0}" -gt 0 ] 2>/dev/null; then
+        echo "$adb_tcp"
+    fi
+}
+
+close_adb_net_listener() {
+    setprop service.adb.listen_addrs "" 2>/dev/null || true
+    setprop service.adb.tcp.port -1 2>/dev/null || true
+}
+
 # Mode transitions.
 disable_adb_all() {
     settings put global adb_enabled 0 2>/dev/null || true
     settings put global adb_wifi_enabled 0 2>/dev/null || true
-    tcp=$(getprop service.adb.tcp.port 2>/dev/null)
-    if [ -n "$tcp" ] && [ "$tcp" != "-1" ] && [ "$tcp" != "0" ]; then
-        setprop service.adb.tcp.port -1 2>/dev/null || true
-        stop adbd 2>/dev/null || true
-        start adbd 2>/dev/null || true
+    if [ -n "$(adb_net_listener)" ]; then
+        close_adb_net_listener
+        # Restart only a running daemon: starting it here would undo the settings above.
+        if [ "$(getprop init.svc.adbd 2>/dev/null)" = running ]; then
+            stop adbd 2>/dev/null || true
+            start adbd 2>/dev/null || true
+        fi
     fi
 }
 
@@ -1879,13 +1898,13 @@ monitor_debugging() {
         hardened|dark) ;;
         *) return 0 ;;
     esac
-    adb_port=$(getprop service.adb.tcp.port)
+    adb_listener=$(adb_net_listener)
     adb_tls_port=$(getprop service.adb.tls.port)
     case ",$(getprop sys.usb.state)," in *,adb,*) adb_usb_active=1 ;; *) adb_usb_active=0 ;; esac
     if [ "$(settings get global adb_enabled 2>/dev/null)" = 1 ] ||
         [ "$(settings get global adb_wifi_enabled 2>/dev/null)" = 1 ] ||
         [ "$adb_usb_active" = 1 ] ||
-        [ "${adb_port:-0}" -gt 0 ] 2>/dev/null ||
+        [ -n "$adb_listener" ] ||
         [ "${adb_tls_port:-0}" -gt 0 ] 2>/dev/null; then
         record_intrusion adb_exposure "ADB is enabled while Dark or Hardened mode is active."
     fi
@@ -2128,7 +2147,7 @@ intrusion_remediate() {
         adb_exposure|adb_root)
             settings put global adb_enabled 0 2>/dev/null || true
             settings put global adb_wifi_enabled 0 2>/dev/null || true
-            setprop service.adb.tcp.port -1 2>/dev/null || true
+            close_adb_net_listener
             intrusion_ack "$target"
             log "Remediation: disabled USB & wireless ADB."
             ;;
@@ -2388,7 +2407,7 @@ print_status() {
     echo "dark_overlays=$(echo "$ovl" | sed 's/^ //')"
     echo "adb_usb=$(settings get global adb_enabled 2>/dev/null)"
     echo "adb_wifi=$(settings get global adb_wifi_enabled 2>/dev/null)"
-    echo "adb_tcp=$(getprop service.adb.tcp.port 2>/dev/null)"
+    echo "adb_tcp=$(adb_net_listener)"
     echo "bluetooth=$(settings get global bluetooth_on 2>/dev/null)"
     echo "location=$(settings get secure location_mode 2>/dev/null)"
     echo "airplane=$(settings get global airplane_mode_on 2>/dev/null)"

@@ -271,9 +271,9 @@ class ReconAndToolsTest {
         assertTrue(clientExt.contains("pct=100"))
         assertTrue(Gui.setupCommand(Chroot.KALI, GuiBackend.X11).contains("xclip"))
 
-        val isoStatus = ChrootTools.parseStatus(Root.Result(0, "img=/x\nmnt=/y\nexists=1\nsize=100\ndiskk=10\nmounted=1\nbinds=3\nusedk=5\nfreek=5\npkgs=42\ndesktop=iso\n"))
+        val isoStatus = ChrootTools.parseStatus(Root.Result(0, "img=/x\nmnt=/y\nexists=1\nsize=100\ndiskk=10\nmounted=1\nbinds=3\nusedk=5\nfreek=5\npkgs=42\ndesktop=iso\n", ""))
         assertEquals("iso", isoStatus.desktopState)
-        val baseStatus = ChrootTools.parseStatus(Root.Result(0, "img=/x\nmnt=/y\nexists=1\nmounted=1\ndesktop=base\n"))
+        val baseStatus = ChrootTools.parseStatus(Root.Result(0, "img=/x\nmnt=/y\nexists=1\nmounted=1\ndesktop=base\n", ""))
         assertEquals("base", baseStatus.desktopState)
     }
 
