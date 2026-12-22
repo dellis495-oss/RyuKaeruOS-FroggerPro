@@ -28,12 +28,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -908,10 +906,7 @@ fun UsbBackupCard(model: AppModel) {
             }
         }
         if (encKnown) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(encOnly, { encOnly = it })
-                Text("Only use the encrypted drive (hide plain drives)", style = MaterialTheme.typography.bodyMedium)
-            }
+            CheckRow("Only use the encrypted drive (hide plain drives)", encOnly) { encOnly = it }
         }
         if (visible.isEmpty()) {
             Text(
@@ -939,15 +934,9 @@ fun UsbBackupCard(model: AppModel) {
             }
         }
         if (vol?.encrypted == true) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(lockAfter, { lockAfter = it })
-                Text("Lock the drive when finished", style = MaterialTheme.typography.bodyMedium)
-            }
+            CheckRow("Lock the drive when finished", lockAfter) { lockAfter = it }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(compress, { compress = it })
-            Text("Compress (gzip, smaller but slower)", style = MaterialTheme.typography.bodyMedium)
-        }
+        CheckRow("Compress (gzip, smaller but slower)", compress) { compress = it }
         Text(
             if (vol?.encrypted == true)
                 "This drive is encrypted (LUKS2, AES-256). You type the passphrase in the terminal; it is never stored. Lose it and the backups are gone. Every backup is read back and checked before it counts as done."
@@ -1018,18 +1007,9 @@ fun UsbBackupCard(model: AppModel) {
 
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Text("Phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(wFiles, { wFiles = it })
-            Text("My files (internal storage: photos, downloads, documents)", style = MaterialTheme.typography.bodyMedium)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(wApps, { wApps = it })
-            Text("Apps and their data (user-installed)", style = MaterialTheme.typography.bodyMedium)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(wSettings, { wSettings = it })
-            Text("Settings, Wi-Fi, Bluetooth and root config (saved, restored by hand)", style = MaterialTheme.typography.bodyMedium)
-        }
+        CheckRow("My files (internal storage: photos, downloads, documents)", wFiles) { wFiles = it }
+        CheckRow("Apps and their data (user-installed)", wApps) { wApps = it }
+        CheckRow("Settings, Wi-Fi, Bluetooth and root config (saved, restored by hand)", wSettings) { wSettings = it }
         val parts = buildSet {
             if (wFiles) add(UsbBackup.FILES)
             if (wApps) add(UsbBackup.APPS)
@@ -1074,7 +1054,7 @@ fun UsbBackupCard(model: AppModel) {
                     if (f.chroots.isEmpty()) Text("No chroot backups on this drive.")
                     for (b in f.chroots) {
                         Column(
-                            Modifier.fillMaxWidth().clickable {
+                            Modifier.listAction("Restore this backup") {
                                 dialog = ""
                                 withVolume { v -> withTools { d ->
                                     openTerminal("Restore ${b.chroot}", UsbBackup.chrootRestoreScript(v, b, d, lockAfter))
@@ -1097,14 +1077,8 @@ fun UsbBackupCard(model: AppModel) {
             title = { Text("Restore the phone") },
             text = {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(rFiles, { rFiles = it })
-                        Text("Files", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(rApps, { rApps = it })
-                        Text("Apps and app data (reinstalls missing apps)", style = MaterialTheme.typography.bodyMedium)
-                    }
+                    CheckRow("Files", rFiles) { rFiles = it }
+                    CheckRow("Apps and app data (reinstalls missing apps)", rApps) { rApps = it }
                     Text("Tap a backup to start. You get a final y/N question in the terminal.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     if (f.phones.isEmpty()) Text("No phone backups on this drive.")
@@ -1112,7 +1086,7 @@ fun UsbBackupCard(model: AppModel) {
                         val canFiles = UsbBackup.FILES in b.components
                         val canApps = UsbBackup.APPS in b.components
                         Column(
-                            Modifier.fillMaxWidth().clickable {
+                            Modifier.listAction("Restore this backup") {
                                 val doFiles = rFiles && canFiles
                                 val doApps = rApps && canApps
                                 if (!doFiles && !doApps) {
