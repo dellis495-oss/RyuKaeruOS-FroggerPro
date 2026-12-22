@@ -1,0 +1,267 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// The Linux tab: environments and their graphical desktop. Packages are in Screens.kt, backups in Backup.kt.
+package org.froggerpro.ryuheart
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
+
+private data class Install(val button: String, val detail: String)
+
+/** What a first install downloads. Every image is checked against a published hash. */
+private fun installInfo(c: Chroot, useProot: Boolean): Install {
+    val (size, source, disk) = when (c) {
+        Chroot.ALPINE -> Triple("4 MB", "Official Alpine 3.21.3 with core tools", "8 GB")
+        Chroot.KALI -> Triple("120 MB", "Official Kali NetHunter Minimal", "16 GB")
+        Chroot.BLACKARCH -> Triple("790 MB", "Arch Linux ARM with the BlackArch repository", "16 GB")
+        Chroot.PARROT -> Triple("190 MB", "Official Parrot core image from Docker Hub", "32 GB")
+    }
+    val check = if (c == Chroot.BLACKARCH) "MD5" else "SHA-256"
+    val storage = if (useProot) "Runs without root and uses app storage as it grows."
+    else "The image can grow to $disk and takes space only as you fill it. You can expand it later."
+    return Install("Install ${c.label} ($size)", "$source, checked with $check. $storage")
+}
+
+@Composable
+fun EnvironmentsScreen(model: AppModel) = PageColumn {
+    var expand by remember { mutableStateOf<Pair<Chroot, Long>?>(null) }
+    var stopAll by remember { mutableStateOf(false) }
+    val useProot = model.useProot
+
+    Row(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { model.refreshAll() }) { Text("Refresh") }
+        Spacer(Modifier.weight(1f))
+        TextButton(enabled = !model.stoppingSessions.value, onClick = { stopAll = true }) { Text("Stop everything") }
+    }
+    if (model.rootOk.value == true && model.toolsDir.value == null) Notice(
+        "Linux tools not found", "RyuHeart has root, but its Linux scripts are missing from this ROM.", Tone.WARN,
+    )
+    if (model.rootOk.value == false) {
+        NonRootShizukuCard(model)
+        LanAccessNotice("Tools that run without root need it to reach other devices on your network.")
+    }
+    for (c in Chroot.values()) EnvironmentPanel(model, c) { expand = c to it }
+    Hint(
+        if (useProot) "Without root, each environment is a folder in this app's storage. Uninstalling RyuHeart deletes it."
+        else "Kali's image always stays mounted for NetHunter. Unbind only detaches /proc, /dev and similar folders.",
+    )
+
+    expand?.let { (c, gb) -> ExpandDialog(model, c, gb) { expand = null } }
+    if (stopAll) ConfirmDialog(
+        "Stop everything?", "This closes all terminal sessions and Linux desktops. Running commands are interrupted.",
+        "Stop", onDismiss = { stopAll = false },
+    ) { model.stopAllSessions() }
+}
+
+@Composable
+private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Unit) {
+    val useProot = model.useProot
+    val s = model.status[c]
+    val busy = model.busy[c] ?: if (model.isCheckingStatus(c)) "Checking" else null
+    var manage by rememberSaveable(c.id) { mutableStateOf(false) }
+    val live = s?.exists == true && s.mounted
+
+    Panel(
+        title = c.label,
+        subtitle = if (s?.exists == true && s.packages >= 0) "${s.packages} packages" else null,
+        action = {
+            StatusPill(
+                environmentState(s, useProot),
+                when {
+                    s?.error != null -> MaterialTheme.colorScheme.error
+                    live -> KaeruTokens.Emerald
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        },
+    ) {
+        if (busy != null) {
+            Hint(busy, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.colorScheme.primary)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        when {
+            s == null -> return@Panel
+            s.error != null -> {
+                Text(s.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { model.refresh(c) }) { Text("Check again") }
+                return@Panel
+            }
+            !s.exists -> {
+                val info = installInfo(c, useProot)
+                Hint(info.detail)
+                Button(enabled = busy == null, onClick = { model.bootstrapChroot(c) }) { Text(info.button) }
+                return@Panel
+            }
+        }
+        val status = checkNotNull(s)
+        if (!useProot && status.mounted) {
+            val total = (status.fsUsedBytes + status.fsFreeBytes).coerceAtLeast(1L)
+            LinearProgressIndicator(
+                progress = { (status.fsUsedBytes.toFloat() / total).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+            Hint("${bytes(status.fsUsedBytes)} used, ${bytes(status.fsFreeBytes)} free")
+        } else {
+            Hint("${bytes(status.diskBytes)} on this phone")
+        }
+        ButtonFlow {
+            Button(enabled = busy == null, onClick = { model.shell(c) }) {
+                Icon(Icons.Default.Terminal, null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.shell))
+            }
+            OutlinedButton(enabled = busy == null, onClick = { model.startGuiX11(c) }) {
+                Icon(Icons.Default.DesktopWindows, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Desktop")
+            }
+            TextButton(onClick = { manage = !manage }) {
+                Text(if (manage) "Less" else "More")
+                Icon(if (manage) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+            }
+        }
+        if (manage) ManageEnvironment(model, c, status, busy, onExpand)
+    }
+}
+
+@Composable
+private fun ManageEnvironment(model: AppModel, c: Chroot, s: ChrootStatus, busy: String?, onExpand: (Long) -> Unit) {
+    val idle = busy == null
+    var remove by remember { mutableStateOf(false) }
+    ThinDivider()
+    if (!model.useProot) {
+        FactRow("Image", "${bytes(s.imageBytes)} maximum, ${bytes(s.diskBytes)} used")
+        FactRow("Mounted at", if (s.mounted) s.mountPoint else "Not mounted")
+    }
+    ButtonFlow {
+        if (!model.useProot) {
+            if (s.mounted) OutlinedButton(enabled = idle, onClick = { model.unmount(c, force = false) }) {
+                Text(if (c == Chroot.KALI) "Unbind" else "Unmount")
+            } else OutlinedButton(enabled = idle, onClick = { model.mount(c) }) { Text(stringResource(R.string.mount)) }
+        }
+        OutlinedButton(enabled = idle, onClick = { model.terminal(c, "${c.label} update", Pkg.update(c)) }) { Text(stringResource(R.string.update)) }
+        OutlinedButton(enabled = idle, onClick = { model.terminal(c, "${c.label} basics", Basics.installCmd(c)) }) { Text(stringResource(R.string.install_basics)) }
+        OutlinedButton(enabled = idle, onClick = { model.terminal(c, "Trim ${c.label}", Pkg.trimStorage(c)) }) { Text("Trim storage") }
+        if (c == Chroot.BLACKARCH) {
+            OutlinedButton(enabled = idle, onClick = { model.terminal(c, "Rate Mirrors", Pkg.rateMirrors()) }) { Text(stringResource(R.string.rate_mirrors)) }
+            OutlinedButton(enabled = idle, onClick = { model.terminal(c, "Fix Keys", Pkg.fixPacmanKeys()) }) { Text(stringResource(R.string.fix_keys)) }
+        }
+        val gb = s.imageBytes / (1024L * 1024L * 1024L)
+        if (!model.useProot && gb < 90L) OutlinedButton(enabled = idle, onClick = { onExpand(gb) }) { Text("Expand image") }
+        if (model.useProot) OutlinedButton(enabled = idle, onClick = { remove = true }) {
+            Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
+        }
+    }
+    EverythingButton(model, c)
+    if (c == Chroot.PARROT) {
+        if (model.useProot) Hint(stringResource(R.string.parrot_tor_needs_root)) else ParrotPrivacyCard(model)
+    }
+    if (remove) ConfirmDialog(
+        "Remove ${c.label}?", "This deletes ${c.label}, its tools and any files you kept inside it.",
+        "Remove", danger = true, onDismiss = { remove = false },
+    ) { model.deleteProotChroot(c) }
+}
+
+@Composable
+private fun ExpandDialog(model: AppModel, c: Chroot, currentGb: Long, onClose: () -> Unit) {
+    val options = listOf(32, 64, 96).filter { it > currentGb }
+    var size by remember { mutableStateOf(options.firstOrNull { it == 64 } ?: options.firstOrNull()) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.expand_1_s_image, c.label)) },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                Hint(stringResource(R.string.current_sparse_image_1_sg_expanding_safe, currentGb, c.label))
+                for (gb in options) ChoiceRow(
+                    "$gb GB", if (gb == 96) "Room for every BlackArch tool" else "", selected = gb == size,
+                ) { size = gb }
+            }
+        },
+        confirmButton = {
+            Button(enabled = size != null, onClick = { onClose(); size?.let { model.expandChroot(c, it) } }) { Text("Expand") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** Starts a Linux desktop or a single graphical app, and sets how they are shown. */
+@Composable
+fun DesktopScreen(model: AppModel) = PageColumn {
+    var c by rememberSaveable { mutableStateOf(Chroot.KALI) }
+    val busy = model.busy[c]
+    val installed = model.status[c]?.exists == true
+    val idle = busy == null && installed
+    ChrootChips(c) { c = it }
+    Panel(
+        title = "${c.label} desktop",
+        subtitle = when (model.displayBackend) {
+            GuiBackend.X11 -> stringResource(R.string.gui_x11_hint)
+            GuiBackend.EMBEDDED -> "Opens in RyuHeart's own viewer. No other app is needed."
+            GuiBackend.VNC -> stringResource(R.string.gui_vnc_hint, Gui.port(c).toString())
+        },
+        icon = Icons.Default.DesktopWindows,
+    ) {
+        if (busy != null) {
+            Hint(busy, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.colorScheme.primary)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (!installed) {
+            Hint("${c.label} is not installed yet.")
+            OutlinedButton(onClick = { model.go(Page.ENVIRONMENTS) }) { Text("Go to Environments") }
+        } else {
+            ButtonFlow {
+                Button(enabled = idle, onClick = { model.startGuiX11(c) }) { Text("Start") }
+                OutlinedButton(enabled = idle, onClick = { model.showDisplay(c) }) { Text(stringResource(R.string.show)) }
+                OutlinedButton(enabled = idle, onClick = { model.stopGui(c) }) { Text(stringResource(R.string.stop)) }
+            }
+            ThinDivider()
+            ButtonFlow {
+                AssistChip(enabled = idle, onClick = { model.guiSetupCanSkip.value = false; model.guiSetup.value = c }, label = { Text("Install or repair") })
+                AssistChip(enabled = idle, onClick = { model.reapplyIsoDesktop(c) }, label = { Text("Reset look") })
+                AssistChip(enabled = idle, onClick = { model.readGuiLog(c) }, label = { Text("Show logs") })
+                if (model.displayBackend.usesVncServer) {
+                    AssistChip(enabled = idle, onClick = { model.readVncPassword(c) }, label = { Text("VNC password") })
+                }
+            }
+        }
+    }
+    if (installed) Panel("Graphical apps", "Each opens on ${c.label}'s display.") {
+        ButtonFlow {
+            for (app in Gui.APPS) {
+                val cmd = app.command(c) ?: continue
+                AssistChip(enabled = idle, onClick = { model.launchGui(c, app.label, cmd) }, label = { Text(app.label) })
+            }
+        }
+    }
+    GuiDisplaySettingsCard(model)
+}

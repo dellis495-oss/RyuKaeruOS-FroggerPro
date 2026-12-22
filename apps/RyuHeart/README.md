@@ -3,19 +3,35 @@
 System app (`/system_ext/app/RyuHeart`, package `org.froggerpro.ryuheart`) for the
 image-based chroots under `/data/local/chroots/`:
 
-- **Chroots**: BlackArch and Kali status (image, mount, binds, space, packages), Shell,
-  Mount / Unmount (Kali: Unbind only, its image stays mounted for NetHunter), Update.
-- **Tools**: installed tools by category (BlackArch `blackarch-*` groups, Kali `kali-tools-*`
-  metapackages) with descriptions and commands; run any command in a terminal. Each tool's
-  dialog shows example command lines from tldr-pages (offline, tap one to load it into the
-  command field with `<placeholders>` to fill in) and, for commands tldr does not cover, the
-  tool's own `--help` / `-h` output read from the chroot (8 s timeout, stdin closed).
-- **Packages**: update, install/remove by name, whole-category installs (BlackArch via
-  `ba-resolve` + `ba-install`, Kali via `apt install kali-tools-*`), failure lists.
+The bottom bar has five sections, each with its own pages:
+
+- **Home**: environments with one-tap shells, ADB and terminal status, favorites, recent
+  commands, security mode, device health.
+- **Linux**
+  - *Environments*: status, space, shell, desktop, mount, repair and removal for each chroot.
+  - *Packages*: update, install/remove by name, whole-category installs (BlackArch via
+    `ba-resolve` + `ba-install`, Kali via `apt install kali-tools-*`), broken packages.
+  - *Desktop*: graphical apps on each chroot's own display (see below).
+  - *Backup*: backups to a USB drive, checked after writing.
+- **Tools**
+  - *Workspace*: a role's settings, variables and tools (Red, Blue, Dark, OSINT, Mobile, ...).
+  - *Recon* and *NetHunter*: recon from the phone itself; services, USB, MAC and exploit search.
+  - *Installed*: tools by category (BlackArch `blackarch-*` groups, Kali `kali-tools-*`
+    metapackages). Each tool's dialog shows example command lines from tldr-pages (offline, tap one
+    to load it into the command field with `<placeholders>` to fill in) and, for commands tldr does
+    not cover, the tool's own `--help` / `-h` output (8 s timeout, stdin closed).
+- **Devices**
+  - *This phone*: every way to debug it (USB, wireless, plain TCP), which computers are
+    authorised, revoking one or all of them, and how long an authorisation lasts. TCP can listen
+    on this phone only (`tcp:localhost:5555`) or on every network, which asks first.
+  - *Connected*: devices found over USB or the network, pairing with a code, and actions for the
+    selected one: shell, screenshot, install, sideload, crashes, typing text, restart.
+  - *USB*: attached adapters and what the kernel sees.
 - **Terminal**: embedded terminal tabs (root, via `su`, inside the chroot) with an extra-keys
   row; a foreground service keeps sessions alive in the background.
 
-- **Quick** (first tab): fast access to what you use most.
+Shared pieces:
+
   - *Favorites*: star a command in a tool's Run dialog or in Recent (or Add one). Tap to run,
     pin to the home screen, reorder. The first three also show when you long-press the app icon.
   - *Graphical tools*: Burp Suite, Wireshark, Zenmap, ZAP, Ghidra, Armitage, Firefox, xterm, or
@@ -33,7 +49,7 @@ image-based chroots under `/data/local/chroots/`:
     password for VNC).
   - *Recent*: the last 40 commands, one tap to re-run, star to keep.
   - *Variables*: `TARGET`, `URL`, `DOMAIN`, `IFACE`, `LHOST`, `LPORT`, `WORDLIST` and your own.
-    Non-empty ones are exported into every command run from Tools, Quick and Share, so saved
+    Non-empty ones are exported into every command run from Tools, Home and Share, so saved
     commands can use `"$TARGET"`; **Fill from variables** in the Run dialog swaps matching tldr
     `<placeholders>` for them.
 - **Share to Chroots**: share a URL, hostname or IP from any app. It is validated (URL, DNS
@@ -46,6 +62,14 @@ image-based chroots under `/data/local/chroots/`:
 - **Quick Settings tiles**: *Chroot shell* (root shell in the last-used chroot), plus *Blue Team*,
   *OSINT*, and *Mobile Analyst* tiles that jump straight to each role's quick settings and tools.
   On the lock screen all tiles ask you to unlock first.
+
+ADB code: `AdbCore.kt` parses and builds commands without Android imports (`AdbCoreTest`),
+`AdbController.kt` runs them in a chroot, `AdbDiscovery.kt` finds wireless debugging services, and
+`AdbKeysMain.kt` is a small `app_process` entry that reads and revokes authorised computers.
+Screens are built from the parts in `Ui.kt`; use those instead of new cards.
+
+On Android 17 anything on the local network needs the runtime permission
+`ACCESS_LOCAL_NETWORK`; `LanAccess.kt` asks for it where a page needs it.
 
 Root comes from KernelSU-Next: allow root for "Chroots" in the manager's Superuser tab.
 Every root command runs in init's mount namespace (`nsenter -t 1 -m`), like the chroot

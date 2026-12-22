@@ -17,22 +17,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AssistChip
@@ -47,16 +42,15 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,10 +58,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -304,84 +297,20 @@ private enum class ArsenalTab(val label: String) {
 }
 
 @Composable
-fun NetHunterArsenalCard(model: AppModel) {
-    var open by remember { mutableStateOf(false) }
-
-    Card(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, KaeruTokens.Crimson.copy(alpha = 0.45f)),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Icons.Filled.Security, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(22.dp))
-            Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("NetHunter Arsenal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    StatusPill("NATIVE", KaeruTokens.Emerald)
-                }
-                Text(
-                    "Chroot Services · USB ConfigFS & DuckHunter · MAC Changer & Monitor · SearchSploit & MITM",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Button(onClick = { open = true }) { Text("Open", fontSize = 12.sp) }
-        }
+fun ArsenalScreen(model: AppModel) = PageColumn {
+    var tab by rememberSaveable { mutableStateOf(ArsenalTab.SERVICES) }
+    var chroot by rememberSaveable {
+        mutableStateOf(Chroot.values().firstOrNull { model.status[it]?.mounted == true } ?: Chroot.KALI)
     }
-
-    if (open) {
-        NetHunterArsenalDialog(model = model, onDismiss = { open = false })
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NetHunterArsenalDialog(model: AppModel, onDismiss: () -> Unit) {
-    var tab by remember { mutableStateOf(ArsenalTab.SERVICES) }
-    var chroot by remember {
-        mutableStateOf(
-            Chroot.values().firstOrNull { model.status[it]?.mounted == true } ?: Chroot.KALI,
-        )
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(14.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Security, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("NetHunter Arsenal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Native Ryū KaeruOS chroot & hardware offensive deck", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") }
-                }
-
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ArsenalTab.entries.forEach { t ->
-                        FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t.label, fontSize = 11.sp) })
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (tab) {
-                        ArsenalTab.SERVICES -> ArsenalServicesPane(model, chroot) { chroot = it }
-                        ArsenalTab.USB_DUCK -> ArsenalUsbDuckPane(model)
-                        ArsenalTab.MAC_RF -> ArsenalMacRfPane(model)
-                        ArsenalTab.EXPLOIT_MITM -> ArsenalExploitMitmPane(model, chroot, onSelectChroot = { chroot = it }, onClose = onDismiss)
-                    }
-                }
-            }
-        }
+    if (model.rootOk.value == false) Notice(
+        "Needs root", "Services, USB modes and network adapters can only be controlled with root.", Tone.WARN,
+    )
+    ChoiceChips(ArsenalTab.entries, tab, { it.label }) { tab = it }
+    when (tab) {
+        ArsenalTab.SERVICES -> ArsenalServicesPane(model, chroot) { chroot = it }
+        ArsenalTab.USB_DUCK -> ArsenalUsbDuckPane(model)
+        ArsenalTab.MAC_RF -> ArsenalMacRfPane(model)
+        ArsenalTab.EXPLOIT_MITM -> ArsenalExploitMitmPane(model, chroot, onSelectChroot = { chroot = it })
     }
 }
 
@@ -420,15 +349,12 @@ private fun ArsenalServicesPane(model: AppModel, chroot: Chroot, onSelectChroot:
 
     LaunchedEffect(chroot) { refreshServices() }
 
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Chroot.values().forEach { c ->
-            FilterChip(selected = c == chroot, onClick = { onSelectChroot(c) }, label = { Text(c.label, fontSize = 11.sp) })
-        }
-        Spacer(Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        ChrootChips(chroot, Modifier.weight(1f), onSelectChroot)
         IconButton(onClick = { refreshServices() }) { Icon(Icons.Filled.Refresh, "Refresh services") }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (statusNote.isNotEmpty()) Text(statusNote, fontSize = 11.sp, color = KaeruTokens.Amber)
+    if (statusNote.isNotEmpty()) Text(statusNote, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Amber)
 
     NetHunterCore.SERVICES.forEach { svc ->
         val up = runningMap[svc.id] == true
@@ -437,15 +363,16 @@ private fun ArsenalServicesPane(model: AppModel, chroot: Chroot, onSelectChroot:
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             border = BorderStroke(1.dp, if (up) KaeruTokens.Emerald.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant),
         ) {
-            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(svc.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        StatusPill(if (up) "RUNNING" else "STOPPED", if (up) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        Text(svc.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                        StatusPill(if (up) "Running" else "Stopped", if (up) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
                     }
-                    Text(svc.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(svc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
+                    modifier = Modifier.semantics { contentDescription = svc.label },
                     checked = up,
                     enabled = !busy && model.rootOk.value == true,
                     onCheckedChange = { start ->
@@ -470,7 +397,7 @@ private fun ArsenalServicesPane(model: AppModel, chroot: Chroot, onSelectChroot:
     OutlinedButton(
         enabled = !busy && model.rootOk.value == true,
         onClick = { model.run(chroot, "Init Metasploit DB", "service postgresql start && msfdb init") },
-    ) { Text("Initialize Metasploit DB (msfdb init)", fontSize = 12.sp) }
+    ) { Text("Initialize Metasploit DB (msfdb init)") }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -496,109 +423,105 @@ private fun ArsenalUsbDuckPane(model: AppModel) {
 
     LaunchedEffect(Unit) { refreshUsb() }
 
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Usb, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("USB Arsenal (ConfigFS Gadget)", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                StatusPill(if (hidReady) "/dev/hidg0 UP" else "HID OFF", if (hidReady) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
-            }
-            Text(usbStatus, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(
-                    "Default / ADB" to "default",
-                    "HID Keyboard" to "hid",
-                    "RNDIS USB-NIC" to "rndis",
-                    "ECM USB-NIC" to "ecm",
-                ).forEach { (label, profile) ->
-                    AssistChip(
-                        enabled = !busy && model.rootOk.value == true,
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                val r = KaeruMode.usbGadget(profile)
-                                Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Switched USB gadget: $profile" }, Toast.LENGTH_SHORT).show()
-                                refreshUsb()
-                                busy = false
-                            }
-                        },
-                        label = { Text(label, fontSize = 11.sp) },
-                    )
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = isoPath,
-                    onValueChange = { isoPath = it },
-                    label = { Text("Bootable ISO / IMG path") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(
-                    enabled = !busy && (isoPath.endsWith(".iso", true) || isoPath.endsWith(".img", true)),
+    Panel() {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Usb, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("USB Arsenal (ConfigFS Gadget)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            StatusPill(if (hidReady) "/dev/hidg0 UP" else "HID OFF", if (hidReady) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+        }
+        Text(usbStatus, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(
+                "Default / ADB" to "default",
+                "HID Keyboard" to "hid",
+                "RNDIS USB-NIC" to "rndis",
+                "ECM USB-NIC" to "ecm",
+            ).forEach { (label, profile) ->
+                AssistChip(
+                    enabled = !busy && model.rootOk.value == true,
                     onClick = {
                         scope.launch {
                             busy = true
-                            val r = KaeruMode.usbGadget("mass_storage", isoPath.trim())
-                            Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Mounted USB Mass Storage ISO" }, Toast.LENGTH_SHORT).show()
+                            val r = KaeruMode.usbGadget(profile)
+                            Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Switched USB gadget: $profile" }, Toast.LENGTH_SHORT).show()
                             refreshUsb()
                             busy = false
                         }
                     },
-                ) { Text("Mount", fontSize = 11.sp) }
+                    label = { Text(label) },
+                )
             }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = isoPath,
+                onValueChange = { isoPath = it },
+                label = { Text("Bootable ISO / IMG path") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                enabled = !busy && (isoPath.endsWith(".iso", true) || isoPath.endsWith(".img", true)),
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        val r = KaeruMode.usbGadget("mass_storage", isoPath.trim())
+                        Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Mounted USB Mass Storage ISO" }, Toast.LENGTH_SHORT).show()
+                        refreshUsb()
+                        busy = false
+                    }
+                },
+            ) { Text("Mount") }
         }
     }
 
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Keyboard, null, tint = KaeruTokens.Amber, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("DuckHunter (USB HID DuckyScript)", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                val compiledCount = remember(duckScript) { NetHunterCore.compileDuckyScript(duckScript).size }
-                StatusPill("$compiledCount frames", KaeruTokens.Cyan)
+    Panel() {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Keyboard, null, tint = KaeruTokens.Amber, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("DuckHunter (USB HID DuckyScript)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            val compiledCount = remember(duckScript) { NetHunterCore.compileDuckyScript(duckScript).size }
+            StatusPill("$compiledCount frames", KaeruTokens.Cyan)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            NetHunterCore.SAMPLE_DUCKY_SCRIPTS.forEach { (title, body) ->
+                AssistChip(onClick = { duckScript = body }, label = { Text(title) })
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                NetHunterCore.SAMPLE_DUCKY_SCRIPTS.forEach { (title, body) ->
-                    AssistChip(onClick = { duckScript = body }, label = { Text(title, fontSize = 10.sp) })
-                }
+        }
+        OutlinedTextField(
+            value = duckScript,
+            onValueChange = { duckScript = it },
+            label = { Text("DuckyScript (STRING / STRINGLN / DELAY / GUI / CTRL / ALT / ENTER)") },
+            minLines = 4,
+            maxLines = 8,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = !busy && hidReady,
+                onClick = {
+                    val actions = NetHunterCore.compileDuckyScript(duckScript)
+                    if (actions.isEmpty()) return@Button
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) { Root.run(NetHunterCore.buildHidg0ShellCommand(actions), 45) }
+                        val ok = r.ok && r.out.contains("HID_OK")
+                        if (ok) KaeruSuite.sendGlyphCue(ctx, "frog")
+                        Toast.makeText(ctx, if (ok) "Injected ${actions.size} HID actions" else "HID failed: ${r.err.ifBlank { r.out }}", Toast.LENGTH_SHORT).show()
+                        busy = false
+                    }
+                },
+            ) {
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Run on /dev/hidg0", style = MaterialTheme.typography.bodySmall)
             }
-            OutlinedTextField(
-                value = duckScript,
-                onValueChange = { duckScript = it },
-                label = { Text("DuckyScript (STRING / STRINGLN / DELAY / GUI / CTRL / ALT / ENTER)") },
-                minLines = 4,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = !busy && hidReady,
-                    onClick = {
-                        val actions = NetHunterCore.compileDuckyScript(duckScript)
-                        if (actions.isEmpty()) return@Button
-                        scope.launch {
-                            busy = true
-                            val r = withContext(Dispatchers.IO) { Root.run(NetHunterCore.buildHidg0ShellCommand(actions), 45) }
-                            val ok = r.ok && r.out.contains("HID_OK")
-                            if (ok) KaeruSuite.sendGlyphCue(ctx, "frog")
-                            Toast.makeText(ctx, if (ok) "Injected ${actions.size} HID actions" else "HID failed: ${r.err.ifBlank { r.out }}", Toast.LENGTH_SHORT).show()
-                            busy = false
-                        }
-                    },
-                ) {
-                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Run on /dev/hidg0", fontSize = 12.sp)
-                }
-                OutlinedButton(onClick = {
-                    val launch = ctx.packageManager.getLaunchIntentForPackage(KaeruSuite.PKG_DOLPHY)
-                    if (launch != null) runCatching { ctx.startActivity(launch) }
-                    else Toast.makeText(ctx, "KaeruDolphy not installed", Toast.LENGTH_SHORT).show()
-                }) { Text("BT HID (Dolphy)", fontSize = 11.sp) }
-            }
+            OutlinedButton(onClick = {
+                val launch = ctx.packageManager.getLaunchIntentForPackage(KaeruSuite.PKG_DOLPHY)
+                if (launch != null) runCatching { ctx.startActivity(launch) }
+                else Toast.makeText(ctx, "KaeruDolphy not installed", Toast.LENGTH_SHORT).show()
+            }) { Text("BT HID (Dolphy)") }
         }
     }
 }
@@ -642,7 +565,7 @@ private fun ArsenalMacRfPane(model: AppModel) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Wifi, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text("MAC Changer & RF Monitor Mode", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text("MAC Changer & RF Monitor Mode", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         IconButton(onClick = { refreshIfaces() }) { Icon(Icons.Filled.Refresh, "Refresh interfaces") }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -652,84 +575,82 @@ private fun ArsenalMacRfPane(model: AppModel) {
             FilterChip(
                 selected = iface.name == selectedIface,
                 onClick = { selectedIface = iface.name },
-                label = { Text("${iface.name} (${iface.state})", fontSize = 11.sp) },
+                label = { Text("${iface.name} (${iface.state})") },
             )
         }
     }
 
     ifaces.firstOrNull { it.name == selectedIface }?.let { cur ->
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${cur.name} · MAC: ${cur.mac}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(
-                        enabled = !busy && NetHunterCore.isValidIface(cur.name),
+        Panel() {
+            Text("${cur.name} · MAC: ${cur.mac}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(
+                    enabled = !busy && NetHunterCore.isValidIface(cur.name),
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val r = KaeruMode.rfMac(cur.name)
+                            Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Randomized MAC on ${cur.name}" }, Toast.LENGTH_SHORT).show()
+                            refreshIfaces()
+                        }
+                    },
+                ) { Text("Randomize MAC") }
+                if (cur.isWireless) {
+                    OutlinedButton(
+                        enabled = !busy,
                         onClick = {
                             scope.launch {
                                 busy = true
-                                val r = KaeruMode.rfMac(cur.name)
-                                Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Randomized MAC on ${cur.name}" }, Toast.LENGTH_SHORT).show()
+                                val r = KaeruMode.rfMonitor(cur.name, true)
+                                Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Monitor ON (${cur.name})" }, Toast.LENGTH_SHORT).show()
                                 refreshIfaces()
                             }
                         },
-                    ) { Text("Randomize MAC", fontSize = 11.sp) }
-                    if (cur.isWireless) {
-                        OutlinedButton(
-                            enabled = !busy,
-                            onClick = {
-                                scope.launch {
-                                    busy = true
-                                    val r = KaeruMode.rfMonitor(cur.name, true)
-                                    Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Monitor ON (${cur.name})" }, Toast.LENGTH_SHORT).show()
-                                    refreshIfaces()
-                                }
-                            },
-                        ) { Text("Monitor ON", fontSize = 11.sp) }
-                        OutlinedButton(
-                            enabled = !busy,
-                            onClick = {
-                                scope.launch {
-                                    busy = true
-                                    val r = KaeruMode.rfMonitor(cur.name, false)
-                                    Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Managed mode (${cur.name})" }, Toast.LENGTH_SHORT).show()
-                                    refreshIfaces()
-                                }
-                            },
-                        ) { Text("Managed", fontSize = 11.sp) }
-                    }
+                    ) { Text("Monitor ON") }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                val r = KaeruMode.rfMonitor(cur.name, false)
+                                Toast.makeText(ctx, (r.out + " " + r.err).trim().ifBlank { "Managed mode (${cur.name})" }, Toast.LENGTH_SHORT).show()
+                                refreshIfaces()
+                            }
+                        },
+                    ) { Text("Managed") }
                 }
-                Text("Spoof Vendor OUI Preset:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    NetHunterCore.VENDOR_OUIS.forEach { (vendor, oui) ->
-                        AssistChip(
-                            onClick = { customMac = NetHunterCore.generateMacWithOui(oui) },
-                            label = { Text("$vendor ($oui)", fontSize = 10.sp) },
-                        )
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = customMac,
-                        onValueChange = { customMac = it },
-                        label = { Text("Custom MAC (XX:XX:XX:XX:XX:XX)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
+            }
+            Text("Spoof Vendor OUI Preset:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                NetHunterCore.VENDOR_OUIS.forEach { (vendor, oui) ->
+                    AssistChip(
+                        onClick = { customMac = NetHunterCore.generateMacWithOui(oui) },
+                        label = { Text("$vendor ($oui)") },
                     )
-                    Button(
-                        enabled = !busy && NetHunterCore.isValidMac(customMac) && NetHunterCore.isValidIface(cur.name),
-                        onClick = {
-                            val targetMac = customMac.trim().uppercase()
-                            scope.launch {
-                                busy = true
-                                val r = withContext(Dispatchers.IO) {
-                                    Root.run("ip link set ${cur.name} down && ip link set ${cur.name} address $targetMac && ip link set ${cur.name} up", 15)
-                                }
-                                Toast.makeText(ctx, if (r.ok) "Set ${cur.name} -> $targetMac" else (r.err.ifBlank { "MAC change failed" }), Toast.LENGTH_SHORT).show()
-                                refreshIfaces()
-                            }
-                        },
-                    ) { Text("Apply", fontSize = 11.sp) }
                 }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = customMac,
+                    onValueChange = { customMac = it },
+                    label = { Text("Custom MAC (XX:XX:XX:XX:XX:XX)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    enabled = !busy && NetHunterCore.isValidMac(customMac) && NetHunterCore.isValidIface(cur.name),
+                    onClick = {
+                        val targetMac = customMac.trim().uppercase()
+                        scope.launch {
+                            busy = true
+                            val r = withContext(Dispatchers.IO) {
+                                Root.run("ip link set ${cur.name} down && ip link set ${cur.name} address $targetMac && ip link set ${cur.name} up", 15)
+                            }
+                            Toast.makeText(ctx, if (r.ok) "Set ${cur.name} -> $targetMac" else (r.err.ifBlank { "MAC change failed" }), Toast.LENGTH_SHORT).show()
+                            refreshIfaces()
+                        }
+                    },
+                ) { Text("Apply") }
             }
         }
     }
@@ -741,7 +662,6 @@ private fun ArsenalExploitMitmPane(
     model: AppModel,
     chroot: Chroot,
     onSelectChroot: (Chroot) -> Unit,
-    onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
@@ -751,105 +671,98 @@ private fun ArsenalExploitMitmPane(
 
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Chroot.values().forEach { c ->
-            FilterChip(selected = c == chroot, onClick = { onSelectChroot(c) }, label = { Text(c.label, fontSize = 11.sp) })
+            FilterChip(selected = c == chroot, onClick = { onSelectChroot(c) }, label = { Text(c.label) })
         }
     }
 
     // SearchSploit offline Exploit-DB explorer
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Filled.Search, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
-                Text("SearchSploit (Offline Exploit-DB)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Service / CVE / Product (e.g. openssh 8.2)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                Button(
-                    enabled = !searching && query.trim().length >= 2 && model.rootOk.value == true,
-                    onClick = {
-                        val dir = model.toolsDir.value ?: return@Button
-                        val cleanQ = query.trim().replace(Regex("[^A-Za-z0-9._ -]"), "")
-                        if (cleanQ.isBlank()) return@Button
-                        scope.launch {
-                            searching = true
-                            searchNote = ""
-                            val r = withContext(Dispatchers.IO) {
-                                Root.run(ChrootTools.enter(dir, chroot, "command -v searchsploit >/dev/null 2>&1 || { echo NO_SEARCHSPLOIT; exit 3; }; searchsploit --colour=never $cleanQ | head -n 45"), 20)
-                            }
-                            if (r.out.contains("NO_SEARCHSPLOIT")) {
-                                hits = emptyList()
-                                searchNote = "Install exploitdb in ${chroot.label} first (apt install exploitdb / pacman -S exploitdb)."
-                            } else {
-                                hits = NetHunterCore.parseSearchSploitOutput(r.out)
-                                if (hits.isEmpty()) searchNote = "No matching exploits for '$cleanQ'."
-                            }
-                            searching = false
+    Panel() {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Filled.Search, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
+            Text("SearchSploit (Offline Exploit-DB)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Service / CVE / Product (e.g. openssh 8.2)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                enabled = !searching && query.trim().length >= 2 && model.rootOk.value == true,
+                onClick = {
+                    val dir = model.toolsDir.value ?: return@Button
+                    val cleanQ = query.trim().replace(Regex("[^A-Za-z0-9._ -]"), "")
+                    if (cleanQ.isBlank()) return@Button
+                    scope.launch {
+                        searching = true
+                        searchNote = ""
+                        val r = withContext(Dispatchers.IO) {
+                            Root.run(ChrootTools.enter(dir, chroot, "command -v searchsploit >/dev/null 2>&1 || { echo NO_SEARCHSPLOIT; exit 3; }; searchsploit --colour=never $cleanQ | head -n 45"), 20)
                         }
-                    },
-                ) { Text("Find", fontSize = 11.sp) }
+                        if (r.out.contains("NO_SEARCHSPLOIT")) {
+                            hits = emptyList()
+                            searchNote = "Install exploitdb in ${chroot.label} first (apt install exploitdb / pacman -S exploitdb)."
+                        } else {
+                            hits = NetHunterCore.parseSearchSploitOutput(r.out)
+                            if (hits.isEmpty()) searchNote = "No matching exploits for '$cleanQ'."
+                        }
+                        searching = false
+                    }
+                },
+            ) { Text("Find") }
+        }
+        if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (searchNote.isNotEmpty()) Text(searchNote, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Amber)
+        hits.take(20).forEach { hit ->
+            Column(
+                Modifier.fillMaxWidth().clickable {
+                    model.run(chroot, "Exploit: ${hit.title.take(28)}", "searchsploit -x ${Root.q(hit.path)}")
+                }.padding(vertical = 4.dp),
+            ) {
+                Text(hit.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(hit.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (searchNote.isNotEmpty()) Text(searchNote, fontSize = 11.sp, color = KaeruTokens.Amber)
-            hits.take(20).forEach { hit ->
-                Column(
-                    Modifier.fillMaxWidth().clickable {
-                        onClose()
-                        model.run(chroot, "Exploit: ${hit.title.take(28)}", "searchsploit -x ${Root.q(hit.path)}")
-                    }.padding(vertical = 4.dp),
-                ) {
-                    Text(hit.title, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(hit.path, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                HorizontalDivider()
-            }
+            HorizontalDivider()
         }
     }
 
     // NetHunter Classic One-Tap Launchers + Chroot Backup
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Filled.Build, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
-                Text("Classic NetHunter Launchers (${chroot.label})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    "Wifite2" to "wifite",
-                    "Bettercap" to "bettercap -iface \${IFACE:-wlan0}",
-                    "Metasploit" to "service postgresql start 2>/dev/null; msfconsole",
-                    "MITMproxy" to "mitmproxy",
-                    "Airodump-ng" to "airodump-ng \${IFACE:-wlan1}",
-                    "Kismet" to "kismet",
-                    "Responder" to "responder -I \${IFACE:-wlan0}",
-                    "Nmap Quick" to "nmap -sV -T4 \${TARGET:-127.0.0.1}",
-                ).forEach { (label, cmd) ->
-                    AssistChip(
-                        onClick = {
-                            onClose()
-                            model.run(chroot, label, cmd)
-                        },
-                        label = { Text(label, fontSize = 11.sp) },
-                    )
-                }
-            }
-            HorizontalDivider()
-            OutlinedButton(
-                enabled = model.rootOk.value == true && model.status[chroot]?.exists == true,
-                onClick = {
-                    val img = model.status[chroot]?.imagePath?.takeIf { it.isNotBlank() } ?: return@OutlinedButton
-                    onClose()
-                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
-                    val dst = "/sdcard/Download/kaeru-${chroot.id}-$stamp.img.gz"
-                    Sessions.open("Backup ${chroot.label}", "echo 'Compressing $img -> $dst…' && gzip -c ${Root.q(img)} > ${Root.q(dst)} && ls -lh ${Root.q(dst)}")
-                    model.tab.value = Tab.TERMINAL
-                },
-            ) { Text("Backup ${chroot.label} Image (.img.gz to Downloads)", fontSize = 11.sp) }
+    Panel() {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Filled.Build, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
+            Text("Classic NetHunter Launchers (${chroot.label})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
         }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "Wifite2" to "wifite",
+                "Bettercap" to "bettercap -iface \${IFACE:-wlan0}",
+                "Metasploit" to "service postgresql start 2>/dev/null; msfconsole",
+                "MITMproxy" to "mitmproxy",
+                "Airodump-ng" to "airodump-ng \${IFACE:-wlan1}",
+                "Kismet" to "kismet",
+                "Responder" to "responder -I \${IFACE:-wlan0}",
+                "Nmap Quick" to "nmap -sV -T4 \${TARGET:-127.0.0.1}",
+            ).forEach { (label, cmd) ->
+                AssistChip(
+                    onClick = {
+                        model.run(chroot, label, cmd)
+                    },
+                    label = { Text(label) },
+                )
+            }
+        }
+        HorizontalDivider()
+        OutlinedButton(
+            enabled = model.rootOk.value == true && model.status[chroot]?.exists == true,
+            onClick = {
+                val img = model.status[chroot]?.imagePath?.takeIf { it.isNotBlank() } ?: return@OutlinedButton
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
+                val dst = "/sdcard/Download/kaeru-${chroot.id}-$stamp.img.gz"
+                Sessions.open("Backup ${chroot.label}", "echo 'Compressing $img -> $dst…' && gzip -c ${Root.q(img)} > ${Root.q(dst)} && ls -lh ${Root.q(dst)}")
+                model.go(Page.TERMINAL)
+            },
+        ) { Text("Backup ${chroot.label} Image (.img.gz to Downloads)") }
     }
 }

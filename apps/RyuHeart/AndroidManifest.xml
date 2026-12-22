@@ -14,6 +14,9 @@
     <!-- Recon tab: DNS, HTTP/TLS and TCP connect scans run in the app itself. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17: LAN scans, wireless ADB and rootless Linux tools cannot reach the local
+         network without this runtime permission. Older versions ignore it. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Non-root Shizuku API (ADB-level shell & userspace rootfs on unrooted phones). -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- Non-root Mobile Analyst & Blue Team audit: list user apps, inspect exports, pull base APKs. -->

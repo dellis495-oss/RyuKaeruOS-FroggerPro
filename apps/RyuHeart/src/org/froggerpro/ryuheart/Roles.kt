@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Quick tab organised by role, like Athena OS's "Choose your Role". Each role is a curated set
+// Workspace page organised by role, like Athena OS's "Choose your Role". Each role is a curated set
 // of quick settings and actions for authorised testing on this device/network: Red Teamer keeps
 // the favorites/GUI/recent/variables workspace, Blue Teamer (Blue.kt) has device hardening toggles
 // and defensive monitors/tools, OSINT Specialist has Recon shortcuts + Tor/output-save quick
@@ -9,7 +9,6 @@
 // $USERNAME, $EMAIL, $PHONE, $HASHFILE, $FILE). Missing tools offer to install themselves.
 package org.froggerpro.ryuheart
 
-import org.froggerpro.common.ConsoleChoices
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -20,12 +19,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role as SemanticsRole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruIntents
-import org.froggerpro.common.KaeruTokens
-import org.froggerpro.common.StatusPill
 import java.io.File
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -43,7 +40,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -54,6 +50,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -67,15 +64,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -501,23 +494,6 @@ enum class Role(
 
 // ---------------------------------------------------------------- shared quick-role building blocks
 
-@Composable
-fun SettingSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoleVarsCard(model: AppModel, names: List<String>) {
@@ -527,84 +503,59 @@ fun RoleVarsCard(model: AppModel, names: List<String>) {
     val activeId = model.activeProfileId.value
     val activeProfile = profiles.firstOrNull { it.id == activeId }
 
-    Card(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.target_variables),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                AssistChip(
-                    onClick = { saveDialogOpen = true },
-                    leadingIcon = { Icon(Icons.Default.BookmarkAdd, null, Modifier.size(16.dp)) },
-                    label = { Text("Save Profile", fontSize = 11.sp) },
-                )
-            }
-            if (profiles.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (p in profiles) {
-                        val selected = p.id == activeId
-                        FilterChip(
-                            selected = selected,
-                            onClick = { model.applyTargetProfile(p) },
-                            label = { Text("${p.name} (${p.vars.size})", maxLines = 1) },
-                            trailingIcon = if (selected) {
-                                {
-                                    IconButton(
-                                        onClick = { model.deleteTargetProfile(p) },
-                                        modifier = Modifier.size(20.dp),
-                                    ) {
-                                        Icon(Icons.Default.Delete, "Delete ${p.name}", Modifier.size(14.dp))
-                                    }
-                                }
-                            } else null,
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    "Save named target profiles (e.g. Lab Router, Client Web, Pixel Test) to switch all variables in one tap.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (activeProfile != null) {
-                Text(
-                    "Active profile: ${activeProfile.name}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            for (name in names) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "\$$name",
-                        Modifier.width(96.dp),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = model.vars[name].orEmpty(),
-                        onValueChange = { model.setVar(name, it) },
-                        singleLine = true,
-                        placeholder = { Text(Vars.DEFAULTS[name].orEmpty()) },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+    Panel() {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.target_variables),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            AssistChip(
+                onClick = { saveDialogOpen = true },
+                leadingIcon = { Icon(Icons.Default.BookmarkAdd, null, Modifier.size(16.dp)) },
+                label = { Text("Save profile") },
+            )
         }
+        if (profiles.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (p in profiles) {
+                    val selected = p.id == activeId
+                    FilterChip(
+                        selected = selected,
+                        onClick = { model.applyTargetProfile(p) },
+                        label = { Text("${p.name} (${p.vars.size})", maxLines = 1) },
+                        trailingIcon = if (selected) {
+                            {
+                                IconButton(
+                                    onClick = { model.deleteTargetProfile(p) },
+                                    modifier = Modifier.size(20.dp),
+                                ) {
+                                    Icon(Icons.Default.Delete, "Delete ${p.name}", Modifier.size(14.dp))
+                                }
+                            }
+                        } else null,
+                    )
+                }
+            }
+        } else {
+            Text(
+                "Save named target profiles (e.g. Lab Router, Client Web, Pixel Test) to switch all variables in one tap.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (activeProfile != null) {
+            Text(
+                "Active profile: ${activeProfile.name}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+        for (name in names) VariableField(model, name)
     }
 
     if (saveDialogOpen) {
@@ -699,7 +650,7 @@ fun RoleToolCard(t: Blue.Tool, onRun: () -> Unit) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { onRun() }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().heightIn(min = TOUCH).clickable(onClickLabel = "Run", role = SemanticsRole.Button) { onRun() }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -710,9 +661,8 @@ fun RoleToolCard(t: Blue.Tool, onRun: () -> Unit) {
                 Spacer(Modifier.height(2.dp))
                 Text(t.desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { onRun() }) {
-                Icon(Icons.Default.PlayArrow, "Run ${t.title}", tint = MaterialTheme.colorScheme.primary)
-            }
+            // The whole card is the button; a second one here would only repeat it to TalkBack.
+            Icon(Icons.Default.PlayArrow, null, Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -852,7 +802,7 @@ fun RoleToolList(scope: String, tools: List<Blue.Tool>, onRun: (Blue.Tool) -> Un
                     }
                 }
             } else null,
-            placeholder = { Text("Filter ${tools.size} tools by name, binary or purpose…") },
+            placeholder = { Text("Search ${tools.size} tools") },
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
         )
     }
@@ -913,7 +863,7 @@ private fun osintWrapped(c: Chroot, t: Blue.Tool, useTor: Boolean, saveOutput: B
     val torCheck = if (!useTor) "" else
         "command -v proxychains4 >/dev/null || { printf 'proxychains4 is not installed. Install %s now? [y/N] ' ${Root.q(pcPkg)}; " +
             "read a; case \"\$a\" in y|Y) ${Pkg.install(c, pcPkg)} || exit 1 ;; *) exit 127 ;; esac; }; " +
-            "pgrep -x tor >/dev/null || echo '[warn] tor is not running (use Start Tor in Quick settings)'; "
+            "pgrep -x tor >/dev/null || echo '[warn] tor is not running (use Start Tor in the Workspace page)'; "
     val inner = if (useTor) {
         "shbin=/bin/sh; [ -x /bin/bash ] && shbin=/bin/bash; proxychains4 -q \"\$shbin\" -c ${Root.q(t.cmd)}"
     } else t.cmd
@@ -938,62 +888,56 @@ fun OsintQuick(model: AppModel) {
         val target = model.vars["DOMAIN"].orEmpty().ifBlank { model.vars["TARGET"].orEmpty() }.trim()
         if (target.isNotEmpty()) model.reconTarget.value = target
         model.reconTab.value = tabIndex
-        model.tab.value = Tab.RECON
+        model.go(Page.RECON)
     }
 
-    Card(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(stringResource(R.string.native_on_phone_recon_no_chroot_mount_ne), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = { jumpRecon(0) }, label = { Text(stringResource(R.string.domain_ip_tls)) })
-                AssistChip(onClick = { jumpRecon(1) }, label = { Text(stringResource(R.string.exif_gps)) })
-                AssistChip(onClick = { jumpRecon(2) }, label = { Text(stringResource(R.string.phone_lookup)) })
-                AssistChip(onClick = { jumpRecon(4) }, label = { Text(stringResource(R.string.port_scan)) })
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingSwitchRow(
-                title = "Route via Tor (proxychains4)",
-                subtitle = if (useTor) "OSINT chroot commands run through proxychains4 -q" else "Direct network connection",
-                checked = useTor,
-                onCheckedChange = { model.setOsintTor(it) },
+    Panel() {
+        Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.native_on_phone_recon_no_chroot_mount_ne), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssistChip(onClick = { jumpRecon(0) }, label = { Text(stringResource(R.string.domain_ip_tls)) })
+            AssistChip(onClick = { jumpRecon(1) }, label = { Text(stringResource(R.string.exif_gps)) })
+            AssistChip(onClick = { jumpRecon(2) }, label = { Text(stringResource(R.string.phone_lookup)) })
+            AssistChip(onClick = { jumpRecon(4) }, label = { Text(stringResource(R.string.port_scan)) })
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingSwitchRow(
+            title = "Route via Tor (proxychains4)",
+            subtitle = if (useTor) "OSINT chroot commands run through proxychains4 -q" else "Direct network connection",
+            checked = useTor,
+            onCheckedChange = { model.setOsintTor(it) },
+        )
+        SettingSwitchRow(
+            title = "Save output to \$WORKSPACE / Download",
+            subtitle = if (saveOut) "Tee output to \$WORKSPACE (or /mnt/sdcard/Download)/osint-*.txt" else "Terminal display only",
+            checked = saveOut,
+            onCheckedChange = { model.setOsintSaveOutput(it) },
+        )
+        val torPkg = if (chroot.usesPacman) "tor" else "tor"
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssistChip(
+                onClick = {
+                    model.run(
+                        chroot, "Start Tor",
+                        "command -v tor >/dev/null || { printf 'tor is not installed. Install %s now? [y/N] ' ${Root.q(torPkg)}; " +
+                            "read a; case \"\$a\" in y|Y) ${Pkg.install(chroot, torPkg)} || exit 1 ;; *) exit 127 ;; esac; }; " +
+                            "if pgrep -x tor >/dev/null; then echo 'Tor is already running.'; else setsid tor --RunAsDaemon 1 >/tmp/tor.log 2>&1 || setsid tor </dev/null >/tmp/tor.log 2>&1 & sleep 2; pgrep -ax tor || tail -n 10 /tmp/tor.log; fi",
+                    )
+                },
+                label = { Text(stringResource(R.string.start_tor_1_s, chroot.label)) },
             )
-            SettingSwitchRow(
-                title = "Save output to \$WORKSPACE / Download",
-                subtitle = if (saveOut) "Tee output to \$WORKSPACE (or /mnt/sdcard/Download)/osint-*.txt" else "Terminal display only",
-                checked = saveOut,
-                onCheckedChange = { model.setOsintSaveOutput(it) },
+            AssistChip(
+                onClick = {
+                    model.run(chroot, "Stop Tor", "pkill -x tor 2>/dev/null && echo 'Tor stopped.' || echo 'Tor was not running.'")
+                },
+                label = { Text(stringResource(R.string.stop_tor)) },
             )
-            val torPkg = if (chroot.usesPacman) "tor" else "tor"
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = {
-                        model.run(
-                            chroot, "Start Tor",
-                            "command -v tor >/dev/null || { printf 'tor is not installed. Install %s now? [y/N] ' ${Root.q(torPkg)}; " +
-                                "read a; case \"\$a\" in y|Y) ${Pkg.install(chroot, torPkg)} || exit 1 ;; *) exit 127 ;; esac; }; " +
-                                "if pgrep -x tor >/dev/null; then echo 'Tor is already running.'; else setsid tor --RunAsDaemon 1 >/tmp/tor.log 2>&1 || setsid tor </dev/null >/tmp/tor.log 2>&1 & sleep 2; pgrep -ax tor || tail -n 10 /tmp/tor.log; fi",
-                        )
-                    },
-                    label = { Text(stringResource(R.string.start_tor_1_s, chroot.label)) },
-                )
-                AssistChip(
-                    onClick = {
-                        model.run(chroot, "Stop Tor", "pkill -x tor 2>/dev/null && echo 'Tor stopped.' || echo 'Tor was not running.'")
-                    },
-                    label = { Text(stringResource(R.string.stop_tor)) },
-                )
-                AssistChip(
-                    onClick = {
-                        model.run(chroot, "Tor check", "pgrep -ax tor || echo 'Tor not running'; command -v curl >/dev/null && curl -s --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip || true")
-                    },
-                    label = { Text(stringResource(R.string.check_tor_ip)) },
-                )
-            }
+            AssistChip(
+                onClick = {
+                    model.run(chroot, "Tor check", "pgrep -ax tor || echo 'Tor not running'; command -v curl >/dev/null && curl -s --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip || true")
+                },
+                label = { Text(stringResource(R.string.check_tor_ip)) },
+            )
         }
     }
 
@@ -1003,7 +947,6 @@ fun OsintQuick(model: AppModel) {
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, osintWrapped(chroot, t, useTor, saveOut))
     }
-    Spacer(Modifier.height(20.dp))
 }
 
 // ---------------------------------------------------------------- Mobile quick settings + tools
@@ -1016,597 +959,285 @@ fun MobileQuick(model: AppModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val shizukuRev = ShizukuBridge.revision.value
-    var state by remember { mutableStateOf<Blue.DeviceState?>(null) }
     var busySetting by remember { mutableStateOf(false) }
     var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
     var pickingPkg by remember { mutableStateOf(false) }
     var installedPkgs by remember { mutableStateOf<List<String>>(emptyList()) }
     var pkgQuery by remember { mutableStateOf("") }
     var inspectOutput by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var usbDevices by remember { mutableStateOf<List<UsbOtgInfo>>(emptyList()) }
-    var pairOpen by rememberSaveable { mutableStateOf(false) }
-    var pairAddr by rememberSaveable { mutableStateOf("") }
-    var pairCode by rememberSaveable { mutableStateOf("") }
-    var adbInput by rememberSaveable { mutableStateOf("") }
+    var packageMode by remember { mutableStateOf<Transfer?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
     val isRoot = model.rootOk.value == true
-    val shizukuReady = !isRoot && ShizukuBridge.cachedStatus(ctx).state == ShizukuState.READY
+    val shizukuReady = !isRoot && remember(shizukuRev) { ShizukuBridge.cachedStatus(ctx).state == ShizukuState.READY }
+    val pkg = model.vars["PKG"].orEmpty().trim()
 
-    fun refreshState() {
-        scope.launch {
-            busySetting = true
-            state = Blue.readDeviceState(ctx)
-            usbDevices = UsbOtgBridge.scan(ctx)
-            busySetting = false
-        }
-    }
-
-    fun applySetting(action: suspend () -> Root.Result, okMsg: String? = null) {
+    fun runHost(action: suspend () -> Root.Result, done: String) {
         scope.launch {
             busySetting = true
             val r = action()
-            state = Blue.readDeviceState(ctx)
             busySetting = false
-            if (!r.ok) model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Setting change failed (${r.code})" }
-            else if (okMsg != null) model.message.value = okMsg
+            model.message.value = if (r.ok) done else (r.err + "\n" + r.out).trim().ifBlank { "That did not work (exit ${r.code})." }
         }
     }
 
-    LaunchedEffect(model.rootOk.value, shizukuRev) {
-        refreshState()
-    }
-
-    val pkg = model.vars["PKG"].orEmpty().trim()
-    val proxyTarget = model.vars["PROXY"].orEmpty().trim().ifBlank { "127.0.0.1:8080" }
-    val adbTarget = model.vars["ADB_TARGET"].orEmpty().trim()
-    val adbSerialArg = if (adbTarget.isNotBlank()) "-s ${Root.q(adbTarget)} " else ""
-    val usbAdbCount = usbDevices.count { it.isAdbTarget }
-
-    fun runAdbTool(title: String, adbCmd: String) {
-        val tool = Blue.Tool(title, title, "adb", "adb", "android-tools", adbCmd)
-        model.run(chroot, title, Blue.wrapped(chroot, tool))
-    }
-
-    var rebootChoice by remember(adbTarget) { mutableStateOf<String?>(null) }
-    rebootChoice?.let { choice ->
-        val cmd = "adb " + adbSerialArg.ifBlank { "-d " } + choice
-        AlertDialog(
-            onDismissRequest = { rebootChoice = null },
-            title = { Text("Restart the target device?") },
-            text = {
-                Text("Save open work first. The connection will drop. No package will be transferred.\n\n$cmd")
-            },
-            confirmButton = { TextButton(onClick = {
-                rebootChoice = null
-                runAdbTool("ADB · $choice", cmd)
-            }) { Text("Restart target") } },
-            dismissButton = { TextButton(onClick = { rebootChoice = null }) { Text("Cancel") } },
+    packageMode?.let { mode ->
+        PackageTransfer(
+            model.adb.target, model.vars["APK"].orEmpty(), mode,
+            close = { packageMode = null }, execute = { title, cmd -> model.adb.terminal(title, cmd) },
         )
     }
-    var packageMode by remember { mutableStateOf<Transfer?>(null) }
-    LaunchedEffect(model.transferRequested.value) {
-        if (model.transferRequested.value) {
-            model.transferRequested.value = false
-            packageMode = Transfer.OTA
-        }
-    }
-    packageMode?.let { mode ->
-        PackageTransfer(adbTarget, if (mode == Transfer.OTA) "" else model.vars["APK"].orEmpty(),
-            mode, close = { packageMode = null }, execute = { title, cmd -> runAdbTool(title, cmd) })
-    }
+    if (confirmClear) ConfirmDialog(
+        "Clear all data of $pkg?", "This deletes the app's accounts, files and settings on this phone. It cannot be undone.",
+        "Clear data", danger = true, onDismiss = { confirmClear = false },
+    ) { runHost({ Root.runHost("pm clear ${Root.q(pkg)}", 20) }, "Cleared the data of $pkg.") }
 
-    Card(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("MOBILE ADB · QUICK SETTINGS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = {
-                        val ok = Launch.pinMobileAdbShortcut(ctx)
-                        model.message.value = if (ok) "Pin Mobile ADB shortcut requested." else "Launcher does not support pinned shortcuts (use Mobile ADB icon in KAERU SUITE)."
-                    },
-                ) { Text("Pin Shortcut") }
-                TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
-            }
-            val st = state
-            if (st != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    StatusPill(
-                        text = if (st.adbUsb) "USB ADB: ON" else "USB ADB: OFF",
-                        color = if (st.adbUsb) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
-                    )
-                    StatusPill(
-                        text = if (st.adbWifi) "WI-FI ADB: ON" else "WI-FI ADB: OFF",
-                        color = if (st.adbWifi) KaeruTokens.Cyan else KaeruTokens.SlateMuted,
-                    )
-                    if (st.adbTcpActive) {
-                        StatusPill(text = "TCP :${st.adbTcpPort}", color = KaeruTokens.Amber)
-                    }
-                    StatusPill(
-                        text = if (st.proxyActive) "PROXY: ${st.httpProxy}" else "PROXY: OFF",
-                        color = if (st.proxyActive) KaeruTokens.Violet else KaeruTokens.SlateMuted,
-                    )
-                    StatusPill(
-                        text = if (usbAdbCount > 0) "OTG ADB: $usbAdbCount" else "OTG: ${usbDevices.size}",
-                        color = if (usbAdbCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
-                    )
-                }
-            }
-            if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (st != null) {
-                SettingSwitchRow(
-                    title = "Global HTTP proxy",
-                    subtitle = if (st.proxyActive) "Active: ${st.httpProxy}" else "Off (enabling sets $proxyTarget)",
-                    checked = st.proxyActive,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setHttpProxy(if (on) proxyTarget else null) }) },
-                )
-                SettingSwitchRow(
-                    title = "USB debugging (ADB)",
-                    subtitle = if (st.adbUsb) "On" else "Off",
-                    checked = st.adbUsb,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setAdbUsb(on) }) },
-                )
-                SettingSwitchRow(
-                    title = "Wireless debugging (Wi-Fi ADB)",
-                    subtitle = if (st.adbWifi) "On — pair/connect over Wi-Fi" else "Off",
-                    checked = st.adbWifi,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setAdbWifi(on) }) },
-                )
-                if (isRoot) {
-                    SettingSwitchRow(
-                        title = "ADB over TCP (:5555)",
-                        subtitle = if (st.adbTcpActive) "Listening on port ${st.adbTcpPort} (127.0.0.1:${st.adbTcpPort})" else "Off (enable for chroot adb connect)",
-                        checked = st.adbTcpActive,
-                        enabled = !busySetting,
-                        onCheckedChange = { on -> applySetting({ Blue.setAdbTcp(if (on) 5555 else -1) }) },
-                    )
-                }
-                SettingSwitchRow(
-                    title = "Stay awake (charging)",
-                    subtitle = if (st.stayAwake) "Screen stays on while plugged in" else "Normal sleep",
-                    checked = st.stayAwake,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setStayAwake(on) }) },
-                )
-                SettingSwitchRow(
-                    title = "Verify ADB installs",
-                    subtitle = if (st.verifyAdb) "On — Android verifies APKs installed over ADB" else "Off — skips ADB install verification",
-                    checked = st.verifyAdb,
-                    enabled = !busySetting,
-                    onCheckedChange = { on -> applySetting({ Blue.setVerifyAdb(on) }) },
-                )
-            }
-        }
+    Panel {
+        ActionRow(
+            "Connected devices", "Pair, connect and control phones over ADB", Icons.Default.PhoneAndroid, leads = true,
+        ) { model.go(Page.TARGETS) }
     }
-
-    Card(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("ADB TARGET WORKBENCH (USB-OTG & WI-FI)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = {
-                        usbDevices = UsbOtgBridge.scan(ctx)
-                        model.message.value = if (usbDevices.isEmpty()) "No USB-OTG devices attached." else "Found ${usbDevices.size} USB-OTG device(s)."
-                    },
-                ) { Text("Scan OTG") }
-            }
-            if (usbDevices.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    usbDevices.forEach { dev ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(dev.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                                Text("${dev.category} · ${dev.vidPid} · ${if (dev.hasPermission) "granted" else "needs USB perm"}", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = if (dev.isAdbTarget) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant)
+    Panel() {
+        Text(stringResource(R.string.on_device_app_helpers), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssistChip(
+                onClick = {
+                    scope.launch {
+                        busySetting = true
+                        installedPkgs = withContext(Dispatchers.IO) {
+                            if (isRoot || shizukuReady) {
+                                val r = Root.runHost("pm list packages -3 2>/dev/null | sed 's/^package://' | sort", 20)
+                                val out = r.out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                                if (out.isNotEmpty()) return@withContext out
                             }
-                            if (!dev.hasPermission) {
-                                TextButton(onClick = {
-                                    UsbOtgBridge.requestPermission(ctx, dev.device) { granted ->
-                                        usbDevices = UsbOtgBridge.scan(ctx)
-                                        model.message.value = if (granted) "USB permission granted for ${dev.title}." else "USB permission denied."
-                                    }
-                                }) { Text("Grant") }
-                            }
+                            runCatching {
+                                ctx.packageManager.getInstalledApplications(0)
+                                    .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+                                    .map { it.packageName }
+                                    .sorted()
+                            }.getOrDefault(emptyList())
                         }
+                        busySetting = false
+                        pkgQuery = ""
+                        pickingPkg = true
                     }
-                }
-            }
-            OutlinedTextField(
-                value = adbTarget,
-                onValueChange = { model.setVar("ADB_TARGET", it) },
-                singleLine = true,
-                label = { Text("ADB Target (\$ADB_TARGET — ip:port or serial, empty = USB/default)") },
-                modifier = Modifier.fillMaxWidth(),
+                },
+                label = { Text(stringResource(R.string.pick_installed_app)) },
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = { rebootChoice = "reboot sideload" }, label = { Text("Reboot to sideload") })
-                OutlinedButton(onClick = { packageMode = Transfer.OTA }) { Text("Sideload ZIP") }
-                OutlinedButton(onClick = { packageMode = Transfer.INSTALL }) { Text("Install APK") }
-                AssistChip(onClick = { runAdbTool("ADB devices", "adb devices -l") }, label = { Text("List devices") })
-            }
-            val preset = model.diagnosticChoice.value
-            Text("Target · " + adbTarget.ifBlank { "Single connected device" })
-            org.froggerpro.common.AdbPicker(preset.first, preset.second, "Run diagnostic") { name, seconds ->
-                val suffix = ConsoleChoices.diagnostics.getValue(name)
-                val command = "adb $adbSerialArg$suffix"
-                val script = if (seconds == 0) command else
-                    "$command && sleep $seconds && $command && sleep $seconds && $command"
-                model.diagnosticChoice.value = name to seconds
-                runAdbTool("ADB · $name", script)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AssistChip(onClick = { model.setVar("ADB_TARGET", "127.0.0.1:5555") }, label = { Text("127.0.0.1:5555") })
-                AssistChip(onClick = { pairOpen = !pairOpen }, label = { Text(if (pairOpen) "Hide Pair" else "Pair Wi-Fi ADB") })
-                AssistChip(
-                    onClick = {
-                        val t = adbTarget.ifBlank { "127.0.0.1:5555" }
-                        runAdbTool("ADB connect $t", "adb connect ${Root.q(t)} && adb devices -l")
-                    },
-                    label = { Text("Connect") },
-                )
-                AssistChip(onClick = { runAdbTool("ADB disconnect", "adb disconnect && adb devices -l") }, label = { Text("Disconnect") })
-                AssistChip(onClick = { runAdbTool("ADB shell", "adb ${adbSerialArg}shell") }, label = { Text("ADB Shell") })
-                AssistChip(
-                    onClick = {
-                        runAdbTool(
-                            "ADB screenshot",
-                            "f=\"/mnt/sdcard/Download/adb-shot-\$(date +%Y%m%d-%H%M%S).png\"; adb ${adbSerialArg}exec-out screencap -p > \"\$f\" && ls -lh \"\$f\"",
-                        )
-                    },
-                    label = { Text("Screenshot") },
-                )
-                AssistChip(
-                    onClick = {
-                        runAdbTool(
-                            "ADB crash log",
-                            "echo '=== Crash buffer ==='; adb ${adbSerialArg}logcat -d -b crash -v time | tail -n 120; echo; echo '=== FATAL / ANR ==='; adb ${adbSerialArg}logcat -d -v time | grep -E 'FATAL EXCEPTION|ANR in' | tail -n 50",
-                        )
-                    },
-                    label = { Text("Crash Log") },
-                )
-                AssistChip(
-                    onClick = {
-                        val port = proxyTarget.substringAfterLast(':').ifBlank { "8080" }
-                        runAdbTool("ADB reverse :$port", "adb ${adbSerialArg}reverse tcp:$port tcp:$port && adb ${adbSerialArg}reverse --list")
-                    },
-                    label = { Text("Reverse Proxy") },
-                )
-            }
-            if (pairOpen) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = pairAddr,
-                        onValueChange = { pairAddr = it },
-                        singleLine = true,
-                        label = { Text("Pair ip:port") },
-                        modifier = Modifier.weight(1.4f),
-                    )
-                    OutlinedTextField(
-                        value = pairCode,
-                        onValueChange = { pairCode = it },
-                        singleLine = true,
-                        label = { Text("6-digit code") },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
-                        onClick = {
-                            val a = pairAddr.trim()
-                            val c = pairCode.trim()
-                            if (a.isBlank() || c.isBlank()) {
-                                model.message.value = "Enter both wireless pairing ip:port and 6-digit pairing code."
+            AssistChip(
+                enabled = !busySetting,
+                onClick = {
+                    if (!PKG_RE.matches(pkg)) {
+                        model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                        return@AssistChip
+                    }
+                    scope.launch {
+                        busySetting = true
+                        if (isRoot) {
+                            val r = Root.run(
+                                "p=\$(pm path ${Root.q(pkg)} 2>/dev/null | head -n 1 | sed 's/^package://'); " +
+                                    "[ -f \"\$p\" ] || { echo 'APK path not found for $pkg'; exit 1; }; " +
+                                    "mkdir -p /storage/emulated/0/Download && cp -f \"\$p\" \"/storage/emulated/0/Download/$pkg.apk\" && " +
+                                    "chmod 644 \"/storage/emulated/0/Download/$pkg.apk\" && echo \"OK:/mnt/sdcard/Download/$pkg.apk\"",
+                                30,
+                            )
+                            busySetting = false
+                            val okLine = r.out.lines().firstOrNull { it.startsWith("OK:") }
+                            if (r.ok && okLine != null) {
+                                val chrootPath = okLine.removePrefix("OK:")
+                                model.setVar("APK", chrootPath)
+                                model.message.value = "Pulled $pkg APK to $chrootPath and set \$APK."
                             } else {
-                                runAdbTool("ADB pair $a", "adb pair ${Root.q(a)} ${Root.q(c)} && adb devices -l")
+                                model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Pull APK failed (${r.code})" }
                             }
-                        },
-                    ) { Text("Run adb pair") }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(
-                    value = adbInput,
-                    onValueChange = { adbInput = it },
-                    singleLine = true,
-                    label = { Text("Send text to target (adb shell input text)") },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = {
-                        val txt = adbInput.trim()
-                        if (txt.isBlank()) {
-                            model.message.value = "Type text to inject via ADB."
                         } else {
-                            val escaped = txt.replace(" ", "%s")
-                            runAdbTool("ADB input text", "adb ${adbSerialArg}shell input text ${Root.q(escaped)}")
-                        }
-                    },
-                ) { Text("Type") }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text("Target reboot & Fastboot OTG", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AssistChip(onClick = { rebootChoice = "reboot" }, label = { Text("Reboot") })
-                AssistChip(onClick = { rebootChoice = "reboot recovery" }, label = { Text("Recovery") })
-                AssistChip(onClick = { rebootChoice = "reboot bootloader" }, label = { Text("Bootloader") })
-                AssistChip(onClick = { rebootChoice = "reboot fastboot" }, label = { Text("Fastbootd") })
-                AssistChip(
-                    onClick = {
-                        val tool = Blue.Tool("Fastboot info", "Fastboot devices & slots", "fastboot", "fastboot", "android-tools",
-                            "fastboot devices -l && fastboot getvar current-slot 2>&1; fastboot flashing get_unlock_ability 2>&1")
-                        model.run(chroot, "Fastboot info", Blue.wrapped(chroot, tool))
-                    },
-                    label = { Text("Fastboot Info") },
-                )
-            }
-        }
-    }
-
-    Card(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.on_device_app_helpers), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = {
-                        scope.launch {
-                            busySetting = true
-                            installedPkgs = withContext(Dispatchers.IO) {
-                                if (isRoot || shizukuReady) {
-                                    val r = Root.runHost("pm list packages -3 2>/dev/null | sed 's/^package://' | sort", 20)
-                                    val out = r.out.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                                    if (out.isNotEmpty()) return@withContext out
-                                }
+                            val res = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    ctx.packageManager.getInstalledApplications(0)
-                                        .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
-                                        .map { it.packageName }
-                                        .sorted()
-                                }.getOrDefault(emptyList())
+                                    val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
+                                    val src = File(ai.sourceDir)
+                                    val dstDir = File(ProotRuntime.sharedDir(ctx), "apks").apply { mkdirs() }
+                                    val dst = File(dstDir, "$pkg.apk")
+                                    src.inputStream().use { inp -> dst.outputStream().use { out -> inp.copyTo(out) } }
+                                    "/mnt/shared/apks/$pkg.apk"
+                                }
                             }
                             busySetting = false
-                            pkgQuery = ""
-                            pickingPkg = true
+                            res.onSuccess { prootPath ->
+                                model.setVar("APK", prootPath)
+                                model.message.value = "Pulled $pkg APK to $prootPath (accessible in PRoot) and set \$APK."
+                            }.onFailure { err ->
+                                model.message.value = "Pull APK failed: ${err.message}"
+                            }
                         }
-                    },
-                    label = { Text(stringResource(R.string.pick_installed_app)) },
-                )
-                AssistChip(
-                    enabled = !busySetting,
-                    onClick = {
-                        if (!PKG_RE.matches(pkg)) {
-                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
-                            return@AssistChip
-                        }
+                    }
+                },
+                label = { Text("Pull \$PKG APK") },
+            )
+            AssistChip(
+                onClick = {
+                    if (!PKG_RE.matches(pkg)) {
+                        model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                        return@AssistChip
+                    }
+                    if (isRoot) {
+                        val cmd = "echo '=== Paths ==='; pm path ${Root.q(pkg)}; " +
+                            "echo; echo '=== Permissions & Exported Components ==='; " +
+                            "dumpsys package ${Root.q(pkg)} | grep -E 'userId=|versionName=|codePath=|dataDir=|requested permissions:|granted=true|Activity|Service|Receiver|Provider|exported=true' | head -n 160"
+                        Sessions.open("dumpsys $pkg", cmd)
+                        model.go(Page.TERMINAL)
+                    } else {
                         scope.launch {
                             busySetting = true
-                            if (isRoot) {
-                                val r = Root.run(
-                                    "p=\$(pm path ${Root.q(pkg)} 2>/dev/null | head -n 1 | sed 's/^package://'); " +
-                                        "[ -f \"\$p\" ] || { echo 'APK path not found for $pkg'; exit 1; }; " +
-                                        "mkdir -p /storage/emulated/0/Download && cp -f \"\$p\" \"/storage/emulated/0/Download/$pkg.apk\" && " +
-                                        "chmod 644 \"/storage/emulated/0/Download/$pkg.apk\" && echo \"OK:/mnt/sdcard/Download/$pkg.apk\"",
-                                    30,
-                                )
-                                busySetting = false
-                                val okLine = r.out.lines().firstOrNull { it.startsWith("OK:") }
-                                if (r.ok && okLine != null) {
-                                    val chrootPath = okLine.removePrefix("OK:")
-                                    model.setVar("APK", chrootPath)
-                                    model.message.value = "Pulled $pkg APK to $chrootPath and set \$APK."
-                                } else {
-                                    model.message.value = (r.err + "\n" + r.out).trim().ifBlank { "Pull APK failed (${r.code})" }
+                            val txt = withContext(Dispatchers.IO) {
+                                if (shizukuReady) {
+                                    val cmd = "echo '=== Paths ==='; pm path ${Root.q(pkg)}; " +
+                                        "echo; echo '=== Permissions & Exported Components ==='; " +
+                                        "dumpsys package ${Root.q(pkg)} | grep -E 'userId=|versionName=|codePath=|dataDir=|requested permissions:|granted=true|Activity|Service|Receiver|Provider|exported=true' | head -n 160"
+                                    val r = ShizukuBridge.run(cmd, 25)
+                                    if (r.out.isNotBlank()) return@withContext r.out.trim()
                                 }
-                            } else {
-                                val res = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
-                                        val src = File(ai.sourceDir)
-                                        val dstDir = File(ProotRuntime.sharedDir(ctx), "apks").apply { mkdirs() }
-                                        val dst = File(dstDir, "$pkg.apk")
-                                        src.inputStream().use { inp -> dst.outputStream().use { out -> inp.copyTo(out) } }
-                                        "/mnt/shared/apks/$pkg.apk"
-                                    }
-                                }
-                                busySetting = false
-                                res.onSuccess { prootPath ->
-                                    model.setVar("APK", prootPath)
-                                    model.message.value = "Pulled $pkg APK to $prootPath (accessible in PRoot) and set \$APK."
-                                }.onFailure { err ->
-                                    model.message.value = "Pull APK failed: ${err.message}"
-                                }
+                                runCatching {
+                                    val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or
+                                        PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS
+                                    @Suppress("DEPRECATION")
+                                    val pi = ctx.packageManager.getPackageInfo(pkg, flags)
+                                    val ai = pi.applicationInfo
+                                    buildString {
+                                        appendLine("Package: ${pi.packageName}")
+                                        appendLine("Version: ${pi.versionName ?: "?"} (code ${pi.longVersionCode})")
+                                        if (ai != null) {
+                                            appendLine("APK: ${ai.sourceDir}")
+                                            appendLine("Data: ${ai.dataDir}")
+                                            appendLine("Debuggable: ${(ai.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0}")
+                                            appendLine("AllowBackup: ${(ai.flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0}")
+                                        }
+                                        val expAct = pi.activities?.filter { it.exported }.orEmpty()
+                                        val expSrv = pi.services?.filter { it.exported }.orEmpty()
+                                        val expRcv = pi.receivers?.filter { it.exported }.orEmpty()
+                                        val expPrv = pi.providers?.filter { it.exported }.orEmpty()
+                                        appendLine("\n=== Exported Activities (${expAct.size}) ===")
+                                        expAct.forEach { appendLine("  ${it.name}") }
+                                        appendLine("\n=== Exported Services (${expSrv.size}) ===")
+                                        expSrv.forEach { appendLine("  ${it.name}") }
+                                        appendLine("\n=== Exported Receivers (${expRcv.size}) ===")
+                                        expRcv.forEach { appendLine("  ${it.name}") }
+                                        appendLine("\n=== Exported Providers (${expPrv.size}) ===")
+                                        expPrv.forEach { appendLine("  ${it.name} (${it.authority ?: ""})") }
+                                        val perms = pi.requestedPermissions?.toList().orEmpty()
+                                        appendLine("\n=== Requested Permissions (${perms.size}) ===")
+                                        perms.take(60).forEach { appendLine("  $it") }
+                                    }.trim()
+                                }.getOrElse { "Inspect failed: ${it.message}" }
                             }
+                            busySetting = false
+                            inspectOutput = "Inspect $pkg" to txt
                         }
-                    },
-                    label = { Text("Pull \$PKG APK") },
-                )
-                AssistChip(
-                    onClick = {
-                        if (!PKG_RE.matches(pkg)) {
-                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
-                            return@AssistChip
-                        }
-                        if (isRoot) {
-                            val cmd = "echo '=== Paths ==='; pm path ${Root.q(pkg)}; " +
-                                "echo; echo '=== Permissions & Exported Components ==='; " +
-                                "dumpsys package ${Root.q(pkg)} | grep -E 'userId=|versionName=|codePath=|dataDir=|requested permissions:|granted=true|Activity|Service|Receiver|Provider|exported=true' | head -n 160"
-                            Sessions.open("dumpsys $pkg", cmd)
-                            model.tab.value = Tab.TERMINAL
-                        } else {
-                            scope.launch {
-                                busySetting = true
-                                val txt = withContext(Dispatchers.IO) {
-                                    if (shizukuReady) {
-                                        val cmd = "echo '=== Paths ==='; pm path ${Root.q(pkg)}; " +
-                                            "echo; echo '=== Permissions & Exported Components ==='; " +
-                                            "dumpsys package ${Root.q(pkg)} | grep -E 'userId=|versionName=|codePath=|dataDir=|requested permissions:|granted=true|Activity|Service|Receiver|Provider|exported=true' | head -n 160"
-                                        val r = ShizukuBridge.run(cmd, 25)
-                                        if (r.out.isNotBlank()) return@withContext r.out.trim()
-                                    }
-                                    runCatching {
-                                        val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or
-                                            PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS
-                                        @Suppress("DEPRECATION")
-                                        val pi = ctx.packageManager.getPackageInfo(pkg, flags)
-                                        val ai = pi.applicationInfo
-                                        buildString {
-                                            appendLine("Package: ${pi.packageName}")
-                                            appendLine("Version: ${pi.versionName ?: "?"} (code ${pi.longVersionCode})")
-                                            if (ai != null) {
-                                                appendLine("APK: ${ai.sourceDir}")
-                                                appendLine("Data: ${ai.dataDir}")
-                                                appendLine("Debuggable: ${(ai.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0}")
-                                                appendLine("AllowBackup: ${(ai.flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0}")
-                                            }
-                                            val expAct = pi.activities?.filter { it.exported }.orEmpty()
-                                            val expSrv = pi.services?.filter { it.exported }.orEmpty()
-                                            val expRcv = pi.receivers?.filter { it.exported }.orEmpty()
-                                            val expPrv = pi.providers?.filter { it.exported }.orEmpty()
-                                            appendLine("\n=== Exported Activities (${expAct.size}) ===")
-                                            expAct.forEach { appendLine("  ${it.name}") }
-                                            appendLine("\n=== Exported Services (${expSrv.size}) ===")
-                                            expSrv.forEach { appendLine("  ${it.name}") }
-                                            appendLine("\n=== Exported Receivers (${expRcv.size}) ===")
-                                            expRcv.forEach { appendLine("  ${it.name}") }
-                                            appendLine("\n=== Exported Providers (${expPrv.size}) ===")
-                                            expPrv.forEach { appendLine("  ${it.name} (${it.authority ?: ""})") }
-                                            val perms = pi.requestedPermissions?.toList().orEmpty()
-                                            appendLine("\n=== Requested Permissions (${perms.size}) ===")
-                                            perms.take(60).forEach { appendLine("  $it") }
-                                        }.trim()
-                                    }.getOrElse { "Inspect failed: ${it.message}" }
-                                }
-                                busySetting = false
-                                inspectOutput = "Inspect $pkg" to txt
-                            }
-                        }
-                    },
-                    label = { Text("Inspect \$PKG") },
-                )
-                AssistChip(
-                    onClick = {
-                        if (!PKG_RE.matches(pkg)) {
-                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
-                            return@AssistChip
-                        }
-                        if (isRoot) {
+                    }
+                },
+                label = { Text("Inspect \$PKG") },
+            )
+            AssistChip(
+                onClick = {
+                    if (!PKG_RE.matches(pkg)) {
+                        model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                        return@AssistChip
+                    }
+                    if (isRoot) {
+                        val cmd = "p=\$(pidof ${Root.q(pkg)}); " +
+                            "if [ -n \"\$p\" ]; then echo \"Logcat for $pkg (pid \$p, Ctrl-C stops)\"; logcat -v time --pid=\"\$p\"; " +
+                            "else echo '$pkg is not running. Tap Launch \$PKG first, or filtering logcat by package name:'; logcat -v time | grep --line-buffered -F ${Root.q(pkg)}; fi"
+                        Sessions.open("logcat $pkg", cmd)
+                        model.go(Page.TERMINAL)
+                    } else if (shizukuReady) {
+                        scope.launch {
+                            busySetting = true
                             val cmd = "p=\$(pidof ${Root.q(pkg)}); " +
-                                "if [ -n \"\$p\" ]; then echo \"Logcat for $pkg (pid \$p, Ctrl-C stops)\"; logcat -v time --pid=\"\$p\"; " +
-                                "else echo '$pkg is not running. Tap Launch \$PKG first, or filtering logcat by package name:'; logcat -v time | grep --line-buffered -F ${Root.q(pkg)}; fi"
-                            Sessions.open("logcat $pkg", cmd)
-                            model.tab.value = Tab.TERMINAL
-                        } else if (shizukuReady) {
-                            scope.launch {
-                                busySetting = true
-                                val cmd = "p=\$(pidof ${Root.q(pkg)}); " +
-                                    "if [ -n \"\$p\" ]; then logcat -d -v time --pid=\"\$p\" | tail -n 150; " +
-                                    "else logcat -d -v time -t 500 | grep -F ${Root.q(pkg)} | tail -n 150; fi"
-                                val r = ShizukuBridge.run(cmd, 25)
-                                busySetting = false
-                                inspectOutput = "Logcat $pkg" to (r.out.ifBlank { r.err }.trim().ifBlank { "(no matching logcat lines)" })
-                            }
-                        } else {
-                            model.message.value = "Authorize Shizuku on the Chroots tab to read other apps' logcat without root."
+                                "if [ -n \"\$p\" ]; then logcat -d -v time --pid=\"\$p\" | tail -n 150; " +
+                                "else logcat -d -v time -t 500 | grep -F ${Root.q(pkg)} | tail -n 150; fi"
+                            val r = ShizukuBridge.run(cmd, 25)
+                            busySetting = false
+                            inspectOutput = "Logcat $pkg" to (r.out.ifBlank { r.err }.trim().ifBlank { "(no matching logcat lines)" })
                         }
-                    },
-                    label = { Text("Logcat \$PKG") },
-                )
-                AssistChip(
-                    enabled = !busySetting,
-                    onClick = {
-                        if (!PKG_RE.matches(pkg)) {
-                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
-                            return@AssistChip
-                        }
-                        val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
-                        if (launch != null) {
-                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            runCatching { ctx.startActivity(launch); model.message.value = "Launched $pkg." }
-                                .onFailure { model.message.value = "Could not launch $pkg: ${it.message}" }
-                        } else if (isRoot || shizukuReady) {
-                            applySetting(
-                                { Root.runHost("monkey -p ${Root.q(pkg)} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 15) },
-                                "Launched $pkg.",
-                            )
-                        } else {
-                            model.message.value = "$pkg has no launchable activity."
-                        }
-                    },
-                    label = { Text("Launch \$PKG") },
-                )
-                AssistChip(
-                    enabled = !busySetting,
-                    onClick = {
-                        if (!PKG_RE.matches(pkg)) {
-                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
-                            return@AssistChip
-                        }
-                        if (isRoot || shizukuReady) {
-                            applySetting({ Root.runHost("am force-stop ${Root.q(pkg)}", 15) }, "Force-stopped $pkg.")
-                        } else {
-                            model.message.value = "Force-stop requires root or Shizuku."
-                        }
-                    },
-                    label = { Text("Force-Stop") },
-                )
-                AssistChip(
-                    enabled = !busySetting,
-                    onClick = {
-                        if (!PKG_RE.matches(pkg)) {
-                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
-                            return@AssistChip
-                        }
-                        if (isRoot || shizukuReady) {
-                            applySetting({ Root.runHost("pm clear ${Root.q(pkg)}", 20) }, "Cleared data & cache for $pkg.")
-                        } else {
-                            model.message.value = "Clear data requires root or Shizuku."
-                        }
-                    },
-                    label = { Text("Clear Data") },
-                )
-                AssistChip(
-                    enabled = !busySetting,
-                    onClick = {
-                        if (!PKG_RE.matches(pkg)) {
-                            model.message.value = "Set \$PKG first (or tap Pick installed app)."
-                            return@AssistChip
-                        }
-                        if (!KaeruIntents.openInPrivacyAudit(ctx, pkg)) {
-                            model.message.value = "Kaeru Privacy Audit is not installed."
-                        }
-                    },
-                    label = { Text("Privacy Audit") },
-                )
-                AssistChip(
-                    enabled = !busySetting,
-                    onClick = {
-                        if (!KaeruIntents.openInFiles(ctx, "/storage/emulated/0/Download")) {
-                            model.message.value = "Kaeru Files is not installed."
-                        }
-                    },
-                    label = { Text("Open Downloads") },
-                )
-            }
+                    } else {
+                        model.message.value = "Authorize Shizuku under Linux to read other apps' logcat without root."
+                    }
+                },
+                label = { Text("Logcat \$PKG") },
+            )
+            AssistChip(
+                enabled = !busySetting,
+                onClick = {
+                    if (!PKG_RE.matches(pkg)) {
+                        model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                        return@AssistChip
+                    }
+                    val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { ctx.startActivity(launch); model.message.value = "Launched $pkg." }
+                            .onFailure { model.message.value = "Could not launch $pkg: ${it.message}" }
+                    } else if (isRoot || shizukuReady) {
+                        runHost(
+                            { Root.runHost("monkey -p ${Root.q(pkg)} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 15) },
+                            "Launched $pkg.",
+                        )
+                    } else {
+                        model.message.value = "$pkg has no launchable activity."
+                    }
+                },
+                label = { Text("Launch \$PKG") },
+            )
+            AssistChip(
+                enabled = !busySetting,
+                onClick = {
+                    if (!PKG_RE.matches(pkg)) {
+                        model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                        return@AssistChip
+                    }
+                    if (isRoot || shizukuReady) {
+                        runHost({ Root.runHost("am force-stop ${Root.q(pkg)}", 15) }, "Force-stopped $pkg.")
+                    } else {
+                        model.message.value = "Force-stop requires root or Shizuku."
+                    }
+                },
+                label = { Text("Force-Stop") },
+            )
+            AssistChip(
+                enabled = !busySetting,
+                onClick = {
+                    if (!PKG_RE.matches(pkg)) {
+                        model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                        return@AssistChip
+                    }
+                    if (isRoot || shizukuReady) {
+                        confirmClear = true
+                    } else {
+                        model.message.value = "Clear data requires root or Shizuku."
+                    }
+                },
+                label = { Text("Clear Data") },
+            )
+            AssistChip(
+                enabled = !busySetting,
+                onClick = {
+                    if (!PKG_RE.matches(pkg)) {
+                        model.message.value = "Set \$PKG first (or tap Pick installed app)."
+                        return@AssistChip
+                    }
+                    if (!KaeruIntents.openInPrivacyAudit(ctx, pkg)) {
+                        model.message.value = "Kaeru Privacy Audit is not installed."
+                    }
+                },
+                label = { Text("Privacy Audit") },
+            )
+            AssistChip(
+                enabled = !busySetting,
+                onClick = {
+                    if (!KaeruIntents.openInFiles(ctx, "/storage/emulated/0/Download")) {
+                        model.message.value = "Kaeru Files is not installed."
+                    }
+                },
+                label = { Text("Open Downloads") },
+            )
         }
     }
 
@@ -1617,7 +1248,6 @@ fun MobileQuick(model: AppModel) {
         else if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
-    Spacer(Modifier.height(20.dp))
 
     if (pickingPkg) {
         val filtered = remember(installedPkgs, pkgQuery) {
@@ -1666,7 +1296,7 @@ fun MobileQuick(model: AppModel) {
                     Text(
                         txt,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp, max = 420.dp)
@@ -1747,7 +1377,6 @@ fun RoleQuick(model: AppModel) {
             model.run(chroot, t.title, Blue.wrapped(chroot, t))
         }
     }
-    Spacer(Modifier.height(20.dp))
 }
 
 /** Lab tool that always runs airgapped: it checks what an airgapped run can reach. */
@@ -1769,7 +1398,7 @@ val Role.section: String
 val Role.toolCount: Int
     get() = if (this == Role.BLUE) Blue.TOOLS.size else tools.size
 
-/** The "Choose your Role" dropdown card shown at the top of the Quick tab. */
+/** The "Choose your Role" dropdown card shown at the top of the Workspace page. */
 @Composable
 fun RolePicker(model: AppModel) {
     var pickerExpanded by remember { mutableStateOf(false) }
@@ -1781,7 +1410,7 @@ fun RolePicker(model: AppModel) {
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         ) {
             Row(
-                Modifier.fillMaxWidth().clickable { pickerExpanded = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Choose role", role = SemanticsRole.DropdownList) { pickerExpanded = true }.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -1789,7 +1418,7 @@ fun RolePicker(model: AppModel) {
                     Spacer(Modifier.height(2.dp))
                     Text(role.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Icon(Icons.Default.ArrowDropDown, "Choose role", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
             }
         }
         DropdownMenu(expanded = pickerExpanded, onDismissRequest = { pickerExpanded = false }, modifier = Modifier.fillMaxWidth(0.9f)) {
@@ -1798,7 +1427,7 @@ fun RolePicker(model: AppModel) {
                 if (members.isEmpty()) continue
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    section.uppercase(),
+                    section,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,

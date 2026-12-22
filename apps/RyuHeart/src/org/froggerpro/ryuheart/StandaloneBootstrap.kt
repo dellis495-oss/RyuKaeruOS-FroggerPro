@@ -292,7 +292,7 @@ object StandaloneBootstrap {
                         "export DEBIAN_FRONTEND=noninteractive; apt-get update && " +
                             "apt-get install -y --no-install-recommends curl git nmap tcpdump netcat-openbsd python3 ca-certificates openbox xterm fonts-dejavu-core xkb-data && " +
                             "{\n" + Basics.installScript(Chroot.KALI) + "\n} && " +
-                            "echo && echo 'Kali Linux minimal (16G sparse, with GUI display support) ready! Use Expand -> 64G on the Chroots tab before installing full metapackages.' && " +
+                            "echo && echo 'Kali Linux minimal (16G sparse, with GUI display support) ready! Use Expand -> 64G under Linux before installing full metapackages.' && " +
                             "exec /bin/bash -l"
                     )
                 )
