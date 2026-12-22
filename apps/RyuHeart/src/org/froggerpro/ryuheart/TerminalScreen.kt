@@ -76,6 +76,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -117,6 +119,22 @@ enum class KeyBarProfile(val label: String, val keys: List<Pair<String, String>>
             "PGUP" to "\u001b[5~", "PGDN" to "\u001b[6~",
         ),
     ),
+}
+
+/** What TalkBack should say for a key whose label is a symbol; null when the label reads well. */
+private fun keyName(label: String): String? = when (label) {
+    "←" -> "Left"
+    "↓" -> "Down"
+    "↑" -> "Up"
+    "→" -> "Right"
+    "ESC" -> "Escape"
+    "PGUP" -> "Page up"
+    "PGDN" -> "Page down"
+    "|" -> "Pipe"
+    "~" -> "Tilde"
+    "/" -> "Slash"
+    "-" -> "Dash"
+    else -> if (label.startsWith("^")) "Control ${label.drop(1)}" else null
 }
 
 data class TerminalMatch(val lineNumber: Int, val line: String, val occurrences: Int)
@@ -263,7 +281,7 @@ fun TerminalScreen(model: AppModel) {
             title = { Text("Stop all sessions?") },
             text = { Text("Closes RyuHeart terminal tabs and stops its Linux displays. Running commands will be interrupted.") },
             confirmButton = {
-                TextButton(onClick = { confirmStopAll = false; model.stopAllSessions() }) { Text("Kill all") }
+                TextButton(onClick = { confirmStopAll = false; model.stopAllSessions() }) { Text("Stop all") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmStopAll = false }) { Text(stringResource(R.string.cancel)) }
@@ -310,8 +328,8 @@ fun TerminalScreen(model: AppModel) {
                         },
                         label = { Text(label, maxLines = 1, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
                         trailingIcon = {
-                            IconButton(onClick = { Sessions.close(t) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                            IconButton(onClick = { Sessions.close(t) }, modifier = Modifier.size(TOUCH)) {
+                                Icon(Icons.Default.Close, contentDescription = "Close ${t.title}", modifier = Modifier.size(18.dp))
                             }
                         },
                         modifier = Modifier.padding(end = 6.dp),
@@ -324,7 +342,7 @@ fun TerminalScreen(model: AppModel) {
                         searchOpen = !searchOpen
                         if (searchOpen) searchTick++
                     },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(TOUCH),
                 ) {
                     Icon(
                         Icons.Default.Search,
@@ -335,7 +353,7 @@ fun TerminalScreen(model: AppModel) {
                 }
                 IconButton(
                     onClick = { renamingSession = current },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(TOUCH),
                 ) {
                     Icon(
                         Icons.Default.Edit,
@@ -345,7 +363,7 @@ fun TerminalScreen(model: AppModel) {
                     )
                 }
                 Box {
-                    IconButton(onClick = { actionsMenu = true }, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = { actionsMenu = true }, modifier = Modifier.size(TOUCH)) {
                         Icon(Icons.Default.MoreVert, contentDescription = "Session actions", modifier = Modifier.size(20.dp))
                     }
                     DropdownMenu(expanded = actionsMenu, onDismissRequest = { actionsMenu = false }) {
@@ -393,7 +411,7 @@ fun TerminalScreen(model: AppModel) {
                                     ?: eng?.targets?.firstOrNull()
                                 when {
                                     txt.isBlank() -> model.message.value = "Session transcript is empty."
-                                    eng == null -> model.message.value = "No active Red Board engagement. Create one on Quick → Red Teamer first."
+                                    eng == null -> model.message.value = "No active Red Board engagement. Create one under Tools > Workspace > Red Teamer first."
                                     target == null -> model.message.value = "Add a target to ${eng.name} on Red Board before appending notes."
                                     else -> {
                                         val excerpt = txt.lines().takeLast(80).joinToString("\n")
@@ -589,13 +607,13 @@ private fun ScrollbackSearchPanel(
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onPrev, enabled = matches.isNotEmpty(), modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onPrev, enabled = matches.isNotEmpty(), modifier = Modifier.size(TOUCH)) {
                 Icon(Icons.Default.KeyboardArrowUp, "Previous match", Modifier.size(18.dp))
             }
-            IconButton(onClick = onNext, enabled = matches.isNotEmpty(), modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onNext, enabled = matches.isNotEmpty(), modifier = Modifier.size(TOUCH)) {
                 Icon(Icons.Default.KeyboardArrowDown, "Next match", Modifier.size(18.dp))
             }
-            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(TOUCH)) {
                 Icon(Icons.Default.Close, "Close search", Modifier.size(18.dp))
             }
         }
@@ -745,7 +763,7 @@ private fun ExtraKeys(
                     Text(stringResource(R.string.c), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                 }
             }
-            IconButton(onClick = onPaste, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onPaste, modifier = Modifier.size(TOUCH)) {
                 Icon(Icons.Default.ContentPaste, "Paste", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             for ((label, seq) in profile.keys) {
@@ -759,6 +777,7 @@ private fun ExtraKeys(
                         mods.ctrl = false; mods.alt = false
                         send(out)
                     },
+                    modifier = Modifier.semantics { keyName(label)?.let { contentDescription = it } },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 ) { Text(label, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }

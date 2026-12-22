@@ -518,7 +518,7 @@ object Pkg {
     fun installSpec(c: Chroot, spec: String, exe: String): String {
         val s = spec.trim()
         if (s.isEmpty())
-            return "echo ${q("$exe is not packaged for ${c.label}. Use a chroot that has it (see the Chroots tab).")}; exit 127"
+            return "echo ${q("$exe is not packaged for ${c.label}. Use a chroot that has it (see Linux > Environments).")}; exit 127"
         if (s.startsWith("pipx:")) {
             val name = s.removePrefix("pipx:")
             if (!validToken(name)) return INVALID_PKG_CMD

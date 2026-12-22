@@ -24,7 +24,29 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.ref.WeakReference
 
-enum class Tab { QUICK, CHROOTS, TOOLS, RECON, PACKAGES, TERMINAL }
+/** Bottom navigation. Each tab holds one or more [Page]s. */
+enum class Tab { HOME, LINUX, TOOLS, DEVICES, TERMINAL }
+
+/** Every place in the app. Go there with [AppModel.go]. */
+enum class Page(val tab: Tab) {
+    HOME(Tab.HOME),
+    ENVIRONMENTS(Tab.LINUX),
+    PACKAGES(Tab.LINUX),
+    DESKTOP(Tab.LINUX),
+    BACKUP(Tab.LINUX),
+    WORKSPACE(Tab.TOOLS),
+    RECON(Tab.TOOLS),
+    ARSENAL(Tab.TOOLS),
+    INSTALLED(Tab.TOOLS),
+    PHONE(Tab.DEVICES),
+    TARGETS(Tab.DEVICES),
+    USB(Tab.DEVICES),
+    TERMINAL(Tab.TERMINAL);
+
+    companion object {
+        fun of(tab: Tab): List<Page> = values().filter { it.tab == tab }
+    }
+}
 
 /** A tool run held for confirmation because it references an out-of-scope engagement variable. */
 data class PendingRun(
@@ -102,7 +124,19 @@ suspend fun wipeRyuHeartTraces(ctx: Context, model: AppModel? = activeAppModel?.
 }
 
 class AppModel(app: Application) : AndroidViewModel(app) {
-    val tab = mutableStateOf(Tab.QUICK)
+    val page = mutableStateOf(Page.HOME)
+    private val lastPage = mutableMapOf<Tab, Page>()
+
+    fun go(target: Page) {
+        page.value = target
+        lastPage[target.tab] = target
+    }
+
+    /** Opens [tab] where the user left it. Tapping the current tab goes to its first page. */
+    fun open(tab: Tab) = go(
+        if (tab == page.value.tab) Page.of(tab).first() else lastPage[tab] ?: Page.of(tab).first(),
+    )
+
     /** Search text of the tool browser; hoisted here so the launcher bridge can set it. */
     val toolQuery = mutableStateOf("")
     val rootOk = mutableStateOf<Boolean?>(null)
@@ -117,7 +151,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val message = mutableStateOf<String?>(null)
     /** Recon tab: selected sub-tab, shared target (domain/IP/URL) and image for EXIF. */
     val reconTab = mutableStateOf(0)
-    /** Quick tab role (Athena-style "Choose your Role"); RED keeps the favorites workspace. */
+    /** Workspace role (Athena-style "Choose your Role"); RED keeps the favorites workspace. */
     internal val transferRequested = mutableStateOf(false)
     val diagnosticChoice = mutableStateOf("Battery" to 0)
     val role = mutableStateOf(Role.RED)
@@ -155,6 +189,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             (ctx.packageName.startsWith("org.froggerpro.ryuheart.standalone") && ProotRuntime.hasBinary(ctx))
     /** Red-team board state and actions, built on this engine. */
     val red = org.froggerpro.ryuheart.red.RedController(this)
+    /** ADB to other devices, and the computers allowed to debug this one. */
+    val adb = AdbController(this)
     val favorites = mutableStateListOf<Fav>()
     val recent = mutableStateListOf<Recent>()
     val vars = mutableStateMapOf<String, String>()
@@ -223,11 +259,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        if (varsSave?.isActive == true) {
+            varsSave?.cancel()
+            Store.saveVars(ctx, vars.toMap())
+        }
         if (activeAppModel?.get() === this) activeAppModel = null
         super.onCleared()
     }
 
     internal fun resetVolatileTraces() {
+        varsSave?.cancel()
+        adb.reset()
         recent.clear()
         vars.clear()
         vars.putAll(Vars.DEFAULTS.keys.associateWith { "" })
@@ -330,8 +372,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun wipeSessionTraces() {
         clearRecent()
         // Clear all default sensitive variables AND any user-added custom variables, plus Recon target/image.
+        varsSave?.cancel()
+        adb.reset()
         val sensitiveDefaults = setOf(
-            "ONION", "TARGET", "URL", "DOMAIN", "USERNAME", "EMAIL", "PHONE",
+            "ADB_TARGET", "ONION", "TARGET", "URL", "DOMAIN", "USERNAME", "EMAIL", "PHONE",
             "TOKEN", "APK", "PKG", "FILE", "HASHFILE", "LHOST", "PROXY",
         )
         val toRemove = vars.keys.filter { it !in Vars.DEFAULTS }
@@ -377,7 +421,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             busy.remove(c)
             res.onSuccess { cmd ->
                 val session = Sessions.openLocal("Bootstrap ${c.label}", cmd)
-                tab.value = Tab.TERMINAL
+                go(Page.TERMINAL)
                 viewModelScope.launch {
                     while (!session.finished.value) delay(500)
                     if (session.exitCode.value == 0) {
@@ -398,7 +442,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         busy.remove(c)
         res.onSuccess { cmd ->
             val session = Sessions.open("Bootstrap ${c.label}", cmd)
-            tab.value = Tab.TERMINAL
+            go(Page.TERMINAL)
             viewModelScope.launch {
                 while (!session.finished.value) delay(500)
                 if (session.exitCode.value == 0) {
@@ -427,7 +471,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
         val cmd = StandaloneBootstrap.expandCmd(ctx, c, d, sizeGb)
         Sessions.open("Expand ${c.label} → ${sizeGb}G", cmd)
-        tab.value = Tab.TERMINAL
+        go(Page.TERMINAL)
     }
 
     fun refresh(c: Chroot) {
@@ -461,11 +505,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (stoppingSessions.value) return null
         if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
-                message.value = "${c.label} is not bootstrapped yet. Tap Bootstrap on the Chroots tab."
+                message.value = "${c.label} is not bootstrapped yet. Install it under Linux."
                 return null
             }
             val s = Sessions.openLocal(title, ProotRuntime.enterCmd(ctx, c, inner, keepShellOpen = !inner.isNullOrBlank()))
-            tab.value = Tab.TERMINAL
+            go(Page.TERMINAL)
             return s
         }
         val d = toolsDir.value
@@ -474,7 +518,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return null
         }
         val s = Sessions.open(title, ChrootTools.interactive(d, c, inner))
-        tab.value = Tab.TERMINAL
+        go(Page.TERMINAL)
         return s
     }
 
@@ -489,20 +533,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (stoppingSessions.value) return@launch
         if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
-                message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
-                tab.value = Tab.CHROOTS
+                message.value = "${c.label} is not installed yet. Install it under Linux."
+                go(Page.ENVIRONMENTS)
                 return@launch
             }
             Store.setLastChroot(ctx, c)
             Sessions.openLocal("${c.label} PRoot", ProotRuntime.enterCmd(ctx, c, null))
-            tab.value = Tab.TERMINAL
+            go(Page.TERMINAL)
             return@launch
         }
         val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
         if (stoppingSessions.value) return@launch
         Store.setLastChroot(ctx, c)
         Sessions.open("${c.label} shell", ChrootTools.interactive(d, c, null))
-        tab.value = Tab.TERMINAL
+        go(Page.TERMINAL)
     }
 
     /**
@@ -516,20 +560,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val prefix = if (noTrace) "export HISTFILE=/dev/null HISTSIZE=0; " else ""
         if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
-                message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
-                tab.value = Tab.CHROOTS
+                message.value = "${c.label} is not installed yet. Install it under Linux."
+                go(Page.ENVIRONMENTS)
                 return@launch
             }
             // PRoot has no root to make a namespace from outside: try unshare inside, never run online.
             val body = if (airgap) prootAirgap(Vars.wrap(cmd, vars)) else Vars.wrap(cmd, vars)
             Sessions.openLocal(title, ProotRuntime.enterCmd(ctx, c, prefix + body, keepShellOpen = true))
-            tab.value = Tab.TERMINAL
+            go(Page.TERMINAL)
             return@launch
         }
         val d = ensureDir() ?: run { message.value = NO_DIR; return@launch }
         val note = if (airgap) "echo '[airgap] own network namespace: loopback only'; " else ""
         Sessions.open(title, ChrootTools.interactive(d, c, note + prefix + Vars.wrap(cmd, vars), airgap))
-        tab.value = Tab.TERMINAL
+        go(Page.TERMINAL)
     }
 
     private fun prootAirgap(cmd: String) = "if command -v unshare >/dev/null 2>&1; then " +
@@ -587,11 +631,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val t = cmd.trim()
         if (t.isEmpty()) return
         if (favorites.any { it.chroot == c && it.command == t && it.gui == gui }) {
-            message.value = "Already in Quick favorites."; return
+            message.value = "Already in favorites."; return
         }
         favorites.add(Fav(Store.newId(), c, title.trim().ifEmpty { t.substringBefore(' ') }, t, gui))
         saveFavorites()
-        message.value = "Saved to Quick favorites."
+        message.value = "Saved to favorites."
     }
 
     fun deleteFavorite(f: Fav) {
@@ -622,11 +666,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun setVar(name: String, value: String) {
         if (!Vars.NAME.matches(name)) return
+        if (vars[name] == value) return
         vars[name] = value
-        Store.saveVars(ctx, vars.toMap())
+        // Every variable is stored as one JSON string, so wait for a pause in typing.
+        varsSave?.cancel()
+        varsSave = viewModelScope.launch {
+            delay(400)
+            Store.saveVars(ctx, vars.toMap())
+        }
     }
 
+    private var varsSave: Job? = null
+
     fun removeVar(name: String) {
+        varsSave?.cancel()
         if (name in Vars.DEFAULTS) vars[name] = "" else vars.remove(name)
         Store.saveVars(ctx, vars.toMap())
     }
@@ -703,7 +756,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             if (added != null) red.openTargetId.value = added.id
             setRole(Role.RED)
-            tab.value = Tab.QUICK
+            go(Page.WORKSPACE)
             message.value = if (err == null) {
                 "Added $clean to Red Board (${active.name}) & set \$TARGET."
             } else {
@@ -711,7 +764,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         } else {
             setRole(Role.RED)
-            tab.value = Tab.QUICK
+            go(Page.WORKSPACE)
             message.value = "Set \$TARGET=$host. Create an engagement on Red Board to track findings."
         }
     }
@@ -817,12 +870,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val installCmd = Gui.setupCommand(c, backend)
         if (useProot) {
             if (!ProotRuntime.isInstalled(ctx, c)) {
-                message.value = "${c.label} is not bootstrapped yet. Tap Bootstrap on the Chroots tab."
+                message.value = "${c.label} is not bootstrapped yet. Install it under Linux."
                 return
             }
             val cmd = "$installCmd && echo && echo 'Display setup complete — connecting to ${backend.label}…'"
             val session = Sessions.openLocal("display setup", ProotRuntime.enterCmd(ctx, c, cmd, keepShellOpen = false))
-            tab.value = Tab.TERMINAL
+            go(Page.TERMINAL)
             viewModelScope.launch {
                 while (!session.finished.value) delay(400)
                 if (session.exitCode.value == 0) {
@@ -844,7 +897,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // when apk/apt/pacman completes, triggering automatic display startup & Termux:X11 launch.
         val cmd = "$installCmd && echo && echo 'Display setup complete — connecting to ${backend.label}…'"
         val session = Sessions.open("display setup", ChrootTools.enter(d, c, cmd))
-        tab.value = Tab.TERMINAL
+        go(Page.TERMINAL)
         viewModelScope.launch {
             while (!session.finished.value) {
                 delay(400)
@@ -909,8 +962,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (!ProotRuntime.isInstalled(ctx, c)) {
-                message.value = "${c.label} is not installed yet. Tap Bootstrap on the Chroots tab."
-                tab.value = Tab.CHROOTS
+                message.value = "${c.label} is not installed yet. Install it under Linux."
+                go(Page.ENVIRONMENTS)
                 return@launch
             }
             if (cmd.isNotBlank() && !isNoTraceActive) remember(c, cmd, gui = true)
@@ -1109,34 +1162,34 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * Shortcut, tile and share intents. Shared text only becomes a target the user still has to
      * confirm; role, OS-mode, favorite, and direct shell intents run only when carrying this
      * install's secret token (untrusted shell intents such as static launcher shortcuts switch
-     * to the Chroots tab and ask the user to confirm first).
+     * to Linux > Environments and ask the user to confirm first).
      */
     fun handleIntent(i: Intent) {
         // The Red Team launcher alias opens straight into the board for this launch only
         // (no persisted last-role, no OS-mode change).
         if (i.component?.className?.endsWith(".RedTeamLauncher") == true) {
             role.value = Role.RED
-            tab.value = Tab.QUICK
+            go(Page.WORKSPACE)
             return
         }
         if (i.component?.className?.endsWith(".BlueTeamLauncher") == true) {
             role.value = Role.BLUE
-            tab.value = Tab.QUICK
+            go(Page.WORKSPACE)
             return
         }
         if (i.component?.className?.endsWith(".DarkTorLauncher") == true) {
             role.value = Role.DARK
-            tab.value = Tab.QUICK
+            go(Page.WORKSPACE)
             return
         }
         if (i.component?.className?.endsWith(".RfLauncher") == true) {
             role.value = Role.WIRELESS
-            tab.value = Tab.QUICK
+            go(Page.WORKSPACE)
             return
         }
         if (i.component?.className?.endsWith(".LabLauncher") == true) {
             role.value = Role.LAB
-            tab.value = Tab.QUICK
+            go(Page.WORKSPACE)
             return
         }
         if (i.component?.className?.endsWith(".MobileLauncher") == true) {
@@ -1148,20 +1201,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 diagnosticChoice.value = choice to interval
             }
             role.value = Role.MOBILE
-            tab.value = Tab.QUICK
+            go(Page.TARGETS)
             return
         }
         when (i.action) {
             Launch.ACTION_MOBILE_ADB -> {
                 role.value = Role.MOBILE
-                tab.value = Tab.QUICK
+                go(Page.TARGETS)
             }
             Launch.ACTION_SHELL -> {
                 val c = Store.chroot(i.getStringExtra(Launch.EXTRA_CHROOT)) ?: return
                 if (Launch.trusted(ctx, i)) {
                     shell(c)
                 } else {
-                    tab.value = Tab.CHROOTS
+                    go(Page.ENVIRONMENTS)
                     pendingShell.value = c
                 }
             }
@@ -1172,7 +1225,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 }
                 Role.values().firstOrNull { it.name == i.getStringExtra(Launch.EXTRA_ROLE) }?.let {
                     setRole(it)
-                    tab.value = Tab.QUICK
+                    go(Page.WORKSPACE)
                 }
             }
             Launch.ACTION_OS_MODE -> {
@@ -1181,7 +1234,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     return
                 }
                 val m = OsMode.fromId(i.getStringExtra(Launch.EXTRA_OS_MODE))
-                tab.value = Tab.QUICK
+                go(Page.HOME)
                 when (m) {
                     OsMode.DARK -> setRole(Role.DARK)
                     OsMode.HARDENED -> setRole(Role.BLUE)
@@ -1198,7 +1251,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Launch.ACTION_TOOL -> {
                 if (!Launch.trusted(ctx, i)) { message.value = "Ignored a tool intent that did not come from this app."; return }
                 toolQuery.value = i.getStringExtra(Launch.EXTRA_ID).orEmpty().take(100)
-                tab.value = Tab.TOOLS
+                go(Page.INSTALLED)
             }
             Intent.ACTION_SEND -> {
                 if (i.type?.startsWith("image/") == true) {
@@ -1206,13 +1259,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                         i.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
                     else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
                     if (uri == null) message.value = "No image in the share."
-                    else { reconImage.value = uri; reconTab.value = RECON_EXIF; tab.value = Tab.RECON }
+                    else { reconImage.value = uri; reconTab.value = RECON_EXIF; go(Page.RECON) }
                     return
                 }
                 val text = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(4096)?.toString()?.trim()
                 val t = ShareParse.parse(text)
                 if (t == null) message.value = "No URL, hostname or IP address found in the shared text."
-                else { shared.value = t; reconTarget.value = text.orEmpty(); tab.value = Tab.QUICK }
+                else { shared.value = t; reconTarget.value = text.orEmpty(); go(Page.WORKSPACE) }
             }
         }
     }

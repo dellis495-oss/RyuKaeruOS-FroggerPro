@@ -56,6 +56,9 @@ on property:sys.boot_completed=1 && property:init.svc.adbd=running
 on property:sys.boot_completed=1 && property:service.adb.tcp.port=*
     start kaeru_intrusion_check
 
+on property:sys.boot_completed=1 && property:service.adb.listen_addrs=*
+    start kaeru_intrusion_check
+
 on property:sys.boot_completed=1 && property:service.adb.tls.port=*
     start kaeru_intrusion_check
 
