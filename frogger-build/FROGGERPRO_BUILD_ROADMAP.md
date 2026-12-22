@@ -1,5 +1,8 @@
 # FroggerPro — Custom Pentest ROM Build Roadmap
 
+> **Historical roadmap (marked 2026-12-22).** Build steps, versions and open items below are from
+> November 2026. For the current build steps see [README.md](../README.md).
+
 ## ✅✅ GREEN — FIRST FROM-SOURCE BUILD (2026-11-16 21:09)
 
 `out/target/product/FroggerPro/lineage-24.0-20261117-UNOFFICIAL-FroggerPro.zip` (3.8G, valid OTA
