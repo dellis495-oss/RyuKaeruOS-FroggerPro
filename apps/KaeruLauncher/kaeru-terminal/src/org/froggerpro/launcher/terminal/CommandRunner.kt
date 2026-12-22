@@ -64,7 +64,7 @@ class CommandRunner(
                 }
             is Command.Bridge ->
                 if (bridge.send(cmd.action)) emit("→ ryu ${cmd.action}") else err("RyuHeart bridge unavailable")
-            Command.ShowBurnButton -> TerminalSession.append(LogLine("hold to burn", LineKind.BURN))
+            Command.ShowBurnButton -> TerminalSession.append(LogLine("hold to erase phone", LineKind.BURN))
             is Command.AliasSet -> {
                 aliases.set(cmd.name, cmd.target)
                 emit("${cmd.name} = ${cmd.target}")
