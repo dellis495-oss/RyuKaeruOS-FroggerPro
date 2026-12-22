@@ -58,8 +58,8 @@ object Launch {
             .setClass(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val info = ShortcutInfo.Builder(ctx, "pin-mobile-adb")
-            .setShortLabel("Mobile ADB")
-            .setLongLabel("Mobile ADB workbench")
+            .setShortLabel("ADB devices")
+            .setLongLabel("Connected ADB devices")
             .setIcon(Icon.createWithResource(ctx, R.mipmap.ic_mobile))
             .setIntent(intent)
             .build()
@@ -140,7 +140,7 @@ class ShellTileService : TileService() {
     }
 }
 
-/** Quick Settings tile that unlocks and opens Chroots directly to a specific Quick role. */
+/** Quick Settings tile that unlocks and opens RyuHeart in a specific role. */
 abstract class RoleTileService(
     private val role: Role,
     private val labelText: String,

@@ -123,7 +123,7 @@ object Root {
         if (cachedAvailable == true) return run(cmd, timeoutSec)
         if (ShizukuBridge.currentBinder() != null) return ShizukuBridge.run(cmd, timeoutSec)
         if (cachedAvailable == null && available()) return run(cmd, timeoutSec)
-        return Result(126, "", "Requires Shizuku (authorize on Chroots tab) or root.")
+        return Result(126, "", "Requires Shizuku (authorize under Linux > Environments) or root.")
     }
 
     /**

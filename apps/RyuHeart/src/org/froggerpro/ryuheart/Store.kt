@@ -106,6 +106,28 @@ object Store {
         p(ctx).edit().putString("favorites", a.toString()).apply()
     }
 
+    fun customTools(ctx: Context): List<CustomTool> = decodeCustomTools(p(ctx).getString("custom_tools", null))
+
+    fun saveCustomTools(ctx: Context, list: List<CustomTool>) =
+        p(ctx).edit().putString("custom_tools", encodeCustomTools(list)).apply()
+
+    internal fun encodeCustomTools(list: List<CustomTool>): String = JSONArray().apply {
+        for (t in list) put(
+            JSONObject().put("id", t.id).put("role", t.role).put("title", t.title)
+                .put("command", t.command).put("pkg", t.pkg).put("gui", t.gui),
+        )
+    }.toString()
+
+    /** Entries for a role that no longer exists, or that would not pass the dialog, are dropped. */
+    internal fun decodeCustomTools(json: String?): List<CustomTool> = parse(json) { o ->
+        CustomTool(
+            o.getString("id"), o.getString("role"), o.getString("title"), o.getString("command"),
+            o.optString("pkg"), o.optBoolean("gui"),
+        ).takeIf { t ->
+            Role.values().any { it.name == t.role } && CustomTool.problem(t.title, t.command, t.pkg) == null
+        }
+    }
+
     fun recent(ctx: Context): List<Recent> = parse(p(ctx).getString("recent", null)) { o ->
         chroot(o.optString("chroot"))?.let { c -> Recent(c, o.getString("command"), o.optLong("at"), o.optBoolean("gui")) }
     }
