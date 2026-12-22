@@ -109,6 +109,7 @@ apply_baseline_sysctls() {
         "net.ipv4.conf.all.accept_redirects=0" \
         "net.ipv4.conf.default.accept_redirects=0" \
         "net.ipv4.conf.all.send_redirects=0" \
+        "net.ipv4.conf.default.send_redirects=0" \
         "net.ipv4.conf.all.accept_source_route=0" \
         "net.ipv4.conf.default.accept_source_route=0" \
         "net.ipv4.icmp_echo_ignore_broadcasts=1" \
@@ -136,9 +137,20 @@ apply_baseline_sysctls() {
             continue
         fi
         # One-way knobs refuse a rewrite once set; already at the wanted value is success.
-        [ "$(cat "$p" 2>/dev/null)" = "$v" ] && continue
+        cur=$(cat "$p" 2>/dev/null)
+        [ "$cur" = "$v" ] && continue
+        # Higher is stronger for these: never lower a value the kernel or init already raised.
+        case "$k" in
+            vm.mmap_rnd_*|kernel.perf_event_paranoid)
+                [ "$cur" -ge "$v" ] 2>/dev/null && continue ;;
+        esac
         echo "$v" > "$p" 2>/dev/null
         [ "$(cat "$p" 2>/dev/null)" = "$v" ] || failed="$failed $k"
+    done
+    # IPv6 reads accept_redirects per interface only: "all" is ignored and "default" covers just
+    # interfaces created later, so wlan0 and the modem links need it written directly.
+    for p in /proc/sys/net/ipv6/conf/*/accept_redirects; do
+        [ -e "$p" ] && echo 0 > "$p" 2>/dev/null
     done
     mkdir -p "$STATE_DIR" 2>/dev/null
     echo "${failed# }" > "$STATE_DIR/sysctl-failed" 2>/dev/null || true
@@ -288,9 +300,49 @@ fw_clear_all() {
             "$bin" -w -F "$chain" 2>/dev/null || true
             "$bin" -w -X "$chain" 2>/dev/null || true
         done
+        while "$bin" -w -D FORWARD -j KAERU_NO_FWD 2>/dev/null; do :; done
+        "$bin" -w -F KAERU_NO_FWD 2>/dev/null || true
+        "$bin" -w -X KAERU_NO_FWD 2>/dev/null || true
     done
+    # Also drop a hold left behind by a guard change that was killed halfway.
+    [ "$FW_HOLDING" = 1 ] || fw_hold off
     mkdir -p "$STATE_DIR"
     echo "off" > "$GUARD_FILE"
+}
+
+# Temporary outbound block (loopback stays open) held while the Dark guard is rebuilt. Without it,
+# re-arming the kill-switch let every app out on the clear network between the clear and the
+# last new rule.
+FW_HOLDING=0
+fw_hold() {
+    for bin in iptables ip6tables; do
+        command -v "$bin" >/dev/null 2>&1 || continue
+        if [ "$1" = on ]; then
+            "$bin" -w -N KAERU_HOLD 2>/dev/null || true
+            "$bin" -w -F KAERU_HOLD
+            "$bin" -w -A KAERU_HOLD -o lo -j RETURN
+            "$bin" -w -A KAERU_HOLD -j DROP
+            "$bin" -w -C OUTPUT -j KAERU_HOLD 2>/dev/null || "$bin" -w -I OUTPUT 1 -j KAERU_HOLD
+        else
+            while "$bin" -w -D OUTPUT -j KAERU_HOLD 2>/dev/null; do :; done
+            "$bin" -w -F KAERU_HOLD 2>/dev/null || true
+            "$bin" -w -X KAERU_HOLD 2>/dev/null || true
+        fi
+    done
+    if [ "$1" = on ]; then FW_HOLDING=1; else FW_HOLDING=0; fi
+}
+
+# Block routed traffic (hotspot and USB-tethering clients, virtual machines). It passes FORWARD,
+# never OUTPUT, so the Dark and Lab guards did not see it.
+fw_block_forward() {
+    for bin in iptables ip6tables; do
+        command -v "$bin" >/dev/null 2>&1 || continue
+        "$bin" -w -N KAERU_NO_FWD 2>/dev/null || true
+        "$bin" -w -F KAERU_NO_FWD
+        "$bin" -w -A KAERU_NO_FWD -j DROP
+        "$bin" -w -I FORWARD 1 -j KAERU_NO_FWD ||
+            log "WARNING: $bin could not block tethered traffic." >&2
+    done
 }
 
 # --- Network compatibility switches (each is on unless its property is set to 0) -------------
@@ -374,11 +426,10 @@ net_compat_refresh() {
 
 # Inbound unsolicited-connection drop (keeps loopback + established).
 # Called by Hardened mode, Dark mode, and Dark+Tor kill-switch.
-# $1: the switch that controls the IMS inbound exemption (netc_hardened_ims or netc_dark_ims).
+# $1: IMS interfaces to exempt. The caller looks them up before it clears the old rules, because
+# the lookup takes long enough to leave the phone open.
 fw_hardened_in_apply() {
-    ims_toggle="${1:-netc_hardened_ims}"
-    ims_in=""
-    netc_on "$ims_toggle" && ims_in=$(ims_ifaces)
+    ims_in="$1"
     for bin in iptables ip6tables; do
         command -v "$bin" >/dev/null 2>&1 || continue
         "$bin" -w -N KAERU_HARDENED_IN 2>/dev/null || true
@@ -404,6 +455,8 @@ fw_hardened_in_apply() {
 guard_chain_active() {
     local binary="$1" hook="$2" chain="$3" rules
     rules=$("$binary" -w -S "$hook" 2>/dev/null) || return 1
+    # These two only ever block, so one of them sitting in front does not weaken the guard.
+    rules=$(printf '%s\n' "$rules" | grep -vE '^-A OUTPUT -j KAERU_(APP_NET_BLOCK|HOLD)$')
     [ "$(printf '%s\n' "$rules" | sed -n '/^-A /{p;q;}')" = "-A $hook -j $chain" ] || return 1
     rules=$("$binary" -w -S "$chain" 2>/dev/null) || return 1
     case "$(printf '%s\n' "$rules" | tail -n 1)" in
@@ -440,8 +493,10 @@ restore_posture_guard() {
 
 # Inbound unsolicited-connection drop for Hardened mode (keeps loopback + established).
 fw_hardened_on() {
+    local ims=""
+    netc_on netc_hardened_ims && ims=$(ims_ifaces)
     fw_clear_all
-    fw_hardened_in_apply
+    fw_hardened_in_apply "$ims"
     if ! guard_rules_active hardened; then
         log "ERROR: Hardened inbound guard did not install in both address families." >&2
         return 1
@@ -449,12 +504,28 @@ fw_hardened_on() {
     echo "hardened" > "$GUARD_FILE"
 }
 
+# Apps whose bundled Tor may pass the kill-switch while it runs.
+TOR_APP_PKGS="org.torproject.android org.torproject.torbrowser org.torproject.torbrowser_alpha \
+org.torproject.vpn org.onionshare.android org.briarproject.briar.android"
+
+# An app picks its own process name, so "tor" or "libtor.so" alone proves nothing: accept an app
+# UID only if it belongs to a package above. UIDs below 10000 are the chroot's Tor user, which an
+# app cannot run as.
+tor_uid_trusted() {
+    local appid=$(( $1 % 100000 )) pkg
+    [ "$appid" -ge 10000 ] || return 0
+    for pkg in $TOR_APP_PKGS; do
+        [ "$(pkg_uid "$pkg")" = "$appid" ] && return 0
+    done
+    return 1
+}
+
 # Detect the UIDs running tor (inside chroot, Orbot, or Tor Browser across all users).
 detect_tor_uids() {
     uids=""
     for pid in $(pgrep -x tor 2>/dev/null) $(pgrep -f libtor\.so 2>/dev/null); do
         u=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null)
-        [ -n "$u" ] && uids="$uids $u"
+        [ -n "$u" ] && tor_uid_trusted "$u" && uids="$uids $u"
     done
     # Allow Orbot and Tor Browser UIDs across user 0 and any active Dark compartment users.
     user_ids=$(pm list users 2>/dev/null | sed -n 's/^[[:space:]]*UserInfo{\([0-9]*\):.*/\1/p')
@@ -478,11 +549,14 @@ detect_tor_uids() {
 fw_tor_guard() {
     case "$1" in
         on)
-            fw_clear_all
-            fw_hardened_in_apply netc_dark_ims
+            # Slow lookups first, while the previous rules still stand.
             tor_uids=$(detect_tor_uids)
             ims_out=""
             netc_on netc_dark_ims && ims_out=$(ims_ifaces)
+            fw_hold on
+            fw_clear_all
+            fw_hardened_in_apply "$ims_out"
+            fw_block_forward
             if command -v ip6tables >/dev/null 2>&1; then
                 ip6tables -w -N KAERU_DARK_OUT 2>/dev/null || true
                 ip6tables -w -F KAERU_DARK_OUT
@@ -523,8 +597,15 @@ fw_tor_guard() {
             fi
             if ! guard_rules_active dark_tor; then
                 log "ERROR: Dark guard did not install in both address families." >&2
+                if [ "$(cat "$MODE_FILE" 2>/dev/null)" = dark ]; then
+                    log "Keeping all outbound traffic blocked until the guard is restored or you leave Dark mode." >&2
+                    FW_HOLDING=0   # the rule stays; the next guard change may drop it
+                else
+                    fw_hold off
+                fi
                 return 1
             fi
+            fw_hold off
             echo "dark_tor" > "$GUARD_FILE" || return 1
             if netc_on netc_dark_ims; then
                 if [ -n "$ims_out" ]; then
@@ -571,6 +652,7 @@ fw_airgap() {
                 "$bin" -w -A KAERU_AIRGAP_IN -j DROP
                 "$bin" -w -I INPUT 1 -j KAERU_AIRGAP_IN
             done
+            fw_block_forward
             if ! guard_rules_active lab_airgap; then
                 log "ERROR: Lab airgap did not install in both address families." >&2
                 restore_posture_guard || log "ERROR: could not restore the previous posture firewall." >&2
@@ -1702,7 +1784,8 @@ boot_init() {
             ;;
     esac
     if [ "$prev" = "dark" ]; then
-        set_mode hardened >/dev/null 2>&1 || { echo "hardened" > "$MODE_FILE"; fw_hardened_on; }
+        # Subshell: set_mode exits on failure, which would skip the fallback and the rest of boot.
+        ( set_mode hardened ) >/dev/null 2>&1 || { echo "hardened" > "$MODE_FILE"; fw_hardened_on; }
     elif [ "$prev" = "hardened" ]; then
         fw_hardened_on
     elif [ "$prev" = "lab" ] && [ "$prev_guard" = "lab_airgap" ]; then
@@ -1796,15 +1879,15 @@ INTRUSION_DIR="$STATE_DIR/intrusion"
 INTRUSION_EVENTS="boot_integrity adb_exposure adb_root selinux_restored selinux_restore_failed \
 system_mount root_grants ksu_modules adb_keys ld_preload accessibility notification_listener \
 device_admin input_method always_on_vpn proxy_hijack private_dns user_ca new_user setuid_tmp \
-instrumentation net_listener unknown_apk_sources"
+instrumentation net_listener unknown_apk_sources guard_restored guard_restore_failed"
 INTRUSION_BASE="$INTRUSION_DIR/baseline"
 INTRUSION_HIST="$INTRUSION_DIR/history.log"
 
 intrusion_severity() {
     case "$1" in
-        selinux_restore_failed|adb_root|system_mount|root_grants|ksu_modules|ld_preload|instrumentation|device_admin|user_ca|setuid_tmp)
+        selinux_restore_failed|adb_root|system_mount|root_grants|ksu_modules|ld_preload|instrumentation|device_admin|user_ca|setuid_tmp|guard_restore_failed)
             echo "CRITICAL" ;;
-        selinux_restored|adb_exposure|adb_keys|accessibility|notification_listener|proxy_hijack|private_dns|net_listener|always_on_vpn|new_user|unknown_apk_sources)
+        selinux_restored|adb_exposure|adb_keys|accessibility|notification_listener|proxy_hijack|private_dns|net_listener|always_on_vpn|new_user|unknown_apk_sources|guard_restored)
             echo "HIGH" ;;
         *)
             echo "INFO" ;;
@@ -2164,6 +2247,59 @@ intrusion_check() {
     post_pending_intrusions
 }
 
+# Firewall guard watch. netd or a root tool can drop our rules while Hardened, Dark or the Lab
+# airgap is on; until now only `status` noticed. Put them back and report it.
+# Waits for boot-init, which owns the rules until it has written $FW_BOOT_READY.
+FW_BOOT_READY="$STATE_DIR/guard-boot-ready"
+FW_WATCH_DELAY=3
+
+fw_hold_present() {
+    iptables -w -C OUTPUT -j KAERU_HOLD 2>/dev/null || ip6tables -w -C OUTPUT -j KAERU_HOLD 2>/dev/null
+}
+
+fw_guard_watch() {
+    local want posture
+    [ -n "$boot_id" ] && [ "$(cat "$FW_BOOT_READY" 2>/dev/null)" = "$boot_id" ] || return 0
+    want=$(cat "$GUARD_FILE" 2>/dev/null)
+    posture=$(cat "$MODE_FILE" 2>/dev/null)
+    case "$want" in
+        hardened|dark_tor|lab_airgap)
+            guard_rules_active "$want" && ! fw_hold_present && return 0 ;;
+        *)
+            fw_hold_present || return 0 ;;
+    esac
+    # A mode switch rewrites these rules too: act only if nothing has moved after a pause.
+    sleep "$FW_WATCH_DELAY"
+    [ "$(cat "$GUARD_FILE" 2>/dev/null)" = "$want" ] || return 0
+    [ "$(cat "$MODE_FILE" 2>/dev/null)" = "$posture" ] || return 0
+    case "$want" in
+        hardened|dark_tor|lab_airgap)
+            if guard_rules_active "$want"; then
+                # The guard stands; only a hold from an interrupted change is left over.
+                fw_hold_present && fw_hold off
+                return 0
+            fi ;;
+        *)
+            fw_hold_present || return 0
+            # Outside Dark a leftover hold just keeps the phone offline.
+            if [ "$posture" != dark ]; then fw_hold off; return 0; fi
+            want=dark_tor ;;
+    esac
+    if (
+        case "$want" in
+            hardened) fw_hardened_on ;;
+            dark_tor) fw_tor_guard on ;;
+            lab_airgap) fw_airgap on ;;
+        esac
+    ) >/dev/null 2>&1; then
+        record_intrusion guard_restored "The $want firewall rules were removed while active. They were restored."
+    else
+        # Keep it marked as wanted so the next sample tries again.
+        [ "$(cat "$MODE_FILE" 2>/dev/null)" = "$posture" ] && echo "$want" > "$GUARD_FILE"
+        record_intrusion guard_restore_failed "The $want firewall rules were removed and could not be restored."
+    fi
+}
+
 selinux_guard() {
     interval="${1:-30}"
     case "$interval" in ""|*[!0-9]*) interval=30 ;; esac
@@ -2179,7 +2315,14 @@ selinux_guard() {
     while :; do
         monitor_debugging
         # Settings/package checks every 4th sample (2 minutes at the default interval).
-        if [ $((tick % 4)) -eq 0 ]; then monitor_footholds full; else monitor_footholds; fi
+        if [ $((tick % 4)) -eq 0 ]; then
+            monitor_footholds full
+            # The idle-reboot / USB-lock watchdog is a oneshot service; start it again if it died.
+            [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu start >/dev/null 2>&1
+        else
+            monitor_footholds
+        fi
+        fw_guard_watch
         tick=$((tick + 1))
         enf=""
         read -r enf < /sys/fs/selinux/enforce 2>/dev/null || true
@@ -2233,13 +2376,18 @@ usb_autoload_enabled() {
     return 0
 }
 
+# Only the current user's line counts: `dumpsys trust` lists every user, and a Private Space or a
+# background Lab/Dark compartment is locked even while the phone is in use.
 usb_phone_locked() {
     trust_out=$(dumpsys trust 2>/dev/null)
-    case "$trust_out" in
+    cur_user=$(printf '%s\n' "$trust_out" | sed 's/".*"//' | grep -m 1 -F '(current)')
+    case "${cur_user:-$trust_out}" in
         *deviceLocked=1*) return 0 ;;
         *deviceLocked=0*) return 1 ;;
     esac
-    dumpsys window policy 2>/dev/null | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true'
+    policy_out=$(dumpsys window policy 2>/dev/null)
+    [ -n "$policy_out" ] || return 0   # no answer (framework restarting): treat as locked
+    printf '%s\n' "$policy_out" | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true'
 }
 
 usb_clean() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._+()-' | cut -c1-48; }
@@ -2558,7 +2706,11 @@ case "$cmd" in
             *) die "usage: kaeru-mode app-sandbox <list|status <pkg>|net <pkg> <block|allow>|sensors <pkg> <block|allow>>" ;;
         esac
         ;;
-    boot-init)           boot_init ;;
+    boot-init)
+        # Hand the firewall to fw_guard_watch however boot_init ends.
+        trap 'cat /proc/sys/kernel/random/boot_id > "$FW_BOOT_READY" 2>/dev/null' EXIT
+        boot_init
+        ;;
     setup-apply)         setup_apply ;;
     selinux-guard)       selinux_guard "$@" ;;
     intrusion-check)     intrusion_check ;;
