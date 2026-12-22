@@ -815,8 +815,8 @@ fun RoleToolList(
     }
     val visibleTools = remember(tools, filterQuery) { filterRoleTools(tools, filterQuery) }
     val filtering = filterQuery.isNotBlank()
-    val noneOfMine = remember(filterQuery, model.customTools.toList(), model.role.value) {
-        filterRoleTools(model.customTools.filter { it.role == model.role.value.name }.map { it.asTool() }, filterQuery).isEmpty()
+    val noneOfMine = remember(filterQuery, model.customTools.toList(), model.role.value, allowGui) {
+        filterRoleTools(model.customTools.filter { it.role == model.role.value.name && (allowGui || !it.gui) }.map { it.asTool() }, filterQuery).isEmpty()
     }
     if (filtering && visibleTools.isEmpty() && noneOfMine) {
         Text(
@@ -827,14 +827,14 @@ fun RoleToolList(
         )
         return
     }
-    val groups = groupTools(scope, visibleTools)
+    val groups = remember(scope, visibleTools) { groupTools(scope, visibleTools) }
     for ((index, group) in groups.withIndex()) {
         val (name, list) = group
         key(scope, name) {
             var expandedGroup by rememberSaveable { mutableStateOf(index == 0) }
             val isOpen = filtering || expandedGroup
             Row(
-                Modifier.fillMaxWidth().clickable { expandedGroup = !expandedGroup }.padding(top = 10.dp, bottom = 4.dp),
+                Modifier.expander(isOpen) { expandedGroup = !expandedGroup }.padding(top = 10.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -852,7 +852,7 @@ fun RoleToolList(
                 )
                 Icon(
                     if (isOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    if (isOpen) "Collapse $name" else "Expand $name",
+                    null, // the row says it
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -1284,7 +1284,7 @@ fun MobileQuick(model: AppModel) {
                                 p,
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.fillMaxWidth().clickable {
+                                modifier = Modifier.listAction("Choose") {
                                     model.setVar("PKG", p)
                                     pickingPkg = false
                                 }.padding(vertical = 8.dp),
@@ -1330,7 +1330,7 @@ fun RedQuickTools(model: AppModel) {
     var chroot by rememberSaveable { mutableStateOf(Chroot.KALI) }
     var quickExpanded by rememberSaveable { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { quickExpanded = !quickExpanded }.padding(top = 16.dp, bottom = 4.dp),
+        Modifier.expander(quickExpanded) { quickExpanded = !quickExpanded }.padding(top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Quick tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -1342,7 +1342,7 @@ fun RedQuickTools(model: AppModel) {
         )
         Icon(
             if (quickExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-            if (quickExpanded) "Hide quick tools" else "Show quick tools",
+            null, // the row says it
             tint = MaterialTheme.colorScheme.primary,
         )
     }

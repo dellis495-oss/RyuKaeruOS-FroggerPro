@@ -425,7 +425,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val session = Sessions.openLocal("Bootstrap ${c.label}", cmd)
                 go(Page.TERMINAL)
                 viewModelScope.launch {
-                    while (!session.finished.value) delay(500)
+                    session.awaitFinished()
                     if (session.exitCode.value == 0) {
                         KaeruSuite.sendGlyphCue(ctx, "ops")
                         refresh(c)
@@ -446,7 +446,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val session = Sessions.open("Bootstrap ${c.label}", cmd)
             go(Page.TERMINAL)
             viewModelScope.launch {
-                while (!session.finished.value) delay(500)
+                session.awaitFinished()
                 if (session.exitCode.value == 0) {
                     KaeruSuite.sendGlyphCue(ctx, "ops")
                     refresh(c)
@@ -891,7 +891,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val session = Sessions.openLocal("display setup", ProotRuntime.enterCmd(ctx, c, cmd, keepShellOpen = false))
             go(Page.TERMINAL)
             viewModelScope.launch {
-                while (!session.finished.value) delay(400)
+                session.awaitFinished()
                 if (session.exitCode.value == 0) {
                     KaeruSuite.sendGlyphCue(ctx, "ops")
                     refresh(c)
@@ -913,9 +913,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val session = Sessions.open("display setup", ChrootTools.enter(d, c, cmd))
         go(Page.TERMINAL)
         viewModelScope.launch {
-            while (!session.finished.value) {
-                delay(400)
-            }
+            session.awaitFinished()
             if (session.exitCode.value == 0) {
                 KaeruSuite.sendGlyphCue(ctx, "ops")
                 refresh(c)
