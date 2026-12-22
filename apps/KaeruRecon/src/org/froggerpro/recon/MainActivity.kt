@@ -66,6 +66,7 @@ import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.LanAccess
 import org.froggerpro.common.SuiteRoutes
 import org.froggerpro.common.TabRequest
 
@@ -200,6 +201,7 @@ private fun ReconApp(
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
+            if (tab == ReconTab.LAN && Build.VERSION.SDK_INT >= 37) add(LanAccess.PERMISSION)
             if (tab == ReconTab.CELL_GNSS) add(Manifest.permission.READ_PHONE_STATE)
             if (tab == ReconTab.BLE && Build.VERSION.SDK_INT >= 31) {
                 add(Manifest.permission.BLUETOOTH_SCAN)

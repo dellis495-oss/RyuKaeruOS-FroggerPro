@@ -4,6 +4,8 @@
     package="org.froggerpro.recon">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 blocks local network traffic without this runtime permission. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
