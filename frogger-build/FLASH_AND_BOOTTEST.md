@@ -1,5 +1,11 @@
 # FroggerPro — Flash & Boot-Test Guide (first from-source build)
 
+> [!WARNING]
+> **Historical guide for the first source build of 2026-11-17. Do not follow it on a dual-boot phone.**
+> An A/B sideload installs to the *other* slot. If that slot holds Linux, the ROM's `boot`,
+> `init_boot`, `vendor_boot`, `dtbo`, `recovery` and `vbmeta*` images would replace the Linux ones, so
+> the "automatic fallback" below does not apply. Use the scripts and guides in `FroggerPro-build`.
+
 **Artifact:** `out/target/product/FroggerPro/lineage-24.0-20261117-UNOFFICIAL-FroggerPro.zip` (3.8G)
 **Scheme:** A/B (`AB_OTA_UPDATER`), dynamic partitions, payload.bin OTA package.
 

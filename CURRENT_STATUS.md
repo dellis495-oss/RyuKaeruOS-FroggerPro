@@ -11,10 +11,11 @@ and locally extracted vendor and kernel inputs.
 - The SystemUI patch bounds-checks the slot index when rendering carrier text.
 - The init and extraction changes retain the modem setup and QCRIL policy fixes.
 
-Apply the two framework patches from the root of their respective Git projects.
+Apply the patches in `patches/` from the root of their respective Git projects.
 The device configuration already selects the face overlay and the stock LTE/NR default.
 
-Build from the Android root with source build/envsetup.sh, then breakfast
-FroggerPro user and brunch FroggerPro user. Use m target-files-package for
+Build from the Android root with source build/envsetup.sh, then lunch
+ryukaeruos_FroggerPro-cp2a-user and m bacon. See [README.md](README.md) for the full
+steps, including the sandboxed Google Play patches. Use m target-files-package for
 the release signing input. Release keys and extracted proprietary files are
 local inputs.

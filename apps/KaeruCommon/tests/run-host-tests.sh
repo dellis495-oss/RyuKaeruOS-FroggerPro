@@ -27,11 +27,14 @@ for tf in "$DIR"/bridge-core/test/*Test.kt; do
 done
 
 SUITE="$DIR/src/org/froggerpro/common"
-"$KOTLINC" -d "$OUT" "$SUITE/SuiteRoutes.kt" "$SUITE/ChartText.kt" "$DIR"/suite-test/*.kt
-if java -cp "$OUT:$STDLIB" org.froggerpro.common.SuiteRoutesTestKt; then
-    echo "PASS SuiteRoutesTest"
-else
-    echo "FAIL SuiteRoutesTest"
-    failed=1
-fi
+"$KOTLINC" -d "$OUT" "$SUITE/SuiteRoutes.kt" "$SUITE/SavedTargets.kt" "$SUITE/ChartText.kt" "$DIR"/suite-test/*.kt
+for tf in "$DIR"/suite-test/*Test.kt; do
+    base="$(basename "$tf" .kt)"
+    if java -cp "$OUT:$STDLIB" "org.froggerpro.common.${base}Kt"; then
+        echo "PASS $base"
+    else
+        echo "FAIL $base"
+        failed=1
+    fi
+done
 exit "$failed"

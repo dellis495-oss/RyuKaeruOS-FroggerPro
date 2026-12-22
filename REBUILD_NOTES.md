@@ -1,5 +1,8 @@
 # FroggerPro reproducible bring-up build
 
+> **Historical bring-up notes (marked 2026-12-22).** For the current build steps see
+> [README.md](README.md).
+
 ## Fixes retained in the active tree
 
 - BoardConfig.mk: TARGET_USES_VULKAN=true; metadata partition enabled;
