@@ -183,7 +183,7 @@ fun ToolsScreen(model: AppModel) {
                 if (open) {
                     items(tools, key = { "$cat/${it.pkg}" }) { t ->
                         Column(
-                            Modifier.fillMaxWidth().clickable { runTool = t }.padding(start = 28.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                            Modifier.listAction("Open") { runTool = t }.padding(start = 28.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
                         ) {
                             Text(t.pkg, fontWeight = FontWeight.SemiBold)
                             if (t.description.isNotEmpty()) {
@@ -358,7 +358,7 @@ private fun ExampleRow(ex: TldrExample, onPick: () -> Unit) {
             append(ex.command.substring(i))
         }
     }
-    Column(Modifier.fillMaxWidth().clickable(onClick = onPick).padding(vertical = 6.dp)) {
+    Column(Modifier.listAction("Use this example", onPick).padding(vertical = 6.dp)) {
         if (ex.description.isNotEmpty()) Text(ex.description, style = MaterialTheme.typography.bodySmall)
         Text(
             shown, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
@@ -475,7 +475,7 @@ fun PackagesScreen(model: AppModel) = PageColumn {
                 } else {
                     LazyColumn(Modifier.heightIn(max = 420.dp)) {
                         items(cats) { cat ->
-                            Text(cat, Modifier.fillMaxWidth().clickable {
+                            Text(cat, Modifier.listAction("Install") {
                                 pickCategory = false
                                 model.terminal(chroot, cat, Pkg.installCategory(chroot, cat))
                             }.padding(vertical = 10.dp), fontFamily = FontFamily.Monospace)

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -69,16 +70,20 @@ data class CustomTool(
 @Composable
 internal fun CustomToolsSection(model: AppModel, query: String, allowGui: Boolean, onRun: (Blue.Tool) -> Unit) {
     val role = model.role.value
-    var editing by remember(role) { mutableStateOf<CustomTool?>(null) }
+    // Only the id is kept, so an open dialog survives rotation. An empty id is a new tool.
+    var editingId by rememberSaveable(role) { mutableStateOf<String?>(null) }
     var removing by remember(role) { mutableStateOf<CustomTool?>(null) }
-    val mine = model.customTools.filter { it.role == role.name && (allowGui || !it.gui) }
-    val shown = filterRoleTools(mine.map { it.asTool() }, query)
+    val all = model.customTools.toList()
+    val mine = remember(all, role, allowGui) { all.filter { it.role == role.name && (allowGui || !it.gui) } }
+    val hiddenGui = remember(all, role, allowGui) { if (allowGui) 0 else all.count { it.role == role.name && it.gui } }
+    val shown = remember(mine, query) { filterRoleTools(mine.map { it.asTool() }, query) }
     if (query.isNotBlank() && shown.isEmpty()) return
 
     SectionTitle("Your tools") {
-        TextButton(onClick = { editing = CustomTool("", role.name, "", "") }) { Text(stringResource(R.string.add)) }
+        TextButton(onClick = { editingId = "" }) { Text(stringResource(R.string.add)) }
     }
-    if (mine.isEmpty()) Hint("Add a command you use often. It runs like the tools above.")
+    if (mine.isEmpty() && hiddenGui == 0) Hint("Add a command you use often. It runs like the tools above.")
+    if (hiddenGui > 0) Hint("Graphical tools you added ($hiddenGui) are hidden while the airgap is on.")
     for (tool in shown) {
         val source = mine.first { it.id == tool.customId }
         RoleToolCard(tool, trailing = {
@@ -86,15 +91,18 @@ internal fun CustomToolsSection(model: AppModel, query: String, allowGui: Boolea
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Options for ${tool.title}") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; editing = source })
+                    DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; editingId = source.id })
                     DropdownMenuItem(text = { Text(stringResource(R.string.remove)) }, onClick = { menu = false; removing = source })
                 }
             }
         }) { onRun(tool) }
     }
 
+    val editing = editingId?.let { id ->
+        if (id.isEmpty()) CustomTool("", role.name, "", "") else mine.firstOrNull { it.id == id }
+    }
     editing?.let { tool ->
-        CustomToolDialog(tool, role.label, onDismiss = { editing = null }) { model.saveCustomTool(it); editing = null }
+        CustomToolDialog(tool, role.label, onDismiss = { editingId = null }) { model.saveCustomTool(it); editingId = null }
     }
     removing?.let { tool ->
         ConfirmDialog(
@@ -106,10 +114,10 @@ internal fun CustomToolsSection(model: AppModel, query: String, allowGui: Boolea
 
 @Composable
 internal fun CustomToolDialog(tool: CustomTool, role: String, onDismiss: () -> Unit, onSave: (CustomTool) -> Unit) {
-    var title by remember { mutableStateOf(tool.title) }
-    var command by remember { mutableStateOf(tool.command) }
-    var pkg by remember { mutableStateOf(tool.pkg) }
-    var gui by remember { mutableStateOf(tool.gui) }
+    var title by rememberSaveable { mutableStateOf(tool.title) }
+    var command by rememberSaveable { mutableStateOf(tool.command) }
+    var pkg by rememberSaveable { mutableStateOf(tool.pkg) }
+    var gui by rememberSaveable { mutableStateOf(tool.gui) }
     val problem = CustomTool.problem(title, command, pkg)
     val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
     AlertDialog(

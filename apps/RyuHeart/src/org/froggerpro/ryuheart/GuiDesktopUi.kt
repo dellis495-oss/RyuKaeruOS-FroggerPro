@@ -4,7 +4,6 @@
 package org.froggerpro.ryuheart
 
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -28,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,7 +60,7 @@ fun GuiDisplaySettingsCard(model: AppModel) {
 
     Panel() {
         Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            Modifier.expander(expanded) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -141,36 +138,21 @@ fun GuiDisplaySettingsCard(model: AppModel) {
                 }
             }
             if (backend == GuiBackend.X11) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { model.setGuiClipboardSync(!clipSync) }.padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Sync Android ↔ X11 clipboard", style = MaterialTheme.typography.bodySmall)
-                        Text("Share copy/paste seamlessly between Android apps and XFCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = clipSync, onCheckedChange = null)
-                }
-                Row(
-                    Modifier.fillMaxWidth().clickable { model.setGuiExternalMonitor(!extMon) }.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("External Monitor / USB-C DP (1920×1080 @ 100%)", style = MaterialTheme.typography.bodySmall)
-                        Text("Forces exact 1080p landscape desktop for external display + mouse/keyboard", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = extMon, onCheckedChange = null)
-                }
-                Row(
-                    Modifier.fillMaxWidth().clickable { model.setGuiShowExtraKeys(!extraKeys) }.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Show Termux:X11 extra keys bar", style = MaterialTheme.typography.bodySmall)
-                        Text("Quick Ctrl, Alt, Esc, Tab and arrow keys over the desktop", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = extraKeys, onCheckedChange = null)
-                }
+                SettingSwitchRow(
+                    "Sync Android ↔ X11 clipboard",
+                    "Share copy/paste seamlessly between Android apps and XFCE",
+                    clipSync,
+                ) { model.setGuiClipboardSync(it) }
+                SettingSwitchRow(
+                    "External Monitor / USB-C DP (1920×1080 @ 100%)",
+                    "Forces exact 1080p landscape desktop for external display + mouse/keyboard",
+                    extMon,
+                ) { model.setGuiExternalMonitor(it) }
+                SettingSwitchRow(
+                    "Show Termux:X11 extra keys bar",
+                    "Quick Ctrl, Alt, Esc, Tab and arrow keys over the desktop",
+                    extraKeys,
+                ) { model.setGuiShowExtraKeys(it) }
             }
             Spacer(Modifier.height(4.dp))
             Text(
