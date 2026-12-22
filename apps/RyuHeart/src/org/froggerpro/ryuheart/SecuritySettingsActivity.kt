@@ -105,6 +105,7 @@ private data class IntrusionMeta(
 
 private val INTRUSION_CATALOG: List<IntrusionMeta> = listOf(
     IntrusionMeta("selinux_restore_failed", R.string.intrusion_selinux_restore_failed, "CRITICAL", "SELinux restore fail", autoRemediateLabel = "Enforce SELinux"),
+    IntrusionMeta("guard_restore_failed", R.string.intrusion_guard_restore_failed, "CRITICAL", "Firewall not restored"),
     IntrusionMeta("adb_root", R.string.intrusion_adb_root, "CRITICAL", "ADB root daemon", autoRemediateLabel = "Disable ADB"),
     IntrusionMeta("system_mount", R.string.intrusion_system_mount, "CRITICAL", "System mount tamper"),
     IntrusionMeta("root_grants", R.string.intrusion_root_grants, "CRITICAL", "Root grant change"),
@@ -115,6 +116,7 @@ private val INTRUSION_CATALOG: List<IntrusionMeta> = listOf(
     IntrusionMeta("user_ca", R.string.intrusion_user_ca, "CRITICAL", "User CA cert", settingsAction = Settings.ACTION_SECURITY_SETTINGS),
     IntrusionMeta("setuid_tmp", R.string.intrusion_setuid_tmp, "CRITICAL", "SUID in /tmp", autoRemediateLabel = "Strip SUID"),
     IntrusionMeta("selinux_restored", R.string.intrusion_selinux_restored, "HIGH", "SELinux Permissive", autoRemediateLabel = "Re-verify"),
+    IntrusionMeta("guard_restored", R.string.intrusion_guard_restored, "HIGH", "Firewall rules removed"),
     IntrusionMeta("adb_exposure", R.string.intrusion_adb_exposure, "HIGH", "ADB in Dark/Hardened", autoRemediateLabel = "Disable ADB"),
     IntrusionMeta("adb_keys", R.string.intrusion_adb_keys, "HIGH", "ADB RSA key added"),
     IntrusionMeta("accessibility", R.string.intrusion_accessibility, "HIGH", "Accessibility service", settingsAction = Settings.ACTION_ACCESSIBILITY_SETTINGS),
@@ -166,7 +168,7 @@ private fun IntrusionMonitorCard(
                     modifier = Modifier.weight(1f),
                 )
                 StatusPill(
-                    if (running) "ACTIVE · ${INTRUSION_CATALOG.size} SIGNALS" else posture.intrusionMonitor.ifBlank { "OFF" }.uppercase(),
+                    if (running) "ACTIVE" else posture.intrusionMonitor.ifBlank { "OFF" }.uppercase(),
                     if (running) KaeruTokens.Emerald else KaeruTokens.Crimson,
                 )
                 StatusPill(
@@ -963,14 +965,14 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     }
                     SettingSwitchRow(
                         title = "Native heap zero-initialization",
-                        subtitle = "Zeroes freshly allocated native memory so leaked memory holds no old data",
+                        subtitle = "Not confirmed on this ROM: the setting is saved, but nothing is known to act on it. Meant to clear new native memory",
                         checked = s.heapZeroInit,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot zero-init ${if (on) "on" else "off"}") } },
                     )
                     SettingSwitchRow(
                         title = "Lock down native debugging (PR_SET_DUMPABLE=0)",
-                        subtitle = "Blocks unprivileged ptrace attachment across non-debuggable apps",
+                        subtitle = "Not confirmed on this ROM: the setting is saved, but nothing is known to act on it. Meant to stop apps attaching to each other",
                         checked = !s.nativeDebugEnabled,
                         enabled = !busy,
                         onCheckedChange = { locked -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot native-debug ${if (locked) "off" else "on"}") } },

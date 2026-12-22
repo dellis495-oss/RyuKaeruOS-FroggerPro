@@ -573,7 +573,7 @@ fun DarkQuick(model: AppModel) {
         SettingSwitchRow(
             title = "Tor / VPN Fail-Closed Kill-Switch",
             subtitle = if (st.torGuardActive) "On. This phone reaches the internet only through Tor or a VPN. Carrier calls and SMS stay open unless you turn that off in Security settings."
-            else "Off. Start Tor first. Hotspot clients are not covered.",
+            else "Off. Start Tor first. Hotspot and tethered devices may not be covered, depending on the ROM version.",
             checked = st.torGuardActive,
             enabled = !busy,
             onCheckedChange = { on -> model.setTorGuard(on) },
@@ -834,7 +834,7 @@ fun AirgapQuickCard(model: AppModel, chroot: Chroot) {
         )
         SettingSwitchRow(
             title = "OS-Wide Airgap Firewall",
-            subtitle = if (st.airgapActive) "On. Nothing on this phone can reach a network, or be reached. Hotspot clients are not covered." else "Off",
+            subtitle = if (st.airgapActive) "On. Nothing on this phone can reach a network, or be reached. Hotspot and tethered devices may not be covered, depending on the ROM version." else "Off",
             checked = st.airgapActive,
             enabled = !busy,
             onCheckedChange = { on -> model.setLabOsAirgap(on) },
