@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -61,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +82,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +94,7 @@ import kotlinx.coroutines.delay
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -94,6 +102,8 @@ import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.SuiteRoutes
+import org.froggerpro.common.TabRequest
 import org.froggerpro.common.copyText
 import java.util.Locale
 
@@ -101,6 +111,8 @@ private enum class GlyphTab { LIVE, STUDIO, TRIGGERS, HAL }
 
 class MainActivity : ComponentActivity() {
     private val secureFlag = mutableStateOf(true)
+    private val incomingText = mutableStateOf<String?>(null)
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -112,11 +124,23 @@ class MainActivity : ComponentActivity() {
         applyFlagSecure(true)
         GlyphBackgroundService.ensureRunning(this)
         GlyphEngine.refreshHalStatus(this)
+        handleIntent(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(GlyphTab.LIVE.name, "Live controls"),
+                KaeruShortcuts.Entry(GlyphTab.STUDIO.name, "Pixel studio"),
+                KaeruShortcuts.Entry(GlyphTab.TRIGGERS.name, "Triggers"),
+            ),
+        )
 
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     KaeruGlyphApp(
+                        incomingText = incomingText.value,
+                        onConsumeText = { incomingText.value = null },
+                        tabRequest = tabRequest,
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -126,6 +150,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        tabRequest.read(intent)
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()?.trim() ?: return
+        if (SuiteRoutes.fitsGlyph(text)) incomingText.value = text
+        else Toast.makeText(this, "The matrix scrolls up to ${SuiteRoutes.MAX_GLYPH} plain characters", Toast.LENGTH_LONG).show()
     }
 
     override fun onStop() {
@@ -141,11 +178,33 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun KaeruGlyphApp(
+    incomingText: String?,
+    onConsumeText: () -> Unit,
+    tabRequest: TabRequest,
     flagSecure: Boolean,
     onToggleFlagSecure: (Boolean) -> Unit,
 ) {
     val uiState by GlyphEngine.state.collectAsState()
-    var tab by remember { mutableStateOf(GlyphTab.LIVE) }
+    var tab by rememberSaveable { mutableStateOf(GlyphTab.LIVE) }
+    val ctx = LocalContext.current
+    tabRequest.Handle { name -> GlyphTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+
+    // Any app can share text here, so show it first and light nothing until the user agrees.
+    if (incomingText != null) {
+        AlertDialog(
+            onDismissRequest = onConsumeText,
+            title = { Text("Scroll this on the matrix?") },
+            text = { Text(incomingText, fontFamily = FontFamily.Monospace) },
+            confirmButton = {
+                TextButton(onClick = {
+                    GlyphEngine.startMarquee(ctx, incomingText, GlyphPrefs.getMarqueeSpeed(ctx))
+                    tab = GlyphTab.LIVE
+                    onConsumeText()
+                }) { Text("Scroll") }
+            },
+            dismissButton = { TextButton(onClick = onConsumeText) { Text("Cancel") } },
+        )
+    }
 
     val tabAccent = when (tab) {
         GlyphTab.LIVE -> KaeruTokens.Emerald
@@ -424,7 +483,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
             count = GlyphPreset.entries.size,
             accent = KaeruTokens.Emerald,
         ) {
-            Text("Tap play · Hold pin", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Tap play · Hold pin", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             stringResource(R.string.glyph_presets_tap_to_play_long_press_or),
@@ -468,7 +527,17 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (isActive) KaeruTokens.Emerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainer)
                             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+                            .semantics {
+                                stateDescription = when {
+                                    isAod -> "Always on"
+                                    isActive -> "Playing"
+                                    else -> "Off"
+                                }
+                            }
                             .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = "Play",
+                                onLongClickLabel = if (isAod) "Turn off always-on" else "Keep always on",
                                 onClick = { GlyphEngine.startPresetLoop(ctx, preset, 0L) },
                                 onLongClick = { GlyphEngine.toggleAlwaysOn(ctx, if (isAod) null else preset) },
                             )
@@ -493,7 +562,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                                 Text(
                                     customSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     lineHeight = 13.sp,
@@ -682,9 +751,9 @@ private fun PixelStudioTab() {
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (sel) KaeruTokens.Cyan.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer)
                         .border(1.dp, if (sel) KaeruTokens.Cyan else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                        .clickable {
+                        .selectable(selected = sel, role = Role.RadioButton) {
                             playing = false
-                            if (s == activeSlot) return@clickable
+                            if (s == activeSlot) return@selectable
                             drafts[activeSlot] = frames.map { it.copyOf() } to fps
                             activeSlot = s
                             val draft = drafts[s]

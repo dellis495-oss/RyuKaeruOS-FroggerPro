@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -56,6 +58,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,6 +130,7 @@ fun KaeruTopBar(
                             fontSize = 17.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                         )
                         if (liveDot) {
                             Spacer(Modifier.width(6.dp))
@@ -145,10 +153,16 @@ fun KaeruTopBar(
                 SuiteMenu(accent)
                 actions()
                 if (flagSecure != null && onToggleFlagSecure != null) {
-                    IconButton(onClick = { onToggleFlagSecure(!flagSecure) }) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .toggleable(value = flagSecure, role = Role.Switch, onValueChange = onToggleFlagSecure),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
-                            Icons.Filled.VisibilityOff,
-                            contentDescription = if (flagSecure) "Screen capture blocked" else "Screen capture allowed",
+                            if (flagSecure) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = "Block screen capture",
                             tint = if (flagSecure) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -189,7 +203,7 @@ fun StatusPill(
         Text(
             text = text,
             color = color,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
@@ -208,7 +222,7 @@ fun MetricTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val clickableMod = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
+    val clickableMod = if (onClick != null) modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick) else modifier
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
@@ -223,7 +237,7 @@ fun MetricTile(
                 }
                 Text(
                     label,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -251,7 +265,7 @@ fun KaeruCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val cardMod = if (onClick != null) modifier.fillMaxWidth().clickable(onClick = onClick) else modifier.fillMaxWidth()
+    val cardMod = if (onClick != null) modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick) else modifier.fillMaxWidth()
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
@@ -321,6 +335,7 @@ fun ScoreRing(
     size: Dp = 104.dp,
     modifier: Modifier = Modifier,
 ) {
+    val spoken = listOf(label, "$score of $max", subtitle).filter { it.isNotBlank() }.joinToString(", ")
     val targetFraction = (score.toFloat() / max.coerceAtLeast(1)).coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
@@ -328,7 +343,10 @@ fun ScoreRing(
         label = "scoreRing",
     )
     val track = MaterialTheme.colorScheme.surfaceContainerHigh
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier.size(size).clearAndSetSemantics { contentDescription = spoken },
+        contentAlignment = Alignment.Center,
+    ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
             val stroke = 9.dp.toPx()
             val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
@@ -374,12 +392,12 @@ fun ScoreRing(
             )
             Text(
                 label,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (subtitle.isNotBlank()) {
-                Text(subtitle, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -405,7 +423,7 @@ fun SignalBars(
         else -> KaeruTokens.Crimson
     }
     val idle = MaterialTheme.colorScheme.outlineVariant
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.semantics { contentDescription = "Signal $level of 4, $rssiDbm dBm" }) {
         val barCount = 4
         val gap = 2.dp.toPx()
         val barW = (size.width - gap * (barCount - 1)) / barCount
@@ -432,9 +450,11 @@ fun SparklineChart(
     minVal: Float = -100f,
     maxVal: Float = -25f,
     modifier: Modifier = Modifier.fillMaxWidth().height(64.dp),
+    description: String? = null,
 ) {
     val gridColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    Canvas(modifier = modifier) {
+    val spoken = description ?: ChartText.series(values)
+    Canvas(modifier = modifier.semantics { contentDescription = spoken }) {
         val w = size.width
         val h = size.height
         // Horizontal guide lines
@@ -488,13 +508,18 @@ fun SegmentedBar(
     showLegend: Boolean = true,
 ) {
     val total = segments.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1e-6f)
+    val spoken = segments.filter { it.value > 0f }.joinToString(", ") {
+        "${it.label} ${it.displayValue.ifBlank { "${(it.value / total * 100).toInt()}%" }}"
+    }
     Column(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(10.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                // The legend already reads the same values out.
+                .then(if (showLegend) Modifier else Modifier.semantics { contentDescription = spoken }),
         ) {
             var x = 0f
             val gap = 1.5.dp.toPx()
@@ -515,7 +540,7 @@ fun SegmentedBar(
                         Box(Modifier.size(8.dp).clip(CircleShape).background(seg.color))
                         Spacer(Modifier.width(4.dp))
                         val text = if (seg.displayValue.isNotBlank()) "${seg.label} (${seg.displayValue})" else seg.label
-                        Text(text, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -538,10 +563,12 @@ fun SpectrumChart(
     minChannel: Float,
     maxChannel: Float,
     modifier: Modifier = Modifier.fillMaxWidth().height(128.dp),
+    description: String? = null,
 ) {
     val gridColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val baseColor = MaterialTheme.colorScheme.outline
-    Canvas(modifier = modifier) {
+    val spoken = description ?: ChartText.spectrum(peaks.map { Triple(it.label, it.channel, it.rssiDbm) })
+    Canvas(modifier = modifier.semantics { contentDescription = spoken }) {
         val w = size.width
         val h = size.height
         val bottomPad = 14.dp.toPx()
@@ -606,9 +633,11 @@ fun PolarRadarPlot(
     ringColor: Color = MaterialTheme.colorScheme.outlineVariant,
     sweepColor: Color = KaeruTokens.Emerald,
     modifier: Modifier = Modifier.size(180.dp),
+    description: String? = null,
 ) {
     val discBase = MaterialTheme.colorScheme.surfaceContainerLow
-    Canvas(modifier = modifier) {
+    val spoken = description ?: ChartText.radar(blips.size, blips.count { it.emphasized })
+    Canvas(modifier = modifier.semantics { contentDescription = spoken }) {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val maxR = size.minDimension / 2f - 8.dp.toPx()
@@ -670,13 +699,7 @@ fun PolarRadarPlot(
 
 /** Cross-app Intent launcher helpers for the Kaeru Suite (supports both ROM and .standalone IDs). */
 object KaeruIntents {
-    private fun resolvePackage(ctx: Context, basePkg: String): String? {
-        val pm = ctx.packageManager
-        for (candidate in listOf(basePkg, "$basePkg.standalone")) {
-            if (pm.getLaunchIntentForPackage(candidate) != null) return candidate
-        }
-        return null
-    }
+    private fun resolvePackage(ctx: Context, basePkg: String): String? = KaeruSuite.resolvePackage(ctx, basePkg)
 
     /** Send a domain, IP, URL, email, or handle directly into KaeruOSINT. */
     fun openInOsint(ctx: Context, target: String): Boolean {
