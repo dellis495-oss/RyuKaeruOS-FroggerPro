@@ -243,7 +243,7 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
                         val note = if (p.note.isNotEmpty()) "  ${p.note}" else ""
                         "P%02d: %s |%s|%s".format(p.page, p.hex, p.ascii, note)
                     }
-                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp)
+                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
                 }
             }
         }
@@ -264,7 +264,7 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
                         val blk = if (s.firstBlockHex.isNotEmpty()) "\n     B0: ${s.firstBlockHex}" else ""
                         "S%02d (%db): A=%s B=%s%s".format(s.sector, s.blockCount, ka, kb, blk)
                     }
-                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp)
+                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
                 }
             }
         }

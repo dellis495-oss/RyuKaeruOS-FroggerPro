@@ -259,6 +259,8 @@ bool IsDeviceLocked() {
     if (p) {
         char buf[512];
         while (fgets(buf, sizeof(buf), p)) {
+            // Every user is listed; only the one on screen counts.
+            if (!strstr(buf, "(current)")) continue;
             if (strstr(buf, "deviceLocked=1")) {
                 pclose(p);
                 return true;

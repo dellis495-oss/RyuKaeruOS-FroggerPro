@@ -776,6 +776,11 @@ private enum class Mode { Local, Cloud, System }
                             TextButton(onClick = { org.froggerpro.common.copyText(activity, "Reply", msg.text) }) {
                                 Text("Copy reply")
                             }
+                            org.froggerpro.common.SuiteSendChip(
+                                text = { msg.text },
+                                subject = "Assistant reply",
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.CenterVertically),
+                            )
                         }
                     }
                 }

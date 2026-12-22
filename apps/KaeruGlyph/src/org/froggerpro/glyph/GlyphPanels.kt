@@ -73,6 +73,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,7 +120,8 @@ internal fun StudioToggleChip(
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerLow)
             .border(1.dp, if (active) accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .semantics { if (active) selected = true }
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         Text(
@@ -164,7 +169,15 @@ internal fun GlyphMatrixCanvas(
         modifier
     }
 
-    Canvas(modifier = gestureMod) {
+    val described = gestureMod.semantics {
+        val lit = grid.count { it > 0 }
+        contentDescription = if (interactive) {
+            "Glyph drawing grid, $lit lights on. Tap or drag to paint."
+        } else {
+            "Glyph preview, $lit lights on"
+        }
+    }
+    Canvas(modifier = described) {
         val step = minOf(size.width, size.height) / n.toFloat()
         val ox = (size.width - step * n) / 2f
         val oy = (size.height - step * n) / 2f
