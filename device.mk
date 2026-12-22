@@ -110,6 +110,9 @@ PRODUCT_PACKAGES += selinux-switch
 # System-wide Ryū KaeruOS security posture & isolation controller (security-modes/).
 PRODUCT_PACKAGES += kaeru_mode
 
+# Turns the Updater app off while the other slot holds Linux, which an update would overwrite (ota-guard/).
+PRODUCT_PACKAGES += kaeru_ota_guard
+
 # Debloat: drops unneeded stock/LineageOS apps via overrides (see debloat/)
 PRODUCT_PACKAGES += kaeru_debloat
 
