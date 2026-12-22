@@ -120,7 +120,7 @@ fun KaeruPanel(close: () -> Unit) {
 
     LaunchedEffect(Unit) {
         suiteApps = withContext(Dispatchers.IO) {
-            SUITE.filter { installed(ctx, it.pkg) }
+            SUITE.filter { suitePackage(ctx, it.pkg) != null }
         }
     }
     LaunchedEffect(hidden) {
@@ -493,8 +493,13 @@ private fun copyToClipboard(ctx: Context, text: String) {
 private fun installed(ctx: Context, pkg: String) =
     runCatching { ctx.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
 
+/** The ROM build of a suite app, else its standalone build, or null when neither is installed. */
+private fun suitePackage(ctx: Context, pkg: String): String? =
+    listOf(pkg, "$pkg.standalone").firstOrNull { installed(ctx, it) }
+
 private fun launchSuite(ctx: Context, app: SuiteApp): Boolean = runCatching {
-    val i = if (app.action != null) Intent(app.action).setPackage(app.pkg) else ctx.packageManager.getLaunchIntentForPackage(app.pkg)
+    val pkg = suitePackage(ctx, app.pkg) ?: return false
+    val i = if (app.action != null) Intent(app.action).setPackage(pkg) else ctx.packageManager.getLaunchIntentForPackage(pkg)
     ctx.startActivity((i ?: return false).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     true
 }.getOrDefault(false)

@@ -47,14 +47,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,14 +97,14 @@ fun HeroPanel(
         Column(Modifier.padding(16.dp)) {
             Text(
                 eyebrow.uppercase(),
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 color = accent,
                 letterSpacing = 1.5.sp,
             )
             Spacer(Modifier.height(4.dp))
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 24.sp)
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 24.sp, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(6.dp))
             Text(body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
             Spacer(Modifier.height(10.dp))
@@ -111,16 +118,21 @@ fun HeroPanel(
 fun DotMatrix(color: Color = KaeruTokens.Emerald, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val step = 11.dp.toPx()
-        val r = 1.1.dp.toPx()
-        var y = step / 2f
-        while (y < size.height) {
-            var x = step / 2f
-            while (x < size.width) {
-                val fade = (x / size.width).coerceIn(0f, 1f)
-                drawCircle(color.copy(alpha = 0.10f * fade * fade), radius = r, center = Offset(x, y))
-                x += step
+        val dot = 2.2.dp.toPx()
+        val bottom = size.height
+        // One draw call per column: every dot in a column has the same fade.
+        var x = step / 2f
+        while (x < size.width) {
+            val fade = (x / size.width).coerceIn(0f, 1f)
+            val column = buildList {
+                var y = step / 2f
+                while (y < bottom) {
+                    add(Offset(x, y))
+                    y += step
+                }
             }
-            y += step
+            drawPoints(column, PointMode.Points, color.copy(alpha = 0.10f * fade * fade), strokeWidth = dot, cap = StrokeCap.Round)
+            x += step
         }
     }
 }
@@ -135,7 +147,7 @@ fun FeatureTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val m = if (onClick != null) modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick) else modifier
+    val m = if (onClick != null) modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick) else modifier
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
@@ -185,6 +197,7 @@ fun SectionHeader(
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
         )
         if (count != null) {
             Spacer(Modifier.width(6.dp))
@@ -209,8 +222,8 @@ fun KvRow(
             Text(value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = valueColor)
         }
         if (onCopy != null) {
-            IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Filled.ContentCopy, contentDescription = key, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onCopy) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy $key", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -227,13 +240,6 @@ data class ScanStep(val label: String, val state: StepState)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScanPipeline(steps: List<ScanStep>, modifier: Modifier = Modifier) {
-    val pulse = rememberInfiniteTransition(label = "pipelinePulse")
-    val pulseAlpha by pulse.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-        label = "pulseAlpha",
-    )
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -249,6 +255,14 @@ fun ScanPipeline(steps: List<ScanStep>, modifier: Modifier = Modifier) {
             val tint by animateColorAsState(color, label = "stepTint")
             Row(
                 Modifier
+                    .semantics(mergeDescendants = true) {
+                        stateDescription = when (step.state) {
+                            StepState.PENDING -> "Waiting"
+                            StepState.RUNNING -> "Running"
+                            StepState.DONE -> "Done"
+                            StepState.FAILED -> "Failed"
+                        }
+                    }
                     .clip(RoundedCornerShape(999.dp))
                     .background(tint.copy(alpha = 0.12f))
                     .border(1.dp, tint.copy(alpha = 0.40f), RoundedCornerShape(999.dp))
@@ -258,9 +272,7 @@ fun ScanPipeline(steps: List<ScanStep>, modifier: Modifier = Modifier) {
                 when (step.state) {
                     StepState.DONE -> Icon(Icons.Filled.Check, null, tint = tint, modifier = Modifier.size(12.dp))
                     StepState.FAILED -> Icon(Icons.Filled.Close, null, tint = tint, modifier = Modifier.size(12.dp))
-                    StepState.RUNNING -> Box(
-                        Modifier.size(8.dp).alpha(pulseAlpha).clip(CircleShape).background(tint),
-                    )
+                    StepState.RUNNING -> PulsingDot(tint)
                     StepState.PENDING -> Box(
                         Modifier.size(8.dp).clip(CircleShape).border(1.dp, tint, CircleShape),
                     )
@@ -270,6 +282,19 @@ fun ScanPipeline(steps: List<ScanStep>, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** Animates only while it is on screen, so an idle pipeline never redraws. */
+@Composable
+private fun PulsingDot(tint: Color) {
+    val pulse = rememberInfiniteTransition(label = "pipelinePulse")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "pulseAlpha",
+    )
+    Box(Modifier.size(8.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(tint))
 }
 
 /** Strength tier 0..4 for an entropy estimate in bits (NIST/zxcvbn-style rough bands). */

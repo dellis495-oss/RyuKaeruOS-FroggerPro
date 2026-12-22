@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -24,7 +22,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,11 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruTokens
@@ -304,14 +299,14 @@ fun RootTakeoverCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
-                    Text("Root Takeover Mode", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Root Takeover Mode", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                     Text(
                         when {
                             status.isKaeruRom -> "Native Ryū KaeruOS ROM detected · full security stack built in"
                             status.takeoverEnabled -> "Active on rooted ${status.rootManager} device · full Kaeru security & chroot engine unlocked"
                             else -> "Bring Ryū KaeruOS security postures, 23-signal IDS, LUKS2 vaults & NetHunter Arsenal to this rooted ${status.rootManager} device"
                         },
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -339,13 +334,11 @@ fun RootTakeoverCard(
 
             if (!status.isKaeruRom) {
                 if (status.bootModuleSupported && !status.takeoverEnabled) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Install ${status.rootManager} boot persistence module", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            Text("Auto-starts 23-signal IDS & restores posture on reboot (/data/adb/modules/kaeru_takeover)", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = installModule, onCheckedChange = { installModule = it })
-                    }
+                    SettingSwitchRow(
+                        "Install ${status.rootManager} boot persistence module",
+                        "Auto-starts 23-signal IDS & restores posture on reboot (/data/adb/modules/kaeru_takeover)",
+                        installModule,
+                    ) { installModule = it }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!status.takeoverEnabled) {
@@ -369,11 +362,11 @@ fun RootTakeoverCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Dual-Boot A/B Slot Switcher (Ryu Linux)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
-                        Text("Active: Slot ${status.activeSlot.uppercase()} · Inactive: Slot $otherSlot", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Dual-Boot A/B Slot Switcher (Ryu Linux)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                        Text("Active: Slot ${status.activeSlot.uppercase()} · Inactive: Slot $otherSlot", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(enabled = !busy, onClick = { confirmSlotSwitch = true }) {
-                        Text("Boot Slot $otherSlot", fontSize = 11.sp)
+                        Text("Boot Slot $otherSlot", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

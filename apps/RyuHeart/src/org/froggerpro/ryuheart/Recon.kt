@@ -20,7 +20,6 @@ import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,8 +47,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,11 +54,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +74,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -711,7 +707,7 @@ object Recon {
         val r = when {
             isRoot -> Root.run("netstat -tunap 2>&1", 30)
             ShizukuBridge.currentBinder() != null -> ShizukuBridge.run("netstat -tuna 2>&1", 30)
-            else -> return Result.failure(Exception("Authorize Shizuku on the Chroots tab (or root) to inspect device sockets."))
+            else -> return Result.failure(Exception("Authorize Shizuku under Linux (or root) to inspect device sockets."))
         }
         if (!r.ok && r.out.isBlank()) return Result.failure(Exception((r.err + r.out).trim().ifEmpty { "netstat failed" }))
         val list = r.out.lines().mapNotNull { line ->
@@ -1103,18 +1099,20 @@ object Recon {
 fun ReconScreen(model: AppModel) {
     var showUtils by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(selectedTabIndex = model.reconTab.value, edgePadding = 8.dp) {
-            RECON_TABS.forEachIndexed { i, t ->
-                Tab(model.reconTab.value == i, { model.reconTab.value = i }, text = { Text(t, maxLines = 1) })
-            }
-        }
+        ChoiceChips(
+            RECON_TABS.indices.toList(), model.reconTab.value, { RECON_TABS[it] },
+            Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+        ) { model.reconTab.value = it }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
             when (model.reconTab.value) {
                 0 -> DomainTab(model, onOpenUtils = { showUtils = true })
                 1 -> ExifTab(model)
                 2 -> PhoneTab(model)
                 3 -> SocketsTab()
-                4 -> PortsTab(model)
+                4 -> {
+                    LanAccessNotice("Without it, scans of your own network find nothing.")
+                    PortsTab(model)
+                }
                 6 -> WirelessSuiteTab()
                 else -> AuditTab(model)
             }
@@ -1143,21 +1141,14 @@ private fun WirelessSuiteTab() {
 
 @Composable
 private fun InfoCard(title: String, highlight: Boolean = false, content: @Composable () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = if (highlight) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        else CardDefaults.cardColors(),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            content()
-        }
+    Panel(title, tone = if (highlight) Tone.GOOD else null) {
+        content()
     }
 }
 
 @Composable
 private fun Mono(text: String, color: Color = Color.Unspecified) =
-    Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = color)
+    Text(text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = color)
 
 @Composable
 private fun TargetField(model: AppModel, label: String) = OutlinedTextField(
@@ -1641,7 +1632,7 @@ private fun SocketsTab() {
     LaunchedEffect(Unit) { refresh() }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.sockets_on_this_phone), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.sockets_on_this_phone), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         OutlinedButton({ refresh() }, enabled = !busy) { Text(stringResource(R.string.refresh)) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -1697,15 +1688,13 @@ private fun SocketsTab() {
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(filtered) { s ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(s.proto.uppercase(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(s.state.ifEmpty { "—" }, fontSize = 12.sp)
-                        }
-                        Mono("${s.local}  →  ${s.remote}")
-                        if (s.program.isNotBlank() && s.program != "-") Mono(s.program, MaterialTheme.colorScheme.outline)
+                Panel() {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(s.proto.uppercase(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text(s.state.ifEmpty { "—" }, style = MaterialTheme.typography.bodySmall)
                     }
+                    Mono("${s.local}  →  ${s.remote}")
+                    if (s.program.isNotBlank() && s.program != "-") Mono(s.program, MaterialTheme.colorScheme.outline)
                 }
             }
         }
@@ -1760,8 +1749,15 @@ private fun PortsTab(model: AppModel) {
             FilterChip(selected = timeoutMs == ms, onClick = { timeoutMs = ms }, label = { Text("${ms}ms") })
         }
         Spacer(Modifier.weight(1f))
-        Text("Banners", style = MaterialTheme.typography.labelSmall)
-        Switch(checked = grabBanner, onCheckedChange = { grabBanner = it })
+        Row(
+            Modifier.heightIn(min = TOUCH)
+                .toggleable(value = grabBanner, role = SemanticsRole.Switch, onValueChange = { grabBanner = it }),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Banners", style = MaterialTheme.typography.labelSmall)
+            Switch(checked = grabBanner, onCheckedChange = null)
+        }
     }
 
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1807,23 +1803,17 @@ private fun PortsTab(model: AppModel) {
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(r.filter { showClosed || it.open }) { p ->
-                Card(
-                    Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Mono("${p.port}/tcp  ${p.service}")
-                            Text(
-                                if (p.open) "OPEN" else "closed",
-                                fontWeight = FontWeight.Bold,
-                                color = if (p.open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            )
-                        }
-                        if (p.banner.isNotBlank()) {
-                            Mono(p.banner, MaterialTheme.colorScheme.tertiary)
-                        }
+                Panel() {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Mono("${p.port}/tcp  ${p.service}")
+                        Text(
+                            if (p.open) "OPEN" else "closed",
+                            fontWeight = FontWeight.Bold,
+                            color = if (p.open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        )
+                    }
+                    if (p.banner.isNotBlank()) {
+                        Mono(p.banner, MaterialTheme.colorScheme.tertiary)
                     }
                 }
             }
@@ -1839,7 +1829,7 @@ private fun AuditTab(model: AppModel) {
     fun refresh() { scope.launch { items = null; items = Recon.audit(ctx, model) } }
     LaunchedEffect(Unit) { refresh() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(stringResource(R.string.device_audit), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.device_audit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         OutlinedButton({ model.refreshAll(); refresh() }) { Text(stringResource(R.string.refresh)) }
     }
     val list = items

@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Zero-chroot offline utilities accessible from Quick and Recon:
+// Zero-chroot offline utilities accessible from Workspace and Recon:
 // IPv4 CIDR subnet calculator, Base64/URL/Hex/ROT13 codec, MD5/SHA-1/SHA-256/SHA-512 hasher,
 // and indicator Defang/Refang.
 package org.froggerpro.ryuheart
 
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +45,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -494,29 +490,23 @@ private fun DefangUtilityTab(seed: String, onCopy: (String, String) -> Unit) {
 
 @Composable
 private fun UtilityOutputCard(title: String, value: String, onCopy: () -> Unit) {
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                IconButton(onClick = onCopy) {
-                    Icon(Icons.Default.ContentCopy, "Copy $title", tint = MaterialTheme.colorScheme.primary)
-                }
+    Panel() {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            IconButton(onClick = onCopy) {
+                Icon(Icons.Default.ContentCopy, "Copy $title", tint = MaterialTheme.colorScheme.primary)
             }
-            SelectionContainer {
-                Text(
-                    value,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(6.dp))
-                        .padding(8.dp),
-                )
-            }
+        }
+        SelectionContainer {
+            Text(
+                value,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(6.dp))
+                    .padding(8.dp),
+            )
         }
     }
 }

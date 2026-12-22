@@ -4,10 +4,12 @@ package org.froggerpro.osint
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,7 +48,7 @@ import org.froggerpro.common.KaeruTokens
 
 @Composable internal fun OptionSwitch(label: String, value: Boolean, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { change(!value) }.padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = change).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), fontSize = 13.sp)

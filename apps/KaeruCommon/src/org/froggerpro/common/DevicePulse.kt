@@ -31,6 +31,13 @@ import kotlinx.coroutines.*
             "files" -> listOf("111100000","100111110","100000001","111111111","100000001","100000001","111111111")
             "privacyaudit" -> listOf("000111000","111000111","100000101","100101001","010010010","001000100","000111000")
             "glyph" -> listOf("001111100","010000010","100010001","100111001","100010001","010000010","001111100")
+            "osint" -> listOf("001111000","010000100","100000010","100000010","010000100","001111010","000000001")
+            "recon" -> listOf("001111100","010000010","100111001","101000101","100010001","000010000","000111000")
+            "dolphy" -> listOf("000110000","001111000","011111100","110111111","111111110","011111000","000110000")
+            "camera" -> listOf("000111000","111111111","100111001","101000101","101000101","100111001","111111111")
+            "qr" -> listOf("111010111","101000101","111010111","000101000","111010101","101001010","111010011")
+            "keyboard" -> listOf("111111111","100000001","101010101","100000001","101111101","100000001","111111111")
+            "launcher" -> listOf("110110110","110110110","000000000","110110110","110110110","000000000","111111110")
             else -> listOf("011000110","111101111","101111101","111111111","011111110","010000010","001111100")
         }
     }
@@ -105,28 +112,30 @@ private fun samplePulse(ctx: Context): Pulse {
     }
 }
 
-/** Explicit, payload-free switches. No package enumeration or file grants. */
+/**
+ * Explicit, payload-free switches between the suite apps that are installed. Only our own package
+ * names are looked up (see the queries in this library's manifest). No file grants.
+ */
 @Composable fun SuiteMenu(accent: Color = KaeruTokens.Emerald) {
     val context = LocalView.current.context
     var show by remember { mutableStateOf(false) }
+    var apps by remember { mutableStateOf<List<SuiteApp>?>(null) }
+    LaunchedEffect(show) {
+        if (show) apps = withContext(Dispatchers.IO) { KaeruSuite.installedApps(context) }
+    }
     Box {
         IconButton(onClick = { show = true }, modifier = Modifier.semantics { contentDescription = "Switch Kaeru apps" }) {
             KaeruMark(accent)
         }
-        DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
-            val pages = listOf("Assistant" to "assistant", "Files" to "files",
-                "Privacy Audit" to "privacyaudit", "Glyph" to "glyph",
-                "Camera" to "camera", "QR Scanner" to "qr")
-            for ((label, suffix) in pages) {
-                val pkg = "org.froggerpro.$suffix"
-                if (context.packageName == pkg) continue
-                DropdownMenuItem(text = { Text(label) }, leadingIcon = { KaeruMark(accent, suffix) }, onClick = {
+        DropdownMenu(expanded = show && apps != null, onDismissRequest = { show = false }) {
+            if (apps.orEmpty().isEmpty()) {
+                DropdownMenuItem(text = { Text("No other Kaeru apps installed") }, enabled = false, onClick = {})
+            }
+            for (app in apps.orEmpty()) {
+                DropdownMenuItem(text = { Text(app.label) }, leadingIcon = { KaeruMark(accent, app.mark) }, onClick = {
                     show = false
-                    runCatching {
-                        context.startActivity(android.content.Intent.makeMainActivity(
-                            android.content.ComponentName(pkg, "$pkg.MainActivity")))
-                    }.onFailure {
-                        android.widget.Toast.makeText(context, "$label unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                    if (!KaeruSuite.launch(context, app)) {
+                        android.widget.Toast.makeText(context, "${app.label} unavailable", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 })
             }

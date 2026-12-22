@@ -56,11 +56,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
@@ -166,10 +173,12 @@ internal fun WifiTab(
         }
     }
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(cadence) {
         if (cadence == ReconAnalyzers.WifiCadence.MANUAL) return@LaunchedEffect
         while (true) {
-            if (!scanning) scan()
+            // Leaving the app must not keep spending the four scans Android allows every two minutes.
+            if (!scanning && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) scan()
             delay(cadence.intervalMs)
         }
     }
@@ -223,7 +232,7 @@ internal fun WifiTab(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Cadence:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Cadence:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ReconAnalyzers.WifiCadence.entries.forEach { c ->
             FilterChip(
                 selected = cadence == c,
@@ -231,16 +240,16 @@ internal fun WifiTab(
                     if (c != ReconAnalyzers.WifiCadence.MANUAL && !hasWifiScan) onRequestPerms()
                     else cadence = c
                 },
-                label = { Text(c.label, fontSize = 10.sp) },
+                label = { Text(c.label, fontSize = 11.sp) },
             )
         }
         Spacer(Modifier.width(4.dp))
-        Text("Sort:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Sort:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ReconAnalyzers.WifiSortMode.entries.forEach { s ->
             FilterChip(
                 selected = sortMode == s,
                 onClick = { sortMode = s },
-                label = { Text(s.label, fontSize = 10.sp) },
+                label = { Text(s.label, fontSize = 11.sp) },
             )
         }
     }
@@ -270,7 +279,7 @@ internal fun WifiTab(
         }
         ReconEngine.WifiBlocker.NONE -> Unit
     }
-    status?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    status?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     err?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
     Spacer(Modifier.height(4.dp))
 
@@ -308,7 +317,7 @@ internal fun WifiTab(
                 FilterChip(
                     selected = bandFilter == b,
                     onClick = { bandFilter = b },
-                    label = { Text(b, fontSize = 10.sp) },
+                    label = { Text(b, fontSize = 11.sp) },
                 )
             }
         }
@@ -320,7 +329,7 @@ internal fun WifiTab(
                 FilterChip(
                     selected = filterPreset == preset,
                     onClick = { filterPreset = preset },
-                    label = { Text(preset.label, fontSize = 10.sp) },
+                    label = { Text(preset.label, fontSize = 11.sp) },
                 )
             }
         }
@@ -420,7 +429,7 @@ private fun WifiEvilTwinCard(alerts: List<ReconAnalyzers.EvilTwinAlert>) {
             Text(
                 "BSSIDs: ${alert.bssids.joinToString(", ")}",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -452,7 +461,7 @@ private fun WifiChannelAdvisorCard(advice: ReconAnalyzers.WifiChannelAdvice) {
         Text(
             "5 GHz split: ${advice.nonDfs5ApCount} non-DFS (36–48/149–165) · ${advice.dfsApCount} DFS (52–144) · 6 GHz: ${advice.sixGhzApCount} APs",
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -521,7 +530,11 @@ private fun WifiApCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggleExpand),
+        modifier = Modifier.fillMaxWidth().clickable(
+            onClickLabel = if (expanded) "Hide details" else "Show details",
+            role = Role.Button,
+            onClick = onToggleExpand,
+        ).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
     ) {
         Column(Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -580,12 +593,12 @@ private fun WifiApCard(
                     Text(
                         "Capabilities: ${ap.rawCapabilities}",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(4.dp))
                 }
-                Text("RSSI Signal History (${rssiHistory.size} samples — re-scan to track)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("RSSI Signal History (${rssiHistory.size} samples — re-scan to track)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
                 SparklineChart(values = rssiHistory, color = if (ap.riskFlag != null || isEvilTwin) KaeruTokens.Crimson else KaeruTokens.Emerald)
                 Spacer(Modifier.height(6.dp))

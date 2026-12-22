@@ -28,14 +28,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -446,7 +442,7 @@ object UsbBackup {
                 if awk -v m="§BA_MNT" '§2 == m { f = 1 } END { exit !f }' /proc/mounts; then
                     WAS=1
                     echo "[backup] [§IDX/$total] stopping §ID..."
-                    CHROOT="§ID" sh "§DIR/ba-umount.sh" || die "could not stop §ID (use Unbind / force on the Chroots tab)"
+                    CHROOT="§ID" sh "§DIR/ba-umount.sh" || die "could not stop §ID (use Unbind / force under Linux)"
                 fi
                 echo "[backup] [§IDX/$total] writing §OUT"
                 ticker "§OUT" & TK=§!
@@ -504,7 +500,7 @@ object UsbBackup {
             if awk -v m="§BA_MNT" '§2 == m { f = 1 } END { exit !f }' /proc/mounts; then
                 WAS=1
                 ${confirm("The chroot is mounted. It must be stopped for a consistent copy and programs running in it are killed. Continue?")}
-                CHROOT="§ID" sh "§DIR/ba-umount.sh" || die "could not stop §ID (use Unbind / force on the Chroots tab)"
+                CHROOT="§ID" sh "§DIR/ba-umount.sh" || die "could not stop §ID (use Unbind / force under Linux)"
             fi
             echo "[backup] writing §OUT"
             ticker "§OUT" & TK=§!
@@ -571,7 +567,7 @@ object UsbBackup {
             if [ -f "§BA_IMG" ]; then rm -f "§BA_IMG.pre-restore"; mv "§BA_IMG" "§BA_IMG.pre-restore" || die "could not move the old image"; fi
             mv "§TMP" "§BA_IMG" || die "could not move the restored image into place"
             sync
-            echo "[restore] DONE. Mount §ID from the Chroots tab."
+            echo "[restore] DONE. Mount §ID in RyuHeart, under Linux > Environments."
             echo "[restore] The image is fully allocated (not sparse); run fstrim in the mounted chroot to reclaim space."
             echo "[restore] Delete §BA_IMG.pre-restore once you are happy with the result."
             """.trimIndent()
@@ -780,7 +776,7 @@ object UsbBackup {
 // ---------------------------------------------------------------------- UI
 
 /**
- * "Backup to USB" card for the Chroots tab: pick the drive, then back up or restore a chroot
+ * "Backup to USB" panel on the Linux > Backup page: pick the drive, then back up or restore a chroot
  * image or the phone. Every action opens a terminal tab with the script, so progress and the
  * y/N confirmations are visible and Ctrl-C stops it.
  */
@@ -834,7 +830,7 @@ fun UsbBackupCard(model: AppModel) {
 
     fun openTerminal(title: String, script: String) {
         Sessions.open(title, script)
-        model.tab.value = Tab.TERMINAL
+        model.go(Page.TERMINAL)
     }
 
     fun withVolume(block: (UsbBackup.Volume) -> Unit) {
@@ -864,190 +860,166 @@ fun UsbBackupCard(model: AppModel) {
 
     LaunchedEffect(model.rootOk.value) { if (model.rootOk.value == true) detect() }
 
-    Card(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Backup to USB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(enabled = isRoot && !busy, onClick = { detect() }) { Text("Find USB drive") }
-            }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (!isRoot) {
-                Text(
-                    "Needs root (KernelSU) to read chroot images and app data and to write to the drive.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                return@Column
-            }
-            // ---- the disks Android sees on the USB bus (never the phone's own storage)
-            for (d in disks) {
-                FlowRow(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = d.name == diskSel,
-                        onClick = { diskSel = d.name },
-                        label = {
-                            Text(
-                                "${d.name} · ${d.model} · ${bytes(d.bytes)} · " +
-                                    if (d.isLuks) "encrypted" else if (d.inUse) "in use by Android" else "plain",
-                            )
-                        },
-                    )
-                }
-            }
-            if (disk != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (encMounted) {
-                        Button(onClick = { openTerminal("Lock backup drive", UsbBackup.encryptedLockScript()) }) { Text("Lock drive") }
-                    } else if (disk.isLuks && !disk.inUse) {
-                        Button(onClick = { openTerminal("Unlock backup drive", UsbBackup.encryptedUnlockScript(disk)) }) { Text("Unlock ${disk.name}") }
-                    } else if (!disk.isLuks && !disk.inUse) {
-                        OutlinedButton(onClick = { setupDisk = disk }) { Text("Set up encrypted drive...") }
-                    }
-                }
-                if (disk.inUse && !encMounted) {
-                    Text(
-                        "Android has ${disk.name} mounted. Eject it in Android's storage settings, then tap Find USB drive.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (encKnown) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(encOnly, { encOnly = it })
-                    Text("Only use the encrypted drive (hide plain drives)", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (visible.isEmpty()) {
-                Text(
-                    when {
-                        !searched -> "Looking for a USB drive..."
-                        encKnown && encOnly -> "The encrypted drive is locked. Tap Unlock to use it."
-                        disks.isNotEmpty() -> "Set up the drive above, or let Android mount it as a normal volume (unlock it in the notification if asked), then tap Find USB drive."
-                        else -> "No USB drive found. Plug it in through OTG and let Android mount it (unlock it in the notification if asked), then tap Find USB drive."
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (v in visible) FilterChip(
-                        selected = v.mount == selected,
-                        onClick = { selected = v.mount },
-                        label = { Text("${v.label} · ${v.fs} · ${bytes(v.freeKb * 1024)} free") },
-                    )
-                }
-                if (vol?.isFat == true) {
-                    Text(
-                        "This drive is FAT32: files over 4 GB are written in 4 GB parts (slower to handle). exFAT or ext4 avoids that.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (vol?.encrypted == true) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(lockAfter, { lockAfter = it })
-                    Text("Lock the drive when finished", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(compress, { compress = it })
-                Text("Compress (gzip, smaller but slower)", style = MaterialTheme.typography.bodyMedium)
-            }
+    Panel() {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Backup to USB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
+            TextButton(enabled = isRoot && !busy, onClick = { detect() }) { Text("Find USB drive") }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!isRoot) {
             Text(
-                if (vol?.encrypted == true)
-                    "This drive is encrypted (LUKS2, AES-256). You type the passphrase in the terminal; it is never stored. Lose it and the backups are gone. Every backup is read back and checked before it counts as done."
-                else
-                    "Backups on a plain drive are not encrypted and can hold passwords and app data. Keep the drive safe. Every backup is read back and checked before it counts as done.",
+                "Needs root (KernelSU) to read chroot images and app data and to write to the drive.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            val installedChroots = Chroot.values().filter { model.status[it]?.exists == true }
-            LaunchedEffect(installedChroots) {
-                if (!chrootsInitialized && installedChroots.isNotEmpty()) {
-                    selectedChrootIds = installedChroots.joinToString(",") { it.id }
-                    chrootsInitialized = true
+            return@Panel
+        }
+        // ---- the disks Android sees on the USB bus (never the phone's own storage)
+        for (d in disks) {
+            FlowRow(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = d.name == diskSel,
+                    onClick = { diskSel = d.name },
+                    label = {
+                        Text(
+                            "${d.name} · ${d.model} · ${bytes(d.bytes)} · " +
+                                if (d.isLuks) "encrypted" else if (d.inUse) "in use by Android" else "plain",
+                        )
+                    },
+                )
+            }
+        }
+        if (disk != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (encMounted) {
+                    Button(onClick = { openTerminal("Lock backup drive", UsbBackup.encryptedLockScript()) }) { Text("Lock drive") }
+                } else if (disk.isLuks && !disk.inUse) {
+                    Button(onClick = { openTerminal("Unlock backup drive", UsbBackup.encryptedUnlockScript(disk)) }) { Text("Unlock ${disk.name}") }
+                } else if (!disk.isLuks && !disk.inUse) {
+                    OutlinedButton(onClick = { setupDisk = disk }) { Text("Set up encrypted drive...") }
                 }
             }
-            val selectedSet = selectedChrootIds.split(',').mapNotNull { id ->
-                Chroot.values().firstOrNull { it.id == id }
-            }.toSet()
-            val readySelected = Chroot.values().filter { it in selectedSet && model.status[it]?.exists == true }
-            val allInstalledSelected = installedChroots.isNotEmpty() && installedChroots.all { it in selectedSet }
+            if (disk.inUse && !encMounted) {
+                Text(
+                    "Android has ${disk.name} mounted. Eject it in Android's storage settings, then tap Find USB drive.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (encKnown) {
+            CheckRow("Only use the encrypted drive (hide plain drives)", encOnly) { encOnly = it }
+        }
+        if (visible.isEmpty()) {
+            Text(
+                when {
+                    !searched -> "Looking for a USB drive..."
+                    encKnown && encOnly -> "The encrypted drive is locked. Tap Unlock to use it."
+                    disks.isNotEmpty() -> "Set up the drive above, or let Android mount it as a normal volume (unlock it in the notification if asked), then tap Find USB drive."
+                    else -> "No USB drive found. Plug it in through OTG and let Android mount it (unlock it in the notification if asked), then tap Find USB drive."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (v in visible) FilterChip(
+                    selected = v.mount == selected,
+                    onClick = { selected = v.mount },
+                    label = { Text("${v.label} · ${v.fs} · ${bytes(v.freeKb * 1024)} free") },
+                )
+            }
+            if (vol?.isFat == true) {
+                Text(
+                    "This drive is FAT32: files over 4 GB are written in 4 GB parts (slower to handle). exFAT or ext4 avoids that.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (vol?.encrypted == true) {
+            CheckRow("Lock the drive when finished", lockAfter) { lockAfter = it }
+        }
+        CheckRow("Compress (gzip, smaller but slower)", compress) { compress = it }
+        Text(
+            if (vol?.encrypted == true)
+                "This drive is encrypted (LUKS2, AES-256). You type the passphrase in the terminal; it is never stored. Lose it and the backups are gone. Every backup is read back and checked before it counts as done."
+            else
+                "Backups on a plain drive are not encrypted and can hold passwords and app data. Keep the drive safe. Every backup is read back and checked before it counts as done.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Chroots", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                if (installedChroots.size > 1) {
-                    TextButton(onClick = {
-                        selectedChrootIds = if (allInstalledSelected) "" else installedChroots.joinToString(",") { it.id }
-                    }) {
-                        Text(if (allInstalledSelected) "Clear" else "Select all (${installedChroots.size})")
-                    }
+        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        val installedChroots = Chroot.values().filter { model.status[it]?.exists == true }
+        LaunchedEffect(installedChroots) {
+            if (!chrootsInitialized && installedChroots.isNotEmpty()) {
+                selectedChrootIds = installedChroots.joinToString(",") { it.id }
+                chrootsInitialized = true
+            }
+        }
+        val selectedSet = selectedChrootIds.split(',').mapNotNull { id ->
+            Chroot.values().firstOrNull { it.id == id }
+        }.toSet()
+        val readySelected = Chroot.values().filter { it in selectedSet && model.status[it]?.exists == true }
+        val allInstalledSelected = installedChroots.isNotEmpty() && installedChroots.all { it in selectedSet }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Linux environments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
+            if (installedChroots.size > 1) {
+                TextButton(onClick = {
+                    selectedChrootIds = if (allInstalledSelected) "" else installedChroots.joinToString(",") { it.id }
+                }) {
+                    Text(if (allInstalledSelected) "Clear" else "Select all (${installedChroots.size})")
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (c in Chroot.values()) {
-                    val hasImg = model.status[c]?.exists == true
-                    val picked = c in selectedSet
-                    FilterChip(
-                        selected = picked,
-                        enabled = hasImg || picked,
-                        onClick = {
-                            val next = if (picked) selectedSet - c else selectedSet + c
-                            selectedChrootIds = next.joinToString(",") { it.id }
-                        },
-                        label = { Text(if (hasImg) c.label else "${c.label} (none)") },
-                    )
-                }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (c in Chroot.values()) {
+                val hasImg = model.status[c]?.exists == true
+                val picked = c in selectedSet
+                FilterChip(
+                    selected = picked,
+                    enabled = hasImg || picked,
+                    onClick = {
+                        val next = if (picked) selectedSet - c else selectedSet + c
+                        selectedChrootIds = next.joinToString(",") { it.id }
+                    },
+                    label = { Text(if (hasImg) c.label else "${c.label} (not installed)") },
+                )
             }
-            if (installedChroots.isEmpty()) {
-                Text("No chroot images installed on this phone yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (readySelected.isEmpty()) {
-                Text("Select one or more installed chroots to back up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val backupLabel = when (readySelected.size) {
-                0 -> "Back up chroots"
-                1 -> "Back up ${readySelected.first().label}"
-                installedChroots.size -> "Back up all ${readySelected.size} chroots"
-                else -> "Back up ${readySelected.size} chroots"
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = vol != null && readySelected.isNotEmpty(), onClick = {
-                    withVolume { v -> withTools { d ->
-                        val title = if (readySelected.size == 1) "Backup ${readySelected.first().label}" else "Backup ${readySelected.size} chroots"
-                        openTerminal(title, UsbBackup.chrootsBackupScript(v, readySelected, d, compress, lockAfter))
-                    } }
-                }) { Text(backupLabel) }
-                OutlinedButton(enabled = vol != null, onClick = { openList("chroot") }) { Text("Restore a chroot...") }
-            }
+        }
+        if (installedChroots.isEmpty()) {
+            Text("No chroot images installed on this phone yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (readySelected.isEmpty()) {
+            Text("Select one or more installed chroots to back up.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val backupLabel = when (readySelected.size) {
+            0 -> "Back up chroots"
+            1 -> "Back up ${readySelected.first().label}"
+            installedChroots.size -> "Back up all ${readySelected.size} chroots"
+            else -> "Back up ${readySelected.size} chroots"
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = vol != null && readySelected.isNotEmpty(), onClick = {
+                withVolume { v -> withTools { d ->
+                    val title = if (readySelected.size == 1) "Backup ${readySelected.first().label}" else "Backup ${readySelected.size} chroots"
+                    openTerminal(title, UsbBackup.chrootsBackupScript(v, readySelected, d, compress, lockAfter))
+                } }
+            }) { Text(backupLabel) }
+            OutlinedButton(enabled = vol != null, onClick = { openList("chroot") }) { Text("Restore a chroot...") }
+        }
 
-            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Text("Phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(wFiles, { wFiles = it })
-                Text("My files (internal storage: photos, downloads, documents)", style = MaterialTheme.typography.bodyMedium)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(wApps, { wApps = it })
-                Text("Apps and their data (user-installed)", style = MaterialTheme.typography.bodyMedium)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(wSettings, { wSettings = it })
-                Text("Settings, Wi-Fi, Bluetooth and root config (saved, restored by hand)", style = MaterialTheme.typography.bodyMedium)
-            }
-            val parts = buildSet {
-                if (wFiles) add(UsbBackup.FILES)
-                if (wApps) add(UsbBackup.APPS)
-                if (wSettings) add(UsbBackup.SETTINGS)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = vol != null && parts.isNotEmpty(), onClick = {
-                    withVolume { v -> openTerminal("Backup phone", UsbBackup.phoneBackupScript(v, parts, compress, lockAfter)) }
-                }) { Text("Back up phone") }
-                OutlinedButton(enabled = vol != null, onClick = { openList("phone") }) { Text("Restore phone...") }
-            }
+        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Text("Phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
+        CheckRow("My files (internal storage: photos, downloads, documents)", wFiles) { wFiles = it }
+        CheckRow("Apps and their data (user-installed)", wApps) { wApps = it }
+        CheckRow("Settings, Wi-Fi, Bluetooth and root config (saved, restored by hand)", wSettings) { wSettings = it }
+        val parts = buildSet {
+            if (wFiles) add(UsbBackup.FILES)
+            if (wApps) add(UsbBackup.APPS)
+            if (wSettings) add(UsbBackup.SETTINGS)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = vol != null && parts.isNotEmpty(), onClick = {
+                withVolume { v -> openTerminal("Backup phone", UsbBackup.phoneBackupScript(v, parts, compress, lockAfter)) }
+            }) { Text("Back up phone") }
+            OutlinedButton(enabled = vol != null, onClick = { openList("phone") }) { Text("Restore phone...") }
         }
     }
 
@@ -1082,7 +1054,7 @@ fun UsbBackupCard(model: AppModel) {
                     if (f.chroots.isEmpty()) Text("No chroot backups on this drive.")
                     for (b in f.chroots) {
                         Column(
-                            Modifier.fillMaxWidth().clickable {
+                            Modifier.listAction("Restore this backup") {
                                 dialog = ""
                                 withVolume { v -> withTools { d ->
                                     openTerminal("Restore ${b.chroot}", UsbBackup.chrootRestoreScript(v, b, d, lockAfter))
@@ -1105,14 +1077,8 @@ fun UsbBackupCard(model: AppModel) {
             title = { Text("Restore the phone") },
             text = {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(rFiles, { rFiles = it })
-                        Text("Files", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(rApps, { rApps = it })
-                        Text("Apps and app data (reinstalls missing apps)", style = MaterialTheme.typography.bodyMedium)
-                    }
+                    CheckRow("Files", rFiles) { rFiles = it }
+                    CheckRow("Apps and app data (reinstalls missing apps)", rApps) { rApps = it }
                     Text("Tap a backup to start. You get a final y/N question in the terminal.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     if (f.phones.isEmpty()) Text("No phone backups on this drive.")
@@ -1120,7 +1086,7 @@ fun UsbBackupCard(model: AppModel) {
                         val canFiles = UsbBackup.FILES in b.components
                         val canApps = UsbBackup.APPS in b.components
                         Column(
-                            Modifier.fillMaxWidth().clickable {
+                            Modifier.listAction("Restore this backup") {
                                 val doFiles = rFiles && canFiles
                                 val doApps = rApps && canApps
                                 if (!doFiles && !doApps) {

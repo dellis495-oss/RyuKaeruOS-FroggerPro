@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -399,7 +400,7 @@ fun RootExplorerTab(
                     IconButton(enabled = path != "/", onClick = { path = RootFs.parent(path) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up")
                     }
-                    Column(Modifier.weight(1f).clickable { goTo = path }) {
+                    Column(Modifier.weight(1f).clickable(onClickLabel = "Go to a path", role = Role.Button) { goTo = path }) {
                         Text(
                             if (writes) "ROOT · WRITES ON" else "ROOT · READ-ONLY",
                             fontWeight = FontWeight.Bold,
@@ -451,7 +452,7 @@ fun RootExplorerTab(
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(shown, key = { it.path }) { e ->
                             Card(
-                                Modifier.fillMaxWidth().clickable {
+                                Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                     if (e.opensAsDir) path = e.path else selected = e
                                 },
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),

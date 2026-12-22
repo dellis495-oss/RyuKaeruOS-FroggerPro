@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Keeps the Updater app from overwriting Linux on a dual-boot phone.
+
+sh_binary {
+    name: "kaeru_ota_guard",
+    src: "kaeru-ota-guard.sh",
+    filename: "kaeru-ota-guard",
+    init_rc: ["init.kaeru-ota-guard.rc"],
+    system_ext_specific: true,
+}

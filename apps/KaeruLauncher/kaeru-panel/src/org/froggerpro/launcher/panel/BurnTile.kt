@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -34,6 +36,7 @@ import org.froggerpro.launcher.core.HoldToFire
 
 /**
  * Hold-only Burn: fires after a continuous 1500 ms press (ring fills, haptic at start and on fire).
+ * On a rooted phone RyuHeart then runs `kaeru-mode burn`, which factory resets it, so the label says so.
  * Releasing early, sliding off the tile, or a cancelled gesture does nothing.
  */
 @Composable
@@ -91,11 +94,18 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
-            Text(
-                "  Hold to Burn",
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Column(Modifier.padding(start = 8.dp)) {
+                Text(
+                    "Hold to erase phone",
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "With root this factory resets the phone and cannot be undone. Without root it clears Kaeru session data.",
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontSize = 12.sp,
+                )
+            }
         }
     }
 }

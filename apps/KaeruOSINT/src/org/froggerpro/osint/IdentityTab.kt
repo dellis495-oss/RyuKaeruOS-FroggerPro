@@ -68,6 +68,7 @@ import org.froggerpro.common.SectionCard
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.SuiteSendChip
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -274,14 +275,7 @@ internal fun IdentityTab(
                 leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
             )
             if (target.isNotBlank()) {
-                AssistChip(
-                    onClick = {
-                        if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_RYUHEART, target.trim(), subject = "OSINT identity")) {
-                            Toast.makeText(ctx, "RyuHeart not installed", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    label = { Text("To RyuHeart", fontSize = 11.sp) },
-                )
+                SuiteSendChip(text = { target.trim() }, subject = "OSINT identity")
             }
             AssistChip(
                 onClick = {
@@ -397,7 +391,7 @@ internal fun IdentityTab(
                                         Text(pivot.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             profUrl,
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -614,7 +608,7 @@ internal fun IdentityTab(
                                 )
                                 Text(
                                     if (p.found) p.url else p.status,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -667,7 +661,7 @@ private fun IocChipGroup(title: String, items: List<String>, onTap: (String) -> 
         items.take(25).forEach { v ->
             AssistChip(
                 onClick = { onTap(v) },
-                label = { Text(v.take(44), fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
+                label = { Text(v.take(44), fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
             )
         }
     }
