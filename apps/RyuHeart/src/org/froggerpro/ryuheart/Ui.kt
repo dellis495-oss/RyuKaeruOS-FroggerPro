@@ -174,9 +174,7 @@ internal fun FoldPanel(
     ) {
         Column {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .clickable(role = Role.Button, onClickLabel = if (open) "Collapse" else "Expand", onClick = onToggle)
-                    .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                Modifier.heightIn(min = 56.dp).expander(open, onToggle)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -290,6 +288,29 @@ fun SettingSwitchRow(
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
+
+/** A checkbox with its label. The whole row is one checkbox for touch and for screen readers. */
+@Composable
+internal fun CheckRow(text: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+            .heightIn(min = TOUCH).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
+        Text(text, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A tappable list entry: a full-size touch target that says what a tap does. */
+internal fun Modifier.listAction(label: String, onClick: () -> Unit): Modifier =
+    fillMaxWidth().heightIn(min = TOUCH).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+
+/** The header of something that opens and closes, with its state for screen readers. */
+internal fun Modifier.expander(open: Boolean, onToggle: () -> Unit): Modifier =
+    listAction(if (open) "Collapse" else "Expand", onToggle)
+        .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
 
 /** One of several choices, with room for an explanation. */
 @Composable

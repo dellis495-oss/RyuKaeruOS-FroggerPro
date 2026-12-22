@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +55,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1746,8 +1749,15 @@ private fun PortsTab(model: AppModel) {
             FilterChip(selected = timeoutMs == ms, onClick = { timeoutMs = ms }, label = { Text("${ms}ms") })
         }
         Spacer(Modifier.weight(1f))
-        Text("Banners", style = MaterialTheme.typography.labelSmall)
-        Switch(checked = grabBanner, onCheckedChange = { grabBanner = it })
+        Row(
+            Modifier.heightIn(min = TOUCH)
+                .toggleable(value = grabBanner, role = SemanticsRole.Switch, onValueChange = { grabBanner = it }),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Banners", style = MaterialTheme.typography.labelSmall)
+            Switch(checked = grabBanner, onCheckedChange = null)
+        }
     }
 
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -22,7 +22,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -335,13 +334,11 @@ fun RootTakeoverCard(
 
             if (!status.isKaeruRom) {
                 if (status.bootModuleSupported && !status.takeoverEnabled) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Install ${status.rootManager} boot persistence module", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                            Text("Auto-starts 23-signal IDS & restores posture on reboot (/data/adb/modules/kaeru_takeover)", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = installModule, onCheckedChange = { installModule = it })
-                    }
+                    SettingSwitchRow(
+                        "Install ${status.rootManager} boot persistence module",
+                        "Auto-starts 23-signal IDS & restores posture on reboot (/data/adb/modules/kaeru_takeover)",
+                        installModule,
+                    ) { installModule = it }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!status.takeoverEnabled) {
