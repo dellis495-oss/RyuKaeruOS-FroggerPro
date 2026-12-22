@@ -15,18 +15,21 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URL
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 data class LanHost(
     val ip: String,
@@ -48,7 +51,23 @@ data class DlnaRenderer(
     val location: String,
     val server: String,
     val host: String,
+    val st: String = "",
 )
+
+enum class LanPortProfile(val label: String, val ports: List<Int>) {
+    QUICK_7("Quick 7", listOf(22, 80, 443, 554, 631, 8080, 8554)),
+    WEB("Web", listOf(80, 443, 3000, 5000, 8000, 8080, 8443, 8888)),
+    INFRA("Infra/SSH/SMB", listOf(22, 23, 53, 139, 445, 631, 3389, 5900)),
+    IOT_CAMERAS("IoT/Cameras", listOf(80, 443, 554, 1883, 5000, 8000, 8080, 8554, 8883, 37777)),
+}
+
+enum class SsdpTarget(val label: String, val searchTarget: String) {
+    ALL("ssdp:all", "ssdp:all"),
+    ROOT_DEVICE("upnp:rootdevice", "upnp:rootdevice"),
+    MEDIA_RENDERER("MediaRenderer", "urn:schemas-upnp-org:device:MediaRenderer:1"),
+    MEDIA_SERVER("MediaServer", "urn:schemas-upnp-org:device:MediaServer:1"),
+    DIAL("DIAL", "urn:dial-multiscreen-org:service:dial:1"),
+}
 
 object NetToolsEngine {
 
@@ -238,15 +257,7 @@ object NetToolsEngine {
                 dos.write(text.toByteArray(StandardCharsets.UTF_8))
                 dos.flush()
 
-                val conn = URL("http://${printer.host}:${printer.port}${printer.path}").openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.connectTimeout = 4000
-                conn.readTimeout = 4000
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/ipp")
-                conn.outputStream.use { it.write(out.toByteArray()) }
-                val code = conn.responseCode
-                conn.disconnect()
+                val code = lanHttpPost(printer.host, printer.port, printer.path, "application/ipp", out.toByteArray())
                 (code in 200..299) to "IPP HTTP $code (${printer.uri})"
             } catch (t: Throwable) {
                 false to "IPP print error: ${t.message}"
@@ -263,15 +274,19 @@ object NetToolsEngine {
         dos.write(v)
     }
 
-    // SSDP M-SEARCH discovery for DLNA MediaRenderers on the LAN.
-    suspend fun discoverDlnaRenderers(): List<DlnaRenderer> = withContext(Dispatchers.IO) {
+    // SSDP M-SEARCH discovery on the LAN for a selectable Search Target (ST).
+    suspend fun discoverDlnaRenderers(
+        searchTarget: String = SsdpTarget.MEDIA_RENDERER.searchTarget,
+    ): List<DlnaRenderer> = withContext(Dispatchers.IO) {
         val found = linkedMapOf<String, DlnaRenderer>()
+        val cleanSt = searchTarget.trim().replace("\r", "").replace("\n", "")
+            .ifEmpty { SsdpTarget.MEDIA_RENDERER.searchTarget }
         val msg = (
             "M-SEARCH * HTTP/1.1\r\n" +
                 "HOST: 239.255.255.250:1900\r\n" +
                 "MAN: \"ssdp:discover\"\r\n" +
                 "MX: 2\r\n" +
-                "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+                "ST: $cleanSt\r\n\r\n"
             ).toByteArray(StandardCharsets.US_ASCII)
         runCatching {
             DatagramSocket().use { sock ->
@@ -286,13 +301,15 @@ object NetToolsEngine {
                         sock.receive(pkt)
                         val resp = String(pkt.data, 0, pkt.length, StandardCharsets.UTF_8)
                         var loc = ""
-                        var srv = "DLNA Renderer"
+                        var srv = "UPnP / SSDP Device"
+                        var st = ""
                         for (line in resp.lines()) {
                             if (line.startsWith("LOCATION:", ignoreCase = true)) loc = line.substringAfter(':').trim()
                             if (line.startsWith("SERVER:", ignoreCase = true)) srv = line.substringAfter(':').trim()
+                            if (line.startsWith("ST:", ignoreCase = true)) st = line.substringAfter(':').trim()
                         }
                         if (loc.isNotBlank()) {
-                            found[loc] = DlnaRenderer(loc, srv, pkt.address.hostAddress ?: "")
+                            found[loc] = DlnaRenderer(loc, srv, pkt.address.hostAddress ?: "", st)
                         }
                     } catch (_: Throwable) {
                         break
@@ -303,16 +320,20 @@ object NetToolsEngine {
         found.values.toList()
     }
 
-    // Lightweight local HTTP server (ports 8080-8110) for serving HTML/text/media pages over LAN.
-    private val serverRunning = AtomicBoolean(false)
-    private var serverSocket: ServerSocket? = null
-    @Volatile
-    private var servedHtml: String = defaultHtml("KaeruDolphy Local Page", "Local HTTP server is running.")
-    @Volatile
-    private var activePort: Int = 0
-
+    // Bound both active clients and connection lifetime. Excess clients are closed immediately.
+    private const val MAX_HTTP_HEADERS_BYTES = 8192
+    private const val MAX_HTTP_PAGE_BYTES = 256 * 1024
+    private val httpLock = Any()
+    private var httpSession: HttpSession? = null
+    private val httpPool = ThreadPoolExecutor(4, 4, 0L, TimeUnit.SECONDS, SynchronousQueue())
+    private val httpDeadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val httpPool = java.util.concurrent.Executors.newFixedThreadPool(4)
+
+    private class HttpSession(@Volatile var page: ByteArray) {
+        // Listener and clients are guarded by httpLock.
+        var listener: ServerSocket? = null
+        val clients = mutableSetOf<Socket>()
+    }
 
     private fun escapeHtml(s: String): String = buildString(s.length) {
         for (ch in s) when (ch) {
@@ -325,8 +346,14 @@ object NetToolsEngine {
         }
     }
 
-    fun isHttpServerRunning(): Boolean = serverRunning.get()
-    fun httpServerUrl(): String = if (serverRunning.get() && activePort > 0) "http://${localIpv4()}:$activePort/" else ""
+    fun isHttpServerRunning(): Boolean = synchronized(httpLock) {
+        httpSession?.listener != null
+    }
+
+    fun httpServerUrl(): String = synchronized(httpLock) {
+        val listener = httpSession?.listener ?: return@synchronized ""
+        "http://" + listener.inetAddress.hostAddress + ":" + listener.localPort + "/"
+    }
 
     fun defaultHtml(title: String, body: String): String {
         val safeTitle = escapeHtml(title)
@@ -338,59 +365,169 @@ object NetToolsEngine {
     }
 
     fun startHttpServer(htmlContent: String, onStatus: (String) -> Unit) {
-        servedHtml = htmlContent
-        if (serverRunning.get()) {
-            mainHandler.post { onStatus("Updated page on ${httpServerUrl()}") }
+        val page = htmlContent.toByteArray(StandardCharsets.UTF_8)
+        if (page.size > MAX_HTTP_PAGE_BYTES) {
+            mainHandler.post { onStatus("The local page must be 256 KiB or smaller.") }
             return
         }
-        Thread {
-            var bound: ServerSocket? = null
-            for (port in 8080..8110) {
-                try {
-                    bound = ServerSocket(port)
-                    activePort = port
-                    break
-                } catch (_: Throwable) {
-                }
+        val session = synchronized(httpLock) {
+            httpSession?.let {
+                it.page = page
+                val url = httpServerUrl()
+                if (url.isNotEmpty()) mainHandler.post { onStatus("Updated page on $url") }
+                return
             }
-            if (bound == null) {
-                mainHandler.post { onStatus("Could not bind ports 8080-8110.") }
+            HttpSession(page).also { httpSession = it }
+        }
+        Thread({
+            val listener = bindHttpListener()
+            if (listener == null) {
+                closeHttpSession(session)
+                mainHandler.post { onStatus("Could not start the local HTTP server.") }
                 return@Thread
             }
-            serverSocket = bound
-            serverRunning.set(true)
-            val url = httpServerUrl()
-            mainHandler.post { onStatus("Serving on $url") }
-            while (serverRunning.get()) {
-                try {
-                    val client = bound.accept()
-                    httpPool.execute {
-                        runCatching {
-                            client.use { s ->
-                                s.soTimeout = 3000
-                                s.getInputStream().bufferedReader().readLine()
-                                val bytes = servedHtml.toByteArray(StandardCharsets.UTF_8)
-                                val hdr = "HTTP/1.1 200 OK\r\n" +
-                                    "Content-Type: text/html; charset=utf-8\r\n" +
-                                    "Content-Length: ${bytes.size}\r\n" +
-                                    "Connection: close\r\n\r\n"
-                                s.getOutputStream().write(hdr.toByteArray(StandardCharsets.US_ASCII))
-                                s.getOutputStream().write(bytes)
-                                s.getOutputStream().flush()
-                            }
-                        }
-                    }
-                } catch (_: Throwable) {
-                    if (!serverRunning.get()) break
+            synchronized(httpLock) {
+                if (httpSession !== session) {
+                    listener.close()
+                    return@Thread
                 }
+                session.listener = listener
             }
-        }.start()
+            val url = "http://" + listener.inetAddress.hostAddress + ":" + listener.localPort + "/"
+            mainHandler.post {
+                if (synchronized(httpLock) { httpSession === session }) onStatus("Serving on $url")
+            }
+            try {
+                while (!listener.isClosed) serveHttpClient(session, listener.accept())
+            } catch (_: IOException) {
+                // Closing the listener interrupts accept().
+            } finally {
+                closeHttpSession(session)
+            }
+        }, "KaeruDolphy HTTP listener").start()
     }
 
-    fun stopHttpServer() {
-        serverRunning.set(false)
-        activePort = 0
-        runCatching { serverSocket?.close() }
-        serverSocket = null
+    private fun bindHttpListener(): ServerSocket? {
+        val address = try {
+            InetAddress.getByName(localIpv4())
+        } catch (_: IOException) {
+            return null
+        }
+        for (port in 8080..8110) {
+            var candidate: ServerSocket? = null
+            try {
+                candidate = ServerSocket()
+                candidate.bind(InetSocketAddress(address, port), 8)
+                return candidate
+            } catch (_: IOException) {
+                runCatching { candidate?.close() }
+            }
+        }
+        return null
+    }
+
+    private fun serveHttpClient(session: HttpSession, client: Socket) {
+        synchronized(httpLock) {
+            if (httpSession !== session) {
+                runCatching { client.close() }
+                return
+            }
+            session.clients.add(client)
+        }
+        try {
+            httpPool.execute {
+                val deadline = httpDeadlines.schedule({ runCatching { client.close() } }, 5, TimeUnit.SECONDS)
+                try {
+                    client.use { socket ->
+                        socket.soTimeout = 3000
+                        val method = readHttpMethod(socket) ?: return@use
+                        val page = session.page
+                        val header = "HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: text/html; charset=utf-8\r\n" +
+                            "Content-Length: " + page.size + "\r\n" +
+                            "Cache-Control: no-store\r\n" +
+                            "X-Content-Type-Options: nosniff\r\n" +
+                            "Connection: close\r\n\r\n"
+                        val output = socket.getOutputStream()
+                        output.write(header.toByteArray(StandardCharsets.US_ASCII))
+                        if (method == "GET") output.write(page)
+                        output.flush()
+                    }
+                } catch (_: IOException) {
+                    // A peer may disconnect or reach its deadline.
+                } finally {
+                    deadline.cancel(false)
+                    synchronized(httpLock) { session.clients.remove(client) }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            synchronized(httpLock) { session.clients.remove(client) }
+            runCatching { client.close() }
+        }
+    }
+
+    private fun readHttpMethod(socket: Socket): String? {
+        val source = socket.getInputStream().buffered()
+        val headers = ByteArrayOutputStream()
+        var tail = 0
+        repeat(MAX_HTTP_HEADERS_BYTES) {
+            val byte = source.read()
+            if (byte == -1) return null
+            headers.write(byte)
+            tail = (tail shl 8) or byte
+            if (tail == 0x0d0a0d0a || (tail and 0xffff) == 0x0a0a) {
+                val requestLine = headers.toString("US-ASCII").substringBefore('\n').trimEnd('\r')
+                val parts = requestLine.split(' ', limit = 3)
+                if (parts.size != 3 || !parts[1].startsWith('/')) return null
+                if (parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0") return null
+                return parts[0].takeIf { it == "GET" || it == "HEAD" }
+            }
+        }
+        return null
+    }
+
+    private fun closeHttpSession(expected: HttpSession? = null) {
+        synchronized(httpLock) {
+            val session = httpSession ?: return
+            if (expected != null && session !== expected) return
+            httpSession = null
+            runCatching { session.listener?.close() }
+            session.clients.forEach { runCatching { it.close() } }
+            session.clients.clear()
+        }
+    }
+
+    fun stopHttpServer() = closeHttpSession()
+    /** True for loopback, link-local and private (RFC 1918 / ULA) addresses. */
+    fun isLanAddress(a: java.net.InetAddress): Boolean =
+        a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress ||
+            (a is java.net.Inet6Address && (a.address[0].toInt() and 0xFE) == 0xFC)
+
+    /**
+     * Plain-HTTP POST over a raw socket, refused unless [host] resolves to a LAN address.
+     * The app's network security config forbids cleartext in Android's HTTP stack, so
+     * this is the only path that can send unencrypted HTTP, and it never leaves the LAN.
+     * Returns the response status code.
+     */
+    fun lanHttpPost(host: String, port: Int, path: String, contentType: String, body: ByteArray): Int {
+        val addr = java.net.InetAddress.getByName(host)
+        require(isLanAddress(addr)) { "refusing plain HTTP to non-LAN host $host" }
+        require(port in 1..65535) { "bad port $port" }
+        val safePath = path.ifBlank { "/" }.let { if (it.startsWith("/")) it else "/$it" }
+        require(safePath.none { it == '\r' || it == '\n' || it == ' ' }) { "bad path" }
+        java.net.Socket().use { sock ->
+            sock.connect(java.net.InetSocketAddress(addr, port), 4000)
+            sock.soTimeout = 4000
+            val hostHdr = if (addr is java.net.Inet6Address) "[${addr.hostAddress}]:$port" else "${addr.hostAddress}:$port"
+            val head = "POST $safePath HTTP/1.1\r\nHost: $hostHdr\r\nContent-Type: $contentType\r\n" +
+                "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+            val os = sock.getOutputStream()
+            os.write(head.toByteArray(StandardCharsets.US_ASCII))
+            os.write(body)
+            os.flush()
+            val status = java.io.BufferedReader(java.io.InputStreamReader(sock.getInputStream(), StandardCharsets.ISO_8859_1))
+                .readLine() ?: throw java.io.IOException("no HTTP response")
+            return status.split(' ').getOrNull(1)?.toIntOrNull() ?: throw java.io.IOException("bad status line")
+        }
     }
 }

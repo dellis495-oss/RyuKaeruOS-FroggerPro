@@ -33,6 +33,7 @@ data class ChrootStatus(
     val fsUsedBytes: Long = 0,
     val fsFreeBytes: Long = 0,
     val packages: Int = -1,
+    val desktopState: String? = null, // "iso" | "base" | "none" when mounted
     val error: String? = null,
 )
 
@@ -60,9 +61,15 @@ object ChrootTools {
         return if (r.ok) r.out.trim().also { cached = it } else null
     }
 
-    fun enter(dir: String, c: Chroot, inner: String? = null): String {
+    /**
+     * Command line that enters [c] (through kaeru-chroot-exec: no escape capabilities) and runs
+     * [inner], or a login shell. [airgap] runs it in a private network namespace with only
+     * loopback, made outside the chroot, since root inside can no longer unshare.
+     */
+    fun enter(dir: String, c: Chroot, inner: String? = null, airgap: Boolean = false): String {
         val sh = if (c.usesApk) "/bin/sh -lc " else "/bin/bash -lc "
-        return "CHROOT=${c.id} sh $dir/ba-enter.sh" + (inner?.let { " $sh" + q(it) } ?: "")
+        return (if (airgap) "BA_NETNS=1 " else "") +
+            "CHROOT=${c.id} sh $dir/ba-enter.sh" + (inner?.let { " $sh" + q(it) } ?: "")
     }
 
     fun mount(dir: String, c: Chroot) = "CHROOT=${c.id} sh $dir/ba-mount.sh"
@@ -70,20 +77,22 @@ object ChrootTools {
         "CHROOT=${c.id} sh $dir/ba-umount.sh" + if (force) " --force" else ""
 
     /** Shell command for an interactive terminal: run [inner] in the chroot, then stay in a shell. */
-    fun interactive(dir: String, c: Chroot, inner: String?): String =
-        if (inner.isNullOrBlank()) enter(dir, c)
+    fun interactive(dir: String, c: Chroot, inner: String?, airgap: Boolean = false): String =
+        if (inner.isNullOrBlank()) enter(dir, c, airgap = airgap)
         else enter(
             dir,
             c,
             "$inner\nrc=\$?; echo; echo \"[exit \$rc] Shell continues below.\"; " +
                 if (c.usesApk) "if [ -x /bin/bash ]; then exec /bin/bash -l; else exec /bin/sh -l; fi"
                 else "exec bash -l",
+            airgap,
         )
 
     suspend fun status(c: Chroot): ChrootStatus {
         val dir = dir() ?: return ChrootStatus(error = "Chroot tools not found (ba-common.sh with CHROOT= support)")
         val script = """
-            CHROOT=${c.id}; . $dir/ba-common.sh
+            CHROOT=${c.id}; . $dir/ba-common.sh || exit 1
+            [ -n "${'$'}BA_IMG" ] && [ -n "${'$'}BA_MNT" ] || exit 1
             echo "img=${'$'}BA_IMG"; echo "mnt=${'$'}BA_MNT"
             [ -f "${'$'}BA_IMG" ] || { echo exists=0; exit 0; }
             echo exists=1
@@ -96,19 +105,79 @@ object ChrootTools {
                 set -- ${'$'}(df -k "${'$'}BA_MNT" | tail -1)
                 echo usedk=${'$'}3; echo freek=${'$'}4
                 if [ -x "${'$'}BA_MNT/usr/bin/pacman" ]; then
-                    echo pkgs=${'$'}(chroot "${'$'}BA_MNT" /usr/bin/pacman -Qq 2>/dev/null | wc -l)
+                    echo pkgs=${'$'}(ba_run_in "${'$'}BA_MNT" /usr/bin/pacman -Qq 2>/dev/null | wc -l)
                 elif [ -x "${'$'}BA_MNT/sbin/apk" ]; then
-                    echo pkgs=${'$'}(chroot "${'$'}BA_MNT" /sbin/apk info 2>/dev/null | wc -l)
+                    echo pkgs=${'$'}(ba_run_in "${'$'}BA_MNT" /sbin/apk info 2>/dev/null | wc -l)
                 else
-                    echo pkgs=${'$'}(chroot "${'$'}BA_MNT" /usr/bin/dpkg-query -W -f=. 2>/dev/null | wc -c)
+                    echo pkgs=${'$'}(ba_run_in "${'$'}BA_MNT" /usr/bin/dpkg-query -W -f=. 2>/dev/null | wc -c)
+                fi
+                if [ -x "${'$'}BA_MNT/usr/bin/startxfce4" ] || [ -L "${'$'}BA_MNT/usr/bin/startxfce4" ]; then
+                    if [ -f "${'$'}BA_MNT/root/.config/ryuheart-iso-profile" ] || [ -d "${'$'}BA_MNT/usr/share/themes/Kali-Dark" ] || [ -d "${'$'}BA_MNT/usr/share/themes/blackarch-xfce" ] || [ -d "${'$'}BA_MNT/usr/share/themes/ARK-Dark" ] || [ -d "${'$'}BA_MNT/usr/share/themes/Ara-Dark" ]; then
+                        echo desktop=iso
+                    else
+                        echo desktop=base
+                    fi
+                else
+                    echo desktop=none
                 fi
             else
                 echo mounted=0
             fi
         """.trimIndent()
         val r = Root.run(script, 120)
-        if (!r.ok) return ChrootStatus(error = (r.err.ifBlank { r.out }).trim().take(300))
+        return parseStatus(r)
+    }
+
+    /**
+     * Fast single-shell existence and mount check for all chroots (used by StatusProvider).
+     * Avoids du, df, and entering mounted chroots to count packages.
+     */
+    suspend fun quickStatusAll(): Map<Chroot, ChrootStatus> {
+        val dir = dir() ?: return emptyMap()
+        val ids = Chroot.values().joinToString(" ") { it.id }
+        val script = """
+            for _id in $ids; do
+                CHROOT=${'$'}_id
+                BA_IMG=""; BA_MNT=""
+                . $dir/ba-common.sh 2>/dev/null || continue
+                [ -n "${'$'}BA_IMG" ] && [ -n "${'$'}BA_MNT" ] || continue
+                if [ ! -f "${'$'}BA_IMG" ]; then
+                    echo "${'$'}_id=missing"
+                elif awk -v m="${'$'}BA_MNT" '${'$'}2 == m { f = 1 } END { exit !f }' /proc/mounts; then
+                    echo "${'$'}_id=up"
+                else
+                    echo "${'$'}_id=idle"
+                fi
+            done
+        """.trimIndent()
+        val r = Root.run(script, 15)
+        if (!r.ok) return emptyMap()
+        val byId = Chroot.values().associateBy { it.id }
+        val out = LinkedHashMap<Chroot, ChrootStatus>()
+        for (line in r.out.lines()) {
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val c = byId[line.substring(0, eq).trim()] ?: continue
+            when (line.substring(eq + 1).trim()) {
+                "missing" -> out[c] = ChrootStatus(exists = false, mounted = false)
+                "up" -> out[c] = ChrootStatus(exists = true, mounted = true)
+                "idle" -> out[c] = ChrootStatus(exists = true, mounted = false)
+            }
+        }
+        return out
+    }
+
+    internal fun parseStatus(r: Root.Result): ChrootStatus {
+        if (!r.ok) {
+            val detail = r.err.ifBlank { r.out }.trim().take(300)
+            return ChrootStatus(error = detail.ifBlank { "Chroot status check failed (${r.code})" })
+        }
         val kv = r.out.lines().mapNotNull { l -> l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it) to l.substring(it + 1) } }.toMap()
+        if (kv["exists"] !in setOf("0", "1") || kv["img"].isNullOrBlank() || kv["mnt"].isNullOrBlank() ||
+            (kv["exists"] == "1" && kv["mounted"] !in setOf("0", "1"))
+        ) {
+            return ChrootStatus(error = "Chroot status response was incomplete")
+        }
         return ChrootStatus(
             exists = kv["exists"] == "1",
             imagePath = kv["img"].orEmpty(),
@@ -120,6 +189,7 @@ object ChrootTools {
             fsUsedBytes = (kv["usedk"]?.toLongOrNull() ?: 0) * 1024,
             fsFreeBytes = (kv["freek"]?.toLongOrNull() ?: 0) * 1024,
             packages = kv["pkgs"]?.toIntOrNull() ?: -1,
+            desktopState = kv["desktop"]?.takeIf { it in setOf("iso", "base", "none") },
         )
     }
 
@@ -448,7 +518,7 @@ object Pkg {
     fun installSpec(c: Chroot, spec: String, exe: String): String {
         val s = spec.trim()
         if (s.isEmpty())
-            return "echo ${q("$exe is not packaged for ${c.label}. Use a chroot that has it (see the Chroots tab).")}; exit 127"
+            return "echo ${q("$exe is not packaged for ${c.label}. Use a chroot that has it (see Linux > Environments).")}; exit 127"
         if (s.startsWith("pipx:")) {
             val name = s.removePrefix("pipx:")
             if (!validToken(name)) return INVALID_PKG_CMD

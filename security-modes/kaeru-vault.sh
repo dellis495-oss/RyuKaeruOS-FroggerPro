@@ -53,33 +53,13 @@ is_mounted() {
     awk -v m="$1" '$2 == m { found = 1 } END { exit !found }' /proc/mounts
 }
 
-# Run cryptsetup natively if present, else inside a mounted chroot (binds /dev + /data/local/kaeru).
+# Run the ROM's cryptsetup (/system_ext/bin). Never a chroot's: that binary is replaceable from
+# inside the chroot and would run as full root with the phone's /dev and the vault passphrase.
 run_cryptsetup() {
-    if command -v cryptsetup >/dev/null 2>&1; then
-        # Android has no /run, so cryptsetup's lock directory /run/cryptsetup cannot exist.
-        if [ -d /run/cryptsetup ]; then cryptsetup "$@"; else cryptsetup --disable-locks "$@"; fi
-        return $?
-    fi
-    for base in /data/local/nhsystem/kali-arm64 /data/local/chroots/blackarch; do
-        if [ -x "$base/usr/sbin/cryptsetup" ] || [ -x "$base/usr/bin/cryptsetup" ] || [ -x "$base/sbin/cryptsetup" ]; then
-            cs="/usr/sbin/cryptsetup"
-            [ -x "$base$cs" ] || cs="/usr/bin/cryptsetup"
-            [ -x "$base$cs" ] || cs="/sbin/cryptsetup"
-            mkdir -p "$base/dev" "$base/mnt/kaeru-vaults"
-            # Remember a /dev bind this script made (a chroot session may already have its own),
-            # so close_vault removes only ours.
-            if ! is_mounted "$base/dev"; then
-                mount -o bind /dev "$base/dev" || die "cannot bind /dev"
-                : > "$VAULT_DIR/.devbind$(printf '%s' "$base" | tr / _)"
-            fi
-            is_mounted "$base/mnt/kaeru-vaults" || mount -o bind "$VAULT_DIR" "$base/mnt/kaeru-vaults" || die "cannot bind $VAULT_DIR"
-            # Translate host $VAULT_DIR paths to /mnt/kaeru-vaults inside chroot.
-            chroot "$base" "$cs" "$@"
-            rc=$?
-            return "$rc"
-        fi
-    done
-    die "cryptsetup not found. Install cryptsetup in Kali (apt install cryptsetup) or BlackArch (pacman -S cryptsetup)."
+    command -v cryptsetup >/dev/null 2>&1 \
+        || die "cryptsetup not found in the ROM (/system_ext/bin/cryptsetup); vaults need it"
+    # Android has no /run, so cryptsetup's lock directory /run/cryptsetup cannot exist.
+    if [ -d /run/cryptsetup ]; then cryptsetup "$@"; else cryptsetup --disable-locks "$@"; fi
 }
 
 # Translate a vault file path depending on whether native or chroot cryptsetup is used.

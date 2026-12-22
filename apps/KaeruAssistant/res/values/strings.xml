@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kaeru Assistant</string>
+    <!-- Optional platform adapters. The dashboard falls back to standard Android settings. -->
+    <string name="profile_settings_action" translatable="false">org.lineageos.lineageparts.PROFILES_SETTINGS</string>
+    <string name="charging_settings_action" translatable="false">org.lineageos.lineageparts.CHARGING_CONTROL_SETTINGS</string>
+</resources>

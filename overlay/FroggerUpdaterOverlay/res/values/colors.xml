@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: Apache-2.0
+     Updates header card in the ReapinOnline crimson instead of LineageOS teal. The mark
+     (drawable/lineage_mark_tight.png, the reaper emblem) is tinted on_brand_surface.
+-->
+<resources>
+    <color name="brand_primary">#5A0F1A</color>
+    <color name="brand_pattern">#7A1E2C</color>
+    <color name="on_brand_surface">#FFFFFF</color>
+    <color name="brand_sheen">#FFD9DE</color>
+</resources>

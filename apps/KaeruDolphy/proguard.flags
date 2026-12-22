@@ -2,3 +2,37 @@
 -keep class org.froggerpro.dolphy.KaeruPluginBridge { public *; }
 -keep interface org.froggerpro.dolphy.KaeruDexPlugin { public *; }
 -keep class org.froggerpro.dolphy.KaeruHceService { public *; }
+# Keep the network, plugin, and hardware/protocol APIs the instrumentation tests in tests/ call on the R8-optimized APK.
+-keep class org.froggerpro.dolphy.NetToolsEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.LanPortProfile { public *; }
+-keep class org.froggerpro.dolphy.SsdpTarget { public *; }
+-keep class org.froggerpro.dolphy.PluginEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.InstalledPlugin { public *; }
+-keep class org.froggerpro.dolphy.IrEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.IrSignal { public *; }
+-keep class org.froggerpro.dolphy.IrProtocolSpec { public *; }
+-keep class org.froggerpro.dolphy.IrTimingAnalysis { public *; }
+-keep class org.froggerpro.dolphy.HidEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.HidKeyboardLayout { public *; }
+-keep class org.froggerpro.dolphy.HidSpeedProfile { public *; }
+-keep class org.froggerpro.dolphy.HidMediaKey { public *; }
+-keep class org.froggerpro.dolphy.DuckyParsedOp { public *; }
+-keep class org.froggerpro.dolphy.DuckyParsedOp$** { public *; }
+-keep class org.froggerpro.dolphy.BleEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.BleBeaconPreset { public *; }
+-keep class org.froggerpro.dolphy.BleTxPower { public *; }
+-keep class org.froggerpro.dolphy.BleAdvMode { public *; }
+-keep class org.froggerpro.dolphy.NfcEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.MifareKeyPreset { public *; }
+-keep class org.froggerpro.dolphy.ApduPreset { public *; }
+-keep class org.froggerpro.dolphy.ApduResponse { public *; }
+-keep class org.froggerpro.dolphy.WifiAuthType { public *; }
+-keep class org.froggerpro.dolphy.QrEncoder { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.QrMatrix { public *; }
+-keep class org.froggerpro.dolphy.QrEcLevel { public *; }
+-keep class org.froggerpro.dolphy.QrPayloadMode { public *; }
+-keep class org.froggerpro.dolphy.FlipperVault { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.SubGhzSummary { public *; }
+-keep class org.froggerpro.dolphy.UartEngine { public *; public static *** *$default(...); }
+-keep class org.froggerpro.dolphy.UartFraming { public *; }
+-keep class org.froggerpro.dolphy.UartCommandProfile { public *; }

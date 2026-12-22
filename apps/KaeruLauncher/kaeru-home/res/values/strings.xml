@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kaeru_panel_apps">Apps</string>
+    <string name="kaeru_panel_suite">Kaeru</string>
+    <string name="kaeru_panel_terminal">Terminal</string>
+    <string name="kaeru_panel_close">Close</string>
+    <string name="kaeru_drawer_empty_search">No matching apps</string>
+</resources>

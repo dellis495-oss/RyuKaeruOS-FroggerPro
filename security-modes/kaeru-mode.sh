@@ -19,6 +19,7 @@
 #   kaeru-mode tor-newnym
 #   kaeru-mode tor-guard <on|off>
 #   kaeru-mode airgap <on|off>
+#   kaeru-mode net-compat <status|refresh|dns-restore|dark-ims|hardened-ims> [on|off]
 #   kaeru-mode dark-overlay-mount <kali|blackarch|alpine|parrot>
 #   kaeru-mode dark-overlay-enter <kali|blackarch|alpine|parrot> [cmd...]
 #   kaeru-mode dark-overlay-umount [kali|blackarch|alpine|parrot|all]
@@ -108,6 +109,7 @@ apply_baseline_sysctls() {
         "net.ipv4.conf.all.accept_redirects=0" \
         "net.ipv4.conf.default.accept_redirects=0" \
         "net.ipv4.conf.all.send_redirects=0" \
+        "net.ipv4.conf.default.send_redirects=0" \
         "net.ipv4.conf.all.accept_source_route=0" \
         "net.ipv4.conf.default.accept_source_route=0" \
         "net.ipv4.icmp_echo_ignore_broadcasts=1" \
@@ -135,9 +137,20 @@ apply_baseline_sysctls() {
             continue
         fi
         # One-way knobs refuse a rewrite once set; already at the wanted value is success.
-        [ "$(cat "$p" 2>/dev/null)" = "$v" ] && continue
+        cur=$(cat "$p" 2>/dev/null)
+        [ "$cur" = "$v" ] && continue
+        # Higher is stronger for these: never lower a value the kernel or init already raised.
+        case "$k" in
+            vm.mmap_rnd_*|kernel.perf_event_paranoid)
+                [ "$cur" -ge "$v" ] 2>/dev/null && continue ;;
+        esac
         echo "$v" > "$p" 2>/dev/null
         [ "$(cat "$p" 2>/dev/null)" = "$v" ] || failed="$failed $k"
+    done
+    # IPv6 reads accept_redirects per interface only: "all" is ignored and "default" covers just
+    # interfaces created later, so wlan0 and the modem links need it written directly.
+    for p in /proc/sys/net/ipv6/conf/*/accept_redirects; do
+        [ -e "$p" ] && echo 0 > "$p" 2>/dev/null
     done
     mkdir -p "$STATE_DIR" 2>/dev/null
     echo "${failed# }" > "$STATE_DIR/sysctl-failed" 2>/dev/null || true
@@ -287,14 +300,136 @@ fw_clear_all() {
             "$bin" -w -F "$chain" 2>/dev/null || true
             "$bin" -w -X "$chain" 2>/dev/null || true
         done
+        while "$bin" -w -D FORWARD -j KAERU_NO_FWD 2>/dev/null; do :; done
+        "$bin" -w -F KAERU_NO_FWD 2>/dev/null || true
+        "$bin" -w -X KAERU_NO_FWD 2>/dev/null || true
     done
+    # Also drop a hold left behind by a guard change that was killed halfway.
+    [ "$FW_HOLDING" = 1 ] || fw_hold off
     mkdir -p "$STATE_DIR"
     echo "off" > "$GUARD_FILE"
 }
 
+# Temporary outbound block (loopback stays open) held while the Dark guard is rebuilt. Without it,
+# re-arming the kill-switch let every app out on the clear network between the clear and the
+# last new rule.
+FW_HOLDING=0
+fw_hold() {
+    for bin in iptables ip6tables; do
+        command -v "$bin" >/dev/null 2>&1 || continue
+        if [ "$1" = on ]; then
+            "$bin" -w -N KAERU_HOLD 2>/dev/null || true
+            "$bin" -w -F KAERU_HOLD
+            "$bin" -w -A KAERU_HOLD -o lo -j RETURN
+            "$bin" -w -A KAERU_HOLD -j DROP
+            "$bin" -w -C OUTPUT -j KAERU_HOLD 2>/dev/null || "$bin" -w -I OUTPUT 1 -j KAERU_HOLD
+        else
+            while "$bin" -w -D OUTPUT -j KAERU_HOLD 2>/dev/null; do :; done
+            "$bin" -w -F KAERU_HOLD 2>/dev/null || true
+            "$bin" -w -X KAERU_HOLD 2>/dev/null || true
+        fi
+    done
+    if [ "$1" = on ]; then FW_HOLDING=1; else FW_HOLDING=0; fi
+}
+
+# Block routed traffic (hotspot and USB-tethering clients, virtual machines). It passes FORWARD,
+# never OUTPUT, so the Dark and Lab guards did not see it.
+fw_block_forward() {
+    for bin in iptables ip6tables; do
+        command -v "$bin" >/dev/null 2>&1 || continue
+        "$bin" -w -N KAERU_NO_FWD 2>/dev/null || true
+        "$bin" -w -F KAERU_NO_FWD
+        "$bin" -w -A KAERU_NO_FWD -j DROP
+        "$bin" -w -I FORWARD 1 -j KAERU_NO_FWD ||
+            log "WARNING: $bin could not block tethered traffic." >&2
+    done
+}
+
+# --- Network compatibility switches (each is on unless its property is set to 0) -------------
+#   persist.kaeru.netc_dns_restore   Legacy setting from builds that snapshotted Private DNS.
+#   persist.kaeru.netc_dark_ims      Dark keeps IPv6 router/neighbour discovery, DHCPv6 and the
+#                                    carrier voice (IMS) network open, so calls and SMS still work.
+#   persist.kaeru.netc_hardened_ims  Hardened accepts inbound traffic on the carrier voice (IMS)
+#                                    network, so incoming calls still work.
+# The IMS exemptions match the IMS network's interface, never a UID: the phone process also makes
+# ordinary internet requests, which must stay behind the Dark kill-switch.
+NETC_KEYS="netc_dns_restore netc_dark_ims netc_hardened_ims"
+DNS_SAVED="$STATE_DIR/dns.saved"
+
+netc_on() {
+    v=$(getprop "persist.kaeru.$1" 2>/dev/null)
+    [ "${v:-1}" != 0 ]
+}
+
+# Interfaces of connected networks that carry the IMS capability (VoLTE / SMS over IMS), including
+# their stacked 464xlat interfaces. Read when a guard is applied: if the IMS network reconnects
+# while a guard is on, run `kaeru-mode net-compat refresh`.
+ims_ifaces() {
+    dumpsys connectivity 2>/dev/null \
+        | grep -E '^ *NetworkAgentInfo\{' \
+        | grep -E '(Capabilities: |&)IMS(&| )' \
+        | grep -oE 'InterfaceName: [A-Za-z0-9._-]+' \
+        | sed 's/^InterfaceName: //' | sort -u \
+        | while read -r i; do valid_iface "$i" && echo "$i"; done
+}
+
+dns_set_host() {
+    case "$1" in
+        ""|null) settings delete global private_dns_specifier ;;
+        *) settings put global private_dns_specifier "$1" ;;
+    esac
+}
+
+dns_restore() {
+    local m h current_mode current_host
+    [ -f "$DNS_SAVED" ] || return 0
+    m=$(sed -n 's/^mode=//p' "$DNS_SAVED")
+    h=$(sed -n 's/^host=//p' "$DNS_SAVED")
+    case "$m" in
+        off|opportunistic|hostname|""|null) ;;
+        *) log "WARNING: invalid saved Private DNS mode."; return 1 ;;
+    esac
+    case "$h" in
+        *[!A-Za-z0-9.-]*) log "WARNING: invalid saved Private DNS host."; return 1 ;;
+    esac
+    # Only undo the old Hardened override. Preserve Private DNS changes the user made since.
+    current_mode=$(settings get global private_dns_mode 2>/dev/null) || return 1
+    current_host=$(settings get global private_dns_specifier 2>/dev/null) || return 1
+    if [ "$current_mode" != hostname ] || [ "$current_host" != dns.quad9.net ] || [ "$m" = hostname ]; then
+        rm -f "$DNS_SAVED"
+        return $?
+    fi
+    if ! (
+        case "$m" in
+            ""|null) settings delete global private_dns_mode ;;
+            *) settings put global private_dns_mode "$m" ;;
+        esac
+    ) >/dev/null 2>&1; then
+        log "WARNING: could not restore Private DNS. Keeping the saved settings for retry."
+        return 1
+    fi
+    # The old strict provider is inactive once the mode is restored.
+    dns_set_host "$h" >/dev/null 2>&1 || log "WARNING: could not restore the inactive Private DNS hostname."
+    rm -f "$DNS_SAVED" || return 1
+    log "Private DNS restored to its state before Hardened/Dark (mode=${m:-default})."
+}
+
+# Re-apply the active firewall guard so switch changes (or a reconnected IMS network) take effect.
+net_compat_refresh() {
+    g=$(cat "$GUARD_FILE" 2>/dev/null)
+    case "$g" in
+        dark_tor) fw_tor_guard on ;;
+        hardened) fw_hardened_on ;;
+        *) log "No Hardened/Dark guard active; switches apply on the next mode switch." ;;
+    esac
+}
+
 # Inbound unsolicited-connection drop (keeps loopback + established).
 # Called by Hardened mode, Dark mode, and Dark+Tor kill-switch.
+# $1: IMS interfaces to exempt. The caller looks them up before it clears the old rules, because
+# the lookup takes long enough to leave the phone open.
 fw_hardened_in_apply() {
+    ims_in="$1"
     for bin in iptables ip6tables; do
         command -v "$bin" >/dev/null 2>&1 || continue
         "$bin" -w -N KAERU_HARDENED_IN 2>/dev/null || true
@@ -307,16 +442,82 @@ fw_hardened_in_apply() {
         else
             "$bin" -w -A KAERU_HARDENED_IN -p udp --sport 67 --dport 68 -j RETURN
         fi
+        for i in $ims_in; do
+            "$bin" -w -A KAERU_HARDENED_IN -i "$i" -j RETURN
+        done
         "$bin" -w -A KAERU_HARDENED_IN -j DROP
         "$bin" -w -I INPUT 1 -j KAERU_HARDENED_IN
     done
 }
 
+# Require a first-position jump and a terminal deny in both address families before
+# recording a guard as active. Netd may recreate filter chains after boot.
+guard_chain_active() {
+    local binary="$1" hook="$2" chain="$3" rules
+    rules=$("$binary" -w -S "$hook" 2>/dev/null) || return 1
+    # These two only ever block, so one of them sitting in front does not weaken the guard.
+    rules=$(printf '%s\n' "$rules" | grep -vE '^-A OUTPUT -j KAERU_(APP_NET_BLOCK|HOLD)$')
+    [ "$(printf '%s\n' "$rules" | sed -n '/^-A /{p;q;}')" = "-A $hook -j $chain" ] || return 1
+    rules=$("$binary" -w -S "$chain" 2>/dev/null) || return 1
+    case "$(printf '%s\n' "$rules" | tail -n 1)" in
+        "-A $chain -j DROP"|"-A $chain -j REJECT --reject-with "*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+guard_rules_active() {
+    local binary
+    for binary in iptables ip6tables; do
+        case "$1" in
+            hardened) guard_chain_active "$binary" INPUT KAERU_HARDENED_IN || return 1 ;;
+            dark_tor)
+                guard_chain_active "$binary" INPUT KAERU_HARDENED_IN &&
+                    guard_chain_active "$binary" OUTPUT KAERU_DARK_OUT || return 1
+                ;;
+            lab_airgap)
+                guard_chain_active "$binary" INPUT KAERU_AIRGAP_IN &&
+                    guard_chain_active "$binary" OUTPUT KAERU_AIRGAP_OUT || return 1
+                ;;
+            *) return 1 ;;
+        esac
+    done
+}
+
+restore_posture_guard() {
+    case "$(cat "$MODE_FILE" 2>/dev/null)" in
+        hardened) fw_hardened_on ;;
+        dark) fw_tor_guard on ;;
+        *) fw_clear_all ;;
+    esac
+}
+
 # Inbound unsolicited-connection drop for Hardened mode (keeps loopback + established).
 fw_hardened_on() {
+    local ims=""
+    netc_on netc_hardened_ims && ims=$(ims_ifaces)
     fw_clear_all
-    fw_hardened_in_apply
+    fw_hardened_in_apply "$ims"
+    if ! guard_rules_active hardened; then
+        log "ERROR: Hardened inbound guard did not install in both address families." >&2
+        return 1
+    fi
     echo "hardened" > "$GUARD_FILE"
+}
+
+# Apps whose bundled Tor may pass the kill-switch while it runs.
+TOR_APP_PKGS="org.torproject.android org.torproject.torbrowser org.torproject.torbrowser_alpha \
+org.torproject.vpn org.onionshare.android org.briarproject.briar.android"
+
+# An app picks its own process name, so "tor" or "libtor.so" alone proves nothing: accept an app
+# UID only if it belongs to a package above. UIDs below 10000 are the chroot's Tor user, which an
+# app cannot run as.
+tor_uid_trusted() {
+    local appid=$(( $1 % 100000 )) pkg
+    [ "$appid" -ge 10000 ] || return 0
+    for pkg in $TOR_APP_PKGS; do
+        [ "$(pkg_uid "$pkg")" = "$appid" ] && return 0
+    done
+    return 1
 }
 
 # Detect the UIDs running tor (inside chroot, Orbot, or Tor Browser across all users).
@@ -324,7 +525,7 @@ detect_tor_uids() {
     uids=""
     for pid in $(pgrep -x tor 2>/dev/null) $(pgrep -f libtor\.so 2>/dev/null); do
         u=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null)
-        [ -n "$u" ] && uids="$uids $u"
+        [ -n "$u" ] && tor_uid_trusted "$u" && uids="$uids $u"
     done
     # Allow Orbot and Tor Browser UIDs across user 0 and any active Dark compartment users.
     user_ids=$(pm list users 2>/dev/null | sed -n 's/^[[:space:]]*UserInfo{\([0-9]*\):.*/\1/p')
@@ -348,13 +549,29 @@ detect_tor_uids() {
 fw_tor_guard() {
     case "$1" in
         on)
-            fw_clear_all
-            fw_hardened_in_apply
+            # Slow lookups first, while the previous rules still stand.
             tor_uids=$(detect_tor_uids)
+            ims_out=""
+            netc_on netc_dark_ims && ims_out=$(ims_ifaces)
+            fw_hold on
+            fw_clear_all
+            fw_hardened_in_apply "$ims_out"
+            fw_block_forward
             if command -v ip6tables >/dev/null 2>&1; then
                 ip6tables -w -N KAERU_DARK_OUT 2>/dev/null || true
                 ip6tables -w -F KAERU_DARK_OUT
                 ip6tables -w -A KAERU_DARK_OUT -o lo -j RETURN
+                if netc_on netc_dark_ims; then
+                    # Link upkeep only: these carry no app data, but without them IPv6 networks
+                    # (IPv6-only carriers, 464xlat) lose their address and router.
+                    for t in router-solicitation neighbour-solicitation neighbour-advertisement; do
+                        ip6tables -w -A KAERU_DARK_OUT -p ipv6-icmp --icmpv6-type "$t" -j RETURN
+                    done
+                    ip6tables -w -A KAERU_DARK_OUT -p udp --sport 546 --dport 547 -j RETURN
+                fi
+                for i in $ims_out; do
+                    ip6tables -w -A KAERU_DARK_OUT -o "$i" -j RETURN
+                done
                 ip6tables -w -A KAERU_DARK_OUT -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || \
                     ip6tables -w -A KAERU_DARK_OUT -j DROP
                 ip6tables -w -I OUTPUT 1 -j KAERU_DARK_OUT
@@ -366,6 +583,9 @@ fw_tor_guard() {
                 iptables -w -A KAERU_DARK_OUT -o tun+ -j RETURN
                 iptables -w -A KAERU_DARK_OUT -o wg+ -j RETURN
                 iptables -w -A KAERU_DARK_OUT -p udp --sport 68 --dport 67 -j RETURN
+                for i in $ims_out; do
+                    iptables -w -A KAERU_DARK_OUT -o "$i" -j RETURN
+                done
                 for u in $tor_uids; do
                     iptables -w -A KAERU_DARK_OUT -m owner --uid-owner "$u" -j RETURN 2>/dev/null || true
                 done
@@ -375,7 +595,25 @@ fw_tor_guard() {
                     iptables -w -A KAERU_DARK_OUT -j DROP
                 iptables -w -I OUTPUT 1 -j KAERU_DARK_OUT
             fi
-            echo "dark_tor" > "$GUARD_FILE"
+            if ! guard_rules_active dark_tor; then
+                log "ERROR: Dark guard did not install in both address families." >&2
+                if [ "$(cat "$MODE_FILE" 2>/dev/null)" = dark ]; then
+                    log "Keeping all outbound traffic blocked until the guard is restored or you leave Dark mode." >&2
+                    FW_HOLDING=0   # the rule stays; the next guard change may drop it
+                else
+                    fw_hold off
+                fi
+                return 1
+            fi
+            fw_hold off
+            echo "dark_tor" > "$GUARD_FILE" || return 1
+            if netc_on netc_dark_ims; then
+                if [ -n "$ims_out" ]; then
+                    log "Carrier voice (IMS) kept open on: $(echo "$ims_out" | tr '\n' ' ')"
+                else
+                    log "WARNING: no IMS network found; calls/SMS over IMS may fail. Run 'kaeru-mode net-compat refresh' once it connects."
+                fi
+            fi
             if [ -z "$tor_uids" ]; then
                 log "Tor kill-switch ON (no running Tor UID detected yet: only loopback + tun/wg allowed; start Tor before enabling or re-run tor-guard on)."
             else
@@ -383,7 +621,10 @@ fw_tor_guard() {
             fi
             ;;
         off)
-            fw_clear_all
+            [ "$(cat "$MODE_FILE" 2>/dev/null)" != dark ] ||
+                die "leave Dark mode before disabling its Tor kill-switch"
+            [ "$(cat "$GUARD_FILE" 2>/dev/null)" = dark_tor ] || return 0
+            restore_posture_guard || return 1
             log "Tor kill-switch OFF."
             ;;
         *)
@@ -411,11 +652,18 @@ fw_airgap() {
                 "$bin" -w -A KAERU_AIRGAP_IN -j DROP
                 "$bin" -w -I INPUT 1 -j KAERU_AIRGAP_IN
             done
-            echo "lab_airgap" > "$GUARD_FILE"
+            fw_block_forward
+            if ! guard_rules_active lab_airgap; then
+                log "ERROR: Lab airgap did not install in both address families." >&2
+                restore_posture_guard || log "ERROR: could not restore the previous posture firewall." >&2
+                return 1
+            fi
+            echo "lab_airgap" > "$GUARD_FILE" || return 1
             log "Lab Airgap ON (all non-loopback IPv4/IPv6 blocked)."
             ;;
         off)
-            fw_clear_all
+            [ "$(cat "$GUARD_FILE" 2>/dev/null)" = lab_airgap ] || return 0
+            restore_posture_guard || return 1
             log "Lab Airgap OFF."
             ;;
         *)
@@ -571,22 +819,10 @@ dark_overlay_mount() {
             "$merged" || die "overlayfs mount failed for $c"
     fi
 
-    # Minimal pseudo-filesystems; intentionally NO /mnt/sdcard bind.
-    for pair in \
-        "/proc|-t proc proc" \
-        "/sys|-o bind /sys" \
-        "/dev|-o bind /dev" \
-        "/dev/pts|-o bind /dev/pts"
-    do
-        sub=${pair%%|*}
-        args=${pair#*|}
-        tgt="$merged$sub"
-        mkdir -p "$tgt"
-        if ! is_mounted "$tgt"; then
-            # shellcheck disable=SC2086
-            mount $args "$tgt" || die "overlay bind failed: $tgt"
-        fi
-    done
+    # Pseudo filesystems as ba-mount.sh makes them (read-only /sys and /proc/sys, a minimal /dev
+    # without the phone's partitions); intentionally NO /mnt/sdcard bind. /dev/shm is RAM below.
+    ( CHROOT="$c"; . "$CHROOT_SCRIPTS/ba-common.sh"; ba_mount_pseudo "$merged" noshm ) \
+        || die "overlay pseudo filesystems failed for $c"
     for pair in \
         "/dev/shm|mode=1777,nosuid,nodev" \
         "/tmp|mode=1777,nosuid,nodev" \
@@ -641,7 +877,8 @@ dark_overlay_umount_one() {
         [ -n "$pids" ] && kill -KILL $pids 2>/dev/null || true
     fi
 
-    for sub in /mnt/dark-tmp /run /tmp /dev/shm /dev/pts /dev /sys /proc; do
+    for sub in /mnt/dark-tmp /run /tmp /dev/shm /dev/pts /dev/bus/usb /dev /sys \
+        /proc/sysrq-trigger /proc/sys/net /proc/sys /proc; do
         tgt="$merged$sub"
         if is_mounted "$tgt"; then
             umount "$tgt" 2>/dev/null || umount -l "$tgt" 2>/dev/null || true
@@ -681,10 +918,9 @@ dark_overlay_umount() {
 # prompts and window titles name the chroot instead of the phone's shared hostname.
 named_chroot() {
     _name="$1" _root="$2"; shift 2
-    if unshare -u true 2>/dev/null; then
-        exec unshare -u /system/bin/sh -c 'hostname "$0" 2>/dev/null; exec chroot "$@"' "$_name" "$_root" "$@"
-    fi
-    exec chroot "$_root" "$@"
+    # Through kaeru-chroot-exec, like ba-enter.sh: no escape capabilities inside.
+    ( CHROOT="$_name"; . "$CHROOT_SCRIPTS/ba-common.sh"; ba_exec_in "$_root" -u "$_name" "$@" )
+    exit $?
 }
 
 dark_overlay_enter() {
@@ -804,7 +1040,7 @@ tor_newnym() {
     for c in kali blackarch alpine parrot; do
         base=$(chroot_base_mnt "$c")
         if [ -x "$base/usr/bin/python3" ]; then
-            chroot "$base" /usr/bin/python3 -c "
+            ( CHROOT="$c"; . "$CHROOT_SCRIPTS/ba-common.sh"; ba_run_in "$base" /usr/bin/python3 -c "
 import socket
 s = socket.create_connection(('127.0.0.1', 9051), timeout=5)
 s.sendall(b'AUTHENTICATE $hex\r\nSIGNAL NEWNYM\r\nQUIT\r\n')
@@ -812,21 +1048,40 @@ resp = s.recv(512).decode('utf-8', 'replace')
 s.close()
 print(resp.strip())
 raise SystemExit(0 if resp.count('250 OK') >= 2 else 1)
-" && { log "Tor circuit rotated (NEWNYM)."; return 0; }
+" ) && { log "Tor circuit rotated (NEWNYM)."; return 0; }
         fi
     done
     die "could not send SIGNAL NEWNYM (python3 not found in mounted chroot)"
+}
+
+# Prints where adbd accepts plain network connections, or nothing. adbd prefers
+# service.adb.listen_addrs (RyuHeart sets it for a loopback-only listener) over the TCP port.
+adb_net_listener() {
+    adb_addrs=$(getprop service.adb.listen_addrs 2>/dev/null)
+    adb_tcp=$(getprop service.adb.tcp.port 2>/dev/null)
+    if [ -n "$adb_addrs" ]; then
+        echo "$adb_addrs"
+    elif [ "${adb_tcp:-0}" -gt 0 ] 2>/dev/null; then
+        echo "$adb_tcp"
+    fi
+}
+
+close_adb_net_listener() {
+    setprop service.adb.listen_addrs "" 2>/dev/null || true
+    setprop service.adb.tcp.port -1 2>/dev/null || true
 }
 
 # Mode transitions.
 disable_adb_all() {
     settings put global adb_enabled 0 2>/dev/null || true
     settings put global adb_wifi_enabled 0 2>/dev/null || true
-    tcp=$(getprop service.adb.tcp.port 2>/dev/null)
-    if [ -n "$tcp" ] && [ "$tcp" != "-1" ] && [ "$tcp" != "0" ]; then
-        setprop service.adb.tcp.port -1 2>/dev/null || true
-        stop adbd 2>/dev/null || true
-        start adbd 2>/dev/null || true
+    if [ -n "$(adb_net_listener)" ]; then
+        close_adb_net_listener
+        # Restart only a running daemon: starting it here would undo the settings above.
+        if [ "$(getprop init.svc.adbd 2>/dev/null)" = running ]; then
+            stop adbd 2>/dev/null || true
+            start adbd 2>/dev/null || true
+        fi
     fi
 }
 
@@ -841,31 +1096,185 @@ clear_http_proxy() {
 RADIOS_SAVED="$STATE_DIR/radios.saved"
 
 radios_save() {
+    local bt loc nfc tmp
     [ -f "$RADIOS_SAVED" ] && return 0
-    nfc=$(dumpsys nfc 2>/dev/null | sed -n 's/^ *mState=//p' | head -n 1)
-    {
-        echo "bt=$(settings get global bluetooth_on 2>/dev/null)"
-        echo "loc=$(settings get secure location_mode 2>/dev/null)"
-        echo "nfc=$nfc"
-        echo "captive=$(settings get global captive_portal_mode 2>/dev/null)"
-    } > "$RADIOS_SAVED" 2>/dev/null && chmod 600 "$RADIOS_SAVED"
+    bt=$(settings get global bluetooth_on 2>/dev/null) || return 1
+    loc=$(settings get secure location_mode 2>/dev/null) || return 1
+    case "$bt" in 0|1|null) ;; *) return 1 ;; esac
+    case "$loc" in [0-9]|null) ;; *) return 1 ;; esac
+    nfc=$(dumpsys nfc 2>/dev/null) || return 1
+    nfc=$(printf '%s\n' "$nfc" | sed -n 's/^ *mState=//p' | head -n 1)
+    tmp=$(mktemp "$RADIOS_SAVED.XXXXXX") || return 1
+    if ! printf 'bt=%s\nloc=%s\nnfc=%s\n' "$bt" "$loc" "$nfc" > "$tmp" ||
+        ! mv -f "$tmp" "$RADIOS_SAVED"; then
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 radios_restore() {
+    local bt loc nfc failed=0
     [ -f "$RADIOS_SAVED" ] || return 0
-    bt=$(sed -n 's/^bt=//p' "$RADIOS_SAVED")
-    loc=$(sed -n 's/^loc=//p' "$RADIOS_SAVED")
-    nfc=$(sed -n 's/^nfc=//p' "$RADIOS_SAVED")
-    captive=$(sed -n 's/^captive=//p' "$RADIOS_SAVED")
-    [ "$bt" = 1 ] && { cmd bluetooth_manager enable 2>/dev/null || svc bluetooth enable 2>/dev/null || true; }
-    case "$loc" in [1-9]*) settings put secure location_mode "$loc" 2>/dev/null || true ;; esac
-    [ "$nfc" = on ] && { svc nfc enable 2>/dev/null || true; }
-    case "$captive" in 0|1|2) settings put global captive_portal_mode "$captive" 2>/dev/null || true ;; esac
-    rm -f "$RADIOS_SAVED"
-    log "Radios restored to their state before Dark/RF (bt=${bt:-?} location=${loc:-?} nfc=${nfc:-?} captive=${captive:-?})."
+    bt=$(sed -n 's/^bt=//p' "$RADIOS_SAVED") || return 1
+    loc=$(sed -n 's/^loc=//p' "$RADIOS_SAVED") || return 1
+    nfc=$(sed -n 's/^nfc=//p' "$RADIOS_SAVED") || return 1
+    if [ "$bt" = 1 ]; then
+        cmd bluetooth_manager enable 2>/dev/null || svc bluetooth enable 2>/dev/null || failed=1
+    fi
+    case "$loc" in
+        [1-9]) settings put secure location_mode "$loc" 2>/dev/null || failed=1 ;;
+    esac
+    case "$nfc" in
+        on|"turning on") svc nfc enable 2>/dev/null || failed=1 ;;
+    esac
+    [ "$failed" = 0 ] || return 1
+    rm -f "$RADIOS_SAVED" || return 1
+    log "Radio restore commands accepted (bt=${bt:-?} location=${loc:-?} nfc=${nfc:-?})."
+}
+
+# Keep the first scanning preference across Dark, RF and Hardened transitions.
+scans_disable() {
+    local saved="$STATE_DIR/scans.saved" wifi ble tmp
+    if [ ! -f "$saved" ]; then
+        wifi=$(settings get global wifi_scan_always_enabled) || return 1
+        ble=$(settings get global ble_scan_always_enabled) || return 1
+        case "$wifi" in 0|1|null) ;; *) return 1 ;; esac
+        case "$ble" in 0|1|null) ;; *) return 1 ;; esac
+        tmp=$(mktemp "$STATE_DIR/.scans.XXXXXX") || return 1
+        if ! printf '%s %s\n' "$wifi" "$ble" > "$tmp" || ! mv -f "$tmp" "$saved"; then
+            rm -f "$tmp"
+            return 1
+        fi
+    fi
+    settings put global wifi_scan_always_enabled 0 || return 1
+    settings put global ble_scan_always_enabled 0
+}
+
+scans_restore() {
+    local saved="$STATE_DIR/scans.saved" wifi ble key value
+    [ -f "$saved" ] || return 0
+    read -r wifi ble < "$saved" || return 1
+    case "$wifi" in 0|1|null) ;; *) return 1 ;; esac
+    case "$ble" in 0|1|null) ;; *) return 1 ;; esac
+    for key in wifi_scan_always_enabled ble_scan_always_enabled; do
+        if [ "$key" = wifi_scan_always_enabled ]; then value=$wifi; else value=$ble; fi
+        case "$value" in
+            0|1) settings put global "$key" "$value" || return 1 ;;
+            null) settings delete global "$key" >/dev/null || return 1 ;;
+            *) return 1 ;;
+        esac
+    done
+    rm -f "$saved"
+}
+
+# RF Silent owns airplane mode until the user leaves RF Silent.
+rf_airplane_enable() {
+    local saved="$STATE_DIR/rf-airplane.saved" prior tmp current
+    if [ ! -f "$saved" ]; then
+        prior=$(settings get global airplane_mode_on) || return 1
+        case "$prior" in 0|1|null) ;; *) return 1 ;; esac
+        tmp=$(mktemp "$STATE_DIR/.rf-airplane.XXXXXX") || return 1
+        if ! printf '%s\n' "$prior" > "$tmp" || ! mv -f "$tmp" "$saved"; then
+            rm -f "$tmp"
+            return 1
+        fi
+    fi
+    cmd connectivity airplane-mode enable && return 0
+    # Discard only a snapshot from this attempt, after confirming nothing changed.
+    if [ -n "${prior:-}" ] && current=$(settings get global airplane_mode_on) &&
+        [ "$current" = "$prior" ]; then
+        rm -f "$saved"
+    fi
+    return 1
+}
+
+rf_airplane_restore() {
+    local saved="$STATE_DIR/rf-airplane.saved" prior action
+    if [ ! -f "$saved" ]; then
+        # Older builds did not save the original state before enabling airplane mode.
+        if [ "$(cat "$MODE_FILE" 2>/dev/null)" = rf ]; then
+            cmd connectivity airplane-mode disable
+            return $?
+        fi
+        return 0
+    fi
+    prior=$(cat "$saved") || return 1
+    case "$prior" in
+        1) action=enable ;;
+        0|null) action=disable ;;
+        *) return 1 ;;
+    esac
+    cmd connectivity airplane-mode "$action" || return 1
+    rm -f "$saved"
+}
+
+# Captive portal detection is independent of the radio snapshot. Hardened keeps
+# radios quiet after Dark, but still needs Wi-Fi sign-in.
+portal_disable() {
+    local saved="$STATE_DIR/captive-portal.saved" prior
+    if [ ! -f "$saved" ]; then
+        prior=
+        if [ -f "$RADIOS_SAVED" ]; then
+            prior=$(sed -n 's/^captive=//p' "$RADIOS_SAVED") || return 1
+        fi
+        if [ -z "$prior" ]; then
+            prior=$(settings get global captive_portal_mode 2>/dev/null) || return 1
+        fi
+        case "$prior" in 0|1|2|null) ;; *) return 1 ;; esac
+        (umask 077; printf '%s\n' "$prior" > "$saved") || return 1
+    fi
+    settings put global captive_portal_mode 0
+}
+
+portal_restore() {
+    local saved="$STATE_DIR/captive-portal.saved" prior tmp
+    if [ -f "$saved" ]; then
+        prior=$(cat "$saved") || return 1
+    elif [ -f "$RADIOS_SAVED" ]; then
+        # Older builds saved this in the radio snapshot, including across reboots.
+        prior=$(sed -n 's/^captive=//p' "$RADIOS_SAVED") || return 1
+        case "$prior" in
+            0|1|2|null) ;;
+            '') return 0 ;;
+            *) return 1 ;;
+        esac
+        # Ops/Lab will remove the radio snapshot even if Settings is unavailable.
+        tmp=$(mktemp "$saved.XXXXXX") || return 1
+        if ! printf '%s\n' "$prior" > "$tmp" || ! mv -f "$tmp" "$saved"; then
+            rm -f "$tmp"
+            return 1
+        fi
+    else
+        return 0
+    fi
+    case "$prior" in
+        0|1|2) settings put global captive_portal_mode "$prior" || return 1 ;;
+        null) settings delete global captive_portal_mode >/dev/null || return 1 ;;
+        '') return 0 ;;
+        *) return 1 ;;
+    esac
+    if [ -f "$RADIOS_SAVED" ]; then
+        sed -i '/^captive=/d' "$RADIOS_SAVED" || return 1
+    fi
+    rm -f "$saved"
+}
+
+portal_clear_old_probe_overrides() {
+    local key value
+    for key in captive_portal_http_url captive_portal_https_url captive_portal_fallback_url captive_portal_other_fallback_urls; do
+        value=$(settings get global "$key" 2>/dev/null) || continue
+        case "$key:$value" in
+            captive_portal_http_url:http://connectivitycheck.reapingonline.org/generate_204|\
+            captive_portal_https_url:https://connectivitycheck.reapingonline.org/generate_204|\
+            captive_portal_fallback_url:http://connectivitycheck.reapingonline.org/gen_204|\
+            captive_portal_other_fallback_urls:http://grapheneos.online/generate_204)
+                settings delete global "$key" >/dev/null 2>&1 || true ;;
+        esac
+    done
 }
 
 set_mode() {
+    local had_radio_snapshot had_airplane_snapshot
     mode="$1"; shift || true
     unmount_chroots=0
     [ "$1" = "--unmount-chroots" ] && unmount_chroots=1
@@ -876,12 +1285,14 @@ set_mode() {
 
     case "$mode" in
         ops)
+            rf_airplane_restore || die "could not restore airplane mode"
             fw_clear_all
-            radios_restore
+            portal_restore || log "WARNING: could not restore captive portal detection."
+            radios_restore || log "WARNING: could not restore all radio settings. Keeping the snapshot for retry."
+            scans_restore || log "WARNING: could not restore background scanning preferences."
+            dns_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
-            settings put global airplane_mode_on 0 2>/dev/null || true
-            cmd connectivity airplane-mode disable 2>/dev/null || true
             apply_baseline_sysctls
             echo "ops" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue ops || true
@@ -892,19 +1303,15 @@ set_mode() {
             dark_tmp_wipe
             tor_stop >/dev/null 2>&1 || true
             setenforce 1 2>/dev/null || true
-            disable_adb_all
             clear_http_proxy
-            # Set strict Quad9 Private DNS if currently off or opportunistic.
-            cur_dns=$(settings get global private_dns_mode 2>/dev/null)
-            if [ "$cur_dns" != "hostname" ]; then
-                settings put global private_dns_mode hostname 2>/dev/null || true
-                settings put global private_dns_specifier dns.quad9.net 2>/dev/null || true
-            fi
-            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
-            settings put global ble_scan_always_enabled 0 2>/dev/null || true
+            dns_restore
+            scans_disable || log "WARNING: could not disable background scanning."
             ip neigh flush all 2>/dev/null || true
             apply_baseline_sysctls
-            fw_hardened_on
+            fw_hardened_on || die "could not activate Hardened firewall"
+            rf_airplane_restore || die "could not restore airplane mode"
+            disable_adb_all
+            portal_restore || log "WARNING: could not restore captive portal detection."
             if [ "$unmount_chroots" != 0 ] && [ -f "$CHROOT_SCRIPTS/ba-umount.sh" ]; then
                 force=""
                 [ "$unmount_chroots" = 2 ] && force="--force"
@@ -916,7 +1323,7 @@ set_mode() {
             fi
             echo "hardened" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue hardened || true
-            log "OS mode -> HARDENED (SELinux Enforcing, ADB off, strict DNS, inbound firewall active)."
+            log "OS mode -> HARDENED (SELinux Enforcing, ADB off, inbound firewall active)."
             ;;
         dark)
             # Dark's kill-switch would cut the Parrot chroot's Tor off; the two never run together.
@@ -926,19 +1333,19 @@ set_mode() {
             elif [ "$as_rc" = 2 ]; then
                 log "WARNING: could not determine AnonSurf state (iptables unavailable); entering Dark anyway."
             fi
-            radios_save
+            radios_save || die "could not save radio settings"
             # DARK enforces the outbound Tor kill-switch: clearnet is dropped unless it goes via
             # Tor (loopback SOCKS, Orbot/Tor Browser UIDs), a VPN tunnel, or DHCP.
-            fw_tor_guard on
+            fw_tor_guard on || die "could not activate Dark firewall"
+            rf_airplane_restore || die "could not restore airplane mode"
             setenforce 1 2>/dev/null || true
             disable_adb_all
             clear_http_proxy
             cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
             svc nfc disable 2>/dev/null || true
             settings put secure location_mode 0 2>/dev/null || true
-            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
-            settings put global ble_scan_always_enabled 0 2>/dev/null || true
-            settings put global captive_portal_mode 0 2>/dev/null || true
+            scans_disable || log "WARNING: could not disable background scanning."
+            portal_disable || log "WARNING: could not disable captive portal detection."
             ip neigh flush all 2>/dev/null || true
             apply_baseline_sysctls
             dark_tmp_mount
@@ -947,8 +1354,12 @@ set_mode() {
             log "OS mode -> DARK (radios/ADB locked down, SELinux Enforcing, 512M RAM workspace mounted)."
             ;;
         lab)
+            rf_airplane_restore || die "could not restore airplane mode"
             fw_clear_all
-            radios_restore
+            portal_restore || log "WARNING: could not restore captive portal detection."
+            radios_restore || log "WARNING: could not restore all radio settings. Keeping the snapshot for retry."
+            scans_restore || log "WARNING: could not restore background scanning preferences."
+            dns_restore
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
             mkdir -p "$LAB_DIR" 2>/dev/null || true
@@ -958,16 +1369,27 @@ set_mode() {
             log "OS mode -> LAB (sandbox/analysis posture; workspace $LAB_DIR ready)."
             ;;
         rf)
-            radios_save
+            had_radio_snapshot=0
+            [ -f "$RADIOS_SAVED" ] && had_radio_snapshot=1
+            radios_save || die "could not save radio settings"
+            had_airplane_snapshot=0
+            [ -f "$STATE_DIR/rf-airplane.saved" ] && had_airplane_snapshot=1
+            if ! rf_airplane_enable; then
+                if [ "$had_airplane_snapshot" = 0 ] && [ -f "$STATE_DIR/rf-airplane.saved" ]; then
+                    rf_airplane_restore || log "WARNING: could not roll back airplane mode."
+                fi
+                if [ "$had_radio_snapshot" = 0 ] && [ ! -f "$STATE_DIR/rf-airplane.saved" ]; then
+                    rm -f "$RADIOS_SAVED"
+                fi
+                die "could not enable airplane mode"
+            fi
             fw_clear_all
             dark_overlay_umount all >/dev/null 2>&1 || true
             dark_tmp_wipe
-            cmd connectivity airplane-mode enable 2>/dev/null || settings put global airplane_mode_on 1 2>/dev/null || true
             cmd bluetooth_manager disable 2>/dev/null || svc bluetooth disable 2>/dev/null || true
             svc nfc disable 2>/dev/null || true
             settings put secure location_mode 0 2>/dev/null || true
-            settings put global wifi_scan_always_enabled 0 2>/dev/null || true
-            settings put global ble_scan_always_enabled 0 2>/dev/null || true
+            scans_disable || log "WARNING: could not disable background scanning."
             apply_baseline_sysctls
             echo "rf" > "$MODE_FILE"
             [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue rf || true
@@ -1059,6 +1481,34 @@ duress_wipe() {
     wait
     sync
     log "DURESS: wipe complete."
+}
+
+# Duress, full wipe: make every byte of /data undecryptable, then factory reset. The keys go
+# first because that takes milliseconds: even if the phone is powered off before recovery runs,
+# /data (metadata encryption) and each user's CE/DE storage (vold user keys) can no longer be
+# decrypted. Each key file is overwritten before it is unlinked. Then recovery formats /data and
+# /metadata (--wipe_data). The external USB backup drive is only locked, never wiped.
+duress_factory_reset() {
+    log "DURESS: destroying storage keys and factory resetting."
+    for d in /metadata/vold/metadata_encryption /data/misc/vold/user_keys /data/misc_ce/0/vold \
+             /data/system/locksettings.db /data/system/gatekeeper.password.key /data/system/gatekeeper.pattern.key; do
+        [ -e "$d" ] || continue
+        find "$d" -xdev -type f 2>/dev/null | while read -r f; do
+            sz=$(stat -c %s "$f" 2>/dev/null || echo 4096)
+            dd if=/dev/urandom of="$f" bs=4096 count=$(( (sz + 4095) / 4096 )) conv=notrunc,fsync >/dev/null 2>&1 || true
+            rm -f "$f" 2>/dev/null || true
+        done
+    done
+    sync
+    close_usb_backup_drive >/dev/null 2>&1 &
+    # Writes the BCB (--wipe_data) and reboots into recovery; the broadcast is the framework's
+    # own factory reset; the last resort still reboots, and without its keys /data cannot mount.
+    cmd recovery wipe >/dev/null 2>&1
+    sleep 3
+    am broadcast -a android.intent.action.FACTORY_RESET -p android --receiver-foreground \
+        --es android.intent.extra.REASON kaeru_duress --ez android.intent.extra.FORCE_FACTORY_RESET true >/dev/null 2>&1
+    sleep 8
+    setprop sys.powerctl reboot,recovery 2>/dev/null || reboot recovery
 }
 
 # Panic / Burn: destroy all ephemeral dark artifacts, stop Tor/X11, clear clipboard, lock down.
@@ -1305,12 +1755,8 @@ boot_init() {
         settings put global wifi_scan_always_enabled 0 2>/dev/null || true
     [ "$(settings get global ble_scan_always_enabled 2>/dev/null)" = "null" ] && \
         settings put global ble_scan_always_enabled 0 2>/dev/null || true
-    # Match FroggerNetworkStackOverlay: ReapinOnline self-hosted Cloudflare Worker first,
-    # GrapheneOS retained as secondary fallback (also migrates dirty-flashed v0.1 devices).
-    settings put global captive_portal_http_url "http://connectivitycheck.reapingonline.org/generate_204" 2>/dev/null || true
-    settings put global captive_portal_https_url "https://connectivitycheck.reapingonline.org/generate_204" 2>/dev/null || true
-    settings put global captive_portal_fallback_url "http://connectivitycheck.reapingonline.org/gen_204" 2>/dev/null || true
-    settings put global captive_portal_other_fallback_urls "http://grapheneos.online/generate_204" 2>/dev/null || true
+    # Use the NetworkStack overlay defaults; remove only overrides seeded by old builds.
+    portal_clear_old_probe_overrides
     # Seed Material You (Monet) once to Ryū KaeruOS Emerald so the default wallpaper's crimson
     # dragon ring does not tint third-party Material You apps (e.g. KernelSU-Next) and SystemUI
     # salmon-pink on first boot. Marker ensures user theme changes in Wallpaper & Style persist.
@@ -1345,8 +1791,20 @@ boot_init() {
     # analysis phone silently coming back online would defeat the airgap.
     prev=$(cat "$MODE_FILE" 2>/dev/null)
     prev_guard=$(cat "$GUARD_FILE" 2>/dev/null)
+    case "$prev" in
+        ops|lab)
+            scans_restore || log "WARNING: could not restore background scanning preferences."
+            ;;
+    esac
+    case "$prev" in
+        ops|lab|hardened)
+            dns_restore
+            portal_restore || log "WARNING: could not restore captive portal detection."
+            ;;
+    esac
     if [ "$prev" = "dark" ]; then
-        set_mode hardened >/dev/null 2>&1 || { echo "hardened" > "$MODE_FILE"; fw_hardened_on; }
+        # Subshell: set_mode exits on failure, which would skip the fallback and the rest of boot.
+        ( set_mode hardened ) >/dev/null 2>&1 || { echo "hardened" > "$MODE_FILE"; fw_hardened_on; }
     elif [ "$prev" = "hardened" ]; then
         fw_hardened_on
     elif [ "$prev" = "lab" ] && [ "$prev_guard" = "lab_airgap" ]; then
@@ -1357,6 +1815,17 @@ boot_init() {
     else
         echo "off" > "$GUARD_FILE"
     fi
+    # A failed RF entry can leave a snapshot without ever recording RF mode.
+    case "$prev:$prev_guard" in
+        lab:lab_airgap) ;;
+        ops:*|lab:*)
+            if rf_airplane_restore; then
+                radios_restore || log "WARNING: could not restore all radio settings. Keeping the snapshot for retry."
+            else
+                log "WARNING: could not restore airplane mode. Keeping the snapshot for retry."
+            fi
+            ;;
+    esac
 }
 
 # Apply initial security posture, BFU timeout, USB lockdown, and Glyph cues chosen in SetupWizard.
@@ -1425,14 +1894,455 @@ setup_apply() {
 # and reported once per boot. Typical source: NetHunter's CompatCheckService (setenforce 0).
 SELINUX_MARKER="/data/adb/selinux-switch/permissive-boot"
 SELINUX_GUARD_LOG="$STATE_DIR/selinux-guard.log"
+INTRUSION_DIR="$STATE_DIR/intrusion"
+INTRUSION_EVENTS="boot_integrity adb_exposure adb_root selinux_restored selinux_restore_failed \
+system_mount root_grants ksu_modules adb_keys ld_preload accessibility notification_listener \
+device_admin input_method always_on_vpn proxy_hijack private_dns user_ca new_user setuid_tmp \
+instrumentation net_listener unknown_apk_sources guard_restored guard_restore_failed"
+INTRUSION_BASE="$INTRUSION_DIR/baseline"
+INTRUSION_HIST="$INTRUSION_DIR/history.log"
+
+intrusion_severity() {
+    case "$1" in
+        selinux_restore_failed|adb_root|system_mount|root_grants|ksu_modules|ld_preload|instrumentation|device_admin|user_ca|setuid_tmp|guard_restore_failed)
+            echo "CRITICAL" ;;
+        selinux_restored|adb_exposure|adb_keys|accessibility|notification_listener|proxy_hijack|private_dns|net_listener|always_on_vpn|new_user|unknown_apk_sources|guard_restored)
+            echo "HIGH" ;;
+        *)
+            echo "INFO" ;;
+    esac
+}
+
+record_intrusion() {
+    # One record and alert per signal per boot (unless acknowledged). Store boot_id, detail, timestamp.
+    [ -n "$boot_id" ] || return 0
+    event_file="$INTRUSION_DIR/$1"
+    ack_file="$INTRUSION_DIR/$1.ack"
+    if [ -f "$event_file" ] && read -r event_boot < "$event_file" && [ "$event_boot" = "$boot_id" ]; then
+        return 0
+    fi
+    if [ -f "$ack_file" ] && [ "$(cat "$ack_file" 2>/dev/null)" = "$boot_id" ]; then
+        return 0
+    fi
+    now_ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "unknown")
+    sev=$(intrusion_severity "$1")
+    (umask 077; printf '%s\n' "$boot_id" "$2" "$now_ts" > "$event_file.tmp.$$") &&
+        mv -f "$event_file.tmp.$$" "$event_file" || return 1
+    # Append bounded cross-boot audit trail (last 150 events).
+    (umask 077; printf '%s|%s|%s|%s\n' "$now_ts" "$sev" "$1" "$2" >> "$INTRUSION_HIST") 2>/dev/null || true
+    if [ -f "$INTRUSION_HIST" ] && [ "$(wc -l < "$INTRUSION_HIST" 2>/dev/null || echo 0)" -gt 180 ]; then
+        (umask 077; tail -n 150 "$INTRUSION_HIST" > "$INTRUSION_HIST.tmp.$$" && mv -f "$INTRUSION_HIST.tmp.$$" "$INTRUSION_HIST") 2>/dev/null || true
+    fi
+    # Pulse hardware Glyph Matrix on CRITICAL/HIGH alerts (skip boot_integrity to avoid boot noise).
+    if [ "$1" != "boot_integrity" ] && [ "$sev" != "INFO" ] && [ -x /system_ext/bin/kaeru-glyph ]; then
+        /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1 || true
+    fi
+    /system/bin/log -p w -t kaeru-intrusion "[$sev][$1] $2" 2>/dev/null || true
+}
+
+post_pending_intrusions() {
+    [ -n "$boot_id" ] && [ "$(getprop sys.user.0.ce_available)" = true ] || return 0
+    for signal in $INTRUSION_EVENTS; do
+        pending="$INTRUSION_DIR/$signal"
+        [ -f "$pending" ] || continue
+        {
+            IFS= read -r pending_boot && IFS= read -r pending_message
+        } < "$pending" || continue
+        [ "$pending_boot" = "$boot_id" ] || continue
+        receipt="$pending.notified"
+        [ "$(cat "$receipt" 2>/dev/null)" != "$boot_id" ] || continue
+        # Android resolves the posting UID to an installed package. Use the shell UID.
+        KAERU_ALERT_TAG="kaeru_$signal" KAERU_ALERT_TEXT="$pending_message" \
+            /system/bin/su -p 2000 -c 'exec /system/bin/cmd notification post -u 0 -S bigtext -t "Ryū KaeruOS security alert" "$KAERU_ALERT_TAG" "$KAERU_ALERT_TEXT"' \
+            >/dev/null 2>&1 || continue
+        (umask 077; printf '%s\n' "$boot_id" > "$receipt.tmp.$$") && mv -f "$receipt.tmp.$$" "$receipt"
+    done
+}
+
+boot_integrity_degraded() {
+    case "$(getprop ro.boot.verifiedbootstate)" in
+        orange|red) return 0 ;;
+    esac
+    [ "$(getprop ro.boot.vbmeta.device_state)" = unlocked ] ||
+        [ "$(getprop ro.boot.flash.locked)" = 0 ] ||
+        [ "$(getprop ro.boot.veritymode)" = disabled ]
+}
+
+monitor_debugging() {
+    # User build properties alone do not establish the daemon's runtime privilege.
+    for adb_pid in $(pidof adbd 2>/dev/null); do
+        if awk '/^Uid:/ { root = ($3 == 0); exit } END { exit !root }' \
+            "/proc/$adb_pid/status" 2>/dev/null; then
+            record_intrusion adb_root "The Android debugging daemon is running as root."
+            break
+        fi
+    done
+    case "$(cat "$MODE_FILE" 2>/dev/null)" in
+        hardened|dark) ;;
+        *) return 0 ;;
+    esac
+    adb_listener=$(adb_net_listener)
+    adb_tls_port=$(getprop service.adb.tls.port)
+    case ",$(getprop sys.usb.state)," in *,adb,*) adb_usb_active=1 ;; *) adb_usb_active=0 ;; esac
+    if [ "$(settings get global adb_enabled 2>/dev/null)" = 1 ] ||
+        [ "$(settings get global adb_wifi_enabled 2>/dev/null)" = 1 ] ||
+        [ "$adb_usb_active" = 1 ] ||
+        [ -n "$adb_listener" ] ||
+        [ "${adb_tls_port:-0}" -gt 0 ] 2>/dev/null; then
+        record_intrusion adb_exposure "ADB is enabled while Dark or Hardened mode is active."
+    fi
+}
+
+# ---- Foothold monitoring -----------------------------------------------------------------------
+# Watches the places spyware and attackers use to persist or gain reach, beyond ADB and SELinux.
+# List signals keep a baseline: the first sight is stored silently, and any later change records an
+# alert naming what was added, then becomes the new baseline. "persist" baselines survive reboots
+# (a change made while the phone was off is still caught); "boot" baselines restart every boot.
+
+intrusion_text() {
+    # One line of safe characters for the event file, the log and the notification.
+    printf '%s' "$*" | tr '\n\r\t' '   ' | tr -cd 'A-Za-z0-9 ._/,:;=()+@-' | cut -c1-300
+}
+
+watch_list() {
+    wl_sig=$1; wl_label=$2; wl_cur=$3; wl_scope=${4:-persist}; wl_show=${5:-1}
+    [ -n "$boot_id" ] || return 0
+    mkdir -p "$INTRUSION_BASE" && chmod 700 "$INTRUSION_BASE" || return 0
+    wl_base="$INTRUSION_BASE/$wl_sig"
+    wl_new=$(printf '%s\n' "$wl_cur" | sed '/^[[:space:]]*$/d' | sort -u)
+    if [ "$wl_scope" = boot ]; then
+        wl_base="$wl_base.boot"
+        wl_bb=""
+        read -r wl_bb 2>/dev/null < "$wl_base" || true
+        if [ "$wl_bb" != "$boot_id" ]; then
+            (umask 077; { printf '%s\n' "$boot_id"; printf '%s\n' "$wl_new"; } > "$wl_base.tmp.$$") &&
+                mv -f "$wl_base.tmp.$$" "$wl_base"
+            return 0
+        fi
+        wl_old=$(sed 1d "$wl_base")
+    else
+        if [ ! -f "$wl_base" ]; then
+            (umask 077; printf '%s\n' "$wl_new" > "$wl_base.tmp.$$") && mv -f "$wl_base.tmp.$$" "$wl_base"
+            return 0
+        fi
+        wl_old=$(cat "$wl_base")
+    fi
+    [ "$wl_new" = "$wl_old" ] && return 0
+    (umask 077; printf '%s\n' "$wl_old" > "$wl_base.old.$$")
+    wl_added=$(printf '%s\n' "$wl_new" | sed '/^$/d' | grep -vxF -f "$wl_base.old.$$" | head -n 3 | tr '\n' ' ')
+    rm -f "$wl_base.old.$$"
+    if [ "$wl_show" = 1 ] && [ -n "$wl_added" ]; then
+        record_intrusion "$wl_sig" "$(intrusion_text "$wl_label added: $wl_added")"
+    elif [ -n "$wl_added" ]; then
+        record_intrusion "$wl_sig" "$(intrusion_text "$wl_label changed.")"
+    fi
+    # A removal alone is not an alert, but it still moves the baseline.
+    if [ "$wl_scope" = boot ]; then
+        (umask 077; { printf '%s\n' "$boot_id"; printf '%s\n' "$wl_new"; } > "$wl_base.tmp.$$") &&
+            mv -f "$wl_base.tmp.$$" "$wl_base"
+    else
+        (umask 077; printf '%s\n' "$wl_new" > "$wl_base.tmp.$$") && mv -f "$wl_base.tmp.$$" "$wl_base"
+    fi
+}
+
+secure_list() {
+    # Colon-separated Settings.Secure list, one component per line, without IME subtypes.
+    v=$(settings get secure "$1" 2>/dev/null)
+    [ "$v" = null ] && v=""
+    printf '%s' "$v" | tr ':' '\n' | cut -d';' -f1
+}
+
+public_listeners() {
+    # "port uid" for every TCP socket listening on a non-loopback address.
+    for t in /proc/net/tcp /proc/net/tcp6; do
+        [ -r "$t" ] || continue
+        awk 'function hex(s,   i, n) {
+                n = 0
+                for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789ABCDEF", toupper(substr(s, i, 1))) - 1
+                return n
+            }
+            NR > 1 && $4 == "0A" {
+            split($2, a, ":"); addr = a[1]; port = a[2]
+            if (addr == "0100007F" || addr == "00000000000000000000000001000000" ||
+                addr == "0000000000000000FFFF00000100007F") next
+            printf "%d uid%s\n", hex(port), $8
+        }' "$t" 2>/dev/null
+    done
+}
+
+monitor_footholds() {
+    # $1 = full: also run the Settings and package-state checks (every few samples).
+    # Code or config mounted over the read-only system partitions after boot.
+    watch_list system_mount "Mount over a system partition" \
+        "$(awk '$2 ~ /^\/(system|system_ext|product|vendor|odm)(\/|$)/ { print $2 " " $3 }' /proc/mounts 2>/dev/null)" boot
+    # Root managers' grant lists (KernelSU allowlist, Magisk database).
+    rg=""
+    for f in /data/adb/ksu/.allowlist /data/adb/magisk.db; do
+        [ -f "$f" ] && rg="$rg$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1) $f
+"
+    done
+    watch_list root_grants "Root access grants" "$rg" persist 0
+    # KernelSU / Magisk modules and boot scripts (common root persistence vectors).
+    km=$(
+        for d in /data/adb/modules/*; do
+            [ -d "$d" ] || continue
+            [ -f "$d/disable" ] && continue
+            echo "mod:$(basename "$d")"
+        done
+        for d in /data/adb/service.d /data/adb/post-fs-data.d; do
+            [ -d "$d" ] || continue
+            for s in "$d"/*; do
+                [ -f "$s" ] && echo "script:$(basename "$d")/$(basename "$s")"
+            done
+        done
+    )
+    watch_list ksu_modules "Root module or boot script" "$km" persist 1
+    # Authorized ADB RSA host keys (silent persistent USB debugging trust).
+    ak=$(
+        for f in /data/misc/adb/adb_keys /adb_keys; do
+            [ -f "$f" ] || continue
+            while IFS= read -r kline; do
+                [ -n "$kline" ] || continue
+                fp=$(printf '%s' "$kline" | sha256sum 2>/dev/null | cut -c1-16)
+                host=$(printf '%s' "$kline" | awk '{ print $2 }')
+                echo "${fp}:${host:-unknown}"
+            done < "$f"
+        done
+    )
+    watch_list adb_keys "Authorized ADB host key" "$ak" persist 1
+    # Dynamic linker preload files (process-wide shared library injection).
+    for ldp in /etc/ld.so.preload /system/etc/ld.so.preload; do
+        if [ -s "$ldp" ]; then
+            record_intrusion ld_preload "$(intrusion_text "Non-empty dynamic preload file: $ldp")"
+        fi
+    done
+    # setuid/setgid files dropped in the world-writable scratch directory.
+    suid=$(find /data/local/tmp -xdev -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | head -n 3 | tr '\n' ' ')
+    [ -n "$suid" ] && record_intrusion setuid_tmp "$(intrusion_text "setuid or setgid file in /data/local/tmp: $suid")"
+    # Dynamic instrumentation (Frida server by name or on its default ports 27042/27043).
+    pidof frida-server frida re.frida.server >/dev/null 2>&1 &&
+        record_intrusion instrumentation "Frida instrumentation server detected."
+    awk '$4 == "0A" && ($2 ~ /:69A2$/ || $2 ~ /:69A3$/) { f = 1 } END { exit !f }' /proc/net/tcp /proc/net/tcp6 2>/dev/null &&
+        record_intrusion instrumentation "Frida instrumentation server detected."
+    # New ports open to the network while Dark or Hardened mode is active.
+    case "$(cat "$MODE_FILE" 2>/dev/null)" in
+        hardened|dark) watch_list net_listener "Network listener" "$(public_listeners)" boot ;;
+    esac
+    [ "$1" = full ] || return 0
+    watch_list accessibility "Accessibility service" "$(secure_list enabled_accessibility_services)"
+    watch_list notification_listener "Notification listener" "$(secure_list enabled_notification_listeners)"
+    watch_list input_method "Keyboard" "$(secure_list enabled_input_methods)"
+    vpn=$(settings get secure always_on_vpn_app 2>/dev/null); [ "$vpn" = null ] && vpn=""
+    watch_list always_on_vpn "Always-on VPN" "$vpn"
+    # Global HTTP proxy & Private DNS changes (MITM / DNS hijack detection).
+    px=$(settings get global http_proxy 2>/dev/null)
+    case "$px" in ""|null|:0) px="" ;; esac
+    watch_list proxy_hijack "Global HTTP proxy" "$px"
+    pd_mode=$(settings get global private_dns_mode 2>/dev/null); [ "$pd_mode" = null ] && pd_mode=""
+    pd_host=$(settings get global private_dns_specifier 2>/dev/null); [ "$pd_host" = null ] && pd_host=""
+    pd_cur=""
+    [ -n "$pd_mode" ] && pd_cur="${pd_mode}:${pd_host}"
+    watch_list private_dns "Private DNS configuration" "$pd_cur"
+    watch_list device_admin "Device admin or owner" \
+        "$( { grep -o 'admin name="[^"]*"' /data/system/device_policies.xml 2>/dev/null | cut -d'"' -f2
+              ls /data/system/device_owner*.xml 2>/dev/null; } )"
+    watch_list user_ca "User CA certificate" "$(ls /data/misc/user/*/cacerts-added/ 2>/dev/null | grep -v ':$')"
+    # Exclude intentional Kaeru Dark/Lab compartment UIDs from new_user alerts.
+    known_dark="$STATE_DIR/dark-users"
+    users_cur=$(
+        for u in $(ls /data/system/users 2>/dev/null | grep -E '^[0-9]+$'); do
+            if [ -f "$known_dark" ] && grep -qx "$u" "$known_dark" 2>/dev/null; then
+                continue
+            fi
+            echo "user $u"
+        done
+    )
+    watch_list new_user "User or work profile" "$users_cur"
+    # Apps newly granted REQUEST_INSTALL_PACKAGES (sideload dropper staging).
+    unk=$(cmd appops query-op --user 0 REQUEST_INSTALL_PACKAGES allow 2>/dev/null | sort -u)
+    watch_list unknown_apk_sources "Install-unknown-apps grant" "$unk"
+}
+
+print_intrusion_status() {
+    read -r status_boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || status_boot_id=""
+    status_events=""
+    if [ -n "$status_boot_id" ]; then
+        for event in $INTRUSION_EVENTS; do
+            if [ -f "$INTRUSION_DIR/$event" ] &&
+                read -r event_boot < "$INTRUSION_DIR/$event" &&
+                [ "$event_boot" = "$status_boot_id" ]; then
+                status_events="${status_events:+$status_events }$event"
+            fi
+        done
+    fi
+    echo "intrusion_monitor=$(getprop init.svc.kaeru_selinux_guard)"
+    echo "intrusion_events=$status_events"
+    hist_n=0
+    [ -f "$INTRUSION_HIST" ] && hist_n=$(wc -l < "$INTRUSION_HIST" 2>/dev/null | tr -d ' ')
+    echo "intrusion_history_count=${hist_n:-0}"
+    for event in $status_events; do
+        echo "intrusion_detail_$event=$(sed -n 2p "$INTRUSION_DIR/$event" 2>/dev/null)"
+        echo "intrusion_time_$event=$(sed -n 3p "$INTRUSION_DIR/$event" 2>/dev/null)"
+    done
+}
+
+intrusion_ack() {
+    target="${1:-all}"
+    read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    [ -d "$INTRUSION_DIR" ] || mkdir -p "$INTRUSION_DIR" && chmod 700 "$INTRUSION_DIR"
+    if [ "$target" = "all" ]; then
+        for ev in $INTRUSION_EVENTS; do
+            rm -f "$INTRUSION_DIR/$ev" "$INTRUSION_DIR/$ev.notified"
+            [ -n "$boot_id" ] && (umask 077; printf '%s\n' "$boot_id" > "$INTRUSION_DIR/$ev.ack")
+        done
+        log "Acknowledged all active intrusion alerts for this boot."
+        return 0
+    fi
+    found=0
+    for ev in $INTRUSION_EVENTS; do
+        [ "$ev" = "$target" ] && found=1 && break
+    done
+    [ "$found" = 1 ] || die "unknown intrusion signal '$target'"
+    rm -f "$INTRUSION_DIR/$target" "$INTRUSION_DIR/$target.notified"
+    [ -n "$boot_id" ] && (umask 077; printf '%s\n' "$boot_id" > "$INTRUSION_DIR/$target.ack")
+    log "Acknowledged intrusion alert '$target' for this boot."
+}
+
+intrusion_reset_baselines() {
+    read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    rm -rf "$INTRUSION_BASE"
+    for ev in $INTRUSION_EVENTS; do
+        rm -f "$INTRUSION_DIR/$ev" "$INTRUSION_DIR/$ev.notified" "$INTRUSION_DIR/$ev.ack"
+    done
+    mkdir -p "$INTRUSION_DIR" "$INTRUSION_BASE" && chmod 700 "$INTRUSION_DIR" "$INTRUSION_BASE"
+    monitor_footholds full
+    log "Intrusion baselines re-snapshotted and active alerts cleared."
+}
+
+intrusion_history() {
+    [ -f "$INTRUSION_HIST" ] || return 0
+    tail -n 40 "$INTRUSION_HIST"
+}
+
+intrusion_remediate() {
+    target="${1:-}"
+    case "$target" in
+        adb_exposure|adb_root)
+            settings put global adb_enabled 0 2>/dev/null || true
+            settings put global adb_wifi_enabled 0 2>/dev/null || true
+            close_adb_net_listener
+            intrusion_ack "$target"
+            log "Remediation: disabled USB & wireless ADB."
+            ;;
+        proxy_hijack)
+            settings put global http_proxy :0 2>/dev/null || true
+            settings delete global global_http_proxy_host 2>/dev/null || true
+            settings delete global global_http_proxy_port 2>/dev/null || true
+            intrusion_ack proxy_hijack
+            log "Remediation: cleared global HTTP proxy."
+            ;;
+        selinux_restored|selinux_restore_failed)
+            echo 1 > /sys/fs/selinux/enforce 2>/dev/null || die "could not enforce SELinux"
+            intrusion_ack "$target"
+            log "Remediation: SELinux Enforcing restored."
+            ;;
+        setuid_tmp)
+            find /data/local/tmp -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} + 2>/dev/null || true
+            intrusion_ack setuid_tmp
+            log "Remediation: stripped SUID/SGID bits in /data/local/tmp."
+            ;;
+        *)
+            die "no automated remediation for '$target' (inspect in Android Settings or acknowledge)"
+            ;;
+    esac
+}
+# One debugging-exposure check, started by init the moment adbd or the ADB ports change
+# (kaeru_intrusion_check), so ADB exposure is recorded without waiting for the next sample.
+intrusion_check() {
+    [ -d "$INTRUSION_DIR" ] || return 0   # the guard has not initialized this boot yet
+    read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    monitor_debugging
+    monitor_footholds full
+    post_pending_intrusions
+}
+
+# Firewall guard watch. netd or a root tool can drop our rules while Hardened, Dark or the Lab
+# airgap is on; until now only `status` noticed. Put them back and report it.
+# Waits for boot-init, which owns the rules until it has written $FW_BOOT_READY.
+FW_BOOT_READY="$STATE_DIR/guard-boot-ready"
+FW_WATCH_DELAY=3
+
+fw_hold_present() {
+    iptables -w -C OUTPUT -j KAERU_HOLD 2>/dev/null || ip6tables -w -C OUTPUT -j KAERU_HOLD 2>/dev/null
+}
+
+fw_guard_watch() {
+    local want posture
+    [ -n "$boot_id" ] && [ "$(cat "$FW_BOOT_READY" 2>/dev/null)" = "$boot_id" ] || return 0
+    want=$(cat "$GUARD_FILE" 2>/dev/null)
+    posture=$(cat "$MODE_FILE" 2>/dev/null)
+    case "$want" in
+        hardened|dark_tor|lab_airgap)
+            guard_rules_active "$want" && ! fw_hold_present && return 0 ;;
+        *)
+            fw_hold_present || return 0 ;;
+    esac
+    # A mode switch rewrites these rules too: act only if nothing has moved after a pause.
+    sleep "$FW_WATCH_DELAY"
+    [ "$(cat "$GUARD_FILE" 2>/dev/null)" = "$want" ] || return 0
+    [ "$(cat "$MODE_FILE" 2>/dev/null)" = "$posture" ] || return 0
+    case "$want" in
+        hardened|dark_tor|lab_airgap)
+            if guard_rules_active "$want"; then
+                # The guard stands; only a hold from an interrupted change is left over.
+                fw_hold_present && fw_hold off
+                return 0
+            fi ;;
+        *)
+            fw_hold_present || return 0
+            # Outside Dark a leftover hold just keeps the phone offline.
+            if [ "$posture" != dark ]; then fw_hold off; return 0; fi
+            want=dark_tor ;;
+    esac
+    if (
+        case "$want" in
+            hardened) fw_hardened_on ;;
+            dark_tor) fw_tor_guard on ;;
+            lab_airgap) fw_airgap on ;;
+        esac
+    ) >/dev/null 2>&1; then
+        record_intrusion guard_restored "The $want firewall rules were removed while active. They were restored."
+    else
+        # Keep it marked as wanted so the next sample tries again.
+        [ "$(cat "$MODE_FILE" 2>/dev/null)" = "$posture" ] && echo "$want" > "$GUARD_FILE"
+        record_intrusion guard_restore_failed "The $want firewall rules were removed and could not be restored."
+    fi
+}
+
 selinux_guard() {
     interval="${1:-30}"
     case "$interval" in ""|*[!0-9]*) interval=30 ;; esac
     [ "$interval" -ge 1 ] || interval=1
     mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
     read -r boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || boot_id=""
+    mkdir -p "$INTRUSION_DIR" && chmod 700 "$INTRUSION_DIR" || die "cannot initialize intrusion records"
+    if boot_integrity_degraded; then
+        record_intrusion boot_integrity "Bootloader is unlocked or Verified Boot integrity checks are degraded."
+    fi
     count=0
+    tick=0
     while :; do
+        monitor_debugging
+        # Settings/package checks every 4th sample (2 minutes at the default interval).
+        if [ $((tick % 4)) -eq 0 ]; then
+            monitor_footholds full
+            # The idle-reboot / USB-lock watchdog is a oneshot service; start it again if it died.
+            [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu start >/dev/null 2>&1
+        else
+            monitor_footholds
+        fi
+        fw_guard_watch
+        tick=$((tick + 1))
         enf=""
         read -r enf < /sys/fs/selinux/enforce 2>/dev/null || true
         if [ "$enf" = "0" ]; then
@@ -1440,18 +2350,20 @@ selinux_guard() {
             read -r marker < "$SELINUX_MARKER" 2>/dev/null || true
             if [ -n "$boot_id" ] && [ "$marker" = "$boot_id" ]; then
                 :   # authorized with the selinux-switch password for this boot
-            elif echo 1 > /sys/fs/selinux/enforce 2>/dev/null; then
+            elif echo 1 > /sys/fs/selinux/enforce 2>/dev/null &&
+                [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = 1 ]; then
                 count=$((count + 1))
                 echo "$(date '+%F %T') re-enforced unauthorized Permissive (#$count this boot)" >> "$SELINUX_GUARD_LOG"
                 /system/bin/log -t kaeru-selinux-guard "re-enforced unauthorized Permissive (#$count)" 2>/dev/null || true
                 if [ "$count" -eq 1 ]; then
                     [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue warn >/dev/null 2>&1
-                    cmd notification post -S bigtext -t "SELinux kept Enforcing" kaeru_selinux_guard \
-                        "Something switched SELinux to Permissive without selinux-switch. It was switched back. Log: $SELINUX_GUARD_LOG" \
-                        >/dev/null 2>&1 || true
                 fi
+                record_intrusion selinux_restored "SELinux switched to Permissive without authorization. Enforcing was restored."
+            else
+                record_intrusion selinux_restore_failed "SELinux switched to Permissive without authorization and recovery failed."
             fi
         fi
+        post_pending_intrusions
         sleep "$interval"
     done
 }
@@ -1483,13 +2395,18 @@ usb_autoload_enabled() {
     return 0
 }
 
+# Only the current user's line counts: `dumpsys trust` lists every user, and a Private Space or a
+# background Lab/Dark compartment is locked even while the phone is in use.
 usb_phone_locked() {
     trust_out=$(dumpsys trust 2>/dev/null)
-    case "$trust_out" in
+    cur_user=$(printf '%s\n' "$trust_out" | sed 's/".*"//' | grep -m 1 -F '(current)')
+    case "${cur_user:-$trust_out}" in
         *deviceLocked=1*) return 0 ;;
         *deviceLocked=0*) return 1 ;;
     esac
-    dumpsys window policy 2>/dev/null | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true'
+    policy_out=$(dumpsys window policy 2>/dev/null)
+    [ -n "$policy_out" ] || return 0   # no answer (framework restarting): treat as locked
+    printf '%s\n' "$policy_out" | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true'
 }
 
 usb_clean() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._+()-' | cut -c1-48; }
@@ -1605,13 +2522,8 @@ print_status() {
     guard=$(cat "$GUARD_FILE" 2>/dev/null)
     [ -n "$guard" ] || guard="off"
 
-    # Cross-check live firewall chains in case of reboot.
-    if [ "$guard" != "off" ] && command -v iptables >/dev/null 2>&1; then
-        case "$guard" in
-            hardened)   iptables -w -L KAERU_HARDENED_IN >/dev/null 2>&1 || guard="off" ;;
-            dark_tor)   iptables -w -L KAERU_DARK_OUT >/dev/null 2>&1 || guard="off" ;;
-            lab_airgap) iptables -w -L KAERU_AIRGAP_OUT >/dev/null 2>&1 || guard="off" ;;
-        esac
+    if [ "$guard" != off ] && ! guard_rules_active "$guard"; then
+        guard=off
     fi
 
     tor_running=0
@@ -1637,12 +2549,13 @@ print_status() {
     echo "guard=$guard"
     echo "selinux=$(getenforce 2>/dev/null)"
     echo "tor_running=$tor_running"
+    echo "frida_server_running=$(pgrep -x frida-server >/dev/null 2>&1 && echo 1 || echo 0)"
     echo "anonsurf=$anonsurf"
     echo "dark_tmp=$dark_tmp"
     echo "dark_overlays=$(echo "$ovl" | sed 's/^ //')"
     echo "adb_usb=$(settings get global adb_enabled 2>/dev/null)"
     echo "adb_wifi=$(settings get global adb_wifi_enabled 2>/dev/null)"
-    echo "adb_tcp=$(getprop service.adb.tcp.port 2>/dev/null)"
+    echo "adb_tcp=$(adb_net_listener)"
     echo "bluetooth=$(settings get global bluetooth_on 2>/dev/null)"
     echo "location=$(settings get secure location_mode 2>/dev/null)"
     echo "airplane=$(settings get global airplane_mode_on 2>/dev/null)"
@@ -1657,6 +2570,7 @@ print_status() {
     echo "sysctl_na=$(cat "$STATE_DIR/sysctl-na" 2>/dev/null)"
     echo "selinux_enforce=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
     echo "selinux_reenforced=$( [ -f "$SELINUX_GUARD_LOG" ] && wc -l < "$SELINUX_GUARD_LOG" || echo 0)"
+    print_intrusion_status
     echo "usb_autoload=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null || echo auto):$(usb_autoload_enabled && echo active || echo inactive)"
     echo "usb_autoload_last=$(tail -n 1 "$USB_AUTOLOAD_LOG" 2>/dev/null | cut -c21-)"
     echo "ifaces=$(echo "$ifaces" | sed 's/^ //')"
@@ -1674,7 +2588,12 @@ case "$cmd" in
     tor-start)           tor_start "$@" ;;
     tor-stop)            tor_stop ;;
     tor-newnym)          tor_newnym ;;
-    tor-guard)           fw_tor_guard "$@" ;;
+    tor-guard)
+        if [ "$1" = on ] && [ "$(cat "$GUARD_FILE" 2>/dev/null)" = lab_airgap ]; then
+            die "turn off the Lab airgap before enabling the Tor guard"
+        fi
+        fw_tor_guard "$@"
+        ;;
     anonsurf-status)     anonsurf_status ;;
     parrot-tor)          parrot_tor "$@" ;;
     airgap)              fw_airgap "$@" ;;
@@ -1692,7 +2611,14 @@ case "$cmd" in
         setsid sh "$0" burn-now &
         wait $!
         ;;
-    burn-now)            burn_session ;;
+    burn-now)
+        # Burn wipes everything: lock USB, destroy the storage keys, factory reset.
+        log "BURN: full wipe."
+        setprop sys.usb.config none 2>/dev/null || true
+        { [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1; } &
+        [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn >/dev/null 2>&1 &
+        duress_factory_reset
+        ;;
     duress-exec)
         setprop sys.kaeru.duress_burn 0 2>/dev/null || true
         # Refuse to execute a burn unless a duress credential is actually configured.
@@ -1702,6 +2628,11 @@ case "$cmd" in
         setprop sys.usb.config none 2>/dev/null || true
         { [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1
           svc usb setFunctions none 2>/dev/null; cmd usb enable-usb-data false 2>/dev/null; } &
+        # Default: wipe everything (off only if the user turned it off in RyuHeart).
+        if [ "$(cat "$STATE_DIR/duress_factory_reset" 2>/dev/null)" != "0" ]; then
+            duress_factory_reset
+            exit 0
+        fi
         duress_wipe
         if [ "$(cat "$STATE_DIR/duress_reboot" 2>/dev/null)" = "1" ]; then
             # A reboot clears RAM, Tor, X11 and the clipboard and evicts the FBE keys, so the
@@ -1714,6 +2645,32 @@ case "$cmd" in
     duress)
         [ -x /system_ext/bin/kaeru-duress ] || die "kaeru-duress not installed"
         /system_ext/bin/kaeru-duress "$@"
+        ;;
+    net-compat)
+        sub="${1:-status}"
+        [ $# -gt 0 ] && shift
+        case "$sub" in
+            status)
+                for k in $NETC_KEYS; do
+                    v=$(getprop "persist.kaeru.$k" 2>/dev/null); echo "$k=${v:-1}"
+                done
+                echo "dns_saved=$([ -f "$DNS_SAVED" ] && echo 1 || echo 0)"
+                echo "ims_ifaces=$(ims_ifaces | tr '\n' ' ' | sed 's/ $//')"
+                ;;
+            refresh)
+                net_compat_refresh ;;
+            dns-restore|dark-ims|hardened-ims)
+                k="netc_$(echo "$sub" | tr '-' '_')"
+                case "${1:-}" in
+                    on|1)  setprop "persist.kaeru.$k" 1; log "$sub switch ON." ;;
+                    off|0) setprop "persist.kaeru.$k" 0; log "$sub switch OFF." ;;
+                    *) die "usage: kaeru-mode net-compat $sub <on|off>" ;;
+                esac
+                # Firewall switches take effect now if their guard is active.
+                [ "$k" != netc_dns_restore ] && net_compat_refresh
+                ;;
+            *) die "usage: kaeru-mode net-compat <status|refresh|dns-restore|dark-ims|hardened-ims> [on|off]" ;;
+        esac
         ;;
     exploit-prot)
         sub="${1:-status}"
@@ -1737,16 +2694,17 @@ case "$cmd" in
                     normal|off|0)  setprop persist.kaeru.restrict_dcl 0; log "Strict DCL disabled." ;;
                     *) die "usage: kaeru-mode exploit-prot dcl <strict|normal>" ;;
                 esac ;;
+            # Both are read by the zygote (patch 0026) each time an app starts.
             zero-init)
                 case "${1:-}" in
-                    on|1)  setprop persist.kaeru.heap_zero_init 1; log "Native heap zero-init enabled." ;;
-                    off|0) setprop persist.kaeru.heap_zero_init 0; log "Native heap zero-init disabled." ;;
+                    on|1)  setprop persist.kaeru.heap_zero_init 1; log "Native heap zero-init enabled for newly launched apps." ;;
+                    off|0) setprop persist.kaeru.heap_zero_init 0; log "Native heap zero-init disabled for newly launched 32-bit apps. 64-bit apps use hardened_malloc, which always zeroes freed memory." ;;
                     *) die "usage: kaeru-mode exploit-prot zero-init <on|off>" ;;
                 esac ;;
             native-debug)
                 case "${1:-}" in
-                    off|0) setprop persist.native_debug 0; log "Unprivileged ptrace/native debugging disabled." ;;
-                    on|1)  setprop persist.native_debug 1; log "Native debugging enabled." ;;
+                    off|0) setprop persist.native_debug 0; log "Native debugging and shell profiling disabled for newly launched non-debuggable apps." ;;
+                    on|1)  setprop persist.native_debug 1; log "Shell profiling allowed again for newly launched apps that opt in to it." ;;
                     *) die "usage: kaeru-mode exploit-prot native-debug <on|off>" ;;
                 esac ;;
             apps)
@@ -1768,9 +2726,18 @@ case "$cmd" in
             *) die "usage: kaeru-mode app-sandbox <list|status <pkg>|net <pkg> <block|allow>|sensors <pkg> <block|allow>>" ;;
         esac
         ;;
-    boot-init)           boot_init ;;
+    boot-init)
+        # Hand the firewall to fw_guard_watch however boot_init ends.
+        trap 'cat /proc/sys/kernel/random/boot_id > "$FW_BOOT_READY" 2>/dev/null' EXIT
+        boot_init
+        ;;
     setup-apply)         setup_apply ;;
     selinux-guard)       selinux_guard "$@" ;;
+    intrusion-check)     intrusion_check ;;
+    intrusion-ack)       intrusion_ack "${1:-all}" ;;
+    intrusion-reset-baselines) intrusion_reset_baselines ;;
+    intrusion-history)   intrusion_history ;;
+    intrusion-remediate) intrusion_remediate "${1:-}" ;;
     usb-autoload)        usb_autoload "$@" ;;
     usb-autoload-set)    usb_autoload_set "$@" ;;
     usb-autoload-check)  usb_autoload_check "$@" ;;

@@ -45,9 +45,13 @@ import android.os.Debug;
 import android.os.IBinder;
 import android.os.Message;
 import android.os.SystemClock;
+import org.froggerpro.keyboard.core.ClipEntry;
+import org.froggerpro.keyboard.core.ClipHistory;
+import org.froggerpro.keyboard.core.ClipTtl;
 import org.froggerpro.keyboard.core.KeyEncoder;
 import org.froggerpro.keyboard.core.ModifierState;
 import org.froggerpro.keyboard.core.Output;
+import org.froggerpro.keyboard.core.TermProfile;
 import org.froggerpro.keyboard.core.TerminalDetector;
 import org.froggerpro.keyboard.core.TerminalOverride;
 import org.froggerpro.keyboard.ui.ClipWatcher;
@@ -160,13 +164,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      * A broadcast intent action to hide the software keyboard.
      */
     static final String ACTION_HIDE_SOFT_INPUT =
-            "org.froggerpro.keyboard.HIDE_SOFT_INPUT";
+            org.froggerpro.keyboard.KeyboardVariant.PACKAGE + ".HIDE_SOFT_INPUT";
 
     /**
      * A custom permission for external apps to send {@link #ACTION_HIDE_SOFT_INPUT}.
      */
     static final String PERMISSION_HIDE_SOFT_INPUT =
-            "org.froggerpro.keyboard.HIDE_SOFT_INPUT";
+            org.froggerpro.keyboard.KeyboardVariant.PACKAGE + ".HIDE_SOFT_INPUT";
 
     private final ModifierState mKaeruMods = new ModifierState();
     private ClipWatcher mClipWatcher;
@@ -175,6 +179,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     private KaeruPanelView mKaeruPanel;
     private View mMainKeyboardFrame;
     private boolean mKaeruPanelOpen;
+    private boolean mKaeruInputActive;
 
     /**
      * The name of the scheme used by the Package Manager to warn of a new package installation,
@@ -702,7 +707,32 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
                 this,
                 new ClipWatcher.Callback() {
                     @Override
+                    public void onHistoryExpired() {
+                        if (mKaeruPanelOpen && mKaeruPanel != null && mClipWatcher != null) {
+                            mKaeruPanel.refreshHistory(mClipWatcher.getHistory().items());
+                        }
+                    }
+
+                    @Override
+                    public void onHistoryChanged() {
+                        if (mKaeruPanelOpen && mKaeruPanel != null && mClipWatcher != null) {
+                            mKaeruPanel.refreshHistory(mClipWatcher.getHistory().items());
+                        }
+                    }
+
+                    @Override
                     public boolean isPasswordActive() {
+                        if (!mKaeruInputActive) {
+                            return false;
+                        }
+                        final EditorInfo ei = getCurrentInputEditorInfo();
+                        if (ei != null) {
+                            if (com.android.inputmethod.latin.utils.InputTypeUtils.isPasswordInputType(ei.inputType)
+                                    || com.android.inputmethod.latin.utils.InputTypeUtils.isVisiblePasswordInputType(ei.inputType)
+                                    || (ei.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0) {
+                                return true;
+                            }
+                        }
                         final SettingsValues sv = mSettings.getCurrent();
                         return sv != null && sv.mInputAttributes.mIsPasswordField;
                     }
@@ -967,7 +997,93 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
                 @Override
                 public void onClearClipboard() {
                     if (mClipWatcher != null) {
-                        mClipWatcher.getHistory().clear();
+                        mClipWatcher.clear();
+                    }
+                }
+
+                @Override
+                public java.util.List<String> onRequestClips() {
+                    return mClipWatcher != null
+                            ? mClipWatcher.getHistory().items()
+                            : java.util.Collections.emptyList();
+                }
+
+                @Override
+                public java.util.List<ClipEntry> onRequestClipEntries() {
+                    return mClipWatcher != null
+                            ? mClipWatcher.entries()
+                            : java.util.Collections.emptyList();
+                }
+
+                @Override
+                public void onTogglePinClip(final String text) {
+                    if (mClipWatcher != null) {
+                        mClipWatcher.togglePin(text);
+                    }
+                }
+
+                @Override
+                public void onDeleteClip(final String text) {
+                    if (mClipWatcher != null) {
+                        mClipWatcher.remove(text);
+                    }
+                }
+
+                @Override
+                public ClipTtl onCycleClipTtl() {
+                    return mClipWatcher != null
+                            ? mClipWatcher.cycleTtl()
+                            : TerminalPrefs.cycleClipTtl(LatinIME.this);
+                }
+
+                @Override
+                public ClipTtl onRequestClipTtl() {
+                    return mClipWatcher != null
+                            ? mClipWatcher.getHistory().getTtl()
+                            : TerminalPrefs.clipTtl(LatinIME.this);
+                }
+
+                @Override
+                @Nullable
+                public String onRequestSelectedText() {
+                    final CharSequence sel = mInputLogic.mConnection.getSelectedText(0);
+                    return sel != null ? sel.toString() : null;
+                }
+
+                @Override
+                public void onSendKey(final int keyCode, final int meta) {
+                    sendKaeruOutput(new Output.Key(keyCode, meta));
+                }
+
+                @Override
+                public void onEditAction(final KaeruPanelView.EditAction action) {
+                    switch (action) {
+                        case SELECT_ALL:
+                            mInputLogic.mConnection.performContextMenuAction(android.R.id.selectAll);
+                            break;
+                        case CUT:
+                            mInputLogic.mConnection.performContextMenuAction(android.R.id.cut);
+                            break;
+                        case COPY:
+                            mInputLogic.mConnection.performContextMenuAction(android.R.id.copy);
+                            break;
+                        case PASTE:
+                            mInputLogic.mConnection.performContextMenuAction(android.R.id.paste);
+                            break;
+                        case PASTE_SINGLE_LINE:
+                            if (mClipWatcher != null) {
+                                final String clipText = mClipWatcher.currentClipText();
+                                if (clipText != null && !clipText.isEmpty()) {
+                                    sendKaeruOutput(new Output.Text(ClipHistory.toSingleLine(clipText)));
+                                }
+                            }
+                            break;
+                        case UNDO:
+                            sendKaeruOutput(new Output.Key(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON));
+                            break;
+                        case REDO:
+                            sendKaeruOutput(new Output.Key(KeyEvent.KEYCODE_Y, KeyEvent.META_CTRL_ON));
+                            break;
                     }
                 }
             });
@@ -993,6 +1109,15 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
                 }
 
                 @Override
+                public void onCycleTerminalProfile() {
+                    final TermProfile next = TerminalPrefs.cycleTerminalProfile(LatinIME.this);
+                    if (mKaeruTerminalRow != null) {
+                        mKaeruTerminalRow.setProfile(next);
+                    }
+                    refreshKaeruUi();
+                }
+
+                @Override
                 public void onOpenClipboard() {
                     openKaeruPanel(KaeruPanelView.Mode.CLIPBOARD);
                 }
@@ -1000,6 +1125,16 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
                 @Override
                 public void onOpenCommands() {
                     openKaeruPanel(KaeruPanelView.Mode.COMMANDS);
+                }
+
+                @Override
+                public void onOpenTools() {
+                    openKaeruPanel(KaeruPanelView.Mode.TOOLS);
+                }
+
+                @Override
+                public void onOpenEdit() {
+                    openKaeruPanel(KaeruPanelView.Mode.EDIT);
                 }
 
                 @Override
@@ -1015,6 +1150,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         if (LockGate.isLocked(this) || mKaeruPanel == null) {
             return;
         }
+        if (mClipWatcher != null) {
+            mClipWatcher.syncTtl();
+        }
         final java.util.List<String> clips = mClipWatcher != null
                 ? mClipWatcher.getHistory().items()
                 : java.util.Collections.emptyList();
@@ -1029,6 +1167,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     private void closeKaeruPanel() {
         mKaeruPanelOpen = false;
+        if (mKaeruPanel != null) mKaeruPanel.forgetHistory();
         if (mKaeruPanel != null) {
             mKaeruPanel.setVisibility(View.GONE);
         }
@@ -1042,12 +1181,17 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         final SettingsValues sv = mSettings.getCurrent();
         final boolean isTerminal = sv != null && sv.mInputAttributes.mIsTerminal;
         final boolean locked = LockGate.isLocked(this);
+        final TermProfile profile = TerminalPrefs.terminalProfile(this);
         if (locked && mKaeruPanelOpen) {
             mKaeruPanelOpen = false;
-            if (mKaeruPanel != null) mKaeruPanel.setVisibility(View.GONE);
+            if (mKaeruPanel != null) {
+                mKaeruPanel.forgetHistory();
+                mKaeruPanel.setVisibility(View.GONE);
+            }
             if (mMainKeyboardFrame != null) mMainKeyboardFrame.setVisibility(View.VISIBLE);
         }
         if (mKaeruTerminalRow != null) {
+            mKaeruTerminalRow.setProfile(profile);
             mKaeruTerminalRow.setVisibility(isTerminal ? View.VISIBLE : View.GONE);
             mKaeruTerminalRow.refreshModifiers();
         }
@@ -1060,7 +1204,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             final EditorInfo ei = getCurrentInputEditorInfo();
             final String pkg = ei != null ? ei.packageName : null;
             final TerminalOverride ov = TerminalPrefs.override(this, pkg);
-            mKaeruToolbar.updateState(locked, isTerminal, ov, mKaeruPanelOpen);
+            mKaeruToolbar.updateState(locked, isTerminal, ov, mKaeruPanelOpen, profile);
         }
     }
 
@@ -1144,6 +1288,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     void onStartInputInternal(final EditorInfo editorInfo, final boolean restarting) {
         super.onStartInput(editorInfo, restarting);
+        mKaeruInputActive = editorInfo != null;
 
         // If the primary hint language does not match the current subtype language, then try
         // to switch to the primary hint language.
@@ -1162,6 +1307,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     @SuppressWarnings("deprecation")
     void onStartInputViewInternal(final EditorInfo editorInfo, final boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        mKaeruInputActive = editorInfo != null;
 
         mDictionaryFacilitator.onStartInput();
         // Switch to the null consumer to handle cases leading to early exit below, for which we
@@ -1355,6 +1501,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     }
 
     void onFinishInputInternal() {
+        mKaeruInputActive = false;
         super.onFinishInput();
 
         mDictionaryFacilitator.onFinishInput(this);

@@ -87,6 +87,10 @@
          android:restoreAnyVersion="true"
          android:supportsRtl="true">
 
+        <activity
+            android:name="androidx.compose.ui.tooling.PreviewActivity"
+            tools:node="remove" />
+
         <service android:name="com.android.quickstep.TouchInteractionService"
              android:permission="android.permission.STATUS_BAR_SERVICE"
              android:directBootAware="true"

@@ -39,7 +39,7 @@ PRODUCT_SYSTEM_PROPERTIES += \
     persist.nfc_vendor_extn.lib_file_name=libnfc_vendor_extn_st.so \
     persist.rmnet.data.enable=true \
     persist.timed.enable=true \
-    persist.vendor.camera.privapp.list=org.codeaurora.snapcam,com.nothing.camera \
+    persist.vendor.camera.privapp.list=org.codeaurora.snapcam,com.nothing.camera,org.froggerpro.camera \
     persist.vendor.cne.feature=1 \
     persist.vendor.radio.atfwd.start=true \
     ril.subscription.types=NV,RUIM \
@@ -64,7 +64,7 @@ PRODUCT_SYSTEM_PROPERTIES += \
     ro.vendor.use_data_netmgrd=true \
     sys.qca1530=detect \
     telephony.lteOnCdmaDevice=1 \
-    vendor.camera.aux.packagelist=org.codeaurora.snapcam,com.nothing.camera,com.nothing.ois.cal,com.tools.cit,com.tools.runin \
+    vendor.camera.aux.packagelist=org.codeaurora.snapcam,com.nothing.camera,com.nothing.ois.cal,org.froggerpro.camera \
     vendor.mm.enable.qcom_parser=2621584
 
 # system_ext

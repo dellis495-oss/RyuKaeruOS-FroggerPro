@@ -26,7 +26,10 @@ theirs="$(modnames "$ROOT/packages/apps/Launcher3")"
 dup="$(comm -12 <(echo "$ours") <(echo "$theirs"))"
 [ -z "$dup" ] || fail "module names clash with packages/apps/Launcher3: $dup"; ok "no module name clashes"
 
-grep -rq 'android.permission.INTERNET' "$DIR/launcher3" --include='AndroidManifest*.xml' && fail "INTERNET permission"; ok "no INTERNET"
+# The terminal uses a loopback socket. Manifest merging grants INTERNET to the entire APK.
+network_manifests="$(grep -rlF 'android.permission.INTERNET' "$DIR" --include='AndroidManifest*.xml')"
+[ "$network_manifests" = "$DIR/kaeru-terminal/AndroidManifest.xml" ] || fail "Unexpected network declarations: $network_manifests"
+ok "INTERNET declared by kaeru-terminal only (app-wide after merge)"
 grep -q 'KaeruLauncher' "$DEV/device.mk" || fail "device.mk KaeruLauncher"
 grep -q 'FroggerLauncherOverlay' "$DEV/device.mk" && fail "device.mk still lists FroggerLauncherOverlay"
 [ -d "$DEV/overlay/FroggerLauncherOverlay" ] && fail "overlay/FroggerLauncherOverlay still present"; ok "device.mk / overlay removed"

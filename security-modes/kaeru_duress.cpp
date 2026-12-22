@@ -12,6 +12,7 @@
 //   kaeru-duress clear
 //   kaeru-duress reboot <on|off>         (also reboot to BFU after burn completes)
 //   kaeru-duress shred-vaults <on|off>   (cryptographically shred LUKS2 vault headers on burn/duress)
+//   kaeru-duress factory-reset <on|off>  (default on: destroy the storage keys and factory reset)
 
 #include <errno.h>
 #include <fcntl.h>
@@ -35,6 +36,8 @@ constexpr const char* kHashPath = "/data/system/kaeru_duress.hash";
 constexpr const char* kStateDir = "/data/local/kaeru";
 constexpr const char* kRebootFlag = "/data/local/kaeru/duress_reboot";
 constexpr const char* kShredVaultsFlag = "/data/local/kaeru/duress_shred_vaults";
+// On unless the file says 0: duress destroys every key that decrypts /data and factory resets.
+constexpr const char* kFactoryResetFlag = "/data/local/kaeru/duress_factory_reset";
 constexpr uint32_t kIterations = 120000;
 constexpr size_t kSaltLen = 16;
 constexpr size_t kKeyLen = 32;
@@ -89,6 +92,15 @@ int ReadBoolFlag(const char* path) {
     return 0;
 }
 
+int FactoryResetOn() {
+    FILE* f = fopen(kFactoryResetFlag, "re");
+    if (!f) return 1;
+    char b[8] = {0};
+    int v = (fgets(b, sizeof(b), f) && b[0] == '0') ? 0 : 1;
+    fclose(f);
+    return v;
+}
+
 int WriteBoolFlag(const char* path, int v) {
     mkdir(kStateDir, 0700);
     FILE* f = fopen(path, "we");
@@ -105,6 +117,7 @@ int CmdStatus() {
     printf("duress_configured=%d\n", configured ? 1 : 0);
     printf("duress_reboot=%d\n", ReadBoolFlag(kRebootFlag));
     printf("duress_shred_vaults=%d\n", ReadBoolFlag(kShredVaultsFlag));
+    printf("duress_factory_reset=%d\n", FactoryResetOn());
     return 0;
 }
 
@@ -196,6 +209,16 @@ int CmdShredVaults(int argc, char** argv) {
     return CmdStatus();
 }
 
+int CmdFactoryReset(int argc, char** argv) {
+    if (argc < 3) {
+        fprintf(stderr, "usage: kaeru-duress factory-reset <on|off>\n");
+        return 2;
+    }
+    int v = (strcmp(argv[2], "on") == 0 || strcmp(argv[2], "1") == 0) ? 1 : 0;
+    if (WriteBoolFlag(kFactoryResetFlag, v) != 0) return 1;
+    return CmdStatus();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -209,6 +232,8 @@ int main(int argc, char** argv) {
     if (cmd == "clear") return CmdClear();
     if (cmd == "reboot") return CmdReboot(argc, argv);
     if (cmd == "shred-vaults") return CmdShredVaults(argc, argv);
-    fprintf(stderr, "usage: kaeru-duress <status|set [pin]|clear|reboot <on|off>|shred-vaults <on|off>>\n");
+    if (cmd == "factory-reset") return CmdFactoryReset(argc, argv);
+    fprintf(stderr, "usage: kaeru-duress <status|set [pin]|clear|reboot <on|off>|shred-vaults <on|off>|"
+            "factory-reset <on|off>>\n");
     return 2;
 }

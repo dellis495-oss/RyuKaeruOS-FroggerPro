@@ -1,0 +1,262 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Device Privacy & Security Posture tab: 16 live offline checks grouped by category
+// (System & Boot, Services & Spyware, Network & Radio, App Hygiene) with direct Settings Fix links.
+package org.froggerpro.privacyaudit
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.ScoreRing
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.StatusPill
+
+/** Why a failing check matters, and which Android Settings screen fixes it. */
+private fun postureAdvice(label: String): Pair<Int, List<String>>? = when {
+    label.startsWith("Private DNS") -> R.string.why_private_dns to listOf(Settings.ACTION_WIRELESS_SETTINGS)
+    label.startsWith("VPN") -> R.string.why_vpn to listOf(Settings.ACTION_VPN_SETTINGS)
+    label.startsWith("USB Debugging") -> R.string.why_adb to listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+    label.contains("Wi-Fi Scanning") -> R.string.why_wifi_scan to listOf("android.settings.LOCATION_SCANNING_SETTINGS", Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+    label.contains("BLE Scanning") -> R.string.why_ble_scan to listOf("android.settings.LOCATION_SCANNING_SETTINGS", Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+    label.startsWith("Lock Screen") -> R.string.why_lock_screen to listOf(Settings.ACTION_SECURITY_SETTINGS)
+    label.startsWith("SELinux") -> R.string.why_selinux to listOf(Settings.ACTION_DEVICE_INFO_SETTINGS)
+    label.startsWith("Verified Boot") -> R.string.why_verified_boot to listOf(Settings.ACTION_DEVICE_INFO_SETTINGS)
+    label.startsWith("Security Patch") -> R.string.why_security_patch to listOf("android.settings.SYSTEM_UPDATE_SETTINGS", Settings.ACTION_DEVICE_INFO_SETTINGS)
+    label.contains("Accessibility") -> R.string.why_accessibility to listOf(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    label.contains("Notification Listeners") -> R.string.why_notification_listeners to listOf(
+        Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
+        "android.settings.NOTIFICATION_SETTINGS",
+        Settings.ACTION_SETTINGS,
+    )
+    label.contains("Device Admins") -> R.string.why_device_admins to listOf("android.app.action.DEVICE_ADMIN_SETTINGS", Settings.ACTION_SECURITY_SETTINGS)
+    label.contains("Keyboard (IME)") -> R.string.why_ime_internet to listOf(Settings.ACTION_INPUT_METHOD_SETTINGS)
+    label.contains("App Flag Hygiene") -> R.string.why_app_hygiene to listOf(Settings.ACTION_APPLICATION_SETTINGS)
+    else -> null
+}
+
+private fun openFirstSetting(ctx: Context, actions: List<String>) {
+    for (a in actions) {
+        if (runCatching { ctx.startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PostureTab() {
+    val ctx = LocalContext.current
+    var items by remember { mutableStateOf<List<PrivacyAuditEngine.PostureItem>>(emptyList()) }
+    var selectedCategory by remember { mutableStateOf(PrivacyAuditEngine.PostureCategory.ALL) }
+    var nonce by remember { mutableStateOf(0) }
+
+    // Settings and interface reads happen off the main thread; re-read on every resume-driven
+    // refresh so returning from a Fix screen updates the score.
+    LaunchedEffect(nonce) {
+        items = withContext(Dispatchers.IO) { PrivacyAuditEngine.readPosture(ctx) }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) nonce++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    val visibleItems = remember(items, selectedCategory) {
+        if (selectedCategory == PrivacyAuditEngine.PostureCategory.ALL) items
+        else items.filter { it.category == selectedCategory }
+    }
+
+    val passCount = items.count { !it.warn }
+    val warnCount = items.count { it.warn }
+    val postureScore = if (items.isEmpty()) 0 else ((passCount * 100) / items.size)
+    val accent = if (postureScore >= 80) KaeruTokens.Emerald else if (postureScore >= 55) KaeruTokens.Amber else KaeruTokens.Crimson
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+        item(key = "posture_hero") {
+            HeroPanel(
+                eyebrow = stringResource(R.string.posture_eyebrow),
+                title = if (warnCount == 0) stringResource(R.string.posture_all_clear) else stringResource(R.string.posture_n_to_fix, warnCount),
+                body = stringResource(R.string.posture_body),
+                accent = accent,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ScoreRing(score = postureScore, max = 100, label = "POSTURE", subtitle = "$passCount/${items.size} OK", color = accent)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MetricTile("Passed", "$passCount", KaeruTokens.Emerald, Icons.Filled.Shield, Modifier.fillMaxWidth())
+                        MetricTile("To fix", "$warnCount", if (warnCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.PrivacyTip, Modifier.fillMaxWidth())
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { nonce++ }, label = { Text(stringResource(R.string.refresh_posture)) })
+                    AssistChip(
+                        onClick = { wipeClipboard(ctx) },
+                        label = { Text(stringResource(R.string.wipe_clipboard)) },
+                        leadingIcon = { Icon(Icons.Filled.CleaningServices, null) },
+                    )
+                    if (items.isNotEmpty()) {
+                        AssistChip(
+                            onClick = {
+                                val report = buildString {
+                                    appendLine("# Kaeru Device Posture Report ($postureScore/100 · $passCount/${items.size} OK)")
+                                    appendLine()
+                                    items.forEach { p ->
+                                        appendLine("- [${if (p.warn) "WARN" else "PASS"}] **${p.label}** (${p.category.title}): `${p.value}`")
+                                    }
+                                }
+                                copySecret(ctx, "Posture Report", report, sensitive = false)
+                            },
+                            label = { Text("Copy Report") },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "category_filters") {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PrivacyAuditEngine.PostureCategory.entries.forEach { cat ->
+                    val catWarns = if (cat == PrivacyAuditEngine.PostureCategory.ALL) warnCount
+                    else items.count { it.category == cat && it.warn }
+                    val labelText = if (catWarns > 0) "${cat.title} ($catWarns)" else cat.title
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(labelText, fontSize = 11.sp) },
+                    )
+                }
+            }
+        }
+
+        val warns = visibleItems.filter { it.warn }
+        val passes = visibleItems.filterNot { it.warn }
+        if (warns.isNotEmpty()) {
+            item(key = "h_warn") { SectionHeader(stringResource(R.string.needs_attention), count = warns.size, accent = KaeruTokens.Crimson) }
+            items(warns, key = { "w_" + it.label }) { item ->
+                PostureWarnCard(item = item)
+            }
+        }
+        if (passes.isNotEmpty()) {
+            item(key = "h_pass") { SectionHeader(stringResource(R.string.passing), count = passes.size) }
+            items(passes, key = { "p_" + it.label }) { item ->
+                PosturePassRow(item = item)
+            }
+        }
+        item(key = "links") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_PRIVACY_SETTINGS)) } },
+                    label = { Text(stringResource(R.string.privacy_settings)) },
+                    leadingIcon = { Icon(Icons.Filled.Settings, null) },
+                )
+                AssistChip(
+                    onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } },
+                    label = { Text(stringResource(R.string.vpn_settings)) },
+                    leadingIcon = { Icon(Icons.Filled.Shield, null) },
+                )
+                AssistChip(
+                    onClick = { runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+                    label = { Text("Accessibility") },
+                    leadingIcon = { Icon(Icons.Filled.PrivacyTip, null) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PostureWarnCard(item: PrivacyAuditEngine.PostureItem) {
+    val ctx = LocalContext.current
+    val advice = postureAdvice(item.label)
+    KaeruCard(accent = KaeruTokens.Crimson) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(item.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+                Text(item.category.title, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                Text(item.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
+            }
+            if (advice != null) {
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { openFirstSetting(ctx, advice.second) }) { Text(stringResource(R.string.fix)) }
+            }
+        }
+        if (advice != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(advice.first), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PosturePassRow(item: PrivacyAuditEngine.PostureItem) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusPill("PASS", KaeruTokens.Emerald)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(item.label, fontSize = 13.sp)
+                Text("· ${item.category.title}", fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+            }
+            Text(item.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

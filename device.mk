@@ -63,8 +63,8 @@ else
 KAERU_RELEASE_HARDEN ?= false
 endif
 ifeq ($(KAERU_RELEASE_HARDEN),true)
-FROGGER_BAKE_ADB_KEYS := false
-FROGGER_INIT_DIAGNOSTICS := false
+override FROGGER_BAKE_ADB_KEYS := false
+override FROGGER_INIT_DIAGNOSTICS := false
 PRODUCT_SYSTEM_PROPERTIES += ro.kaeru.release_hardened=1
 endif
 
@@ -82,16 +82,9 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.frogger-lastkmsg.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.frogger-lastkmsg.rc
 endif
 
-# Diagnostic adb authentication: covered by the unconditional PRODUCT_COPY_FILES
-# of adb_keys below. Don't also set PRODUCT_ADB_KEYS: the adb_keys Soong module
-# installs the same path and kati fails with "overriding commands".
-
-# Source bring-up: bake the host adb public key straight into the product
-# partition (the /adb_keys symlink points here). PRODUCT_ADB_KEYS is both gated
-# on FROGGER_INIT_DIAGNOSTICS and purged by the cp2a release config, which leaves
-# the device unauthorized with no way to tap "Allow" while touch/display are down.
-# Set FROGGER_BAKE_ADB_KEYS=false when building images intended to be shared.
-FROGGER_BAKE_ADB_KEYS ?= true
+# Bring-up builds may opt into a baked ADB key when the authorization UI is
+# unavailable. Do not also set PRODUCT_ADB_KEYS, which installs the same path.
+FROGGER_BAKE_ADB_KEYS ?= false
 ifeq ($(FROGGER_BAKE_ADB_KEYS),true)
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilts/adb_keys.pub:$(TARGET_COPY_OUT_PRODUCT)/etc/security/adb_keys
@@ -100,16 +93,15 @@ endif
 # Preserve the verified on-device navigation, SystemUI, Launcher, branding, and telephony overlays.
 PRODUCT_PACKAGES += \
     FroggerFrameworkOverlay \
-    FroggerLineageOverlay \
     FroggerSystemUIOverlay \
     FroggerSettingsOverlay \
-    FroggerLineagePartsOverlay \
-    FroggerUpdaterOverlay
+    FroggerWallpapers
 
 # Ryū KaeruOS high-res SetupWizard animated hero & still artwork.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/branding/welcome-hero.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
-    $(LOCAL_PATH)/branding/welcome-hero.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
+    $(LOCAL_PATH)/branding/ryu-kaeruos-reference.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
+    $(LOCAL_PATH)/branding/art/ryu-kaeruos-art-2000.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
+    $(LOCAL_PATH)/branding/kaeru-wallpaper-1260x2800.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/wallpaper-preview.jpg \
     $(LOCAL_PATH)/branding/contributors-sri.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/contributors-sri.jpg
 
 # Password-gated SELinux enforcing/permissive switch (selinux-switch/).
@@ -117,6 +109,9 @@ PRODUCT_PACKAGES += selinux-switch
 
 # System-wide Ryū KaeruOS security posture & isolation controller (security-modes/).
 PRODUCT_PACKAGES += kaeru_mode
+
+# Debloat: drops unneeded stock/LineageOS apps via overrides (see debloat/)
+PRODUCT_PACKAGES += kaeru_debloat
 
 # Ryū KaeruOS AERA recovery plugins (aera-plugins/): shipped in /system_ext/etc/aera-plugins and
 # copied into /sdcard/AERA/plugins at boot, so they survive a clean flash. Rebuild and stage them
@@ -129,7 +124,7 @@ PRODUCT_PACKAGES += frogger_chroot_firstboot
 
 # RyuHeart (apps/RyuHeart/, GPLv3): tool browser with tldr examples, chroot control,
 # package management and an embedded Termux terminal for the BlackArch and Kali chroots.
-PRODUCT_PACKAGES += RyuHeart
+PRODUCT_PACKAGES += RyuHeart bootctl
 
 # Hardened File & Vault Manager (apps/KaeruFiles/, GPLv3): zero INTERNET permission,
 # AES-256-GCM file encryption, cryptographic file shredder, EXIF/GPS stripper, LUKS2 vault browser.
@@ -143,25 +138,37 @@ PRODUCT_PACKAGES += KaeruKeyboard
 # Its `overrides` keep Trebuchet (Launcher3QuickStep) and Launcher3Overlay off the image.
 PRODUCT_PACKAGES += KaeruLauncher
 
+# Kaeru Assistant runs local diagnostics and observer-only inference.
+PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
+
 # Mode apps fully folded into RyuHeart (Role boards + launcher aliases): Red/Blue/DarkTor/RF/Lab.
 # The standalone KaeruRedTeam/BlueTeam/DarkTor/RF/Lab apps are retired to
 # frogger-build/pending/retired-apps. See HANDOFF_mode-apps-fold.md.
 
-# Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), and Offline
-# Privacy Audit suite (apps/KaeruOSINT/, apps/KaeruRecon/, apps/KaeruDolphy/, apps/KaeruPrivacyAudit/, GPLv3).
+# Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), Offline
+# Privacy Audit, Multi-Lens Privacy Camera (KaeruCamera), and Dedicated QR Scanner (KaeruQR).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
-    KaeruRecon \
     KaeruDolphy \
-    KaeruPrivacyAudit
+    KaeruPrivacyAudit \
+    KaeruCamera \
+    KaeruQR
 
-# F-Droid client + Privileged Extension (prebuilts/fdroid/, official F-Droid-signed APKs):
-# app installs and updates from F-Droid without a prompt for each one.
-PRODUCT_PACKAGES += FDroid FDroidPrivilegedExtension
-# Kali NetHunter Store + its privileged extension (prebuilts/nethunter-store/, OffSec-signed).
-PRODUCT_PACKAGES += NetHunterStore NetHunterStorePrivilegedExtension
+# F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
+# installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension
+# were dropped.
+PRODUCT_PACKAGES += FDroid
+KAERU_PRIVILEGED_STORES ?= false
+ifeq ($(KAERU_PRIVILEGED_STORES),true)
+PRODUCT_PACKAGES += FDroidPrivilegedExtension
+endif
 # Termux:X11 fork (prebuilts/termux-x11): display for RyuHeart's graphical tools.
 PRODUCT_PACKAGES += FroggerTermuxX11
+
+# Static framework overlay (compiled into framework-res, not an RRO): keyboard bookmarks need the
+# framework-private modifierState attribute. Adds Ctrl+Alt+T for the launcher's drop-down terminal.
+PRODUCT_PACKAGE_OVERLAYS += device/nothing/FroggerPro/overlay-static
+PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += device/nothing/FroggerPro/overlay-static
 
 # Optional prebuilt privacy, comms, media & recon apps staged by
 # frogger-build/fetch-privacy-apps.sh into prebuilts/privacy/. No-op until fetched.
@@ -455,10 +462,9 @@ PRODUCT_PACKAGES += FroggerNetworkStackOverlay
 # doesn't crash posting it (overlay/FroggerSafetyCenterOverlay).
 PRODUCT_PACKAGES += FroggerSafetyCenterOverlay
 
-# Sandboxed Google Play (FROGGER_GAPPS=sandboxed): GrapheneOS-derived GmsCompat layer. Play
+# Sandboxed Google Play (the only GApps mode): GrapheneOS-derived GmsCompat layer. Play
 # services and the Play Store are installed by the user as ordinary, unprivileged apps.
 # Needs frogger-build/patches-gmscompat/ applied and packages/apps/GmsCompat in place.
-ifeq ($(FROGGER_GAPPS),sandboxed)
 PRODUCT_PACKAGES += \
     GmsCompat \
     GmsCompatLib \
@@ -468,7 +474,6 @@ PRODUCT_PACKAGES += \
 # "dcl=strict" line in /data/system/kaeru_exploit_prot.list still wins.
 PRODUCT_SYSTEM_PROPERTIES += \
     persist.kaeru.dcl_exempt_pkgs=com.google.android.gms,com.android.vending,com.google.android.gsf
-endif
 
 # KeyMint 3.0 feature (android.hardware.hardware_keystore version 300), as stock declares it.
 # AOSP's module, not a copied blob: a PRODUCT_COPY_FILES copy collides with the

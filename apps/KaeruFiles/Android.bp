@@ -37,7 +37,7 @@ android_app {
 
 android_app {
     name: "KaeruFilesStandalone",
-    defaults: ["kaeru_files_defaults"],
+    defaults: ["kaeru_standalone_release_version", "kaeru_files_defaults"],
     manifest: ":kaeru_files_standalone_manifest",
     package_name: "org.froggerpro.files.standalone",
 }

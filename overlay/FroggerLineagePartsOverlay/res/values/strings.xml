@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Ryū KaeruOS branding. The statistics strings are left alone on purpose: that feature
-         reports to LineageOS's servers, so it must keep saying LineageOS. -->
+    <!-- Ryū KaeruOS branding. The statistics strings (strings_rebrand.xml) say the feature is
+         disabled: uploads go to 127.0.0.1 below, so nothing is sent anywhere. Translations of the
+         remaining strings are generated into values-*/strings_rebrand.xml; the LineageOS
+         contributors tab is left as credit. -->
     <string name="lineageparts_title">Ryū KaeruOS settings</string>
     <string name="privacy_settings_category" translatable="false">Ryū KaeruOS</string>
     <string name="egg_title" translatable="false">Ryū KaeruOS Easter Egg</string>

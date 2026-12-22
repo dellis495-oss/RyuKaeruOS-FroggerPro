@@ -89,7 +89,7 @@ public final class KaeruDrawerPrefs {
         DEFAULT_PKG_CATEGORY.put("org.torproject.android", CAT_DARK);
         DEFAULT_PKG_CATEGORY.put("org.torproject.torbrowser", CAT_DARK);
         DEFAULT_PKG_CATEGORY.put("ch.protonvpn.android", CAT_DARK);
-        DEFAULT_PKG_CATEGORY.put("org.cromite.cromite", CAT_DARK);
+        DEFAULT_PKG_CATEGORY.put("org.mozilla.focus", CAT_DARK);
         DEFAULT_PKG_CATEGORY.put("com.emanuelef.remote_capture", CAT_DARK);
         DEFAULT_PKG_CATEGORY.put("com.trianguloy.urlchecker", CAT_DARK);
         // RF & Recon

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Parrot Security logo (Simple Icons, CC0; trademark of its owner, shown for attribution only). Single colour; tinted per card in kaeru_credits_activity.xml. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="40dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M 12 0A 12 12 0 0 0 0 12a 12 12 0 0 0 12 12 12 12 0 0 0 12 -12A 12 12 0 0 0 12 0Zm 6.267 2.784L 13.03 5.54l 8.05 -.179 -8.05 3.333 -2.154 2.688 5.007 9.038 -1.536 -1.605 1.645 3.456 -4.937 -5.527 -6.268 -6.28L 2.77 12.11l .7 -3.442 4.018 -.261 .823 -4.06Z" />
+</vector>

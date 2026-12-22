@@ -1,4 +1,23 @@
-# Keep OsintEngine public API (including nested models/enums and default-argument bridges) so the
-# instrumentation tests in tests/ exercise the shipped, R8-optimized APK without NoSuchMethodError.
+# Keep OsintEngine, OsintSources, OsintAnalyzers, Review, and TabOptions public APIs
+# (including nested models/enums and default-argument bridges) so the instrumentation tests
+# in tests/ exercise the shipped, R8-optimized APK without NoSuchMethodError.
 -keep class org.froggerpro.osint.OsintEngine { public *; public static *** *$default(...); }
 -keep class org.froggerpro.osint.OsintEngine$* { public *; }
+-keep class org.froggerpro.osint.OsintAnalyzers { public *; public static *** *$default(...); }
+-keep class org.froggerpro.osint.OsintAnalyzers$* { public *; }
+-keep class org.froggerpro.osint.OsintSourcesKt { public *; }
+-keep class org.froggerpro.osint.DohProvider { public *; }
+-keep class org.froggerpro.osint.DnsProfile { public *; }
+-keep class org.froggerpro.osint.RdapServer { public *; }
+-keep class org.froggerpro.osint.SubdomainSource { public *; }
+-keep class org.froggerpro.osint.IpIntelSource { public *; }
+-keep class org.froggerpro.osint.WebProbe { public *; }
+-keep class org.froggerpro.osint.PlatformCategory { public *; }
+-keep class org.froggerpro.osint.SocialPivot { public *; }
+-keep class org.froggerpro.osint.EmailSource { public *; }
+-keep class org.froggerpro.osint.IocOnlineSource { public *; }
+-keep class org.froggerpro.osint.SearchEngine { public *; }
+-keep class org.froggerpro.osint.DorkCategory { public *; }
+-keep class org.froggerpro.osint.Mask { public *; }
+-keep class org.froggerpro.osint.ReviewKt { public *; public static *** *$default(...); }
+-keep class org.froggerpro.osint.TabOptionsKt { public *; }

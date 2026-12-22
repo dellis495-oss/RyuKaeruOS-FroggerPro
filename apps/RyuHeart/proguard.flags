@@ -36,3 +36,15 @@
 -keep class org.froggerpro.ryuheart.HttpStatusException { *; }
 -keep class org.froggerpro.ryuheart.StandaloneBootstrap { public *; }
 -keep class org.froggerpro.ryuheart.ProotRuntime { public *; }
+-keep class org.froggerpro.ryuheart.NetHunterCore { public *; }
+-keep class org.froggerpro.ryuheart.DuckyAction { public *; }
+-keep class org.froggerpro.ryuheart.SearchSploitHit { public *; }
+# Started by class name through app_process to list and revoke authorised ADB computers.
+-keep class org.froggerpro.ryuheart.AdbKeysMain { public static void main(java.lang.String[]); }
+# ADB parsing and command building, exercised by RyuHeartTests.
+-keep class org.froggerpro.ryuheart.AdbCore { *; }
+-keep class org.froggerpro.ryuheart.AdbCore$* { *; }
+# User-added tools, exercised by RyuHeartTests.
+-keep class org.froggerpro.ryuheart.CustomTool { *; }
+-keep class org.froggerpro.ryuheart.CustomTool$* { *; }
+-keep class org.froggerpro.ryuheart.Blue { *; }

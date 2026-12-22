@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<wallpapers>
+    <category id="ryu_kaeruos" title="@string/wallpaper_collection"
+        featured="kaeru_samurai" thumbnail="@drawable/kaeru_samurai">
+        <static-wallpaper id="kaeru_samurai" src="@drawable/kaeru_samurai"
+            title="@string/wallpaper_samurai" thumbnail="@drawable/kaeru_samurai" />
+    </category>
+</wallpapers>

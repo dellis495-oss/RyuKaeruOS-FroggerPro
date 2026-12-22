@@ -1,0 +1,97 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
+index f189327a0e3e..153fa72a9d0e 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
+@@ -908,6 +908,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+         if (!isOptical() || !(view instanceof UdfpsTouchOverlay udfpsView)) {
+             return;
+         }
++        udfpsView.stopPromptFeedback();
+         if (udfpsView.isDisplayConfigured()) {
+             udfpsView.unconfigureDisplay();
+         }
+@@ -1119,6 +1120,12 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+         if (isOptical() && view instanceof UdfpsTouchOverlay udfpsView) {
+             if (mIgnoreRefreshRate) {
+                 dispatchOnUiReady(requestId);
++                // FroggerPro uses panel-local illumination at 120 Hz. The app prompt
++                // can otherwise stay completely static while the panel awaits a commit.
++                if (mOverlay != null && mOverlay.getRequestReason() == REASON_AUTH_BP
++                        && "FroggerPro".equals(Build.DEVICE)) {
++                    udfpsView.startPromptFeedback();
++                }
+             } else {
+                 udfpsView.configureDisplay(() -> dispatchOnUiReady(requestId));
+             }
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/UdfpsTouchOverlay.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/UdfpsTouchOverlay.kt
+index a7c9ffdec058..42650623cee8 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/UdfpsTouchOverlay.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/UdfpsTouchOverlay.kt
+@@ -16,7 +16,10 @@
+ package com.android.systemui.biometrics.ui.view
+ 
+ import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Paint
+ import android.graphics.Rect
++import android.os.SystemClock
+ import android.graphics.RectF
+ import android.util.AttributeSet
+ import android.view.Surface
+@@ -41,6 +44,48 @@ class UdfpsTouchOverlay(context: Context, attrs: AttributeSet?) : FrameLayout(co
+     var isDisplayConfigured: Boolean = false
+         private set
+ 
++    private var feedbackStart: Long? = null
++    private val ring by lazy {
++        Paint(Paint.ANTI_ALIAS_FLAG).apply {
++            style = Paint.Style.STROKE
++            strokeWidth = 2f * resources.displayMetrics.density
++            color = android.graphics.Color.WHITE
++        }
++    }
++
++    // Bound the animation to the initial contact. Draw outside the sensing area.
++    fun startPromptFeedback() {
++        feedbackStart = SystemClock.uptimeMillis()
++        invalidate()
++    }
++
++    fun stopPromptFeedback() {
++        if (feedbackStart == null) return
++        feedbackStart = null
++        invalidate()
++    }
++
++    override fun dispatchDraw(canvas: Canvas) {
++        super.dispatchDraw(canvas)
++        val start = feedbackStart ?: return
++        val elapsed = SystemClock.uptimeMillis() - start
++        if (elapsed >= 600L || sensorRect.isEmpty) {
++            feedbackStart = null
++            return
++        }
++        val progress = elapsed / 600f
++        ring.alpha = (96 * (1f - progress)).toInt()
++        val radius = maxOf(sensorRect.width(), sensorRect.height()) / 2f +
++            (5f + 10f * progress) * resources.displayMetrics.density
++        canvas.drawCircle(sensorRect.exactCenterX(), sensorRect.exactCenterY(), radius, ring)
++        postInvalidateOnAnimation()
++    }
++
++    override fun onDetachedFromWindow() {
++        feedbackStart = null
++        super.onDetachedFromWindow()
++    }
++
+     override fun onFinishInflate() {
+         ghbmView = findViewById(R.id.hbm_view)
+     }
+@@ -69,6 +114,7 @@ class UdfpsTouchOverlay(context: Context, attrs: AttributeSet?) : FrameLayout(co
+     }
+ 
+     fun unconfigureDisplay() {
++        stopPromptFeedback()
+         isDisplayConfigured = false
+         ghbmView?.let { view ->
+             view.setGhbmIlluminationListener(null)

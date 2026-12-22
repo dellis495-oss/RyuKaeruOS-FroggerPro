@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: Apache-2.0
+//
+// Ryū KaeruOS debloat: installing this module drops the apps in `overrides`
+// from the build. The list file records on-device what was removed.
+// Aperture is removed by KaeruGrapheneCamera (prebuilts/privacy) and
+// GlyphBridge by leaving it out of crdroid-settings.mk.
+
+prebuilt_etc {
+    name: "kaeru_debloat",
+    src: "kaeru-debloat.txt",
+    filename: "kaeru-debloat.txt",
+    system_ext_specific: true,
+    overrides: [
+        // Test / diagnostic tools
+        "BookmarkProvider",
+        "DeviceDiagnostics",
+        "EyeDropper",
+        "PrintRecommendationService",
+        // Optional Android games and screen savers
+        "BasicDreams",
+        "EasterEgg",
+        "PhotoTable",
+        // Unused printing, WAP push and live-wallpaper components
+        "BuiltInPrintService",
+        "LiveWallpapersPicker",
+        "WAPPushManager",
+        // Unused LineageOS profiles, equalizer and Bluetooth MIDI
+        "AudioFX",
+        "BluetoothMidiService",
+        "Profiles",
+        // Duplicate LineageOS apps
+        "Backgrounds",
+        "Camelot",
+        "Etar",
+        "Recorder",
+        "Twelve",
+        // Nothing vendor service
+        "NothingEngineerService",
+    ],
+}

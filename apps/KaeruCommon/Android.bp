@@ -8,6 +8,7 @@ android_library {
     srcs: ["src/**/*.kt"],
     manifest: "AndroidManifest.xml",
     static_libs: [
+        "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material_material-icons-extended",
         "androidx.compose.material3_material3",
@@ -23,4 +24,10 @@ java_library {
     name: "kaeru-bridge-core",
     srcs: ["bridge-core/src/**/*.kt"],
     sdk_version: "core_current",
+}
+
+// Keep Play-style Android update ordering and the standalone release labels in sync.
+java_defaults {
+    name: "kaeru_standalone_release_version",
+    aaptflags: ["--replace-version", "--version-code", "44", "--version-name", "1.0.8"],
 }

@@ -62,10 +62,47 @@ object CommandParserTest {
     fun helpListsEveryCommand() {
         val text = CommandParser.HELP_LINES.joinToString("\n")
         for (k in listOf("burn", "alias", "unalias", "aliases", "settings", "wifi", "bt", "torch", "clear", "help",
-            "ryu status", "ryu shell", "ryu role", "ryu mode", "ryu tool", "ryu fav")) {
-            if (!Regex("(^|\\s)" + Regex.escape(k) + "(\\s|$)", RegexOption.MULTILINE).containsMatchIn(text))
+            "ryu status", "ryu shell", "ryu role", "ryu mode", "ryu tool", "ryu fav",
+            "calc", "cidr", "uuid", "pass", "clip", "glyph", "note", "sys", "info", "search")) {
+            if (!Regex("(^|\\s)" + Regex.escape(k) + "(\\s|\\||$)", RegexOption.MULTILINE).containsMatchIn(text))
                 throw AssertionError("help missing '$k'")
         }
+    }
+
+    fun offlineCliCommands() {
+        eqC(Command.Calc("0xff + 1"), p("calc 0xff + 1"), "calc")
+        eqC(true, p("calc") is Command.Unknown, "calc empty")
+        eqC(Command.Encode("b64", "enc", "hello world"), p("b64 enc hello world"), "b64 enc")
+        eqC(Command.Encode("b64", "dec", "aGk="), p("b64 dec aGk="), "b64 dec")
+        eqC(Command.Encode("url", "enc", "a b"), p("url enc a b"), "url enc")
+        eqC(Command.Encode("hex", "dec", "6162"), p("hex dec 6162"), "hex dec")
+        eqC(true, p("b64 bad x") is Command.Unknown, "bad codec mode")
+        eqC(Command.Hash("sha256", "hello"), p("sha256 hello"), "sha256")
+        eqC(Command.Hash("md5", "hello"), p("md5 hello"), "md5")
+        eqC(Command.Uuid, p("uuid"), "uuid")
+        eqC(Command.Pass(20), p("pass"), "pass default")
+        eqC(Command.Pass(32), p("pass 32"), "pass 32")
+        eqC(true, p("pass abc") is Command.Unknown, "pass non-int")
+        eqC(Command.Defang("https://a.b"), p("defang https://a.b"), "defang")
+        eqC(Command.Refang("hxxps://a[.]b"), p("refang hxxps://a[.]b"), "refang")
+        eqC(Command.Cidr("10.0.0.1/24"), p("cidr 10.0.0.1/24"), "cidr")
+        eqC(true, p("cidr") is Command.Unknown, "cidr empty")
+        eqC(Command.Clip("show"), p("clip"), "clip show")
+        eqC(Command.Clip("clear"), p("clip clear"), "clip clear")
+        eqC(Command.Clip("copy"), p("clip copy"), "clip copy")
+        eqC(Command.Glyph("torch"), p("glyph torch"), "glyph torch")
+        eqC(Command.Glyph("off"), p("glyph off"), "glyph off")
+        eqC(true, p("glyph ../bad") is Command.Unknown, "glyph bad")
+        eqC(Command.Note("list", ""), p("note"), "note list implicit")
+        eqC(Command.Note("list", ""), p("note list"), "note list explicit")
+        eqC(Command.Note("clear", ""), p("note clear"), "note clear")
+        eqC(Command.Note("add", "buy milk"), p("note buy milk"), "note add")
+        eqC(Command.Sys, p("sys"), "sys")
+        eqC(Command.AppInfo("fire", AppEntry("Firefox", "pkg/Firefox")), p("info fire"), "info app")
+        eqC(Command.AppInfo("zzzz", null), p("info zzzz"), "info missing app")
+        val search = p("search fi") as Command.AppSearch
+        eqC("fi", search.query, "search query")
+        eqC(listOf(AppEntry("Files", "pkg/Files"), AppEntry("Firefox", "pkg/Firefox")), search.matches, "search matches")
     }
 }
 
@@ -75,4 +112,5 @@ fun main() {
     CommandParserTest.aliasCannotBurn()
     CommandParserTest.aliasCycleStops()
     CommandParserTest.helpListsEveryCommand()
+    CommandParserTest.offlineCliCommands()
 }

@@ -36,7 +36,7 @@ android_app {
 
 android_app {
     name: "KaeruDolphyStandalone",
-    defaults: ["kaeru_dolphy_defaults"],
+    defaults: ["kaeru_standalone_release_version", "kaeru_dolphy_defaults"],
     manifest: ":kaeru_dolphy_standalone_manifest",
     package_name: "org.froggerpro.dolphy.standalone",
 }

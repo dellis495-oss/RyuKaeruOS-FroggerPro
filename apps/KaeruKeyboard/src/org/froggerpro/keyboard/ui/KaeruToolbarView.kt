@@ -10,8 +10,10 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.froggerpro.keyboard.core.TermProfile
 import org.froggerpro.keyboard.core.TerminalOverride
 
 class KaeruToolbarView @JvmOverloads constructor(
@@ -22,8 +24,11 @@ class KaeruToolbarView @JvmOverloads constructor(
     interface Listener {
         fun onToggleKaeruPanel()
         fun onCycleTerminalOverride()
+        fun onCycleTerminalProfile()
         fun onOpenClipboard()
         fun onOpenCommands()
+        fun onOpenTools()
+        fun onOpenEdit()
         fun onOpenSettings()
     }
 
@@ -35,40 +40,71 @@ class KaeruToolbarView @JvmOverloads constructor(
         const val EMERALD_DIM = "#143524"
         const val CYAN = "#38BDF8"
         const val CYAN_DIM = "#0E2A3A"
+        const val AMBER = "#F59E0B"
+        const val AMBER_DIM = "#2E210A"
+        const val VIOLET = "#A78BFA"
+        const val VIOLET_DIM = "#211938"
         const val TEXT_PRIMARY = "#EAEFF4"
     }
 
     private var listener: Listener? = null
     private val btnKaeru: TextView
     private val btnTerm: TextView
+    private val btnProfile: TextView
     private val btnClip: TextView
     private val btnCmds: TextView
+    private val btnTools: TextView
+    private val btnEdit: TextView
     private val btnSettings: TextView
 
     init {
         orientation = VERTICAL
         setBackgroundColor(Color.parseColor(SURFACE_LOW))
 
-        val row = LinearLayout(context).apply {
+        val outer = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(4), dp(6), dp(4))
         }
 
+        val scroller = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+        }
+        val chipStrip = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
         btnKaeru = makeChip("Kaeru", active = true) { listener?.onToggleKaeruPanel() }
         btnTerm = makeChip("Term", active = false) { listener?.onCycleTerminalOverride() }
+        btnProfile = makeChip("SH", active = true) { listener?.onCycleTerminalProfile() }
         btnClip = makeChip("Clip", active = false) { listener?.onOpenClipboard() }
         btnCmds = makeChip("Cmd", active = false) { listener?.onOpenCommands() }
+        btnTools = makeChip("Tools", active = false) { listener?.onOpenTools() }
+        btnEdit = makeChip("Edit", active = false) { listener?.onOpenEdit() }
         btnSettings = makeChip("⚙", active = false) { listener?.onOpenSettings() }
 
-        row.addView(btnKaeru, chipLp())
-        row.addView(btnTerm, chipLp())
-        row.addView(btnClip, chipLp())
-        row.addView(btnCmds, chipLp())
-        row.addView(View(context), LayoutParams(0, 1, 1f))
-        row.addView(btnSettings, chipLp())
+        btnSettings.contentDescription = "Keyboard settings"
+        btnProfile.contentDescription = "Switch terminal row profile"
+        btnClip.contentDescription = "Private clipboard"
+        btnCmds.contentDescription = "Snippets and generators"
+        btnTools.contentDescription = "Offline text and codec tools"
+        btnEdit.contentDescription = "Cursor and selection pad"
 
-        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        chipStrip.addView(btnKaeru, chipLp())
+        chipStrip.addView(btnTerm, chipLp())
+        chipStrip.addView(btnProfile, chipLp())
+        chipStrip.addView(btnClip, chipLp())
+        chipStrip.addView(btnCmds, chipLp())
+        chipStrip.addView(btnTools, chipLp())
+        chipStrip.addView(btnEdit, chipLp())
+        scroller.addView(chipStrip)
+
+        outer.addView(scroller, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        outer.addView(btnSettings, chipLp().apply { leftMargin = dp(4) })
+
+        addView(outer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val divider = View(context).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
@@ -82,15 +118,37 @@ class KaeruToolbarView @JvmOverloads constructor(
         listener = l
     }
 
-    fun updateState(locked: Boolean, isTerminal: Boolean, override: TerminalOverride, panelOpen: Boolean) {
+    @JvmOverloads
+    fun updateState(
+        locked: Boolean,
+        isTerminal: Boolean,
+        override: TerminalOverride,
+        panelOpen: Boolean,
+        profile: TermProfile = TermProfile.SHELL,
+    ) {
         btnKaeru.visibility = if (locked) GONE else VISIBLE
         btnClip.visibility = if (locked) GONE else VISIBLE
-        btnCmds.visibility = if (!locked && isTerminal) VISIBLE else GONE
+        btnCmds.visibility = if (locked) GONE else VISIBLE
+        btnTools.visibility = if (locked) GONE else VISIBLE
+        btnEdit.visibility = if (locked) GONE else VISIBLE
+        btnProfile.visibility = if (isTerminal) VISIBLE else GONE
+
         btnTerm.text = when (override) {
             TerminalOverride.AUTO -> if (isTerminal) "Term:AUTO" else "Term"
             TerminalOverride.FORCE_ON -> "Term:ON"
             TerminalOverride.FORCE_OFF -> "Term:OFF"
         }
+        btnProfile.text = profile.badge
+        btnProfile.contentDescription = "Terminal row profile · ${profile.label}"
+        when (profile) {
+            TermProfile.SHELL -> styleChip(btnProfile, active = true, accentHex = EMERALD, fillHex = EMERALD_DIM)
+            TermProfile.CODE -> styleChip(btnProfile, active = true, accentHex = VIOLET, fillHex = VIOLET_DIM)
+            TermProfile.TMUX_FN -> styleChip(btnProfile, active = true, accentHex = AMBER, fillHex = AMBER_DIM)
+        }
+
+        btnKaeru.isSelected = panelOpen
+        btnTerm.isSelected = isTerminal
+        btnTerm.contentDescription = "Terminal mode · " + override.name.lowercase().replace('_', ' ')
         styleChip(btnTerm, active = isTerminal, accentHex = CYAN, fillHex = CYAN_DIM)
         styleChip(btnKaeru, active = panelOpen, accentHex = EMERALD, fillHex = EMERALD_DIM)
     }
@@ -99,9 +157,9 @@ class KaeruToolbarView @JvmOverloads constructor(
         TextView(context).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(9), dp(4), dp(9), dp(4))
             styleChip(this, active = active)
             setOnClickListener { onClick() }
         }

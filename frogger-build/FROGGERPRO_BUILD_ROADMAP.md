@@ -13,7 +13,7 @@ final kernel.mk; then this source kernel is the foundation for NetHunter (Phase 
 
 
 **Target:** Nothing Phone · codename `FroggerPro` · SoC `sm7750` · kernel `msm-6.6`
-**Base:** LineageOS 24.0 (Android 17) · build backend: SISO · target: `lineage_FroggerPro` (`bacon`)
+**Base:** LineageOS 24.0 (Android 17) · build backend: SISO · target: `ryukaeruos_FroggerPro` (`bacon`)
 **Goal:** LineageOS + Kali NetHunter layer + BlackArch chroot
 
 > Mental model: **NetHunter and BlackArch are not base OSes.** NetHunter is a *layer*
@@ -80,7 +80,7 @@ ext-module flow doesn't wire that cross-module `-I`. **Next step:** inject the i
 `KCFLAGS=-I<abspath>/mm-drivers/msm_ext_display/include` via `BOARD_KERNEL_EXTRA_MAKE_FLAGS`), or
 disable the HDMI codec if the device has no HDMI audio. Expect possibly more cross-module header
 fixes for audio, then `DRM_MSM` (display) still to be reached. Build cycles are now ~40 min.
-**Resume build:** `source build/envsetup.sh && brunch FroggerPro`
+**Resume build:** `source build/envsetup.sh && lunch ryukaeruos_FroggerPro-cp2a-user && m bacon`
 
 ---
 
@@ -151,7 +151,7 @@ Do not integrate anything until stock LOS boots and is stable.
       `hardware/qcom-caf/sm8750/audio/primary-hal/hal/core/Module.cpp:691`
 - [ ] Resume the build after the current run errors out:
       ```bash
-      source build/envsetup.sh && brunch FroggerPro
+      source build/envsetup.sh && lunch ryukaeruos_FroggerPro-cp2a-user && m bacon
       ```
       (Incremental — rebuilds only `Module.o` → `libaudiocorehal.qti` → `vendor.img` → zip)
 - [ ] Build completes, produces `out/target/product/FroggerPro/lineage-*.zip`
@@ -242,14 +242,14 @@ All the pentest capability lives in the kernel. Patch
 | Kernel tree | `device/nothing/FroggerPro-kernel/android_kernel_msm-6.6_nothing_sm7750/` |
 | Audio HAL (patched) | `hardware/qcom-caf/sm8750/audio/primary-hal/hal/core/Module.cpp` |
 | Build output | `out/target/product/FroggerPro/` |
-| Lineage makefile | `device/nothing/FroggerPro/lineage_FroggerPro.mk` |
+| Lineage makefile | `device/nothing/FroggerPro/ryukaeruos_FroggerPro.mk` |
 
 ## Build host notes
 
 - 24 cores / 30 GB RAM / 31 GB swap. Build uses 26 local SISO jobs — **tight on RAM** (already deep in swap).
 - If you hit non-deterministic/weird link failures, suspect an OOM-kill first: lower parallelism
   (`m -j18 bacon`) or add zram before blaming the tree.
-- Resume an interrupted/failed build incrementally — ninja/SISO state persists; just re-run `brunch FroggerPro`.
+- Resume an interrupted/failed build incrementally — ninja/SISO state persists; just re-run `lunch ryukaeruos_FroggerPro-cp2a-user && m bacon`.
 
 ---
 

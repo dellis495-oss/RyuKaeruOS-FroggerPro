@@ -25,6 +25,7 @@ android_library {
 android_library {
     name: "kaeru-launcher-home",
     srcs: ["kaeru-home/src/**/*.kt"],
+    resource_dirs: ["kaeru-home/res"],
     static_libs: [
         "kaeru-launcher-api",
         "kaeru-launcher-settings",
@@ -59,6 +60,7 @@ android_library {
     name: "kaeru-launcher-panel",
     srcs: ["kaeru-panel/src/**/*.kt"],
     static_libs: [
+        "kaeru-common",
         "kaeru-launcher-home",
         "kaeru-launcher-bridge",
         "androidx.compose.foundation_foundation",
@@ -75,8 +77,11 @@ android_library {
 android_library {
     name: "kaeru-launcher-terminal",
     srcs: ["kaeru-terminal/src/**/*.kt"],
+    resource_dirs: ["kaeru-terminal/res"],
     static_libs: [
         "kaeru-launcher-panel",
+        "ryuheart-termux",
+        "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",
         "androidx.compose.runtime_runtime",
@@ -105,4 +110,45 @@ android_library {
     manifest: "kaeru-settings/AndroidManifest.xml",
     sdk_version: "current",
     min_sdk_version: "31",
+}
+
+// Standalone KaeruLauncher APK for any ARM64 Android 12+ device (pure Compose Home + Kaeru Panel +
+// T-UI Embedded Terminal + Settings, with zero Launcher3 private APIs). Not in PRODUCT_PACKAGES.
+android_app {
+    name: "KaeruLauncherStandalone",
+    defaults: ["kaeru_standalone_release_version"],
+    srcs: ["standalone/src/**/*.kt"],
+    resource_dirs: ["standalone/res"],
+    manifest: "standalone/AndroidManifest.xml",
+    package_name: "org.froggerpro.launcher.standalone",
+    static_libs: [
+        "kaeru-launcher-core",
+        "kaeru-launcher-api",
+        "kaeru-launcher-home",
+        "kaeru-launcher-panel",
+        "kaeru-launcher-terminal",
+        "kaeru-launcher-settings",
+        "kaeru-launcher-bridge",
+        "kaeru-common",
+        "ryuheart-termux",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    jni_libs: ["libtermux"],
+    use_embedded_native_libs: true,
+    compile_multilib: "64",
+    sdk_version: "current",
+    min_sdk_version: "31",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["standalone/proguard.flags"],
+    },
 }

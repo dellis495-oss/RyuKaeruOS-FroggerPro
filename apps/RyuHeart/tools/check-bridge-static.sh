@@ -10,7 +10,7 @@ blk() { awk -v pat="$1" '/<(activity|activity-alias|provider)$/ {b=""; on=1} on 
 PERM='android:permission="org.froggerpro.permission.KAERU_BRIDGE"'
 chk "KaeruBridgeActivity exported+permission" "blk 'name=\".KaeruBridgeActivity\"' | grep -q 'exported=\"true\"' && blk 'name=\".KaeruBridgeActivity\"' | grep -q '$PERM'"
 chk "alias KeyboardBridgeActivity -> KaeruBridgeActivity w/ permission" "blk 'activity-alias' | grep -q 'targetActivity=\".KaeruBridgeActivity\"' && blk 'activity-alias' | grep -q '$PERM'"
-chk "StatusProvider authority/exported/readPermission" "blk 'name=\".StatusProvider\"' | grep -q 'authorities=\"org.froggerpro.ryuheart.status\"' && blk 'name=\".StatusProvider\"' | grep -q 'exported=\"true\"' && blk 'name=\".StatusProvider\"' | grep -q 'readPermission=\"org.froggerpro.permission.KAERU_BRIDGE\"'"
+chk "StatusProvider authority/exported/permission" "blk 'name=\".StatusProvider\"' | grep -q 'authorities=\"org.froggerpro.ryuheart.status\"' && blk 'name=\".StatusProvider\"' | grep -q 'exported=\"true\"' && blk 'name=\".StatusProvider\"' | grep -Eq '(readPermission|permission)=\"org.froggerpro.permission.KAERU_BRIDGE\"'"
 chk "no stale KeyboardBridge.kt" "[ ! -e $S/KeyboardBridge.kt ] && [ -e $S/KaeruBridge.kt ]"
 chk "StatusProvider insert/update/delete throw" "[ \$(grep -c 'UnsupportedOperationException' $S/StatusProvider.kt) -ge 3 ]"
 chk "ACTION_TOOL + toolIntent + internal favoriteIntent" "grep -q 'ACTION_TOOL = ' $S/Launch.kt && grep -q 'fun toolIntent' $S/Launch.kt && grep -q 'internal fun favoriteIntent' $S/Launch.kt"

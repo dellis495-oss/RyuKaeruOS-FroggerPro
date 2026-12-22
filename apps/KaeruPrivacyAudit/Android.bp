@@ -41,7 +41,7 @@ android_app {
 
 android_app {
     name: "KaeruPrivacyAuditStandalone",
-    defaults: ["kaeru_privacy_audit_defaults"],
+    defaults: ["kaeru_standalone_release_version", "kaeru_privacy_audit_defaults"],
     manifest: ":kaeru_privacy_audit_standalone_manifest",
     package_name: "org.froggerpro.privacyaudit.standalone",
 }

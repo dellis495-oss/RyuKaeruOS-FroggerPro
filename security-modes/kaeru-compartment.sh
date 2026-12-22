@@ -13,7 +13,7 @@
 #   - Dark compartment : ephemeral secondary user (Tor Browser, Orbot, RyuHeart w/ root,
 #                        Termux:X11, Files, Settings; clearnet browsers & personal apps hidden)
 #   - Lab compartment  : isolated secondary user for analyzing untrusted APKs with optional
-#                        proxy (RyuHeart w/ root, PCAPdroid, App Manager, Cromite,
+#                        proxy (RyuHeart w/ root, PCAPdroid, App Manager, Firefox Focus,
 #                        Termux:X11, Files, Settings; personal apps hidden)
 #
 # Usage (as root):
@@ -157,7 +157,7 @@ prune_to_allowlist() {
 }
 
 # Core Android UI packages every compartment keeps enabled.
-BASE_CORE_APPS="com.android.launcher3 com.android.settings com.android.documentsui com.google.android.documentsui com.android.inputmethod.latin org.froggerpro.ryuheart com.termux.x11"
+BASE_CORE_APPS="org.froggerpro.launcher org.froggerpro.keyboard com.android.launcher3 com.android.settings com.android.documentsui com.google.android.documentsui com.android.inputmethod.latin org.froggerpro.ryuheart com.termux.x11"
 
 create_dark() {
     name="${1:-Kaeru Dark}"
@@ -217,18 +217,18 @@ create_lab() {
         log "Saved Lab proxy '$proxy' to $STATE_DIR/lab-proxy-$uid (not setting global http_proxy to avoid affecting User 0)."
     fi
 
-    # Provision Lab sandbox base necessities (PCAPdroid, App Manager, Cromite, RyuHeart, Termux:X11).
-    install_compartment_apps "$uid" com.emanuelef.remote_capture io.github.muntashirakon.AppManager org.cromite.cromite org.froggerpro.ryuheart com.termux.x11
+    # Provision Lab sandbox base necessities (PCAPdroid, KaeruPrivacyAudit, Firefox Focus, RyuHeart, Termux:X11).
+    install_compartment_apps "$uid" com.emanuelef.remote_capture org.froggerpro.privacyaudit org.mozilla.focus org.froggerpro.ryuheart com.termux.x11
 
     # Trim every non-essential / personal launcher app out of the Lab drawer.
-    prune_to_allowlist "$uid" $BASE_CORE_APPS com.emanuelef.remote_capture io.github.muntashirakon.AppManager org.cromite.cromite
+    prune_to_allowlist "$uid" $BASE_CORE_APPS com.emanuelef.remote_capture org.froggerpro.privacyaudit org.mozilla.focus
 
     if [ "$grant_root" = 1 ]; then
         # Pre-grant KernelSU-Next root to RyuHeart inside this compartment (pass --no-root for strict untrusted-APK isolation).
         grant_root_for_user "$uid" org.froggerpro.ryuheart
     fi
 
-    log "Created Lab compartment user $uid ($name) [RyuHeart (root=$grant_root), PCAPdroid, App Manager, Cromite, Termux:X11, Files, Settings]."
+    log "Created Lab compartment user $uid ($name) [RyuHeart (root=$grant_root), PCAPdroid, KaeruPrivacyAudit, Firefox Focus, Termux:X11, Files, Settings]."
     echo "USER_ID=$uid"
 }
 

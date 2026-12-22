@@ -1,0 +1,23 @@
+# Apps removed from Ryū KaeruOS builds
+BookmarkProvider            com.android.bookmarkprovider
+DeviceDiagnostics           com.android.devicediagnostics
+EyeDropper                  com.android.eyedropper
+PrintRecommendationService  com.android.printservice.recommendation
+BasicDreams                 com.android.dreams.basic
+EasterEgg                   com.android.egg
+PhotoTable                  com.android.dreams.phototable
+BuiltInPrintService         com.android.bips
+LiveWallpapersPicker        com.android.wallpaper.livepicker
+WAPPushManager              com.android.smspush
+AudioFX                     org.lineageos.audiofx
+BluetoothMidiService        com.android.bluetoothmidiservice
+Profiles                    org.lineageos.profiles
+Backgrounds                 org.lineageos.backgrounds
+Camelot                     org.lineageos.camelot
+Etar                        org.lineageos.etar
+Recorder                    org.lineageos.recorder
+Twelve                      org.lineageos.twelve
+NothingEngineerService      com.nothing.engineerservice
+Aperture                    org.lineageos.aperture
+ApertureLensLauncher        com.google.android.apps.googlecamera.fishfood
+GlyphBridge                 com.nothing.thirdparty
