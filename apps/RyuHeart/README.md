@@ -15,6 +15,7 @@ The bottom bar has five sections, each with its own pages:
   - *Backup*: backups to a USB drive, checked after writing.
 - **Tools**
   - *Workspace*: a role's settings, variables and tools (Red, Blue, Dark, OSINT, Mobile, ...).
+    Under *Your tools* you can add a name, command and package of your own to any role.
   - *Recon* and *NetHunter*: recon from the phone itself; services, USB, MAC and exploit search.
   - *Installed*: tools by category (BlackArch `blackarch-*` groups, Kali `kali-tools-*`
     metapackages). Each tool's dialog shows example command lines from tldr-pages (offline, tap one

@@ -170,7 +170,7 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
 @Composable
 fun GuiMissingDialog(model: AppModel, c: Chroot, exe: String) {
     val pkg = Gui.APPS.firstOrNull { it.command(c) == exe }?.pkg(c)
-        ?: (Blue.TOOLS + Role.values().flatMap { it.tools })
+        ?: (model.customTools.map { it.asTool() } + Blue.TOOLS + Role.values().flatMap { it.tools })
             .firstOrNull { it.exe == exe }
             ?.let { Blue.pkgSpec(c, it) }
         ?: exe

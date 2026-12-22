@@ -640,7 +640,7 @@ fun DarkQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.DARK.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    RoleToolList("dark", Role.DARK.tools) { t ->
+    RoleToolList(model, "dark", Role.DARK.tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd, ramOverlay = true, requiredExe = t.exe)
         else model.run(chroot, t.title, darkWrapped(chroot, t, forceTor = !darkDirect(t)))
     }
@@ -725,7 +725,7 @@ fun WirelessQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.WIRELESS.roleVars)
     RoleChrootRow(chroot) { chroot = it }
-    RoleToolList("rf", Role.WIRELESS.tools) { t ->
+    RoleToolList(model, "rf", Role.WIRELESS.tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
@@ -809,7 +809,7 @@ fun HardwareQuick(model: AppModel) {
             else tool
         }
     }
-    RoleToolList("hw", tools) { t ->
+    RoleToolList(model, "hw", tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
