@@ -862,7 +862,7 @@ fun UsbBackupCard(model: AppModel) {
 
     Panel() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Backup to USB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("Backup to USB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
             TextButton(enabled = isRoot && !busy, onClick = { detect() }) { Text("Find USB drive") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -960,7 +960,7 @@ fun UsbBackupCard(model: AppModel) {
         val allInstalledSelected = installedChroots.isNotEmpty() && installedChroots.all { it in selectedSet }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Linux environments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("Linux environments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
             if (installedChroots.size > 1) {
                 TextButton(onClick = {
                     selectedChrootIds = if (allInstalledSelected) "" else installedChroots.joinToString(",") { it.id }
@@ -1006,7 +1006,7 @@ fun UsbBackupCard(model: AppModel) {
         }
 
         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        Text("Phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
         CheckRow("My files (internal storage: photos, downloads, documents)", wFiles) { wFiles = it }
         CheckRow("Apps and their data (user-installed)", wApps) { wApps = it }
         CheckRow("Settings, Wi-Fi, Bluetooth and root config (saved, restored by hand)", wSettings) { wSettings = it }

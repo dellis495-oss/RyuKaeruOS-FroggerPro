@@ -903,7 +903,7 @@ fun OsintQuick(model: AppModel) {
     }
 
     Panel() {
-        Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
         Text(stringResource(R.string.native_on_phone_recon_no_chroot_mount_ne), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(onClick = { jumpRecon(0) }, label = { Text(stringResource(R.string.domain_ip_tls)) })
@@ -1008,7 +1008,7 @@ fun MobileQuick(model: AppModel) {
         ) { model.go(Page.TARGETS) }
     }
     Panel() {
-        Text(stringResource(R.string.on_device_app_helpers), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.on_device_app_helpers), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(
                 onClick = {
@@ -1333,9 +1333,9 @@ fun RedQuickTools(model: AppModel) {
         Modifier.expander(quickExpanded) { quickExpanded = !quickExpanded }.padding(top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Quick tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text("Quick tools and your tools", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         Text(
-            "${Role.RED.tools.size}",
+            "${Role.RED.tools.size + model.customTools.count { it.role == Role.RED.name }}",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp),

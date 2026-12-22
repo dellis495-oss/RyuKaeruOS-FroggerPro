@@ -303,6 +303,9 @@ internal fun CheckRow(text: String, checked: Boolean, onCheckedChange: (Boolean)
     }
 }
 
+/** Lets a screen reader jump to this text as a section title. */
+internal fun Modifier.asHeading(): Modifier = semantics { heading() }
+
 /** A tappable list entry: a full-size touch target that says what a tap does. */
 internal fun Modifier.listAction(label: String, onClick: () -> Unit): Modifier =
     fillMaxWidth().heightIn(min = TOUCH).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
