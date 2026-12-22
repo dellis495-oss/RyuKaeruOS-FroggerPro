@@ -7,6 +7,8 @@
     <!-- Android 17 blocks local network traffic without this runtime permission. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Read the saved target from RyuHeart (signature permission). -->
+    <uses-permission android:name="org.froggerpro.permission.KAERU_BRIDGE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <!-- Android 13+ Wi-Fi scanning: NEARBY_WIFI_DEVICES (neverForLocation) delivers scan results

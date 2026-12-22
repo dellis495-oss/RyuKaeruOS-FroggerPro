@@ -118,6 +118,7 @@ import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.LanAccess
 import org.froggerpro.common.LanAccessCard
+import org.froggerpro.common.SavedTargetChip
 import org.froggerpro.common.SectionCard
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.SignalBars
@@ -2134,6 +2135,7 @@ private fun NetQrTabScreen(
                                 label = { Text("Manual printer IP (port 631)") },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            SavedTargetChip(hostOnly = true) { manualPrinterHost = it }
                             OutlinedTextField(
                                 value = printText,
                                 onValueChange = { printText = it },
