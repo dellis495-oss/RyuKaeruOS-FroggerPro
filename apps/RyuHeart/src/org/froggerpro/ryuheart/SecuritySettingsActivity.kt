@@ -944,35 +944,35 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     )
                     SettingSwitchRow(
                         title = "Disable ART JIT compiler globally",
-                        subtitle = "Removes RWX JIT code-gen surface for apps (slight startup/perf trade-off)",
+                        subtitle = "Apps no longer compile code while they run. Some get slower",
                         checked = s.jitDisabled,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot jit ${if (on) "off" else "on"}") } },
                     )
                     SettingSwitchRow(
-                        title = "Strict Dynamic Code Loading (DCL)",
-                        subtitle = "Restricts untrusted apps to trusted OAT files (exempts Kaeru, Termux & NetHunter)",
+                        title = "Ignore precompiled app code",
+                        subtitle = "Apps outside the system run without their precompiled code. Does not stop an app from loading its own code. Kaeru, Termux and NetHunter are exempt",
                         checked = s.dclRestricted,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot dcl ${if (on) "strict" else "normal"}") } },
                     )
                     if (s.jitDisabled && s.dclRestricted) {
                         Text(
-                            "Warning: enabling both disables AOT and JIT for 3rd-party apps (pure interpreter), which can cause severe slowdowns and excessive-CPU kills.",
+                            "With both on, other apps run fully interpreted: expect severe slowdowns, and Android may stop them for using too much CPU.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
                     SettingSwitchRow(
-                        title = "Native heap zero-initialization",
-                        subtitle = "Not confirmed on this ROM: the setting is saved, but nothing is known to act on it. Meant to clear new native memory",
+                        title = "Zero native memory in 32-bit apps",
+                        subtitle = "64-bit apps have freed memory zeroed either way",
                         checked = s.heapZeroInit,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot zero-init ${if (on) "on" else "off"}") } },
                     )
                     SettingSwitchRow(
-                        title = "Lock down native debugging (PR_SET_DUMPABLE=0)",
-                        subtitle = "Not confirmed on this ROM: the setting is saved, but nothing is known to act on it. Meant to stop apps attaching to each other",
+                        title = "Lock native debugging",
+                        subtitle = "Stops adb shell profilers from attaching to apps that allow profiling. Apps built as debuggable stay debuggable",
                         checked = !s.nativeDebugEnabled,
                         enabled = !busy,
                         onCheckedChange = { locked -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot native-debug ${if (locked) "off" else "on"}") } },
