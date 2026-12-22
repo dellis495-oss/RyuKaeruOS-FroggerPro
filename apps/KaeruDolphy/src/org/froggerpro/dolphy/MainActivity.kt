@@ -116,6 +116,8 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.KvRow
+import org.froggerpro.common.LanAccess
+import org.froggerpro.common.LanAccessCard
 import org.froggerpro.common.SectionCard
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.SignalBars
@@ -2042,6 +2044,9 @@ private fun NetQrTabScreen(
             }
             Spacer(Modifier.height(4.dp))
             Text(status, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+        }
+        if (!LanAccess.granted(ctx)) item {
+            LanAccessCard("Without it, LAN scans, printers, media devices and the local web page cannot connect.")
         }
 
         when (sub) {
