@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,12 +79,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.StatusPill
 import java.io.File
 import java.util.Locale
+import org.froggerpro.common.SuiteKind
+import org.froggerpro.common.SuiteRoutes
+import org.froggerpro.common.SuiteSendChip
+import org.froggerpro.common.TabRequest
 
 private enum class PrivacyTab { APPS, POSTURE, HYGIENE }
 
@@ -91,6 +97,8 @@ class MainActivity : ComponentActivity() {
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
     private val incomingTarget: MutableState<String?> = mutableStateOf(null)
     private val incomingApk: MutableState<Uri?> = mutableStateOf(null)
+    private val incomingText: MutableState<String?> = mutableStateOf(null)
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -101,6 +109,14 @@ class MainActivity : ComponentActivity() {
         KaeruWindow.harden(this)
         applyFlagSecure(true)
         handleAuditIntent(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(PrivacyTab.APPS.name, "Audit apps"),
+                KaeruShortcuts.Entry(PrivacyTab.POSTURE.name, "Device check", "Device security check"),
+                KaeruShortcuts.Entry(PrivacyTab.HYGIENE.name, "Clean a link", "Clean links and text"),
+            ),
+        )
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -108,6 +124,9 @@ class MainActivity : ComponentActivity() {
                         incomingTarget = incomingTarget.value,
                         incomingApk = incomingApk.value,
                         onConsumeTarget = { incomingTarget.value = null; incomingApk.value = null },
+                        incomingText = incomingText.value,
+                        onConsumeText = { incomingText.value = null },
+                        tabRequest = tabRequest,
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -126,6 +145,19 @@ class MainActivity : ComponentActivity() {
 
     private fun handleAuditIntent(intent: Intent?) {
         if (intent == null) return
+        tabRequest.read(intent)
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val text = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()
+                ?.trim()?.take(SuiteRoutes.MAX_TEXT)
+            if (text.isNullOrEmpty()) return
+            if (SuiteRoutes.classify(text) == SuiteKind.PACKAGE) {
+                incomingApk.value = null
+                incomingTarget.value = text
+            } else {
+                incomingText.value = text
+            }
+            return
+        }
         val uri = intent.data
         if (intent.type == "application/vnd.android.package-archive" &&
             uri?.scheme == android.content.ContentResolver.SCHEME_CONTENT &&
@@ -268,12 +300,16 @@ private fun PrivacyApp(
     incomingTarget: String?,
     incomingApk: Uri?,
     onConsumeTarget: () -> Unit,
+    incomingText: String?,
+    onConsumeText: () -> Unit,
+    tabRequest: TabRequest,
     flagSecure: Boolean,
     onToggleFlagSecure: (Boolean) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(PrivacyTab.APPS) }
+    var tab by rememberSaveable { mutableStateOf(PrivacyTab.APPS) }
+    var hygieneText by remember { mutableStateOf<String?>(null) }
     var initialQuery by remember { mutableStateOf("") }
     var apkAuditBusy by remember { mutableStateOf(false) }
     var apkAuditReport by remember { mutableStateOf<Pair<String, PrivacyAuditEngine.ApkArchiveAudit>?>(null) }
@@ -291,6 +327,15 @@ private fun PrivacyApp(
                     apkAuditBusy = false
                 }
             }
+        }
+    }
+
+    tabRequest.Handle { name -> PrivacyTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+    LaunchedEffect(incomingText) {
+        if (incomingText != null) {
+            hygieneText = incomingText
+            tab = PrivacyTab.HYGIENE
+            onConsumeText()
         }
     }
 
@@ -365,7 +410,7 @@ private fun PrivacyApp(
                     },
                 )
                 PrivacyTab.POSTURE -> PostureTab()
-                PrivacyTab.HYGIENE -> HygieneTab()
+                PrivacyTab.HYGIENE -> HygieneTab(hygieneText) { hygieneText = null }
             }
         }
     }
@@ -409,7 +454,7 @@ private fun PreInstallApkAuditDialog(
         title = {
             Column {
                 Text("Pre-Install APK Audit", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(fileName, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(fileName, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         text = {
@@ -449,7 +494,7 @@ private fun PreInstallApkAuditDialog(
                         Text(
                             "v${report.versionName} (${report.versionCode}) · minSDK ${report.minSdk} · targetSDK ${report.targetSdk} · $mb",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -461,7 +506,7 @@ private fun PreInstallApkAuditDialog(
                     HorizontalDivider()
                     Text("Signing Cert SHA-256", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                     SelectionContainer {
-                        Text(report.fullCertSha256, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(report.fullCertSha256, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     HorizontalDivider()
@@ -469,7 +514,7 @@ private fun PreInstallApkAuditDialog(
                     if (allTrackers.isEmpty()) {
                         Text("No known ad/analytics tracker signatures in manifest or DEX.", fontSize = 11.sp)
                     } else {
-                        Text(allTrackers.joinToString("\n• ", prefix = "• "), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Crimson)
+                        Text(allTrackers.joinToString("\n• ", prefix = "• "), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
                     }
 
                     HorizontalDivider()
@@ -492,7 +537,7 @@ private fun PreInstallApkAuditDialog(
                     )
                     if (unprotected.isNotEmpty()) {
                         unprotected.take(10).forEach { c ->
-                            Text("• [${c.kind}] ${c.name}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Amber)
+                            Text("• [${c.kind}] ${c.name}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Amber)
                         }
                     } else {
                         Text("No unprotected exported components.", fontSize = 11.sp, color = KaeruTokens.Emerald)
@@ -511,7 +556,7 @@ private fun PreInstallApkAuditDialog(
                             Text(
                                 "• ${lib.name} [${lib.abis.joinToString(",")}]" + if (lib.trackerMatch != null) " ⚠ ${lib.trackerMatch}" else "",
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = if (lib.trackerMatch != null) KaeruTokens.Amber else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -521,41 +566,42 @@ private fun PreInstallApkAuditDialog(
                         HorizontalDivider()
                         Text("Cleartext http:// URLs (${art.cleartextUrls.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Amber)
                         art.cleartextUrls.take(10).forEach { u ->
-                            Text("• $u", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Amber)
+                            Text("• $u", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Amber)
                         }
                     }
 
                     if (art.trackerDomains.isNotEmpty()) {
                         HorizontalDivider()
                         Text("Tracker Domains in DEX (${art.trackerDomains.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Crimson)
-                        Text(art.trackerDomains.joinToString(", "), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Crimson)
+                        Text(art.trackerDomains.joinToString(", "), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
                     }
 
                     if (art.suspiciousSecrets.isNotEmpty()) {
                         HorizontalDivider()
                         Text("Hardcoded Tokens / Endpoints (${art.suspiciousSecrets.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Crimson)
                         art.suspiciousSecrets.forEach { s ->
-                            Text("• [${s.kind}] ${s.redacted}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Crimson)
+                            Text("• [${s.kind}] ${s.redacted}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
                         }
                     }
 
-                    AssistChip(
-                        onClick = {
-                            val summary = buildString {
-                                appendLine("# Pre-Install APK Audit: $fileName")
-                                appendLine("Package: ${report.packageName} v${report.versionName} (${report.versionCode}) · Risk: ${report.riskScore}")
-                                appendLine("Cert SHA-256: ${report.fullCertSha256}")
-                                appendLine("Trackers (${allTrackers.size}): ${allTrackers.joinToString(", ").ifEmpty { "None" }}")
-                                appendLine("High-Risk Perms: ${report.requestedHighRiskPerms.joinToString(", ").ifEmpty { "None" }}")
-                                appendLine("Flags: ${report.flags.joinToString(", ").ifEmpty { "None" }}")
-                                appendLine("Native .so: ${art.nativeLibs.size} (${nativeTrackers.size} tracker matches)")
-                                appendLine("Cleartext URLs: ${art.cleartextUrls.size} · Secrets: ${art.suspiciousSecrets.size}")
-                            }
-                            copySecret(ctx, "APK Audit Report", summary, sensitive = false)
-                        },
-                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
-                        label = { Text("Copy APK Report", fontSize = 11.sp) },
-                    )
+                    fun summary() = buildString {
+                        appendLine("# Pre-Install APK Audit: $fileName")
+                        appendLine("Package: ${report.packageName} v${report.versionName} (${report.versionCode}) · Risk: ${report.riskScore}")
+                        appendLine("Cert SHA-256: ${report.fullCertSha256}")
+                        appendLine("Trackers (${allTrackers.size}): ${allTrackers.joinToString(", ").ifEmpty { "None" }}")
+                        appendLine("High-Risk Perms: ${report.requestedHighRiskPerms.joinToString(", ").ifEmpty { "None" }}")
+                        appendLine("Flags: ${report.flags.joinToString(", ").ifEmpty { "None" }}")
+                        appendLine("Native .so: ${art.nativeLibs.size} (${nativeTrackers.size} tracker matches)")
+                        appendLine("Cleartext URLs: ${art.cleartextUrls.size} · Secrets: ${art.suspiciousSecrets.size}")
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AssistChip(
+                            onClick = { copySecret(ctx, "APK Audit Report", summary(), sensitive = false) },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
+                            label = { Text("Copy APK Report", fontSize = 11.sp) },
+                        )
+                        SuiteSendChip(text = { summary() }, subject = "APK audit: $fileName")
+                    }
                 }
             }
         },

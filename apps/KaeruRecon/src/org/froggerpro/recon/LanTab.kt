@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,10 +60,11 @@ import org.froggerpro.common.ScanStep
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.StepState
+import org.froggerpro.common.SuiteSendChip
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LanTab() {
+internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var ifaces by remember { mutableStateOf<List<ReconEngine.NetIface>>(emptyList()) }
@@ -80,6 +83,14 @@ internal fun LanTab() {
     var scanningSubnet by remember { mutableStateOf(false) }
     var scanningServices by remember { mutableStateOf(false) }
     var scanningBanners by remember { mutableStateOf(false) }
+
+    LaunchedEffect(incomingTarget) {
+        if (incomingTarget != null) {
+            targetIp = incomingTarget
+            banners = emptyList()
+            onConsumeTarget()
+        }
+    }
 
     fun updateArp(entries: List<ReconEngine.ArpEntry>) {
         arp = entries
@@ -125,13 +136,13 @@ internal fun LanTab() {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Iface:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Iface:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             v4Ifaces.forEach { ni ->
                 val pfx = ReconEngine.ipv4PrefixForInterface(ni)
                 FilterChip(
                     selected = selectedIfaceName == ni.name,
                     onClick = { selectInterface(ni) },
-                    label = { Text("${ni.name} (${pfx ?: "?"}.*)", fontSize = 10.sp) },
+                    label = { Text("${ni.name} (${pfx ?: "?"}.*)", fontSize = 11.sp) },
                 )
             }
         }
@@ -151,12 +162,12 @@ internal fun LanTab() {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Ports:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Ports:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ReconAnalyzers.PortScanProfile.entries.forEach { profile ->
             FilterChip(
                 selected = portProfile == profile,
                 onClick = { portProfile = profile },
-                label = { Text(profile.label, fontSize = 10.sp) },
+                label = { Text(profile.label, fontSize = 11.sp) },
             )
         }
     }
@@ -235,22 +246,7 @@ internal fun LanTab() {
             }
         }) { Text(stringResource(R.string.refresh)) }
         if (targetIp.isNotBlank()) {
-            AssistChip(
-                onClick = {
-                    if (!KaeruIntents.openInOsint(ctx, targetIp.trim())) {
-                        Toast.makeText(ctx, "KaeruOSINT not installed", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                label = { Text("Pivot → OSINT", fontSize = 11.sp) },
-            )
-            AssistChip(
-                onClick = {
-                    if (!KaeruIntents.openInDolphy(ctx, targetIp.trim())) {
-                        Toast.makeText(ctx, "KaeruDolphy not installed", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                label = { Text("Pivot → Dolphy", fontSize = 11.sp) },
-            )
+            SuiteSendChip(text = { targetIp.trim() }, subject = "LAN target")
         }
     }
 
@@ -328,7 +324,7 @@ internal fun LanTab() {
                 item(key = "lan_hosts") {
                     KaeruCard(accent = KaeruTokens.Cyan) {
                         SectionHeader("Discovered LAN Hosts", count = hosts.size, accent = KaeruTokens.Cyan) {
-                            Text("Tap to target", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Tap to target", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -354,7 +350,7 @@ internal fun LanTab() {
                         arp.forEach { a ->
                             val isFlagged = a.mac.uppercase() in flaggedArpMacs
                             Row(
-                                modifier = Modifier.fillMaxWidth().clickable { targetIp = a.ip }.padding(vertical = 3.dp),
+                                modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Use as target", role = Role.Button) { targetIp = a.ip }.padding(vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
@@ -368,7 +364,7 @@ internal fun LanTab() {
                                     Text(
                                         "${a.mac} · ${a.vendor}",
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         color = if (isFlagged) KaeruTokens.Amber else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -392,7 +388,9 @@ internal fun LanTab() {
                         val selected = selectedIfaceName == ni.name
                         Row(
                             Modifier.fillMaxWidth()
-                                .clickable { if (ReconEngine.ipv4PrefixForInterface(ni) != null) selectInterface(ni) }
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    if (ReconEngine.ipv4PrefixForInterface(ni) != null) selectInterface(ni)
+                                }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -452,7 +450,7 @@ private fun LanServicesCard(
 ) {
     KaeruCard(accent = KaeruTokens.Cyan) {
         SectionHeader("mDNS / DNS-SD & SSDP Services", count = services.size, accent = KaeruTokens.Cyan) {
-            Text("Tap to target", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Tap to target", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(6.dp))
         services.forEach { s ->
@@ -477,14 +475,14 @@ private fun LanServicesCard(
                 Text(
                     s.serviceType,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.secondary,
                 )
                 if (s.detail.isNotBlank()) {
                     Text(
                         s.detail,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

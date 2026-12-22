@@ -60,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -457,7 +458,7 @@ private fun AppAuditRowCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClickLabel = "Open the audit", role = Role.Button, onClick = onClick),
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -465,14 +466,14 @@ private fun AppAuditRowCard(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(app.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 StatusPill("RISK $score", riskColor)
             }
             Text(
                 "${if (app.hasInternet) "INTERNET" else "OFFLINE"} · SDK ${app.targetSdk} · Exp ${app.unprotectedExported} · .so ${app.nativeLibCount} · ${app.installerSource}",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (app.trackers.isNotEmpty()) {
@@ -547,7 +548,7 @@ private fun AppInspectorDialog(
         title = {
             Column {
                 Text(app.label, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         text = {
@@ -723,7 +724,7 @@ private fun InspectorOverviewPane(
     HorizontalDivider()
     Text("Signing Certificate SHA-256", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
     SelectionContainer {
-        Text(fullCert, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(fullCert, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (fullCert != "?") {
         AssistChip(
@@ -757,9 +758,9 @@ private fun InspectorComponentsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
                     StatusPill(c.kind.uppercase(Locale.US), if (c.unprotected) KaeruTokens.Crimson else KaeruTokens.Cyan)
                     StatusPill(if (c.unprotected) "UNPROTECTED" else "GUARDED", if (c.unprotected) KaeruTokens.Crimson else KaeruTokens.Emerald)
                 }
-                Text(c.name, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                Text(c.name, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                 if (c.permission != null) {
-                    Text("Requires: ${c.permission}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Requires: ${c.permission}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             HorizontalDivider()
@@ -804,7 +805,7 @@ private fun InspectorPermsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
                         fontSize = 11.sp,
                         fontWeight = if (p.highRiskLabel != null) FontWeight.SemiBold else FontWeight.Normal,
                     )
-                    Text(p.name, fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(p.name, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -844,12 +845,12 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
                     if (lib.trackerMatch != null) append("  ⚠ ${lib.trackerMatch}")
                 },
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = if (lib.trackerMatch != null) KaeruTokens.Amber else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (art.nativeLibs.size > 30) {
-            Text("…and ${art.nativeLibs.size - 30} more .so files", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("…and ${art.nativeLibs.size - 30} more .so files", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -864,7 +865,7 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
         Text("No non-schema cleartext HTTP endpoints found.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         art.cleartextUrls.take(15).forEach { u ->
-            Text("• $u", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Amber)
+            Text("• $u", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Amber)
         }
     }
 
@@ -878,7 +879,7 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     if (art.trackerDomains.isEmpty()) {
         Text("No known tracker domains found in DEX strings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
-        Text(art.trackerDomains.joinToString("\n• ", prefix = "• "), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Crimson)
+        Text(art.trackerDomains.joinToString("\n• ", prefix = "• "), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
     }
 
     HorizontalDivider()
@@ -892,7 +893,7 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
         Text("No AWS/Firebase/API key patterns found in DEX strings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         art.suspiciousSecrets.forEach { s ->
-            Text("• [${s.kind}] ${s.redacted}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Crimson)
+            Text("• [${s.kind}] ${s.redacted}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
         }
     }
 }
@@ -1020,7 +1021,7 @@ private fun InspectorControlPane(pkg: String) {
                             Text(st.spec.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Text(
                                 "${st.spec.description} · mode: ${st.mode}",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = if (blocked) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -1048,9 +1049,9 @@ private fun InspectorControlPane(pkg: String) {
             val trackerCount = components.count { it.isTracker }
             val disabledCount = components.count { !it.enabled }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                FilterChip(selected = compFilter == "TRACKERS", onClick = { compFilter = "TRACKERS" }, label = { Text("Trackers ($trackerCount)", fontSize = 10.sp) })
-                FilterChip(selected = compFilter == "DISABLED", onClick = { compFilter = "DISABLED" }, label = { Text("Blocked ($disabledCount)", fontSize = 10.sp) })
-                FilterChip(selected = compFilter == "ALL", onClick = { compFilter = "ALL" }, label = { Text("All (${components.size})", fontSize = 10.sp) })
+                FilterChip(selected = compFilter == "TRACKERS", onClick = { compFilter = "TRACKERS" }, label = { Text("Trackers ($trackerCount)", fontSize = 11.sp) })
+                FilterChip(selected = compFilter == "DISABLED", onClick = { compFilter = "DISABLED" }, label = { Text("Blocked ($disabledCount)", fontSize = 11.sp) })
+                FilterChip(selected = compFilter == "ALL", onClick = { compFilter = "ALL" }, label = { Text("All (${components.size})", fontSize = 11.sp) })
             }
             if (trackerCount > 0) {
                 Button(
@@ -1085,7 +1086,7 @@ private fun InspectorControlPane(pkg: String) {
                                 if (!c.enabled) StatusPill("BLOCKED", KaeruTokens.Emerald)
                             }
                             Text(c.className.substringAfterLast('.'), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
-                            Text(c.className, fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(c.className, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = c.enabled,
@@ -1199,7 +1200,7 @@ private fun BaselineDiffDialog(
                 Text(
                     "Baseline saved: ${formatTimestamp(diff.baselineTimestampMs)}",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -1243,16 +1244,16 @@ private fun BaselineDiffDialog(
                                     color = if (delta > 0) KaeruTokens.Crimson else KaeruTokens.Emerald,
                                 )
                                 if (d.addedTrackers.isNotEmpty()) {
-                                    Text("  + Trackers: ${d.addedTrackers.joinToString(", ")}", fontSize = 10.sp, color = KaeruTokens.Crimson)
+                                    Text("  + Trackers: ${d.addedTrackers.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Crimson)
                                 }
                                 if (d.removedTrackers.isNotEmpty()) {
-                                    Text("  - Trackers: ${d.removedTrackers.joinToString(", ")}", fontSize = 10.sp, color = KaeruTokens.Emerald)
+                                    Text("  - Trackers: ${d.removedTrackers.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Emerald)
                                 }
                                 if (d.addedPerms.isNotEmpty()) {
-                                    Text("  + High-Risk Perms: ${d.addedPerms.joinToString(", ")}", fontSize = 10.sp, color = KaeruTokens.Amber)
+                                    Text("  + High-Risk Perms: ${d.addedPerms.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Amber)
                                 }
                                 if (d.removedPerms.isNotEmpty()) {
-                                    Text("  - Perms: ${d.removedPerms.joinToString(", ")}", fontSize = 10.sp, color = KaeruTokens.Emerald)
+                                    Text("  - Perms: ${d.removedPerms.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Emerald)
                                 }
                             }
                         }

@@ -1125,7 +1125,7 @@ internal fun FlipperTabScreen(
                                     }
                                 },
                             ) {
-                                Text(cmd, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                Text(cmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                             }
                         }
                     }
