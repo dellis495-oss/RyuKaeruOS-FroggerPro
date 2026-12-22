@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ryu KaeruOS: connectivity / captive-portal checks go to ReapinOnline's self-hosted
-     Cloudflare Worker (zero logs/identifiers, empty 204 response), with GrapheneOS's public
-     endpoint retained only as a secondary fallback. -->
+<!-- HTTPS validation stays on ReapinOnline. HTTP probes need direct 204 responses
+     so that a redirect can reliably indicate a captive network. -->
 <resources>
     <string name="config_captive_portal_https_url" translatable="false">https://connectivitycheck.reapingonline.org/generate_204</string>
-    <string name="config_captive_portal_http_url" translatable="false">http://connectivitycheck.reapingonline.org/generate_204</string>
+    <string name="config_captive_portal_http_url" translatable="false">http://connectivitycheck.grapheneos.network/generate_204</string>
     <string-array name="config_captive_portal_fallback_urls" translatable="false">
-        <item>http://connectivitycheck.reapingonline.org/gen_204</item>
+        <item>http://grapheneos.online/gen_204</item>
         <item>http://grapheneos.online/generate_204</item>
     </string-array>
 </resources>

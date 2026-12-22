@@ -24,8 +24,15 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
@@ -67,13 +74,13 @@ object FileOps {
     }
 
     fun uniqueTarget(dir: File, name: String): File {
+        require(validFileName(name)) { "Invalid destination name" }
         var f = File(dir, name)
-        if (!f.exists()) return f
         val dot = name.lastIndexOf('.')
         val stem = if (dot > 0) name.substring(0, dot) else name
         val ext = if (dot > 0) name.substring(dot) else ""
         var i = 1
-        while (f.exists()) {
+        while (Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             f = File(dir, "${stem}_$i$ext")
             i++
         }
@@ -100,16 +107,28 @@ object FileOps {
             require(validFileName(clean)) { "Invalid file name" }
             val parent = file.parentFile ?: error("No parent directory")
             val dst = File(parent, clean)
-            require(!dst.exists()) { "'$clean' already exists" }
-            check(file.renameTo(dst)) { "Rename failed" }
+            Files.move(file.toPath(), dst.toPath())
             dst
         }
     }
 
     suspend fun deletePath(target: File): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            check(target.deleteRecursively()) { "Could not delete ${target.name}" }
-        }
+        runCatching { deleteTree(target) }
+    }
+
+    private fun deleteTree(target: File) {
+        Files.walkFileTree(target.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.delete(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                if (exc != null) throw exc
+                Files.delete(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
     }
 
     suspend fun copyOrMove(src: File, destDir: File, move: Boolean): Result<File> = withContext(Dispatchers.IO) {
@@ -122,25 +141,35 @@ object FileOps {
                 "Cannot copy or move a folder into itself"
             }
             val dst = uniqueTarget(destDir, src.name)
-            if (move && src.renameTo(dst)) return@runCatching dst
+            if (move) {
+                try {
+                    Files.move(src.toPath(), dst.toPath())
+                    return@runCatching dst
+                } catch (_: IOException) {
+                    // A directory move across filesystems may need a recursive copy.
+                }
+            }
             copyRecursive(src, dst)
-            if (move) check(src.deleteRecursively()) { "Copied to ${dst.name}, but could not remove original" }
+            if (move) {
+                try {
+                    deleteTree(src)
+                } catch (e: IOException) {
+                    throw IOException("Copied to ${dst.name}, but could not remove original", e)
+                }
+            }
             dst
         }
     }
 
     private fun copyRecursive(src: File, dst: File) {
-        if (src.isDirectory) {
-            check(dst.mkdirs() || dst.isDirectory) { "Failed to create ${dst.name}" }
-            src.listFiles()?.forEach { child ->
+        if (Files.isDirectory(src.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            val children = src.listFiles() ?: error("Could not list ${src.name}")
+            check(dst.mkdir()) { "Failed to create ${dst.name}" }
+            children.forEach { child ->
                 copyRecursive(child, File(dst, child.name))
             }
         } else {
-            FileInputStream(src).use { ins ->
-                FileOutputStream(dst).use { out ->
-                    ins.copyTo(out, 65536)
-                }
-            }
+            Files.copy(src.toPath(), dst.toPath(), LinkOption.NOFOLLOW_LINKS)
         }
     }
 
@@ -151,6 +180,33 @@ object FileOps {
             if (n <= 0) "(empty file)" else {
                 val text = String(buf, 0, n, StandardCharsets.UTF_8)
                 if (file.length() > maxBytes) "$text\n\n… (truncated at ${maxBytes / 1024} KB)" else text
+            }
+        }
+    }
+
+    /** Atomically saves edited UTF-8 text to [file] via a synced sibling temp file. */
+    suspend fun writeTextFileAtomic(file: File, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(file.exists() && file.isFile) { "Not a regular file: ${file.name}" }
+            val parent = file.parentFile ?: error("No parent directory")
+            val bytes = content.toByteArray(StandardCharsets.UTF_8)
+            val tmp = uniqueTarget(parent, ".${file.name}.edit.tmp")
+            try {
+                FileOutputStream(tmp).use { fos ->
+                    fos.write(bytes)
+                    fos.fd.sync()
+                }
+                if (!tmp.renameTo(file)) {
+                    // Fallback for FUSE mounts that refuse overwriting rename
+                    FileOutputStream(file, false).use { fos ->
+                        fos.write(bytes)
+                        fos.fd.sync()
+                    }
+                    tmp.delete()
+                }
+            } catch (t: Throwable) {
+                tmp.delete()
+                throw t
             }
         }
     }
@@ -210,13 +266,25 @@ object FileOps {
 
     suspend fun stripSharedImageToDir(ctx: Context, uri: Uri, destDir: File): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val displayName = queryDisplayName(ctx, uri) ?: "shared_image.jpg"
+            require(uri.scheme == "content") { "Choose a shared image" }
+            val displayName = queryDisplayName(ctx, uri)?.takeIf { validFileName(it) && it.length <= 128 }
+                ?: "shared_image.jpg"
             val ext = displayName.substringAfterLast('.', "jpg").lowercase()
             val safeExt = if (ext in setOf("jpg", "jpeg", "png", "webp")) ext else "jpg"
             val tmpIn = File.createTempFile("kaeru_exif_in_", ".$safeExt", ctx.cacheDir)
             try {
                 ctx.contentResolver.openInputStream(uri)?.use { ins ->
-                    FileOutputStream(tmpIn).use { out -> ins.copyTo(out, 65536) }
+                    FileOutputStream(tmpIn).use { out ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val count = ins.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 128L * 1024 * 1024) { "Shared image exceeds 128 MiB" }
+                            out.write(buffer, 0, count)
+                        }
+                    }
                 } ?: error("Cannot read shared image")
                 val cleaned = CryptoOps.stripImageMetadata(tmpIn, overwrite = false).getOrThrow()
                 try {
@@ -224,8 +292,13 @@ object FileOps {
                     val stem = displayName.substringBeforeLast('.', displayName)
                     val outExt = cleaned.extension.ifBlank { safeExt }
                     val finalDst = uniqueTarget(destDir, "${stem}_clean.$outExt")
-                    FileInputStream(cleaned).use { ins ->
-                        FileOutputStream(finalDst).use { out -> ins.copyTo(out, 65536) }
+                    // Create exclusively so a concurrent writer cannot redirect the copy.
+                    val stream = Files.newOutputStream(finalDst.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW)
+                    try {
+                        stream.use { out -> FileInputStream(cleaned).use { ins -> ins.copyTo(out, 65536) } }
+                    } catch (e: Exception) {
+                        finalDst.delete()
+                        throw e
                     }
                     finalDst
                 } finally {
@@ -284,7 +357,7 @@ object FileOps {
 
     suspend fun createZip(source: File, destDir: File = source.parentFile!!): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val outZip = uniqueTarget(destDir, "${source.name}.zip")
+            val outZip = createArchiveTarget(source, destDir, ".zip")
             try {
                 ZipOutputStream(BufferedOutputStream(FileOutputStream(outZip))).use { zos ->
                     addToZip(zos, source, source.name)
@@ -298,11 +371,12 @@ object FileOps {
     }
 
     private fun addToZip(zos: ZipOutputStream, file: File, entryPath: String) {
-        if (file.isDirectory) {
+        val children = archiveChildren(file)
+        if (children != null) {
             val dirEntry = if (entryPath.endsWith("/")) entryPath else "$entryPath/"
             zos.putNextEntry(ZipEntry(dirEntry))
             zos.closeEntry()
-            file.listFiles()?.forEach { child ->
+            children.forEach { child ->
                 addToZip(zos, child, "$dirEntry${child.name}")
             }
         } else {
@@ -314,7 +388,7 @@ object FileOps {
 
     suspend fun createTarGz(source: File, destDir: File = source.parentFile!!): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val outTgz = uniqueTarget(destDir, "${source.name}.tar.gz")
+            val outTgz = createArchiveTarget(source, destDir, ".tar.gz")
             try {
                 GZIPOutputStream(BufferedOutputStream(FileOutputStream(outTgz))).use { gzos ->
                     addToTar(gzos, source, source.name)
@@ -329,20 +403,144 @@ object FileOps {
         }
     }
 
+    internal suspend fun createTarGzToFile(source: File, targetFile: File): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val destDir = targetFile.parentFile ?: error("No parent directory")
+            require(!source.isDirectory || !destDir.canonicalFile.toPath().startsWith(source.canonicalFile.toPath())) {
+                "Cannot create an archive inside the folder being archived"
+            }
+            try {
+                GZIPOutputStream(BufferedOutputStream(FileOutputStream(targetFile))).use { gzos ->
+                    addToTar(gzos, source, source.name)
+                    gzos.write(ByteArray(1024))
+                }
+                targetFile
+            } catch (t: Throwable) {
+                targetFile.delete()
+                throw t
+            }
+        }
+    }
+
+    /** Creates ONE combined ZIP archive containing all [sources]. */
+    suspend fun createCombinedZip(
+        sources: List<File>,
+        destDir: File,
+        archiveName: String = "bundle",
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val valid = sources.filter { it.exists() }
+            require(valid.isNotEmpty()) { "No items selected" }
+            val destCanon = destDir.canonicalFile.toPath()
+            for (s in valid) {
+                require(!s.isDirectory || !destCanon.startsWith(s.canonicalFile.toPath())) {
+                    "Cannot create archive inside selected folder '${s.name}'"
+                }
+            }
+            val cleanBase = archiveName.trim().removeSuffix(".zip").ifBlank { "bundle" }
+            val outZip = uniqueTarget(destDir, "$cleanBase.zip")
+            Files.createFile(outZip.toPath())
+            try {
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(outZip))).use { zos ->
+                    val usedNames = HashSet<String>()
+                    for (src in valid) {
+                        currentCoroutineContext().ensureActive()
+                        var entryName = src.name
+                        var idx = 1
+                        while (!usedNames.add(entryName)) {
+                            entryName = "${src.nameWithoutExtension}_$idx" +
+                                if (src.extension.isNotEmpty()) ".${src.extension}" else ""
+                            idx++
+                        }
+                        addToZip(zos, src, entryName)
+                    }
+                }
+                outZip
+            } catch (t: Throwable) {
+                outZip.delete()
+                throw t
+            }
+        }
+    }
+
+    /** Creates ONE combined TAR.GZ archive containing all [sources]. */
+    suspend fun createCombinedTarGz(
+        sources: List<File>,
+        destDir: File,
+        archiveName: String = "bundle",
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val valid = sources.filter { it.exists() }
+            require(valid.isNotEmpty()) { "No items selected" }
+            val destCanon = destDir.canonicalFile.toPath()
+            for (s in valid) {
+                require(!s.isDirectory || !destCanon.startsWith(s.canonicalFile.toPath())) {
+                    "Cannot create archive inside selected folder '${s.name}'"
+                }
+            }
+            val cleanBase = archiveName.trim().removeSuffix(".tar.gz").removeSuffix(".tgz").ifBlank { "bundle" }
+            val outTgz = uniqueTarget(destDir, "$cleanBase.tar.gz")
+            Files.createFile(outTgz.toPath())
+            try {
+                GZIPOutputStream(BufferedOutputStream(FileOutputStream(outTgz))).use { gzos ->
+                    val usedNames = HashSet<String>()
+                    for (src in valid) {
+                        currentCoroutineContext().ensureActive()
+                        var entryName = src.name
+                        var idx = 1
+                        while (!usedNames.add(entryName)) {
+                            entryName = "${src.nameWithoutExtension}_$idx" +
+                                if (src.extension.isNotEmpty()) ".${src.extension}" else ""
+                            idx++
+                        }
+                        addToTar(gzos, src, entryName)
+                    }
+                    gzos.write(ByteArray(1024))
+                }
+                outTgz
+            } catch (t: Throwable) {
+                outTgz.delete()
+                throw t
+            }
+        }
+    }
+
+    private fun createArchiveTarget(source: File, destDir: File, suffix: String): File {
+        require(!source.isDirectory || !destDir.canonicalFile.toPath().startsWith(source.canonicalFile.toPath())) {
+            "Cannot create an archive inside the folder being archived"
+        }
+        val target = uniqueTarget(destDir, source.name + suffix)
+        Files.createFile(target.toPath())
+        return target
+    }
+
+    private fun archiveChildren(file: File): Array<File>? {
+        val path = file.toPath()
+        if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+            return file.listFiles() ?: throw IOException("Cannot list ${file.name}")
+        }
+        require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            "Cannot archive symbolic link or special file: ${file.name}"
+        }
+        return null
+    }
+
     private fun addToTar(out: OutputStream, file: File, entryPath: String) {
-        val cleanName = if (file.isDirectory && !entryPath.endsWith("/")) "$entryPath/" else entryPath
+        val children = archiveChildren(file)
+        val isDirectory = children != null
+        val cleanName = if (isDirectory && !entryPath.endsWith("/")) "$entryPath/" else entryPath
         val nameBytes = cleanName.toByteArray(StandardCharsets.UTF_8)
         require(nameBytes.size <= 100) { "Path too long for ustar header (>100 bytes): $cleanName" }
-        val size = if (file.isDirectory) 0L else file.length()
+        val size = if (isDirectory) 0L else file.length()
         val header = ByteArray(512)
         System.arraycopy(nameBytes, 0, header, 0, nameBytes.size)
-        writeOctal(header, 100, 8, if (file.isDirectory) 0x1EDL else 0x1A4L) // 0755 / 0644
+        writeOctal(header, 100, 8, if (isDirectory) 0x1EDL else 0x1A4L) // 0755 / 0644
         writeOctal(header, 108, 8, 0L)
         writeOctal(header, 116, 8, 0L)
         writeOctal(header, 124, 12, size)
         writeOctal(header, 136, 12, (file.lastModified() / 1000L).coerceAtLeast(0L))
         for (i in 148 until 156) header[i] = ' '.code.toByte()
-        header[156] = if (file.isDirectory) '5'.code.toByte() else '0'.code.toByte()
+        header[156] = if (isDirectory) '5'.code.toByte() else '0'.code.toByte()
         "ustar\u0000".toByteArray(StandardCharsets.US_ASCII).copyInto(header, 257)
         "00".toByteArray(StandardCharsets.US_ASCII).copyInto(header, 263)
         var sum = 0L
@@ -350,20 +548,31 @@ object FileOps {
         writeOctal(header, 148, 8, sum)
         out.write(header)
 
-        if (!file.isDirectory) {
-            FileInputStream(file).use { ins -> ins.copyTo(out, 65536) }
+        if (children == null) {
+            FileInputStream(file).use { ins ->
+                val buffer = ByteArray(65536)
+                var remaining = size
+                while (remaining > 0) {
+                    val count = ins.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                    if (count < 0) throw IOException("${file.name} shrank while being archived")
+                    out.write(buffer, 0, count)
+                    remaining -= count
+                }
+                if (ins.read() != -1) throw IOException("${file.name} grew while being archived")
+            }
             val pad = ((512 - (size % 512)) % 512).toInt()
             if (pad > 0) out.write(ByteArray(pad))
         } else {
-            file.listFiles()?.forEach { child ->
+            children.forEach { child ->
                 addToTar(out, child, "$cleanName${child.name}")
             }
         }
     }
 
     private fun writeOctal(buf: ByteArray, off: Int, len: Int, value: Long) {
-        val oct = java.lang.Long.toOctalString(value).padStart(len - 1, '0')
-        val s = oct.takeLast(len - 1)
+        val oct = java.lang.Long.toOctalString(value)
+        require(value >= 0 && oct.length < len) { "Value exceeds the ustar header field: $value" }
+        val s = oct.padStart(len - 1, '0')
         for (i in s.indices) buf[off + i] = s[i].code.toByte()
         buf[off + len - 1] = 0
     }
@@ -384,9 +593,7 @@ object FileOps {
                     }
                 }
                 lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar") -> {
-                    val raw: InputStream = BufferedInputStream(FileInputStream(archive))
-                    val ins: InputStream = if (lower.endsWith(".tar")) raw else GZIPInputStream(raw)
-                    ins.use { stream ->
+                    withTarInput(archive, compressed = !lower.endsWith(".tar")) { stream ->
                         val out = mutableListOf<String>()
                         while (out.size < maxEntries) {
                             val hdr = readExactOrNull(stream, 512) ?: break
@@ -452,9 +659,7 @@ object FileOps {
                     }
                 }
                 lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar") -> {
-                    val raw: InputStream = BufferedInputStream(FileInputStream(archive))
-                    val ins: InputStream = if (lower.endsWith(".tar")) raw else GZIPInputStream(raw)
-                    ins.use { stream ->
+                    withTarInput(archive, compressed = !lower.endsWith(".tar")) { stream ->
                         var pendingLongName: String? = null
                         while (true) {
                             currentCoroutineContext().ensureActive()
@@ -510,18 +715,26 @@ object FileOps {
             }
             outDir
             } catch (t: Throwable) {
-                runCatching { outDir.deleteRecursively() }
+                runCatching { deleteTree(outDir) }
                 throw t
             }
         }
     }
+
+    private inline fun <T> withTarInput(file: File, compressed: Boolean, read: (InputStream) -> T): T =
+        BufferedInputStream(FileInputStream(file)).use { raw ->
+            if (compressed) GZIPInputStream(raw).use(read) else read(raw)
+        }
 
     private fun readExactOrNull(ins: InputStream, len: Int): ByteArray? {
         val buf = ByteArray(len)
         var off = 0
         while (off < len) {
             val n = ins.read(buf, off, len - off)
-            if (n < 0) return if (off == 0) null else buf
+            if (n < 0) {
+                if (off == 0) return null
+                throw IOException("Unexpected EOF in TAR header")
+            }
             off += n
         }
         return buf
@@ -541,7 +754,7 @@ object FileOps {
         val buf = ByteArray(8192)
         while (rem > 0L) {
             val n = ins.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
-            if (n <= 0) break
+            if (n < 0) throw IOException("Unexpected EOF in TAR entry or padding")
             rem -= n
         }
     }

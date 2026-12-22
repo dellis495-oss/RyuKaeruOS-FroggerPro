@@ -14,10 +14,15 @@
     <!-- Recon tab: DNS, HTTP/TLS and TCP connect scans run in the app itself. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17: LAN scans, wireless ADB and rootless Linux tools cannot reach the local
+         network without this runtime permission. Older versions ignore it. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Non-root Shizuku API (ADB-level shell & userspace rootfs on unrooted phones). -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- Non-root Mobile Analyst & Blue Team audit: list user apps, inspect exports, pull base APKs. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Hardware Glyph Matrix cues (session ready, burn, security posture). -->
+    <uses-permission android:name="org.froggerpro.glyph.permission.SEND_CUE" />
 
     <!-- Optional USB OTG Host hardware inspection & non-root USB-Serial console. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
@@ -64,6 +69,14 @@
             <!-- Long-press shortcuts: Kali / BlackArch shell. Favorites are added at runtime. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Built-in loopback RFB 3.8 GUI viewer (zero external Termux:X11 or AVNC required). -->
+        <activity
+            android:name=".EmbeddedVncActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
 
         <!-- Native Android Settings entry: Ryū KaeruOS Security Center (injected dynamically
              into Settings -> Security and Settings -> Privacy via IA_SETTINGS). -->
@@ -328,11 +341,11 @@
             android:name=".FavoritesProvider"
             android:authorities="org.froggerpro.ryuheart.favorites"
             android:exported="true"
-            android:readPermission="org.froggerpro.permission.KAERU_BRIDGE" />
+            android:permission="org.froggerpro.permission.KAERU_BRIDGE" />
         <provider
             android:name=".StatusProvider"
             android:authorities="org.froggerpro.ryuheart.status"
             android:exported="true"
-            android:readPermission="org.froggerpro.permission.KAERU_BRIDGE" />
+            android:permission="org.froggerpro.permission.KAERU_BRIDGE" />
     </application>
 </manifest>

@@ -39,7 +39,7 @@ android_app {
 
 android_app {
     name: "KaeruOSINTStandalone",
-    defaults: ["kaeru_osint_defaults"],
+    defaults: ["kaeru_standalone_release_version", "kaeru_osint_defaults"],
     manifest: ":kaeru_osint_standalone_manifest",
     package_name: "org.froggerpro.osint.standalone",
 }

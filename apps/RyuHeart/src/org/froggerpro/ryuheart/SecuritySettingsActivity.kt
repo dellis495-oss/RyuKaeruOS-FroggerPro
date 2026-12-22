@@ -13,7 +13,9 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.StatusPill
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -34,9 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -67,14 +67,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -96,8 +94,254 @@ class SecuritySettingsActivity : ComponentActivity() {
     }
 }
 
+private data class IntrusionMeta(
+    val id: String,
+    val titleRes: Int,
+    val severity: String, // CRITICAL | HIGH | INFO
+    val shortLabel: String,
+    val autoRemediateLabel: String? = null,
+    val settingsAction: String? = null,
+)
+
+private val INTRUSION_CATALOG: List<IntrusionMeta> = listOf(
+    IntrusionMeta("selinux_restore_failed", R.string.intrusion_selinux_restore_failed, "CRITICAL", "SELinux restore fail", autoRemediateLabel = "Enforce SELinux"),
+    IntrusionMeta("guard_restore_failed", R.string.intrusion_guard_restore_failed, "CRITICAL", "Firewall not restored"),
+    IntrusionMeta("adb_root", R.string.intrusion_adb_root, "CRITICAL", "ADB root daemon", autoRemediateLabel = "Disable ADB"),
+    IntrusionMeta("system_mount", R.string.intrusion_system_mount, "CRITICAL", "System mount tamper"),
+    IntrusionMeta("root_grants", R.string.intrusion_root_grants, "CRITICAL", "Root grant change"),
+    IntrusionMeta("ksu_modules", R.string.intrusion_ksu_modules, "CRITICAL", "KSU/Magisk module"),
+    IntrusionMeta("ld_preload", R.string.intrusion_ld_preload, "CRITICAL", "ld.so.preload hook"),
+    IntrusionMeta("instrumentation", R.string.intrusion_instrumentation, "CRITICAL", "Frida server"),
+    IntrusionMeta("device_admin", R.string.intrusion_device_admin, "CRITICAL", "Device admin/owner", settingsAction = Settings.ACTION_SECURITY_SETTINGS),
+    IntrusionMeta("user_ca", R.string.intrusion_user_ca, "CRITICAL", "User CA cert", settingsAction = Settings.ACTION_SECURITY_SETTINGS),
+    IntrusionMeta("setuid_tmp", R.string.intrusion_setuid_tmp, "CRITICAL", "SUID in /tmp", autoRemediateLabel = "Strip SUID"),
+    IntrusionMeta("selinux_restored", R.string.intrusion_selinux_restored, "HIGH", "SELinux Permissive", autoRemediateLabel = "Re-verify"),
+    IntrusionMeta("guard_restored", R.string.intrusion_guard_restored, "HIGH", "Firewall rules removed"),
+    IntrusionMeta("adb_exposure", R.string.intrusion_adb_exposure, "HIGH", "ADB in Dark/Hardened", autoRemediateLabel = "Disable ADB"),
+    IntrusionMeta("adb_keys", R.string.intrusion_adb_keys, "HIGH", "ADB RSA key added"),
+    IntrusionMeta("accessibility", R.string.intrusion_accessibility, "HIGH", "Accessibility service", settingsAction = Settings.ACTION_ACCESSIBILITY_SETTINGS),
+    IntrusionMeta("notification_listener", R.string.intrusion_notification_listener, "HIGH", "Notif listener", settingsAction = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+    IntrusionMeta("proxy_hijack", R.string.intrusion_proxy_hijack, "HIGH", "HTTP proxy change", autoRemediateLabel = "Clear Proxy"),
+    IntrusionMeta("private_dns", R.string.intrusion_private_dns, "HIGH", "Private DNS change", settingsAction = Settings.ACTION_WIRELESS_SETTINGS),
+    IntrusionMeta("net_listener", R.string.intrusion_net_listener, "HIGH", "Open network port"),
+    IntrusionMeta("always_on_vpn", R.string.intrusion_always_on_vpn, "HIGH", "Always-on VPN", settingsAction = Settings.ACTION_VPN_SETTINGS),
+    IntrusionMeta("new_user", R.string.intrusion_new_user, "HIGH", "New user/profile"),
+    IntrusionMeta("unknown_apk_sources", R.string.intrusion_unknown_apk_sources, "HIGH", "Unknown APK grant"),
+    IntrusionMeta("input_method", R.string.intrusion_input_method, "INFO", "New keyboard", settingsAction = Settings.ACTION_INPUT_METHOD_SETTINGS),
+    IntrusionMeta("boot_integrity", R.string.intrusion_boot_integrity, "INFO", "Boot integrity"),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IntrusionMonitorCard(
+    posture: OsModeStatus,
+    busy: Boolean,
+    onRunAction: (suspend () -> Root.Result) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showSignals by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var historyLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var confirmReset by remember { mutableStateOf(false) }
+
+    val activeMetas = INTRUSION_CATALOG.filter { it.id in posture.intrusionEvents }
+    val running = posture.intrusionMonitor == "running"
+    val borderAccent = when {
+        activeMetas.any { it.severity == "CRITICAL" } -> KaeruTokens.Crimson
+        activeMetas.isNotEmpty() -> KaeruTokens.Amber
+        running -> KaeruTokens.Emerald
+        else -> KaeruTokens.SlateMuted
+    }
+
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.55f)),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    stringResource(R.string.intrusion_monitor),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusPill(
+                    if (running) "ACTIVE" else posture.intrusionMonitor.ifBlank { "OFF" }.uppercase(),
+                    if (running) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                )
+                StatusPill(
+                    if (activeMetas.isEmpty()) "0 ALERTS" else "${activeMetas.size} ACTIVE",
+                    if (activeMetas.isEmpty()) KaeruTokens.Cyan else borderAccent,
+                )
+            }
+            val status = when (posture.intrusionMonitor) {
+                "running" -> R.string.intrusion_monitor_running
+                "stopped", "stopping", "restarting" -> R.string.intrusion_monitor_inactive
+                else -> R.string.intrusion_monitor_unavailable
+            }
+            Text(stringResource(status), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            // Action row: Scan Now, History, Ack All, Reset Baselines, Watched Signals
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AssistChip(
+                    enabled = !busy,
+                    onClick = { onRunAction { KaeruMode.intrusionCheck() } },
+                    label = { Text("Scan Now") },
+                )
+                AssistChip(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            val r = KaeruMode.intrusionHistory()
+                            historyLines = r.out.lines().map { it.trim() }.filter { it.isNotEmpty() }.reversed()
+                            showHistory = true
+                        }
+                    },
+                    label = { Text("History (${posture.intrusionHistoryCount})") },
+                )
+                if (activeMetas.isNotEmpty()) {
+                    AssistChip(
+                        enabled = !busy,
+                        onClick = { onRunAction { KaeruMode.intrusionAck("all") } },
+                        label = { Text("Ack All") },
+                    )
+                }
+                AssistChip(
+                    enabled = !busy,
+                    onClick = { confirmReset = true },
+                    label = { Text("Reset Baselines") },
+                )
+                AssistChip(
+                    onClick = { showSignals = !showSignals },
+                    label = { Text(if (showSignals) "Hide Signals" else "Signals (${INTRUSION_CATALOG.size})") },
+                )
+            }
+
+            if (activeMetas.isEmpty() && running) {
+                Text(stringResource(R.string.intrusion_no_events), style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Emerald)
+            }
+
+            // Active alerts with severity, timestamp, forensic detail, remediation, and Ack
+            for (meta in activeMetas) {
+                val sevColor = when (meta.severity) {
+                    "CRITICAL" -> KaeruTokens.Crimson
+                    "HIGH" -> KaeruTokens.Amber
+                    else -> KaeruTokens.Cyan
+                }
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = sevColor.copy(alpha = 0.10f)),
+                    border = BorderStroke(1.dp, sevColor.copy(alpha = 0.45f)),
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(meta.severity, sevColor)
+                            Text(meta.shortLabel, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            posture.intrusionTimes[meta.id]?.let { ts ->
+                                Text(ts, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Text(stringResource(meta.titleRes), style = MaterialTheme.typography.bodySmall, color = sevColor)
+                        posture.intrusionDetails[meta.id]?.let { detail ->
+                            Text(detail, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            meta.autoRemediateLabel?.let { remLabel ->
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = { onRunAction { KaeruMode.intrusionRemediate(meta.id) } },
+                                ) { Text(remLabel) }
+                            }
+                            meta.settingsAction?.let { act ->
+                                OutlinedButton(
+                                    onClick = { runCatching { ctx.startActivity(Intent(act)) } },
+                                ) { Text("Inspect Settings") }
+                            }
+                            TextButton(
+                                enabled = !busy,
+                                onClick = { onRunAction { KaeruMode.intrusionAck(meta.id) } },
+                            ) { Text("Ack") }
+                        }
+                    }
+                }
+            }
+
+            if (showSignals) {
+                HorizontalDivider()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    INTRUSION_CATALOG.forEach { m ->
+                        val triggered = m.id in posture.intrusionEvents
+                        StatusPill(
+                            m.shortLabel,
+                            if (triggered) KaeruTokens.Crimson else KaeruTokens.SlateMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset intrusion baselines?") },
+            text = {
+                Text("Re-snapshots all persistent and per-boot baselines (root grants, KSU modules, ADB keys, accessibility, VPN, proxy, DNS, CA certs, users) and clears current alerts. Only do this when you trust the device's current state.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmReset = false
+                    onRunAction { KaeruMode.intrusionResetBaselines() }
+                }) { Text("Reset Baselines") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = { Text("Intrusion Audit History (${historyLines.size})") },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (historyLines.isEmpty()) {
+                        Text("No historical intrusion events logged yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        historyLines.forEach { line ->
+                            val parts = line.split('|', limit = 4)
+                            if (parts.size == 4) {
+                                val (ts, sev, sig, msg) = parts
+                                val col = when (sev) {
+                                    "CRITICAL" -> KaeruTokens.Crimson
+                                    "HIGH" -> KaeruTokens.Amber
+                                    else -> KaeruTokens.Cyan
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        StatusPill(sev, col)
+                                        Text(sig, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                        Text(ts, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(msg, style = MaterialTheme.typography.bodySmall)
+                                }
+                                HorizontalDivider()
+                            } else {
+                                Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+        )
+    }
+}
+
 private data class OsSecuritySnapshot(
     val rootOk: Boolean = false,
+    val takeover: RootTakeoverStatus = RootTakeoverStatus(),
     val posture: OsModeStatus = OsModeStatus(),
     val bfuHours: Int = 0,
     val usbLockdown: Boolean = false,
@@ -123,12 +367,17 @@ private data class OsSecuritySnapshot(
     val duressConfigured: Boolean = false,
     val duressReboot: Boolean = false,
     val duressShredVaults: Boolean = false,
+    val duressFactoryReset: Boolean = true,
     // Tier 2/3 Exploit protections (kaeru-mode exploit-prot)
     val jitDisabled: Boolean = false,
     val dclRestricted: Boolean = false,
-    val heapZeroInit: Boolean = true,
-    val nativeDebugEnabled: Boolean = false,
+    val heapZeroInit: Boolean = false,
+    val nativeDebugEnabled: Boolean = true,
     val exploitAppOverrides: List<String> = emptyList(),
+    // Network compatibility switches (kaeru-mode net-compat)
+    val netcDarkIms: Boolean = true,
+    val netcHardenedIms: Boolean = true,
+    val imsIfaces: String = "",
     // Privacy & network telemetry controls (folded from FroggerProPrivacy)
     val assistedGpsEnabled: Boolean = false,
     val wifiScanAlwaysEnabled: Boolean = false,
@@ -158,6 +407,7 @@ private object OsSecurityCtl {
         val rootOk = Root.available()
         if (!rootOk) return@coroutineScope OsSecuritySnapshot(rootOk = false)
 
+        val takeoverJob = async { RootTakeover.probe() }
         val postureJob = async { KaeruMode.readStatus() }
         val bfuJob = async { runTool("kaeru-bfu", "status", 15) }
         val glyphJob = async { runTool("kaeru-glyph", "status", 15) }
@@ -191,6 +441,7 @@ private object OsSecurityCtl {
         val durJob = async { runBin("kaeru-duress", "status", 10) }
         val epJob = async { runTool("kaeru-mode", "exploit-prot status", 10) }
         val epAppsJob = async { runTool("kaeru-mode", "exploit-prot apps", 10) }
+        val netcJob = async { runTool("kaeru-mode", "net-compat status", 15) }
         val privJob = async {
             Root.run(
                 "echo \"agps=\$(settings get global assisted_gps_enabled 2>/dev/null)\"; " +
@@ -244,6 +495,7 @@ private object OsSecurityCtl {
         val btnKv = parseKv(btnJob.await().out)
         val durKv = parseKv(durJob.await().out)
         val epKv = parseKv(epJob.await().out)
+        val netcKv = parseKv(netcJob.await().out)
         val epOverrides = epAppsJob.await().out
             .lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         val privKv = parseKv(privJob.await().out)
@@ -251,6 +503,7 @@ private object OsSecurityCtl {
 
         OsSecuritySnapshot(
             rootOk = true,
+            takeover = takeoverJob.await(),
             ramExpansionMib = ramMib,
             ramExpansionActiveMib = ((v("active").toLongOrNull() ?: 0L).takeIf { it > 0 }
                 ?: v("backing").toLongOrNull() ?: 0L) shr 20,
@@ -276,11 +529,16 @@ private object OsSecurityCtl {
             duressConfigured = durKv["duress_configured"] == "1",
             duressReboot = durKv["duress_reboot"] == "1",
             duressShredVaults = durKv["duress_shred_vaults"] == "1",
+            duressFactoryReset = durKv["duress_factory_reset"] != "0",
             jitDisabled = epKv["jit_disabled"] == "1",
             dclRestricted = epKv["dcl_restricted"] == "1",
-            heapZeroInit = epKv["heap_zero_init"] != "0",
-            nativeDebugEnabled = epKv["native_debug"] == "1",
+            // The tool reports the ROM default when the flag is unset; no answer is not "on".
+            heapZeroInit = epKv["heap_zero_init"] == "1",
+            nativeDebugEnabled = epKv["native_debug"] != "0",
             exploitAppOverrides = epOverrides,
+            netcDarkIms = netcKv["netc_dark_ims"] != "0",
+            netcHardenedIms = netcKv["netc_hardened_ims"] != "0",
+            imsIfaces = netcKv["ims_ifaces"].orEmpty(),
             assistedGpsEnabled = pClean("agps") == "1",
             wifiScanAlwaysEnabled = pClean("wifi_scan") == "1",
             bleScanAlwaysEnabled = pClean("ble_scan") == "1",
@@ -391,8 +649,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             "RY\u016a KAERUOS",
-                            fontSize = 10.sp,
-                            letterSpacing = 1.6.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
@@ -453,6 +710,8 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 return@Column
             }
 
+            IntrusionMonitorCard(s.posture, busy = busy, onRunAction = ::runAction)
+
             // 1. OS Security Posture Hero + KPI Telemetry
             val mode = s.posture.mode
             HeroPanel(
@@ -505,6 +764,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 MetricTile("Vaults", "${s.vaults.size}", KaeruTokens.Violet, modifier = Modifier.weight(1f))
                 MetricTile("Button", if (s.buttonRunning) "LIVE" else "OFF", if (s.buttonRunning) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
             }
+
+            // Root Takeover Mode & Dual-Boot Slot Switcher (Ryu Linux)
+            RootTakeoverCard(
+                status = s.takeover,
+                busy = busy,
+                onEnable = { withModule -> runAction { RootTakeover.enable(ctx, withModule) } },
+                onDisable = { runAction { RootTakeover.disable() } },
+                onSwitchSlot = { runAction { RootTakeover.switchSlotAndReboot(s.takeover.activeSlot) } },
+            )
 
             // 2. BFU Auto-Reboot & Lock-Screen USB Lockdown
             Card(
@@ -571,7 +839,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     )
                     SettingSwitchRow(
                         title = "5× rapid press Hardware Panic",
-                        subtitle = "Triggers immediate Burn / Wipe on 5 rapid presses",
+                        subtitle = "5 rapid presses, even when locked, factory reset the phone (Burn wipes everything)",
                         checked = s.buttonRapidBurn,
                         enabled = !busy && s.buttonEnabled,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set rapid-burn ${if (on) "on" else "off"}") } },
@@ -611,9 +879,13 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Lock-Screen Duress PIN (kaeru-duress)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        if (s.duressConfigured) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen silently deletes Private Space, " +
-                            "every Lab and Dark compartment and any other profile, all chroot and proot containers and the Lab workspace, then runs Burn."
-                        else "Not configured — set a secondary PIN/password distinct from your real unlock PIN.",
+                        if (!s.duressConfigured) "Not configured — set a secondary PIN/password distinct from your real unlock PIN."
+                        else if (s.duressFactoryReset) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen destroys the keys " +
+                            "that decrypt all data and factory resets the phone: every app, account, photo and file is gone for good."
+                        else "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen silently deletes Private Space, " +
+                            "every Lab and Dark compartment and any other profile, all chroot and proot containers and the Lab workspace, then runs Burn. " +
+                            "Your main profile's apps and files are kept."
+                        ,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -634,6 +906,13 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         }
                     }
                     SettingSwitchRow(
+                        title = "Wipe everything on duress (factory reset)",
+                        subtitle = "Overwrites the storage keys first, then recovery formats /data. Off: only compartments, containers and vaults are wiped",
+                        checked = s.duressFactoryReset,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "factory-reset ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
                         title = "Reboot to BFU after duress burn",
                         subtitle = "Reboots as soon as the wipe finishes, skipping the rest of Burn; evicts FBE keys from RAM",
                         checked = s.duressReboot,
@@ -641,8 +920,8 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "reboot ${if (on) "on" else "off"}") } },
                     )
                     SettingSwitchRow(
-                        title = "Instant LUKS2 vault header shred on burn",
-                        subtitle = "Overwrites first 16 MiB of every vault image in /data/local/kaeru/vaults/ (<100 ms cryptographic wipe)",
+                        title = "Shred vault headers on burn",
+                        subtitle = "Overwrites first 16 MiB of every vault image in /data/local/kaeru/vaults/ and deletes it. Best effort: flash storage can keep old copies of what was overwritten",
                         checked = s.duressShredVaults,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "shred-vaults ${if (on) "on" else "off"}") } },
@@ -657,43 +936,43 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Exploit Protections (Hardening Tier 2/3)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Exploit protections", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Applies to newly launched apps (per-app overrides can be set in Kaeru Privacy).",
+                        "For apps started from now on. These switches set flags that Ryū KaeruOS reads; on another ROM they do nothing. Per-app overrides are in Kaeru Privacy.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     SettingSwitchRow(
                         title = "Disable ART JIT compiler globally",
-                        subtitle = "Removes RWX JIT code-gen surface for apps (slight startup/perf trade-off)",
+                        subtitle = "Apps no longer compile code while they run. Some get slower",
                         checked = s.jitDisabled,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot jit ${if (on) "off" else "on"}") } },
                     )
                     SettingSwitchRow(
-                        title = "Strict Dynamic Code Loading (DCL)",
-                        subtitle = "Restricts untrusted apps to trusted OAT files (exempts Kaeru, Termux & NetHunter)",
+                        title = "Ignore precompiled app code",
+                        subtitle = "Apps outside the system run without their precompiled code. Does not stop an app from loading its own code. Kaeru, Termux and NetHunter are exempt",
                         checked = s.dclRestricted,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot dcl ${if (on) "strict" else "normal"}") } },
                     )
                     if (s.jitDisabled && s.dclRestricted) {
                         Text(
-                            "Warning: enabling both disables AOT and JIT for 3rd-party apps (pure interpreter), which can cause severe slowdowns and excessive-CPU kills.",
+                            "With both on, other apps run fully interpreted: expect severe slowdowns, and Android may stop them for using too much CPU.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
                     SettingSwitchRow(
-                        title = "Native heap zero-initialization",
-                        subtitle = "Zeroes freshly allocated native memory to block infoleaks (default on)",
+                        title = "Zero native memory in 32-bit apps",
+                        subtitle = "64-bit apps have freed memory zeroed either way",
                         checked = s.heapZeroInit,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot zero-init ${if (on) "on" else "off"}") } },
                     )
                     SettingSwitchRow(
-                        title = "Lock down native debugging (PR_SET_DUMPABLE=0)",
-                        subtitle = "Blocks unprivileged ptrace attachment across non-debuggable apps",
+                        title = "Lock native debugging",
+                        subtitle = "Stops adb shell profilers from attaching to apps that allow profiling. Apps built as debuggable stay debuggable",
                         checked = !s.nativeDebugEnabled,
                         enabled = !busy,
                         onCheckedChange = { locked -> runAction { OsSecurityCtl.runTool("kaeru-mode", "exploit-prot native-debug ${if (locked) "off" else "on"}") } },
@@ -702,7 +981,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text("Per-app overrides (${s.exploitAppOverrides.size}):", style = MaterialTheme.typography.labelMedium)
                         for (line in s.exploitAppOverrides.take(6)) {
-                            Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (s.exploitAppOverrides.size > 6) {
                             Text(
@@ -712,6 +991,46 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+                }
+            }
+
+            // 2d-bis. Network compatibility for OS mode switches (kaeru-mode net-compat)
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Mode Switch Network Compatibility", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "OS modes keep your Private DNS settings. The carrier exceptions below apply immediately when a firewall guard is active.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingSwitchRow(
+                        title = "Keep carrier calls & SMS in Dark",
+                        subtitle = "Allows IPv6 link upkeep and the carrier voice (IMS) network past the Tor kill-switch; all other traffic stays Tor-only",
+                        checked = s.netcDarkIms,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat dark-ims ${if (on) "on" else "off"}") } },
+                    )
+                    SettingSwitchRow(
+                        title = "Allow incoming calls in Hardened",
+                        subtitle = "Accepts inbound traffic on the carrier voice (IMS) network only",
+                        checked = s.netcHardenedIms,
+                        enabled = !busy,
+                        onCheckedChange = { on -> runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat hardened-ims ${if (on) "on" else "off"}") } },
+                    )
+                    Text(
+                        "Carrier voice network: ${s.imsIfaces.ifBlank { "not connected" }}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { runAction { OsSecurityCtl.runTool("kaeru-mode", "net-compat refresh") } },
+                    ) { Text("Re-apply after the carrier network reconnects") }
                 }
             }
 
@@ -784,7 +1103,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                                 selected = selected,
                                 enabled = !busy,
                                 onClick = { runAction { OsSecurityCtl.setPrivateDns(mode, host) } },
-                                label = { Text(label, fontSize = 11.sp) },
+                                label = { Text(label) },
                             )
                         }
                     }
@@ -893,7 +1212,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(stringResource(R.string.s_1_s_user_2_s, c.name, c.id), fontWeight = FontWeight.Medium)
-                                Text(c.extra.ifBlank { "flags ${c.flags}" }, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(c.extra.ifBlank { "flags ${c.flags}" }, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (c.id != "0") {
                                 if (c.id != myUserId.toString()) {
@@ -940,7 +1259,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        for (v in s.vaults) Text(v, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        for (v in s.vaults) Text(v, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(enabled = !busy, onClick = { runAction { OsSecurityCtl.runTool("kaeru-vault", "close-all") } }) {
                             Text(stringResource(R.string.lock_all_open_vaults))
                         }
@@ -963,7 +1282,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             Text(
                                 v,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = if (isAlert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                             )

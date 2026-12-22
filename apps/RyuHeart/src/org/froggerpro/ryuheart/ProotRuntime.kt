@@ -9,15 +9,12 @@ package org.froggerpro.ryuheart
 import android.content.Context
 import android.net.ConnectivityManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.froggerpro.ryuheart.Root.q
 import java.io.File
 import java.net.Inet4Address
 import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 object ProotRuntime {
     fun rootfsDir(ctx: Context, c: Chroot): File = File(File(ctx.filesDir, "proot"), c.id)
@@ -194,24 +191,8 @@ object ProotRuntime {
     }
 
     /** Run a non-interactive local shell command (no su) with timeout. */
-    suspend fun runLocal(cmd: String, timeoutSec: Long = 300): Root.Result = withContext(Dispatchers.IO) {
-        try {
-            val p = ProcessBuilder("/system/bin/sh", "-c", cmd).start()
-            p.outputStream.close()
-            coroutineScope {
-                val out = async { p.inputStream.bufferedReader().readText() }
-                val err = async { p.errorStream.bufferedReader().readText() }
-                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                    p.destroyForcibly()
-                    Root.Result(124, out.await(), err.await() + "\n(timed out)")
-                } else {
-                    Root.Result(p.exitValue(), out.await(), err.await())
-                }
-            }
-        } catch (e: Exception) {
-            Root.Result(127, "", e.message ?: e.toString())
-        }
-    }
+    suspend fun runLocal(cmd: String, timeoutSec: Long = 300): Root.Result =
+        Root.runProcess(ProcessBuilder("/system/bin/sh", "-c", cmd), timeoutSec)
 
     suspend fun runInProot(ctx: Context, c: Chroot, inner: String, timeoutSec: Long = 300): Root.Result =
         runLocal(enterCmd(ctx, c, inner, keepShellOpen = false), timeoutSec)

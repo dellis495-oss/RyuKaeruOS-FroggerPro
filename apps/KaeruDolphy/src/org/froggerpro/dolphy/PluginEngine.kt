@@ -259,7 +259,7 @@ object PluginEngine {
             builtIn = builtIn,
             sourceText = source,
             actions = listOf(
-                PluginAction("py_run", "Run via System / Chroot Python3", "python"),
+                PluginAction("py_run", "Run in Linux chroot (python3)", "python"),
             ),
         )
     }
@@ -284,6 +284,34 @@ object PluginEngine {
         return f1.delete() || f2.delete()
     }
 
+    private const val KEY_ROOT_OK_PREFIX = "root_ok_"
+
+    /** SHA-256 over everything that runs: the source and any embedded DEX. */
+    fun contentHash(plugin: InstalledPlugin): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(plugin.sourceText.toByteArray(StandardCharsets.UTF_8))
+        md.update(0)
+        md.update(plugin.dexBase64.toByteArray(StandardCharsets.US_ASCII))
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun wantsRoot(plugin: InstalledPlugin): Boolean =
+        plugin.permissions.any { it.trim().equals("root", ignoreCase = true) }
+
+    /**
+     * A user plugin that asks for root runs as root only after the owner approves this exact
+     * content. Editing or replacing the plugin changes the hash and asks again.
+     */
+    fun needsRootApproval(context: Context, plugin: InstalledPlugin): Boolean =
+        !plugin.builtIn && wantsRoot(plugin) &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("$KEY_ROOT_OK_PREFIX${plugin.id}", null) != contentHash(plugin)
+
+    fun approveRoot(context: Context, plugin: InstalledPlugin) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("$KEY_ROOT_OK_PREFIX${plugin.id}", contentHash(plugin)).apply()
+    }
+
     suspend fun executeAction(
         context: Context,
         plugin: InstalledPlugin,
@@ -291,6 +319,9 @@ object PluginEngine {
     ): String = withContext(Dispatchers.IO) {
         if (isSafeMode(context) && !plugin.builtIn) {
             return@withContext "Safe Mode is enabled. Disable Safe Mode to run user plugins."
+        }
+        if (needsRootApproval(context, plugin)) {
+            return@withContext "Refused: '${plugin.name}' asks for root and this version has not been approved."
         }
         val bridge = KaeruPluginBridge(context)
         when (action.kind) {
@@ -346,49 +377,106 @@ object PluginEngine {
         }
     }
 
+    /**
+     * Python plugins run in a Linux chroot that RyuHeart installed (Android has no python3).
+     * Entering a chroot needs root, so the script then drops to `nobody` with setpriv unless the
+     * plugin declares the "root" permission; "network"/"internet" adds Android's inet group
+     * (3003), without which a non-root process cannot open sockets on Android.
+     * The source is fed on stdin (`python3 -`), so nothing has to be copied into the chroot.
+     */
     private fun executeDolphyPython(context: Context, plugin: InstalledPlugin): String {
-        // Check if python3 is available on host or inside Ryū KaeruOS chroot without bundling 50 MB Chaquopy.
-        val scriptFile = File(context.cacheDir, "${plugin.id}_run.py")
-        return try {
-            scriptFile.writeText(plugin.sourceText, StandardCharsets.UTF_8)
-            val candidates = listOf(
-                listOf("/system/bin/python3", scriptFile.absolutePath),
-                listOf("/usr/bin/python3", scriptFile.absolutePath),
-            )
-            for (cmd in candidates) {
-                if (File(cmd[0]).canExecute()) {
-                    return runCatching {
-                        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                        p.outputStream.close()
-                        val buf = StringBuilder()
-                        val reader = Thread {
-                            runCatching {
-                                p.inputStream.bufferedReader().use { r ->
-                                    val chunk = CharArray(1024)
-                                    while (buf.length < 4000) {
-                                        val n = r.read(chunk)
-                                        if (n <= 0) break
-                                        buf.append(chunk, 0, minOf(n, 4000 - buf.length))
-                                    }
-                                }
-                            }
-                        }.apply { isDaemon = true; start() }
-                        val finished = p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
-                        if (!finished) {
-                            p.destroyForcibly()
-                            reader.join(500)
-                            "exit=124 (timed out after 30s)\n$buf"
-                        } else {
-                            reader.join(1000)
-                            "exit=${p.exitValue()}\n$buf"
+        val perms = plugin.permissions.map { it.trim().lowercase() }.toSet()
+        val asRoot = "root" in perms
+        val wantsNet = perms.any { it == "network" || it == "internet" || it == "wifi" }
+        val shell = pythonLauncherScript(asRoot, wantsNet)
+        val native = File("/system/bin/python3").takeIf { it.canExecute() }
+        val cmd = if (native != null && !asRoot) {
+            listOf(native.absolutePath, "-")
+        } else {
+            listOf("su", "-c", shell)
+        }
+        return runCatching {
+            val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            p.outputStream.use { it.write(plugin.sourceText.toByteArray(StandardCharsets.UTF_8)) }
+            val buf = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    p.inputStream.bufferedReader().use { r ->
+                        val chunk = CharArray(2048)
+                        while (true) {
+                            val n = r.read(chunk)
+                            if (n <= 0) break
+                            synchronized(buf) { if (buf.length < PY_OUTPUT_MAX) buf.append(chunk, 0, minOf(n, PY_OUTPUT_MAX - buf.length)) }
                         }
-                    }.getOrElse { "Python exec error: ${it.message}" }
+                    }
                 }
+            }.apply { isDaemon = true; start() }
+            val finished = p.waitFor(PY_TIMEOUT_SEC, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) p.destroyForcibly()
+            reader.join(1000)
+            val raw = synchronized(buf) { buf.toString() }
+            formatPythonResult(raw, if (finished) p.exitValue() else 124, finished)
+        }.getOrElse { "Python exec error: ${it.message}" }
+    }
+
+    private const val PY_TIMEOUT_SEC = 60L
+    private const val PY_OUTPUT_MAX = 16_000
+
+    /** Chroot roots RyuHeart creates, most common first; any other dir under /data/local/chroots is tried last. */
+    private val PY_CHROOTS = listOf(
+        "/data/local/nhsystem/kali-arm64",
+        "/data/local/chroots/kali",
+        "/data/local/chroots/parrot",
+        "/data/local/chroots/blackarch",
+        "/data/local/chroots/alpine",
+        "/data/local/chroots/debian",
+    )
+
+    /** Exposed for tests: the root shell that picks a chroot python and runs stdin in it. */
+    fun pythonLauncherScript(asRoot: Boolean, wantsNet: Boolean): String {
+        val groups = if (wantsNet) "3003" else "65534"
+        val drop = if (asRoot) "" else
+            "if [ -x \"\$r/usr/bin/setpriv\" ]; then DROP=\"/usr/bin/setpriv --reuid=65534 --regid=65534 --groups=$groups --inh-caps=-all --bounding-set=-all --no-new-privs\"; " +
+                "else echo \"@@ERR \$r has no setpriv to drop root; install util-linux in it or declare the root permission\"; continue; fi; "
+        return buildString {
+            append("for r in ${PY_CHROOTS.joinToString(" ")} /data/local/chroots/*; do ")
+            append("{ [ -x \"\$r/usr/bin/python3\" ] || [ -L \"\$r/usr/bin/python3\" ]; } || continue; ")
+            append("DROP=''; ")
+            append(drop)
+            append("echo \"@@RUNTIME \$r${if (asRoot) " (root)" else ""}\"; ")
+            append("exec chroot \"\$r\" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ")
+            append("HOME=/tmp LANG=C.UTF-8 TERM=dumb PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \$DROP /usr/bin/python3 -; ")
+            append("done; echo @@NORUNTIME; exit 127")
+        }
+    }
+
+    /** Turns the launcher's markers into a readable header. Pure, for tests. */
+    fun formatPythonResult(raw: String, exit: Int, finished: Boolean): String {
+        val lines = raw.lines()
+        val runtime = lines.firstOrNull { it.startsWith("@@RUNTIME ") }?.removePrefix("@@RUNTIME ")
+        val errs = lines.filter { it.startsWith("@@ERR ") }.map { it.removePrefix("@@ERR ") }
+        val body = lines.filterNot { it.startsWith("@@") }.joinToString("\n").trim()
+        if (lines.any { it.trim() == "@@NORUNTIME" } || (runtime == null && exit == 127)) {
+            return buildString {
+                append("No Python runtime found. Install a Linux chroot with python3 in RyuHeart → Chroots ")
+                append("(Kali, Parrot, Debian or Alpine), then run the plugin again.")
+                if (errs.isNotEmpty()) append("\n").append(errs.joinToString("\n"))
+                if (body.isNotEmpty()) append("\n").append(body)
             }
-            "Plugin '${plugin.name}' parsed (${plugin.permissions.size} permission(s) declared).\n" +
-                "KaeruDolphy runs natively without a 50 MB bundled Chaquopy runtime; run Python plugins via Kali/BlackArch chroot or convert to .kaeruplugin JSON/DEX."
-        } finally {
-            runCatching { scriptFile.delete() }
+        }
+        val rootDenied = runtime == null &&
+            (body.contains("permission denied", ignoreCase = true) || body.contains("not allowed", ignoreCase = true))
+        if (rootDenied) {
+            return "Root was denied. Allow KaeruDolphy in your root manager (KernelSU) to run Python plugins.\n$body"
+        }
+        val head = when {
+            !finished -> "exit=124 (timed out after ${PY_TIMEOUT_SEC}s)"
+            else -> "exit=$exit"
+        }
+        return buildString {
+            append(head)
+            if (runtime != null) append(" · python3 in $runtime")
+            if (body.isNotEmpty()) append("\n").append(body)
         }
     }
 }

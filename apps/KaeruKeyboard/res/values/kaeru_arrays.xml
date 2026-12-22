@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string-array name="kaeru_terminal_profile_entries">
+        <item>Shell (Ctrl/Alt/Esc/Tab, arrows &amp; pipes)</item>
+        <item>Code (brackets, quotes &amp; operators)</item>
+        <item>Tmux / Fn (F1–F12 &amp; control chords)</item>
+    </string-array>
+    <string-array name="kaeru_terminal_profile_values" translatable="false">
+        <item>SHELL</item>
+        <item>CODE</item>
+        <item>TMUX_FN</item>
+    </string-array>
+
+    <string-array name="kaeru_clip_ttl_entries">
+        <item>1 minute</item>
+        <item>5 minutes</item>
+        <item>15 minutes</item>
+        <item>Until screen lock</item>
+    </string-array>
+    <string-array name="kaeru_clip_ttl_values" translatable="false">
+        <item>ONE_MIN</item>
+        <item>FIVE_MIN</item>
+        <item>FIFTEEN_MIN</item>
+        <item>UNTIL_LOCK</item>
+    </string-array>
+</resources>

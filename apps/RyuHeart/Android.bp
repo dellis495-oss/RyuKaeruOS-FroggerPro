@@ -138,6 +138,7 @@ java_defaults {
         "ryuheart-termux",
         "kaeru-common",
         "kaeru-bridge-core",
+        "kaeru-recon-lib",
         "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
         "androidx.compose.material3_material3",
@@ -182,7 +183,7 @@ android_app {
 // with its own key (not the ROM releasekey). Not in PRODUCT_PACKAGES.
 android_app {
     name: "RyuHeartStandalone",
-    defaults: ["ryuheart_defaults"],
+    defaults: ["kaeru_standalone_release_version", "ryuheart_defaults"],
     manifest: ":ryuheart_standalone_manifest",
     package_name: "org.froggerpro.ryuheart.standalone",
 }
@@ -199,6 +200,7 @@ genrule {
         "-e 's|org\\.froggerpro\\.ryuheart\\.shizuku|org.froggerpro.ryuheart.standalone.shizuku|' " +
         "-e 's|org\\.froggerpro\\.ryuheart\\.files|org.froggerpro.ryuheart.standalone.files|' " +
         "-e 's|org\\.froggerpro\\.ryuheart\\.favorites|org.froggerpro.ryuheart.standalone.favorites|' " +
+        "-e 's|org\\.froggerpro\\.ryuheart\\.status|org.froggerpro.ryuheart.standalone.status|' " +
         "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|' " +
         "-e '/red-team-alias:begin/,/red-team-alias:end/d' " +
         "-e '/blue-team-alias:begin/,/blue-team-alias:end/d' " +

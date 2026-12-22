@@ -2,5 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <!-- KAERU: Kaeru Launcher strings -->
 <resources>
+    <string name="kaeru_pin_already_present">This app is already on Home</string>
+    <string name="kaeru_pin_no_space">No space on Home. Move an icon or widget to make room.</string>
     <string name="kaeru_settings_button_text">Kaeru Launcher settings</string>
 </resources>

@@ -52,10 +52,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,11 +117,14 @@ internal fun FlipperDashboardScreen(
     onVaultChanged: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val displayPrefs = remember { ctx.getSharedPreferences("dashboard_view", 0) }
+    var privateView by remember { mutableStateOf(displayPrefs.getBoolean("hide_vault", false)) }
     var filterCat by remember { mutableStateOf<VaultCategory?>(null) }
     var vaultQuery by remember { mutableStateOf("") }
     var inspectItem by remember { mutableStateOf<VaultItem?>(null) }
     var inspectContent by remember { mutableStateOf("") }
-    var dashStatus by remember { mutableStateOf("Ready · Hardware deck online") }
+    var dashStatus by remember { mutableStateOf("") }
 
     val flipUsb = FlipperEngine.isUsbConnected()
     val hasNfc = remember { NfcAdapter.getDefaultAdapter(ctx) != null }
@@ -125,12 +133,27 @@ internal fun FlipperDashboardScreen(
     val hasIr = remember { IrEngine.hasBuiltInIr(ctx) }
     val hceActive = KaeruHceService.isEnabled()
 
-    val counts = remember(vaultRevision) { FlipperVault.counts(ctx) }
+    var counts by remember { mutableStateOf<Map<VaultCategory, Int>>(emptyMap()) }
+    var rawVaultItems by remember { mutableStateOf<List<VaultItem>>(emptyList()) }
+    LaunchedEffect(vaultRevision, filterCat, privateView) {
+        if (privateView) {
+            counts = emptyMap()
+            rawVaultItems = emptyList()
+            return@LaunchedEffect
+        }
+        val category = filterCat
+        val loaded = withContext(Dispatchers.IO) {
+            val c = FlipperVault.counts(ctx)
+            val list = if (category == null) FlipperVault.listAll(ctx) else FlipperVault.list(ctx, category)
+            c to list
+        }
+        counts = loaded.first
+        rawVaultItems = loaded.second
+    }
     val totalVault = counts.values.sum()
-    val vaultItems = remember(vaultRevision, filterCat, vaultQuery) {
-        val base = if (filterCat == null) FlipperVault.listAll(ctx) else FlipperVault.list(ctx, filterCat!!)
+    val vaultItems = remember(rawVaultItems, vaultQuery) {
         val q = vaultQuery.trim().lowercase()
-        if (q.isEmpty()) base else base.filter { it.name.lowercase().contains(q) || it.category.label.lowercase().contains(q) }
+        if (q.isEmpty()) rawVaultItems else rawVaultItems.filter { it.name.lowercase().contains(q) || it.category.label.lowercase().contains(q) }
     }
 
     val modules = listOf(
@@ -285,10 +308,13 @@ internal fun FlipperDashboardScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { copyText(ctx, item.name, inspectContent) }) { Text("Copy") }
                     TextButton(onClick = {
-                        FlipperVault.delete(ctx, item.category, item.name)
-                        onVaultChanged()
-                        inspectItem = null
-                        dashStatus = "Deleted ${item.name} from Vault."
+                        val target = item
+                        scope.launch {
+                            withContext(Dispatchers.IO) { FlipperVault.delete(ctx, target.category, target.name) }
+                            onVaultChanged()
+                            inspectItem = null
+                            dashStatus = "Deleted ${target.name} from Vault."
+                        }
                     }) { Text("Delete", color = KaeruTokens.Crimson) }
                     TextButton(onClick = { inspectItem = null }) { Text("Close") }
                 }
@@ -302,13 +328,13 @@ internal fun FlipperDashboardScreen(
     ) {
         item(key = "hero") {
             HeroPanel(
-                eyebrow = "HARDWARE & RF CYBERDECK",
-                title = if (flipUsb) "Flipper Zero Online" else "KaeruDolphy Deck",
-                body = dashStatus,
+                eyebrow = "KAERU  /  HARDWARE",
+                title = "Dolphy",
+                body = dashStatus.ifBlank { if (flipUsb) "USB accessory connected" else "No USB accessory connected" },
                 accent = if (flipUsb) KaeruTokens.Emerald else KaeruTokens.Cyan,
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(if (flipUsb) "FLIPPER OTG" else "FLIPPER STANDBY", if (flipUsb) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                    StatusPill(if (flipUsb) "FLIPPER OTG" else "USB OFFLINE", if (flipUsb) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
                     StatusPill(if (hceActive) "HCE ACTIVE" else if (hasNfc) "NFC READY" else "NO NFC", if (hceActive) KaeruTokens.Crimson else if (hasNfc) KaeruTokens.Cyan else KaeruTokens.SlateMuted)
                     StatusPill(if (hasHid) "HID ARMED" else "HID IDLE", if (hasHid) KaeruTokens.Crimson else KaeruTokens.SlateMuted)
                     StatusPill("UART ${uartDevs.size}", if (uartDevs.isNotEmpty()) KaeruTokens.Amber else KaeruTokens.SlateMuted)
@@ -316,7 +342,20 @@ internal fun FlipperDashboardScreen(
             }
         }
 
-        item(key = "kpis") {
+        item(key = "vault_visibility") {
+            TextButton(onClick = {
+                privateView = !privateView
+                displayPrefs.edit().putBoolean("hide_vault", privateView).apply()
+                if (privateView) {
+                    vaultQuery = ""
+                    filterCat = null
+                    inspectItem = null
+                    inspectContent = ""
+                    dashStatus = ""
+                }
+            }) { Text(if (privateView) "Vault hidden · Show on dashboard" else "Hide vault names and counts") }
+        }
+        if (!privateView) item(key = "kpis") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MetricTile("Vault", "$totalVault", KaeruTokens.Emerald, Icons.Filled.FolderSpecial, modifier = Modifier.weight(1f))
                 MetricTile("NFC", "${counts[VaultCategory.NFC] ?: 0}", KaeruTokens.Cyan, Icons.Filled.Nfc, modifier = Modifier.weight(1f)) {
@@ -351,6 +390,7 @@ internal fun FlipperDashboardScreen(
             }
         }
 
+        if (privateView) return@LazyColumn
         item(key = "vault_header") {
             Spacer(Modifier.height(2.dp))
             SectionHeader("Flipper Asset Vault", count = totalVault, accent = KaeruTokens.Cyan)
@@ -419,8 +459,10 @@ internal fun FlipperDashboardScreen(
                 KaeruCard(
                     accent = accent.copy(alpha = 0.65f),
                     onClick = {
-                        inspectContent = FlipperVault.read(ctx, item.category, item.name)
-                        inspectItem = item
+                        scope.launch {
+                            inspectContent = withContext(Dispatchers.IO) { FlipperVault.read(ctx, item.category, item.name) }
+                            inspectItem = item
+                        }
                     },
                 ) {
                     Row(
@@ -441,12 +483,14 @@ internal fun FlipperDashboardScreen(
                             Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 StatusPill(item.category.label, accent)
-                                Text("${item.sizeBytes} B", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${item.sizeBytes} B", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         OutlinedButton(onClick = {
-                            inspectContent = FlipperVault.read(ctx, item.category, item.name)
-                            inspectItem = item
+                            scope.launch {
+                                inspectContent = withContext(Dispatchers.IO) { FlipperVault.read(ctx, item.category, item.name) }
+                                inspectItem = item
+                            }
                         }) {
                             Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))

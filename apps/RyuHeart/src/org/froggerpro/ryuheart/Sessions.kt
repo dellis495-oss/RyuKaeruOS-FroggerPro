@@ -20,6 +20,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PersistableBundle
 import android.os.PowerManager
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,9 +31,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** One terminal tab: a root shell (or command) inside a chroot, run through su on a pty. */
-class TermSession(val title: String, val session: TerminalSession, val isRoot: Boolean = false) {
+class TermSession(initialTitle: String, val session: TerminalSession, val isRoot: Boolean = false) {
+    val titleState = mutableStateOf(initialTitle)
+    val title: String get() = titleState.value
     val finished = mutableStateOf(false)
     val exitCode = mutableStateOf<Int?>(null)
+
+    fun rename(newTitle: String) {
+        val clean = newTitle.trim().take(48)
+        if (clean.isNotEmpty()) titleState.value = clean
+    }
 }
 
 /**
@@ -83,13 +92,14 @@ object Sessions {
         override fun onColorsChanged(session: TerminalSession) {}
         override fun onTerminalCursorStateChange(state: Boolean) {}
         override fun getTerminalCursorStyle(): Int? = null
-        override fun logError(tag: String?, message: String?) { Log.e(tag, message ?: "") }
-        override fun logWarn(tag: String?, message: String?) { Log.w(tag, message ?: "") }
-        override fun logInfo(tag: String?, message: String?) { Log.i(tag, message ?: "") }
-        override fun logDebug(tag: String?, message: String?) { Log.d(tag, message ?: "") }
-        override fun logVerbose(tag: String?, message: String?) { Log.v(tag, message ?: "") }
-        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { Log.e(tag, message, e) }
-        override fun logStackTrace(tag: String?, e: Exception?) { Log.e(tag, "", e) }
+        // Terminal callbacks can contain private input, output and paths. Keep them out of logcat.
+        override fun logError(tag: String?, message: String?) {}
+        override fun logWarn(tag: String?, message: String?) {}
+        override fun logInfo(tag: String?, message: String?) {}
+        override fun logDebug(tag: String?, message: String?) {}
+        override fun logVerbose(tag: String?, message: String?) {}
+        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) {}
+        override fun logStackTrace(tag: String?, e: Exception?) {}
     }
 
     /**
@@ -129,7 +139,7 @@ object Sessions {
             arrayOf("sh", "-c", command),
             env, 4000, client,
         )
-        val t = TermSession(title, ts, isRoot = true)
+        val t = TermSession(title, ts)
         sessions.add(t)
         current.value = t
         SessionService.update(app)
@@ -137,9 +147,7 @@ object Sessions {
     }
 
     fun close(t: TermSession) {
-        val pid = t.session.pid
-        t.session.finishIfRunning()
-        if (t.isRoot && pid > 1) killRootProcessTree(pid)
+        finish(t)
         sessions.remove(t)
         if (current.value === t) current.value = sessions.lastOrNull()
         if (::app.isInitialized) SessionService.update(app)
@@ -147,15 +155,26 @@ object Sessions {
 
     /** Close every active terminal session (used by Burn / Panic lockdown). */
     fun closeAll() {
-        val list = sessions.toList()
-        for (t in list) {
-            val pid = t.session.pid
-            runCatching { t.session.finishIfRunning() }
-            if (t.isRoot && pid > 1) killRootProcessTree(pid)
-        }
+        sessions.toList().forEach(::finish)
         sessions.clear()
         current.value = null
         if (::app.isInitialized) SessionService.update(app)
+    }
+
+    private fun finish(t: TermSession) {
+        if (t.finished.value) return
+        // A dismissed session may never deliver an exit callback after it leaves the tab list.
+        t.finished.value = true
+        val pid = t.session.pid
+        if (pid > 1) {
+            if (t.isRoot) {
+                killRootProcessTree(pid)
+                return
+            }
+            // The terminal's native PTY launcher calls setsid(), making pid the process-group ID.
+            runCatching { Os.kill(-pid, OsConstants.SIGKILL) }
+        }
+        runCatching { t.session.finishIfRunning() }
     }
 
     /**
@@ -227,7 +246,7 @@ class SessionService : Service() {
             cm.registerDefaultNetworkCallback(cb)
             netCallback = cb
         }.onFailure { e ->
-            Log.w("RyuHeart", "Could not register chroot DNS network callback: ${e.message}")
+            Log.w("RyuHeart", "Could not register chroot DNS network callback")
         }
     }
 
@@ -304,7 +323,7 @@ class SessionService : Service() {
                 runCatching { context.stopService(i) }
             } else {
                 runCatching { context.startForegroundService(i) }.onFailure { e ->
-                    Log.w("RyuHeart", "SessionService.startForegroundService deferred: ${e.message}")
+                    Log.w("RyuHeart", "SessionService.startForegroundService deferred")
                     runCatching {
                         context.getSystemService(NotificationManager::class.java)
                             ?.notify(NOTIF_ID, notification(context))

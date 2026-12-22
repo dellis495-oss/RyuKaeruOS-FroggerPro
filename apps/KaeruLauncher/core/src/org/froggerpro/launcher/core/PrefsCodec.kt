@@ -16,6 +16,11 @@ data class LauncherSettings(
     val drawerFolders: Map<String, List<String>> = emptyMap(),
     val showClock: Boolean = true,
     val doubleTap: String = "lock",
+    val panelHiddenWidgets: Set<String> = emptySet(),
+    val terminalDefaultTab: String = "android",
+    val terminalFontSp: Int = 14,
+    val edgeHandleEnabled: Boolean = true,
+    val edgeHandleSide: String = "right",
 )
 
 /** Settings ↔ string map (stored as SharedPreferences strings). Out-of-range or unknown values fall back. */
@@ -23,8 +28,11 @@ object PrefsCodec {
     val SHAPES = listOf("circle", "squircle", "square", "teardrop")
     val SORTS = listOf("az", "usage")
     val DOUBLE_TAP = listOf("lock", "terminal", "none")
+    val TERMINAL_TABS = listOf("android", "termux", "cli")
+    val EDGE_SIDES = listOf("left", "right")
     val GRID_RANGE = 3..8
     val DOCK_RANGE = 3..7
+    val TERM_FONT_RANGE = 10..24
     const val SCALE_MIN = 0.8f
     const val SCALE_MAX = 1.2f
 
@@ -46,6 +54,11 @@ object PrefsCodec {
             drawerFolders = raw["drawer_folders"]?.let(::decodeFolders) ?: d.drawerFolders,
             showClock = bool("show_clock", d.showClock),
             doubleTap = pick("double_tap", d.doubleTap, DOUBLE_TAP),
+            panelHiddenWidgets = raw["panel_hidden_widgets"]?.split('\n')?.filter { it.isNotEmpty() }?.toSet() ?: d.panelHiddenWidgets,
+            terminalDefaultTab = pick("terminal_default_tab", d.terminalDefaultTab, TERMINAL_TABS),
+            terminalFontSp = int("terminal_font_sp", d.terminalFontSp, TERM_FONT_RANGE),
+            edgeHandleEnabled = bool("edge_handle_enabled", d.edgeHandleEnabled),
+            edgeHandleSide = pick("edge_handle_side", d.edgeHandleSide, EDGE_SIDES),
         )
     }
 
@@ -62,6 +75,11 @@ object PrefsCodec {
         "drawer_folders" to encodeFolders(s.drawerFolders),
         "show_clock" to s.showClock.toString(),
         "double_tap" to s.doubleTap,
+        "panel_hidden_widgets" to s.panelHiddenWidgets.sorted().joinToString("\n"),
+        "terminal_default_tab" to s.terminalDefaultTab,
+        "terminal_font_sp" to s.terminalFontSp.toString(),
+        "edge_handle_enabled" to s.edgeHandleEnabled.toString(),
+        "edge_handle_side" to s.edgeHandleSide,
     )
 
     /** Storage keys whose values differ between [a] and [b]. */

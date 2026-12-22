@@ -26,6 +26,7 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <package android:name="org.froggerpro.assistant" />
         <package android:name="org.froggerpro.ryuheart" />
         <package android:name="org.froggerpro.files" />
         <package android:name="org.froggerpro.dolphy" />
@@ -33,6 +34,8 @@
         <package android:name="org.froggerpro.privacyaudit" />
         <package android:name="org.froggerpro.recon" />
         <package android:name="org.froggerpro.glyph" />
+        <package android:name="org.froggerpro.camera" />
+        <package android:name="org.froggerpro.qr" />
         <provider android:authorities="org.froggerpro.ryuheart.favorites" />
     </queries>
 

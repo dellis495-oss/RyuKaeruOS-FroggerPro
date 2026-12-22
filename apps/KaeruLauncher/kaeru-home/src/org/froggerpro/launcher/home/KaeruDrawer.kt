@@ -2,77 +2,166 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.launcher.home
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import android.content.ComponentName
 import android.content.Context
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.froggerpro.launcher.settings.IconPacks
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.core.AppEntry
 import org.froggerpro.launcher.core.FuzzyMatcher
+import org.froggerpro.launcher.settings.IconPacks
 import org.froggerpro.launcher.settings.Prefs
 
-/** All-apps drawer (swipe right): A–Z grid with search. Tap launches; long-press pins to home. */
+private enum class DrawerFilter(val label: String) {
+    ALL("All"),
+    KAERU("Kaeru Suite"),
+    USER("User Apps"),
+    SYSTEM("System"),
+}
+
+private data class DrawerApp(
+    val entry: AppEntry,
+    val pkg: String,
+    val isKaeru: Boolean,
+    val isSystem: Boolean,
+)
+
+/**
+ * All-apps drawer (swipe right): A–Z / Usage grid with category filters, 2×2 folder previews,
+ * A–Z quick-jump index rail, search, and full long-press app action menu.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun KaeruDrawer(close: () -> Unit) {
     val ctx = LocalContext.current
     val catalog = KaeruLauncherHost.apps
-    val settings = remember { Prefs.get(ctx) }
-    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
-    var reload by remember { mutableStateOf(0) }
-    LaunchedEffect(reload) { apps = withContext(Dispatchers.IO) { load(ctx) } }
+    val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
+
+    var settings by remember { mutableStateOf(Prefs.get(ctx)) }
+    var apps by remember { mutableStateOf<List<DrawerApp>>(emptyList()) }
+    var reload by remember { mutableIntStateOf(0) }
+    var filter by remember { mutableStateOf(DrawerFilter.ALL) }
     var folder by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var menuApp by remember { mutableStateOf<DrawerApp?>(null) }
+    var folderPickerApp by remember { mutableStateOf<DrawerApp?>(null) }
+
+    LaunchedEffect(reload) {
+        settings = Prefs.get(ctx)
+        apps = withContext(Dispatchers.IO) { load(ctx) }
+    }
     DisposableEffect(Unit) {
         val l: () -> Unit = { reload++ }
         catalog.addListener(l)
         onDispose { catalog.removeListener(l) }
     }
-    var query by remember { mutableStateOf("") }
+
     val open = folder
-    val inFolders = settings.drawerFolders.values.flatten().toSet()
-    val shown = when {
-        query.isNotBlank() -> FuzzyMatcher.rank(query, apps, limit = apps.size)
-        open != null -> settings.drawerFolders[open].orEmpty().let { keys -> apps.filter { it.key in keys } }
-        else -> apps.filter { it.key !in inFolders }
+    val inFolders = remember(settings.drawerFolders) { settings.drawerFolders.values.flatten().toSet() }
+    val byFilter = remember(apps, filter) {
+        when (filter) {
+            DrawerFilter.ALL -> apps
+            DrawerFilter.KAERU -> apps.filter { it.isKaeru }
+            DrawerFilter.USER -> apps.filter { !it.isSystem }
+            DrawerFilter.SYSTEM -> apps.filter { it.isSystem }
+        }
     }
-    val folderNames = if (query.isBlank() && open == null) settings.drawerFolders.keys.sorted() else emptyList()
+    val byKey = remember(apps) { apps.associateBy { it.entry.key } }
+
+    val shown = remember(query, open, byFilter, settings.drawerFolders, inFolders, filter) {
+        when {
+            query.isNotBlank() -> {
+                val ranked = FuzzyMatcher.rank(query, byFilter.map { it.entry }, limit = byFilter.size)
+                ranked.mapNotNull { byKey[it.key] }
+            }
+            open != null -> {
+                val keys = settings.drawerFolders[open].orEmpty().toSet()
+                apps.filter { it.entry.key in keys }
+            }
+            filter != DrawerFilter.ALL -> byFilter
+            else -> byFilter.filter { it.entry.key !in inFolders }
+        }
+    }
+
+    val folderNames = remember(query, open, filter, settings.drawerFolders) {
+        if (query.isBlank() && open == null && filter == DrawerFilter.ALL) {
+            settings.drawerFolders.keys.sorted()
+        } else {
+            emptyList()
+        }
+    }
+
+    val showIndexRail = settings.drawerSort == "az" && query.isBlank() && open == null && shown.isNotEmpty()
+    val indexMap = remember(shown, folderNames.size, showIndexRail) {
+        if (!showIndexRail) emptyMap() else buildIndexMap(shown, folderNames.size)
+    }
+
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().padding(12.dp),
     ) {
@@ -80,43 +169,283 @@ fun KaeruDrawer(close: () -> Unit) {
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            placeholder = { Text("Search apps") },
+            placeholder = { Text("Search apps (${apps.size})") },
             modifier = Modifier.fillMaxWidth(),
         )
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            modifier = Modifier.fillMaxSize().padding(top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (open != null) {
-                item(key = "folder:back") { FolderCell("← $open", onClick = { folder = null }) }
+            for (f in DrawerFilter.entries) {
+                FilterChip(
+                    selected = filter == f,
+                    onClick = { filter = f; folder = null },
+                    label = { Text(f.label, fontSize = 12.sp) },
+                )
             }
-            items(folderNames, key = { "folder:$it" }) { name -> FolderCell(name, onClick = { folder = name }) }
-            items(shown, key = { it.key }) { app ->
-                AppCell(
-                    app,
-                    onClick = { if (catalog.launch(app.key)) { Prefs.recordLaunch(ctx, app.key); close() } },
-                    onLongClick = { KaeruLauncherHost.layout.pinToHome(app.key); close() },
+            val nextSort = if (settings.drawerSort == "az") "usage" else "az"
+            val sortLabel = if (settings.drawerSort == "az") "Sort: A–Z" else "Sort: Usage"
+            FilterChip(
+                selected = settings.drawerSort == "usage",
+                onClick = {
+                    Prefs.update(ctx) { it.copy(drawerSort = nextSort) }
+                    reload++
+                },
+                label = { Text(sortLabel, fontSize = 12.sp) },
+            )
+        }
+
+        if (query.isNotBlank() && shown.isEmpty()) {
+            Text(
+                stringResource(R.string.kaeru_drawer_empty_search),
+                modifier = Modifier.padding(top = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (shown.isEmpty() && folderNames.isEmpty() && open == null) {
+            Text(
+                "No apps in ${filter.label}",
+                modifier = Modifier.padding(top = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(4),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (open != null) {
+                    item(key = "folder:back") {
+                        FolderBackCell(open, onClick = { folder = null })
+                    }
+                }
+                items(folderNames, key = { "folder:$it" }) { name ->
+                    val keys = settings.drawerFolders[name].orEmpty()
+                    FolderCell(name = name, appKeys = keys, onClick = { folder = name })
+                }
+                items(shown, key = { it.entry.key }) { app ->
+                    AppCell(
+                        app = app.entry,
+                        onClick = {
+                            if (catalog.launch(app.entry.key)) {
+                                Prefs.recordLaunch(ctx, app.entry.key)
+                                close()
+                            }
+                        },
+                        onLongClick = { menuApp = app },
+                    )
+                }
+            }
+            if (showIndexRail && indexMap.isNotEmpty()) {
+                AzIndexRail(
+                    letters = indexMap.keys.toList(),
+                    onJump = { letter ->
+                        indexMap[letter]?.let { idx ->
+                            scope.launch { gridState.scrollToItem(idx) }
+                        }
+                    },
                 )
             }
         }
     }
+
+    val activeMenuApp = menuApp
+    if (activeMenuApp != null) {
+        AppActionMenuDialog(
+            app = activeMenuApp,
+            onDismiss = { menuApp = null },
+            onPin = {
+                KaeruLauncherHost.layout.pinToHome(activeMenuApp.entry.key)
+                menuApp = null
+                close()
+            },
+            onAppInfo = {
+                openAppInfo(ctx, activeMenuApp.pkg)
+                menuApp = null
+                close()
+            },
+            onAddToFolder = {
+                menuApp = null
+                folderPickerApp = activeMenuApp
+            },
+            onHide = {
+                Prefs.update(ctx) { it.copy(hiddenApps = it.hiddenApps + activeMenuApp.entry.key) }
+                menuApp = null
+                reload++
+                Toast.makeText(ctx, "Hidden ${activeMenuApp.entry.label}", Toast.LENGTH_SHORT).show()
+            },
+            onCopyPackage = {
+                copyText(ctx, "Package", activeMenuApp.pkg)
+                menuApp = null
+                Toast.makeText(ctx, "Copied ${activeMenuApp.pkg}", Toast.LENGTH_SHORT).show()
+            },
+            onUninstall = {
+                requestUninstall(ctx, activeMenuApp.pkg)
+                menuApp = null
+                close()
+            },
+        )
+    }
+
+    val activeFolderApp = folderPickerApp
+    if (activeFolderApp != null) {
+        AddToFolderDialog(
+            app = activeFolderApp,
+            folders = settings.drawerFolders,
+            onDismiss = { folderPickerApp = null },
+            onPick = { targetFolder ->
+                Prefs.update(ctx) { cur ->
+                    val existing = cur.drawerFolders[targetFolder].orEmpty()
+                    val updated = if (activeFolderApp.entry.key in existing) existing else existing + activeFolderApp.entry.key
+                    cur.copy(drawerFolders = cur.drawerFolders + (targetFolder to updated))
+                }
+                folderPickerApp = null
+                reload++
+                Toast.makeText(ctx, "Added to $targetFolder", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
 }
 
-private fun load(ctx: Context): List<AppEntry> {
+private fun buildIndexMap(apps: List<DrawerApp>, offset: Int): Map<Char, Int> {
+    val map = LinkedHashMap<Char, Int>()
+    for ((i, app) in apps.withIndex()) {
+        val first = app.entry.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
+        val bucket = if (first in 'A'..'Z') first else '#'
+        if (bucket !in map) map[bucket] = offset + i
+    }
+    return map
+}
+
+private fun load(ctx: Context): List<DrawerApp> {
     val s = Prefs.get(ctx)
-    val az = KaeruLauncherHost.apps.apps().filter { it.key !in s.hiddenApps }
+    val pm = ctx.packageManager
+    val az = KaeruLauncherHost.apps.apps()
+        .filter { it.key !in s.hiddenApps }
         .sortedWith(compareBy({ it.label.lowercase() }, { it.key }))
+        .map { entry ->
+            val pkg = ComponentName.unflattenFromString(entry.key)?.packageName
+                ?: entry.key.substringBefore('/')
+            val isKaeru = pkg.startsWith("org.froggerpro.")
+            val isSystem = runCatching {
+                val flags = pm.getApplicationInfo(pkg, 0).flags
+                (flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            }.getOrDefault(false)
+            DrawerApp(entry = entry, pkg = pkg, isKaeru = isKaeru, isSystem = isSystem)
+        }
     if (s.drawerSort != "usage") return az
     val counts = Prefs.launchCounts(ctx)
-    return az.sortedByDescending { counts[it.key] ?: 0 } // stable: ties stay A–Z
+    return az.sortedByDescending { counts[it.entry.key] ?: 0 } // stable: ties stay A–Z
 }
 
 @Composable
-private fun FolderCell(name: String, onClick: () -> Unit) {
+private fun AzIndexRail(letters: List<Char>, onJump: (Char) -> Unit) {
+    var heightPx by remember { mutableIntStateOf(1) }
+    Column(
+        modifier = Modifier
+            .width(22.dp)
+            .fillMaxHeight()
+            .padding(start = 2.dp)
+            .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
+            .pointerInput(letters) {
+                detectVerticalDragGestures { change, _ ->
+                    change.consume()
+                    val fraction = (change.position.y / heightPx.toFloat()).coerceIn(0f, 0.999f)
+                    val idx = (fraction * letters.size).toInt().coerceIn(0, letters.lastIndex)
+                    onJump(letters[idx])
+                }
+            },
+        verticalArrangement = Arrangement.SpaceEvenly,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        for (ch in letters) {
+            Text(
+                ch.toString(),
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable { onJump(ch) }.padding(vertical = 1.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderBackCell(name: String, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp))) {}
+        Box(
+            Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
         Text(name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@Composable
+private fun FolderCell(name: String, appKeys: List<String>, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val previewKeys = remember(appKeys) { appKeys.take(4) }
+    val previewIcons by produceState<List<ImageBitmap?>>(emptyList(), previewKeys) {
+        value = withContext(Dispatchers.IO) {
+            previewKeys.map { key ->
+                val d = ComponentName.unflattenFromString(key)
+                    ?.let { IconPacks.iconFor(ctx, it, ctx.resources.displayMetrics.densityDpi) }
+                    ?: KaeruLauncherHost.apps.icon(key)
+                d?.toBitmap(72, 72)?.asImageBitmap()
+            }
+        }
+    }
+    Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier
+                    .size(48.dp)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    MiniFolderSlot(previewIcons.getOrNull(0), Modifier.weight(1f).fillMaxHeight())
+                    MiniFolderSlot(previewIcons.getOrNull(1), Modifier.weight(1f).fillMaxHeight())
+                }
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    MiniFolderSlot(previewIcons.getOrNull(2), Modifier.weight(1f).fillMaxHeight())
+                    MiniFolderSlot(previewIcons.getOrNull(3), Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+            if (appKeys.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        "${appKeys.size}",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+        }
+        Text(name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@Composable
+private fun MiniFolderSlot(bmp: ImageBitmap?, modifier: Modifier) {
+    if (bmp != null) {
+        Image(bmp, contentDescription = null, modifier = modifier.clip(RoundedCornerShape(4.dp)))
+    } else {
+        Box(modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)))
     }
 }
 
@@ -144,4 +473,113 @@ private fun AppCell(app: AppEntry, onClick: () -> Unit, onLongClick: () -> Unit)
         }
         Text(app.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun AppActionMenuDialog(
+    app: DrawerApp,
+    onDismiss: () -> Unit,
+    onPin: () -> Unit,
+    onAppInfo: () -> Unit,
+    onAddToFolder: () -> Unit,
+    onHide: () -> Unit,
+    onCopyPackage: () -> Unit,
+    onUninstall: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = {
+            Column {
+                Text(app.entry.label)
+                Text(
+                    app.pkg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                ActionMenuItem("Pin to Home", onPin)
+                ActionMenuItem("App Info", onAppInfo)
+                ActionMenuItem("Add to Folder", onAddToFolder)
+                ActionMenuItem("Hide App", onHide)
+                ActionMenuItem("Copy Package Name", onCopyPackage)
+                if (!app.isSystem) {
+                    ActionMenuItem("Uninstall", onUninstall, destructive = true)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ActionMenuItem(label: String, onClick: () -> Unit, destructive: Boolean = false) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            label,
+            modifier = Modifier.fillMaxWidth(),
+            color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun AddToFolderDialog(
+    app: DrawerApp,
+    folders: Map<String, List<String>>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        title = { Text("Add ${app.entry.label} to folder") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (name in folders.keys.sorted()) {
+                    TextButton(onClick = { onPick(name) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("$name (${folders[name]?.size ?: 0})", modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it.take(32) },
+                    singleLine = true,
+                    label = { Text("New folder name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    enabled = newName.isNotBlank(),
+                    onClick = { onPick(newName.trim()) },
+                ) { Text("Create & Add") }
+            }
+        },
+    )
+}
+
+private fun openAppInfo(ctx: Context, pkg: String) {
+    runCatching {
+        ctx.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+private fun requestUninstall(ctx: Context, pkg: String) {
+    runCatching {
+        ctx.startActivity(
+            Intent(Intent.ACTION_DELETE, Uri.fromParts("package", pkg, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+private fun copyText(ctx: Context, label: String, text: String) {
+    org.froggerpro.common.copyText(ctx, label, text)
 }

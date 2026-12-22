@@ -451,13 +451,21 @@ object FlipperEngine {
             return null
         }
         val serialParcel = ParcelUuid(UUID_FLIPPER_SERIAL_SERVICE)
+        // Flipper firmware advertises a 16-bit UUID per body colour (black/white/transparent),
+        // not the full serial UUID; match those so a renamed Flipper is still found.
+        val advParcels = setOf(
+            ParcelUuid.fromString("00003081-0000-1000-8000-00805f9b34fb"),
+            ParcelUuid.fromString("00003082-0000-1000-8000-00805f9b34fb"),
+            ParcelUuid.fromString("00003083-0000-1000-8000-00805f9b34fb"),
+        )
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val dev = result.device ?: return
                 val name = result.scanRecord?.deviceName ?: dev.name ?: ""
                 val uuids = result.scanRecord?.serviceUuids.orEmpty()
                 val hasSerial = uuids.any { it == serialParcel }
-                if (hasSerial || name.contains("Flipper", ignoreCase = true)) {
+                val flipperAdv = uuids.any { it in advParcels }
+                if (hasSerial || flipperAdv || name.contains("Flipper", ignoreCase = true)) {
                     onFound(
                         FlipperBleDevice(
                             name = name.ifBlank { "Flipper Zero" },

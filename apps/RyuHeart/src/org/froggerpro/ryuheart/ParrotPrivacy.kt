@@ -3,19 +3,13 @@
 package org.froggerpro.ryuheart
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -56,23 +50,18 @@ fun ParrotPrivacyCard(model: AppModel) {
     val state = model.anonState.value
     LaunchedEffect(model.rootOk.value) { model.refreshAnonState() }
     val reason = PrivacyGate.startBlockedReason(osMode, state)
-    Card(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(stringResource(R.string.parrot_privacy), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.parrot_privacy_blurb), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(R.string.parrot_tor_state, state.name.lowercase()), style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = reason == null && state != AnonState.ACTIVE, onClick = { model.parrotTor(true) }) { Text(stringResource(R.string.parrot_start)) }
-                OutlinedButton(enabled = state != AnonState.INACTIVE, onClick = { model.parrotTor(false) }) { Text(stringResource(R.string.parrot_stop)) }
-                OutlinedButton(onClick = { model.parrotTorStatus() }) { Text(stringResource(R.string.parrot_status)) }
-                OutlinedButton(onClick = {
-                    model.run(Chroot.PARROT, "Check Tor IP", "curl -s --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip")
-                }) { Text(stringResource(R.string.parrot_check_tor)) }
-            }
-            reason?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    Panel() {
+        Text(stringResource(R.string.parrot_privacy), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.parrot_privacy_blurb), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.parrot_tor_state, state.name.lowercase()), style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = reason == null && state != AnonState.ACTIVE, onClick = { model.parrotTor(true) }) { Text(stringResource(R.string.parrot_start)) }
+            OutlinedButton(enabled = state != AnonState.INACTIVE, onClick = { model.parrotTor(false) }) { Text(stringResource(R.string.parrot_stop)) }
+            OutlinedButton(onClick = { model.parrotTorStatus() }) { Text(stringResource(R.string.parrot_status)) }
+            OutlinedButton(onClick = {
+                model.run(Chroot.PARROT, "Check Tor IP", "curl -s --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip")
+            }) { Text(stringResource(R.string.parrot_check_tor)) }
         }
+        reason?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

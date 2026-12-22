@@ -14,14 +14,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +48,7 @@ import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -64,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,18 +73,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +94,7 @@ import kotlinx.coroutines.delay
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -101,12 +102,17 @@ import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.SuiteRoutes
+import org.froggerpro.common.TabRequest
 import org.froggerpro.common.copyText
+import java.util.Locale
 
 private enum class GlyphTab { LIVE, STUDIO, TRIGGERS, HAL }
 
 class MainActivity : ComponentActivity() {
     private val secureFlag = mutableStateOf(true)
+    private val incomingText = mutableStateOf<String?>(null)
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -118,11 +124,23 @@ class MainActivity : ComponentActivity() {
         applyFlagSecure(true)
         GlyphBackgroundService.ensureRunning(this)
         GlyphEngine.refreshHalStatus(this)
+        handleIntent(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(GlyphTab.LIVE.name, "Live controls"),
+                KaeruShortcuts.Entry(GlyphTab.STUDIO.name, "Pixel studio"),
+                KaeruShortcuts.Entry(GlyphTab.TRIGGERS.name, "Triggers"),
+            ),
+        )
 
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     KaeruGlyphApp(
+                        incomingText = incomingText.value,
+                        onConsumeText = { incomingText.value = null },
+                        tabRequest = tabRequest,
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -134,6 +152,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        tabRequest.read(intent)
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()?.trim() ?: return
+        if (SuiteRoutes.fitsGlyph(text)) incomingText.value = text
+        else Toast.makeText(this, "The matrix scrolls up to ${SuiteRoutes.MAX_GLYPH} plain characters", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        GlyphEngine.stopBubbleLevelIfActive(this)
+    }
+
     private fun applyFlagSecure(enabled: Boolean) {
         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -142,11 +178,33 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun KaeruGlyphApp(
+    incomingText: String?,
+    onConsumeText: () -> Unit,
+    tabRequest: TabRequest,
     flagSecure: Boolean,
     onToggleFlagSecure: (Boolean) -> Unit,
 ) {
     val uiState by GlyphEngine.state.collectAsState()
-    var tab by remember { mutableStateOf(GlyphTab.LIVE) }
+    var tab by rememberSaveable { mutableStateOf(GlyphTab.LIVE) }
+    val ctx = LocalContext.current
+    tabRequest.Handle { name -> GlyphTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+
+    // Any app can share text here, so show it first and light nothing until the user agrees.
+    if (incomingText != null) {
+        AlertDialog(
+            onDismissRequest = onConsumeText,
+            title = { Text("Scroll this on the matrix?") },
+            text = { Text(incomingText, fontFamily = FontFamily.Monospace) },
+            confirmButton = {
+                TextButton(onClick = {
+                    GlyphEngine.startMarquee(ctx, incomingText, GlyphPrefs.getMarqueeSpeed(ctx))
+                    tab = GlyphTab.LIVE
+                    onConsumeText()
+                }) { Text("Scroll") }
+            },
+            dismissButton = { TextButton(onClick = onConsumeText) { Text("Cancel") } },
+        )
+    }
 
     val tabAccent = when (tab) {
         GlyphTab.LIVE -> KaeruTokens.Emerald
@@ -225,8 +283,9 @@ private fun LiveControlTab(uiState: GlyphUiState) {
     var masterEnabled by remember { mutableStateOf(GlyphPrefs.isMasterEnabled(ctx)) }
     var brightness by remember { mutableFloatStateOf(GlyphPrefs.getBrightness(ctx)) }
     var redLed by remember { mutableFloatStateOf(uiState.redLedLevel / 255f) }
-    val customSlots = remember {
-        Array(3) { s -> GlyphPrefs.loadCustomSlot(ctx, s) }
+    val studioSlots = remember { GlyphPrefs.loadAllStudioSlots(ctx) }
+    val customCovers = remember(studioSlots) {
+        Array(3) { s -> studioSlots[s].frames.firstOrNull() ?: GlyphArtLibrary.EMPTY }
     }
 
     LaunchedEffect(uiState.redLedLevel) {
@@ -281,10 +340,15 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusPill(
-                        uiState.activePreset?.title?.uppercase() ?: "LIVE MATRIX",
+                        uiState.activePreset?.title?.uppercase()
+                            ?: if (uiState.utilityMode != LiveUtilityMode.NONE) uiState.utilityMode.name.replace('_', ' ')
+                            else "LIVE MATRIX",
                         if (litCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (uiState.quietHoursActive) {
+                            StatusPill("QUIET", KaeruTokens.Violet)
+                        }
                         if (uiState.alwaysOnPresetId.isNotBlank()) {
                             StatusPill("AOD PINNED", KaeruTokens.Crimson)
                         }
@@ -410,13 +474,16 @@ private fun LiveControlTab(uiState: GlyphUiState) {
             )
         }
 
+        // Offline Utility Matrix Modes (Countdown, Marquee, Bubble Level, Metronome)
+        LiveUtilityModesCard(uiState)
+
         // Visual Preset Gallery with Mini 13x13 Matrix Previews
         SectionHeader(
             title = "Preset Gallery",
             count = GlyphPreset.entries.size,
             accent = KaeruTokens.Emerald,
         ) {
-            Text("Tap play · Hold pin", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Tap play · Hold pin", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             stringResource(R.string.glyph_presets_tap_to_play_long_press_or),
@@ -429,13 +496,24 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                 pair.forEach { preset ->
                     val isActive = uiState.activePreset == preset
                     val isAod = uiState.alwaysOnPresetId == preset.id
-                    val previewGrid = remember(preset) {
+                    val cIdx = preset.customSlotIndex
+                    val customSubtitle = if (cIdx != null) {
+                        val slot = studioSlots[cIdx]
+                        if (slot.frames.size > 1) {
+                            "Studio · ${slot.frames.size}f @ ${slot.fps.toInt()}fps"
+                        } else {
+                            preset.subtitle
+                        }
+                    } else {
+                        preset.subtitle
+                    }
+                    val previewGrid = remember(preset, customCovers) {
                         GlyphArtLibrary.renderFrame(
                             preset = preset,
                             tick = 6,
                             batteryPercent = 78,
                             charging = true,
-                            customSlots = customSlots,
+                            customSlots = customCovers,
                         ).first
                     }
                     val borderColor = when {
@@ -449,7 +527,17 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (isActive) KaeruTokens.Emerald.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainer)
                             .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+                            .semantics {
+                                stateDescription = when {
+                                    isAod -> "Always on"
+                                    isActive -> "Playing"
+                                    else -> "Off"
+                                }
+                            }
                             .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = "Play",
+                                onLongClickLabel = if (isAod) "Turn off always-on" else "Keep always on",
                                 onClick = { GlyphEngine.startPresetLoop(ctx, preset, 0L) },
                                 onLongClick = { GlyphEngine.toggleAlwaysOn(ctx, if (isAod) null else preset) },
                             )
@@ -472,9 +560,9 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    preset.subtitle,
+                                    customSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     lineHeight = 13.sp,
@@ -521,20 +609,27 @@ private fun LiveControlTab(uiState: GlyphUiState) {
 private fun PixelStudioTab() {
     val ctx = LocalContext.current
     var activeSlot by remember { mutableIntStateOf(0) }
-    val frames = remember { mutableStateListOf(GlyphPrefs.loadCustomSlot(ctx, 0)) }
+    val drafts = remember { mutableMapOf<Int, Pair<List<IntArray>, Float>>() }
+    val frames = remember { mutableStateListOf<IntArray>().apply { addAll(GlyphPrefs.loadStudio(ctx, 0)) } }
     var activeFrame by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(false) }
-    var fps by remember { mutableFloatStateOf(5f) }
+    var fps by remember { mutableFloatStateOf(GlyphPrefs.studioFps(ctx, 0)) }
     val undoStack = remember { mutableStateListOf<IntArray>() }
     val redoStack = remember { mutableStateListOf<IntArray>() }
     var mirrorX by remember { mutableStateOf(true) }
     var mirrorY by remember { mutableStateOf(false) }
+    var onionSkin by remember { mutableStateOf(true) }
     var fillMode by remember { mutableStateOf(false) }
     var eraser by remember { mutableStateOf(false) }
     var liveHardware by remember { mutableStateOf(true) }
     var brushLevel by remember { mutableIntStateOf(255) }
 
+    LaunchedEffect(activeFrame, playing, frames.size) {
+        undoStack.clear()
+        redoStack.clear()
+    }
     val grid = frames.getOrElse(activeFrame) { IntArray(GlyphHalClient.GRID_CELLS) }
+    val onionGrid = if (onionSkin && !playing && activeFrame > 0) frames.getOrNull(activeFrame - 1) else null
     val litPixels = remember(grid) {
         var c = 0
         val sz = GlyphHalClient.GRID_SIZE
@@ -641,6 +736,7 @@ private fun PixelStudioTab() {
                     },
                     if (eraser) KaeruTokens.Crimson else KaeruTokens.Cyan,
                 )
+                if (onionSkin && activeFrame > 0) StatusPill("ONION", KaeruTokens.Cyan)
                 if (liveHardware) StatusPill("LIVE", KaeruTokens.Emerald)
             }
         }
@@ -655,11 +751,15 @@ private fun PixelStudioTab() {
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (sel) KaeruTokens.Cyan.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer)
                         .border(1.dp, if (sel) KaeruTokens.Cyan else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                        .clickable {
+                        .selectable(selected = sel, role = Role.RadioButton) {
                             playing = false
+                            if (s == activeSlot) return@selectable
+                            drafts[activeSlot] = frames.map { it.copyOf() } to fps
                             activeSlot = s
+                            val draft = drafts[s]
                             frames.clear()
-                            frames.add(GlyphPrefs.loadCustomSlot(ctx, s))
+                            frames.addAll(draft?.first ?: GlyphPrefs.loadStudio(ctx, s))
+                            fps = draft?.second ?: GlyphPrefs.studioFps(ctx, s)
                             activeFrame = 0
                             undoStack.clear()
                             redoStack.clear()
@@ -678,7 +778,7 @@ private fun PixelStudioTab() {
             }
         }
 
-        // Interactive 13x13 Circular LED Canvas
+        // Interactive 13x13 Circular LED Canvas with Onion-Skinning
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -691,6 +791,7 @@ private fun PixelStudioTab() {
             GlyphMatrixCanvas(
                 grid = grid,
                 interactive = !playing,
+                onionGrid = onionGrid,
                 onPaintCell = { r, c -> applyPaint(r, c) },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -760,7 +861,7 @@ private fun PixelStudioTab() {
             }
         }
 
-        // Drawing Tools Deck
+        // Drawing, Transform & Onion-Skinning Tools Deck
         KaeruCard {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -772,6 +873,7 @@ private fun PixelStudioTab() {
                     StudioToggleChip("ERASE", eraser, KaeruTokens.Crimson) { eraser = true; fillMode = false }
                     StudioToggleChip("MIRROR X", mirrorX) { mirrorX = !mirrorX }
                     StudioToggleChip("MIRROR Y", mirrorY) { mirrorY = !mirrorY }
+                    StudioToggleChip("ONION", onionSkin, KaeruTokens.Cyan) { onionSkin = !onionSkin }
                     StudioToggleChip("LIVE LED", liveHardware) {
                         liveHardware = !liveHardware
                         if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
@@ -781,6 +883,15 @@ private fun PixelStudioTab() {
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    StudioToggleChip("ROT 90°", false, KaeruTokens.Violet) {
+                        setGrid(GlyphMatrixTools.rotate90Cw(grid))
+                    }
+                    StudioToggleChip("FLIP H", false, KaeruTokens.Violet) {
+                        setGrid(GlyphMatrixTools.flipHorizontal(grid))
+                    }
+                    StudioToggleChip("FLIP V", false, KaeruTokens.Violet) {
+                        setGrid(GlyphMatrixTools.flipVertical(grid))
+                    }
                     StudioToggleChip("UNDO (${undoStack.size})", undoStack.isNotEmpty()) {
                         if (undoStack.isNotEmpty()) {
                             redoStack.add(grid.copyOf())
@@ -808,6 +919,31 @@ private fun PixelStudioTab() {
                 }
             }
         }
+
+        // Procedural Pattern Stamps
+        StudioStampsCard(
+            brushLevel = brushLevel,
+            onApplyStamp = { stampGrid, overlay ->
+                val next = if (overlay) GlyphMatrixTools.overlayGrid(grid, stampGrid) else stampGrid
+                setGrid(next)
+            },
+        )
+
+        // Offline ASCII Art Copy / Paste Import
+        StudioAsciiCard(
+            currentFrame = grid,
+            frames = frames.toList(),
+            fps = fps,
+            onImportFrame = { imported -> setGrid(imported) },
+            onImportTimeline = { importedFrames, importedFps ->
+                playing = false
+                frames.clear()
+                frames.addAll(importedFrames.take(8))
+                activeFrame = 0
+                if (importedFps != null) fps = importedFps
+                if (liveHardware && frames.isNotEmpty()) GlyphEngine.sendLiveStudioFrame(ctx, frames[0])
+            },
+        )
 
         // Template loaders + actions
         Row(
@@ -837,41 +973,21 @@ private fun PixelStudioTab() {
         Button(
             onClick = {
                 playing = false
-                GlyphPrefs.saveCustomSlot(ctx, activeSlot, grid)
-                GlyphEngine.sendLiveStudioFrame(ctx, grid)
-                Toast.makeText(ctx, "Saved frame ${activeFrame + 1} to Custom Slot ${activeSlot + 1}", Toast.LENGTH_SHORT).show()
+                GlyphPrefs.saveStudio(ctx, activeSlot, frames, activeFrame, fps)
+                GlyphEngine.refresh()
+                if (liveHardware) GlyphEngine.sendLiveStudioFrame(ctx, grid)
+                Toast.makeText(ctx, "Saved ${frames.size} frames (${fps.toInt()}fps) · Custom ${activeSlot + 1}", Toast.LENGTH_SHORT).show()
             },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = MaterialTheme.colorScheme.onPrimary),
         ) {
-            Text(stringResource(R.string.save_to_custom_slot_1_s_push_to_back, activeSlot + 1), fontWeight = FontWeight.Bold)
+            Text(
+                if (frames.size > 1) "Save ${frames.size}-frame animation to Custom ${activeSlot + 1}"
+                else "Save frame to Custom ${activeSlot + 1}",
+                fontWeight = FontWeight.Bold,
+            )
         }
         Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun StudioToggleChip(
-    label: String,
-    active: Boolean,
-    accent: Color = KaeruTokens.Emerald,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, if (active) accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-    ) {
-        Text(
-            label,
-            color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-        )
     }
 }
 
@@ -879,6 +995,7 @@ private fun StudioToggleChip(
 private fun TriggersTab(uiState: GlyphUiState) {
     val ctx = LocalContext.current
     var flipToGlyph by remember { mutableStateOf(GlyphPrefs.isFlipToGlyph(ctx)) }
+    var flipPreset by remember { mutableStateOf(GlyphPrefs.getFlipPresetId(ctx)) }
     var chargingRing by remember { mutableStateOf(GlyphPrefs.isChargingRing(ctx)) }
     var securityCues by remember { mutableStateOf(GlyphPrefs.isSecurityCues(ctx)) }
     var callPreset by remember { mutableStateOf(GlyphPrefs.getCallPresetId(ctx)) }
@@ -893,23 +1010,58 @@ private fun TriggersTab(uiState: GlyphUiState) {
         HeroPanel(
             eyebrow = "AUTOMATED HARDWARE CUES",
             title = "Glyph Triggers",
-            body = "Drive the rear 137-LED matrix and Red Alert LED automatically from calls, notifications, charging, flip posture, and Ryū security mode changes.",
+            body = "Drive the rear 137-LED matrix and Red Alert LED automatically from calls, notifications, charging, flip posture, Quiet Hours, per-app rules, and Ryū security mode changes.",
             accent = KaeruTokens.Amber,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusPill(if (uiState.flipFaceDown) "FACE DOWN" else "FACE UP", if (uiState.flipFaceDown) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
                 StatusPill(if (securityCues) "POSTURE CUES ON" else "POSTURE CUES OFF", if (securityCues) KaeruTokens.Amber else KaeruTokens.SlateMuted)
+                if (uiState.quietHoursActive) {
+                    StatusPill("QUIET HOURS", KaeruTokens.Violet)
+                }
             }
         }
 
-        TriggerSwitchCard(
-            title = "Flip to Glyph",
-            summary = "Place face-down to play a Frog confirmation cue on the Glyph Matrix" +
-                if (uiState.flipFaceDown) " (FACE DOWN)" else "",
-            checked = flipToGlyph,
-        ) {
-            flipToGlyph = it
-            GlyphPrefs.setFlipToGlyph(ctx, it)
+        // Flip-to-Glyph Switch + Selectable Preset Picker (including Custom 1-3)
+        KaeruCard(accent = if (flipToGlyph) KaeruTokens.Emerald.copy(alpha = 0.55f) else null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("Flip to Glyph", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        "Place face-down to play your chosen preset on the Glyph Matrix" +
+                            if (uiState.flipFaceDown) " (FACE DOWN)" else "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Switch(
+                    checked = flipToGlyph,
+                    onCheckedChange = {
+                        flipToGlyph = it
+                        GlyphPrefs.setFlipToGlyph(ctx, it)
+                    },
+                    colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = KaeruTokens.Emerald),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Flip-to-Glyph Preset", color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TRIGGER_PRESETS.forEach { p ->
+                    StudioToggleChip(p.title, flipPreset == p.id) {
+                        flipPreset = p.id
+                        GlyphPrefs.setFlipPresetId(ctx, p.id)
+                        GlyphEngine.startPresetLoop(ctx, p, 2200L)
+                    }
+                }
+            }
         }
 
         TriggerSwitchCard(
@@ -930,6 +1082,10 @@ private fun TriggersTab(uiState: GlyphUiState) {
             GlyphPrefs.setSecurityCues(ctx, it)
         }
 
+        // Quiet Hours / Bedtime Schedule
+        QuietHoursCard()
+
+        // Call & Notification Full Preset Pickers (including Custom 1-3)
         KaeruCard(accent = KaeruTokens.Amber) {
             SectionHeader("Call & Notification Patterns", accent = KaeruTokens.Amber)
             Spacer(Modifier.height(8.dp))
@@ -939,13 +1095,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf(
-                    GlyphPreset.CALL_WAVE,
-                    GlyphPreset.DRAGON_RING,
-                    GlyphPreset.FROG,
-                    GlyphPreset.RF_RADAR,
-                    GlyphPreset.CUSTOM_1,
-                ).forEach { p ->
+                TRIGGER_PRESETS.forEach { p ->
                     StudioToggleChip(p.title, callPreset == p.id) {
                         callPreset = p.id
                         GlyphPrefs.setCallPresetId(ctx, p.id)
@@ -961,13 +1111,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf(
-                    GlyphPreset.FROG,
-                    GlyphPreset.TOR_ONION,
-                    GlyphPreset.SHIELD,
-                    GlyphPreset.DRAGON_RING,
-                    GlyphPreset.CUSTOM_1,
-                ).forEach { p ->
+                TRIGGER_PRESETS.forEach { p ->
                     StudioToggleChip(p.title, notifPreset == p.id) {
                         notifPreset = p.id
                         GlyphPrefs.setNotifPresetId(ctx, p.id)
@@ -977,13 +1121,45 @@ private fun TriggersTab(uiState: GlyphUiState) {
             }
 
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.grant_notification_listener_access), fontSize = 12.sp)
+            // Notification cues need listener access; re-check whenever we come back from Settings.
+            val listenerCn = remember { android.content.ComponentName(ctx, GlyphNotificationListener::class.java) }
+            fun listenerGranted(): Boolean = runCatching {
+                ctx.getSystemService(android.app.NotificationManager::class.java)
+                    .isNotificationListenerAccessGranted(listenerCn)
+            }.getOrDefault(false)
+            var listenerOn by remember { mutableStateOf(listenerGranted()) }
+            val hostLifecycle = (ctx as? androidx.activity.ComponentActivity)?.lifecycle
+            androidx.compose.runtime.DisposableEffect(hostLifecycle) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                    if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) listenerOn = listenerGranted()
+                }
+                hostLifecycle?.addObserver(obs)
+                onDispose { hostLifecycle?.removeObserver(obs) }
+            }
+            if (listenerOn) {
+                Text("Notification access granted — notification & per-app cues are live.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            } else {
+                Text("Notification cues are off until Kaeru Glyph has notification access.", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = {
+                        val detail = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listenerCn.flattenToString())
+                        } else null
+                        val ok = detail != null && runCatching { ctx.startActivity(detail) }.isSuccess
+                        if (!ok) runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.grant_notification_listener_access), fontSize = 12.sp)
+                }
             }
         }
+
+        // Per-App Notification Cue Rules
+        PerAppRulesCard()
+
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -1018,6 +1194,9 @@ private fun TriggerSwitchCard(
 @Composable
 private fun HalDiagTab(uiState: GlyphUiState) {
     val ctx = LocalContext.current
+    val lastMsLabel = String.format(Locale.US, "%.2f ms", uiState.halLastWriteMs)
+    val avgMsLabel = String.format(Locale.US, "%.2f ms", uiState.halAvgWriteMs)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1037,11 +1216,15 @@ private fun HalDiagTab(uiState: GlyphUiState) {
             }
         }
 
+        // Frame Write Timing & Hardware KPI Strip
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MetricTile("Matrix", "13×13", KaeruTokens.Violet, modifier = Modifier.weight(1f))
-            MetricTile("LEDs", "${uiState.pixelCount}", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
-            MetricTile("Net Perm", "NONE", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+            MetricTile("Last Write", lastMsLabel, KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+            MetricTile("Avg Write", avgMsLabel, KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+            MetricTile("Writes", "${uiState.halTotalWrites}", KaeruTokens.Violet, modifier = Modifier.weight(1f))
         }
+
+        // Interactive LED Hardware Diagnostic Suite
+        HalDiagSuiteCard(uiState)
 
         KaeruCard(accent = KaeruTokens.Violet) {
             SectionHeader(stringResource(R.string.hardware_hal_telemetry), accent = KaeruTokens.Violet)
@@ -1049,11 +1232,13 @@ private fun HalDiagTab(uiState: GlyphUiState) {
             KvRow(
                 "AIDL Service",
                 stringResource(R.string.service_vendor_nukisystems_nanoglyph_ima),
-                onCopy = { copyText(ctx, "Glyph HAL", "vendor.nukisystems.nanoglyph.IMatrixService") },
+                onCopy = { copyText(ctx, "Glyph HAL", "vendor.nukisystems.nanoglyph.IMatrixLeds/default") },
             )
             KvRow("Matrix Status", stringResource(R.string.matrix_available_1_s, uiState.halAvailable))
             KvRow("Physical Grid", stringResource(R.string.physical_leds_1_s_13_13_circular, uiState.pixelCount))
             KvRow("Red Alert LED", stringResource(R.string.red_alert_led_supported_1_s, uiState.redLedSupported))
+            KvRow("HAL Write Latency", "Last $lastMsLabel · Avg $avgMsLabel (${uiState.halTotalWrites} frames)")
+            KvRow("Network Permission", "NONE (100% offline)")
         }
 
         SectionHeader("Security Posture Cue Tester", count = 10, accent = KaeruTokens.Amber)
@@ -1075,103 +1260,18 @@ private fun HalDiagTab(uiState: GlyphUiState) {
             }
         }
 
-        Button(
-            onClick = { GlyphEngine.refreshHalStatus(ctx) },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = MaterialTheme.colorScheme.onPrimary),
-        ) {
-            Text(stringResource(R.string.re_probe_glyph_hal), fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { GlyphEngine.refreshHalStatus(ctx) },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = MaterialTheme.colorScheme.onPrimary),
+            ) {
+                Text(stringResource(R.string.re_probe_glyph_hal), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { GlyphEngine.resetHalTimingStats() }) {
+                Text("RESET TIMING", fontSize = 11.5.sp, color = KaeruTokens.Violet)
+            }
         }
         Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun GlyphMatrixCanvas(
-    grid: IntArray,
-    interactive: Boolean,
-    onPaintCell: ((Int, Int) -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val n = GlyphHalClient.GRID_SIZE
-    val latestOnPaint by rememberUpdatedState(onPaintCell)
-    val gestureMod = if (interactive && onPaintCell != null) {
-        modifier
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val cellW = size.width / n.toFloat()
-                    val cellH = size.height / n.toFloat()
-                    val c = (offset.x / cellW).toInt().coerceIn(0, n - 1)
-                    val r = (offset.y / cellH).toInt().coerceIn(0, n - 1)
-                    latestOnPaint?.invoke(r, c)
-                }
-            }
-            .pointerInput(Unit) {
-                detectDragGestures { change, _ ->
-                    change.consume()
-                    val cellW = size.width / n.toFloat()
-                    val cellH = size.height / n.toFloat()
-                    val c = (change.position.x / cellW).toInt().coerceIn(0, n - 1)
-                    val r = (change.position.y / cellH).toInt().coerceIn(0, n - 1)
-                    latestOnPaint?.invoke(r, c)
-                }
-            }
-    } else {
-        modifier
-    }
-
-    Canvas(modifier = gestureMod) {
-        val step = minOf(size.width, size.height) / n.toFloat()
-        val ox = (size.width - step * n) / 2f
-        val oy = (size.height - step * n) / 2f
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val radius = (step * n) / 2f
-
-        // Subtle circular Glyph Matrix bezel
-        drawCircle(
-            color = Color(0xFF070A0E),
-            radius = radius,
-            center = center,
-        )
-        drawCircle(
-            color = Color(0xFF233244),
-            radius = radius,
-            center = center,
-            style = Stroke(width = 2f),
-        )
-
-        val dotR = step * 0.36f
-        for (r in 0 until n) {
-            for (c in 0 until n) {
-                if (!GlyphHalClient.isValidCell(r, c)) continue
-                val v = grid.getOrElse(r * n + c) { 0 }.coerceIn(0, 255)
-                val cx = ox + (c + 0.5f) * step
-                val cy = oy + (r + 0.5f) * step
-                if (v > 0) {
-                    val f = v / 255f
-                    drawCircle(
-                        color = KaeruTokens.Emerald.copy(alpha = 0.25f * f),
-                        radius = dotR * 1.45f,
-                        center = Offset(cx, cy),
-                    )
-                    drawCircle(
-                        color = Color(
-                            red = (0.24f + 0.76f * f).coerceIn(0f, 1f),
-                            green = (0.86f + 0.14f * f).coerceIn(0f, 1f),
-                            blue = (0.52f + 0.45f * f).coerceIn(0f, 1f),
-                            alpha = (0.35f + 0.65f * f).coerceIn(0f, 1f),
-                        ),
-                        radius = dotR,
-                        center = Offset(cx, cy),
-                    )
-                } else {
-                    drawCircle(
-                        color = Color(0xFF1A2431),
-                        radius = dotR * 0.85f,
-                        center = Offset(cx, cy),
-                    )
-                }
-            }
-        }
     }
 }

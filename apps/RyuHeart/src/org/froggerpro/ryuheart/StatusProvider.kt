@@ -49,7 +49,6 @@ class StatusProvider : ContentProvider() {
 
     companion object {
         private val COLUMNS = arrayOf("key", "value")
-        private const val CACHE_MS = 5_000L
         private const val TIMEOUT_MS = 4_000L
 
         private val lock = Any()
@@ -60,14 +59,21 @@ class StatusProvider : ContentProvider() {
         /** One refresh's reads; they run on [BridgeScope], never as children of a binder call. */
         private class Inflight(
             val mode: Deferred<OsModeStatus?>,
-            val chroots: Map<Chroot, Deferred<ChrootStatus?>>,
+            val chroots: Deferred<Map<Chroot, ChrootStatus>?>,
         ) {
-            fun all(): List<Deferred<*>> = listOf<Deferred<*>>(mode) + chroots.values
+            fun all(): List<Deferred<*>> = listOf<Deferred<*>>(mode, chroots)
 
-            fun snapshot(): StatusSnapshot = toSnapshot(
-                completedOrNull(mode),
-                chroots.mapNotNull { (c, d) -> completedOrNull(d)?.let { c to it } }.toMap(),
-            )
+            fun snapshot(fallback: StatusSnapshot? = null): StatusSnapshot {
+                val m = completedOrNull(mode)
+                val c = completedOrNull(chroots)
+                val fresh = toSnapshot(m, c ?: emptyMap())
+                if (fallback == null) return fresh
+                return StatusSnapshot(
+                    chroots = if (fresh.chroots.isNotEmpty()) fresh.chroots else fallback.chroots,
+                    posture = if (fresh.posture != "unknown") fresh.posture else fallback.posture,
+                    tor = fresh.tor ?: fallback.tor,
+                )
+            }
         }
 
         /** Test seam: the provider's cursor for a given snapshot. */
@@ -119,29 +125,36 @@ class StatusProvider : ContentProvider() {
 
         private fun snapshot(): StatusSnapshot {
             val job: Inflight
+            val prev: StatusSnapshot?
             synchronized(lock) {
                 val now = SystemClock.elapsedRealtime()
-                cached?.let { if (now - cachedAt < CACHE_MS) return it }
+                cached?.let { if (now - cachedAt < StatusSnapshot.CACHE_MS) return it }
+                prev = cached
                 job = inflight ?: startRefresh().also { inflight = it }
             }
-            // Wait outside the lock; a timed-out caller returns what finished, the reads carry on
-            // in BridgeScope (single in-flight refresh) and populate the cache when done.
+            // Wait outside the lock; a timed-out caller merges what finished onto the last good cache,
+            // while the single in-flight refresh finishes in BridgeScope and updates the cache.
             runBlocking { waitWithin(job.all(), TIMEOUT_MS) }
-            return job.snapshot()
+            return job.snapshot(prev)
         }
 
         private fun startRefresh(): Inflight {
             val job = Inflight(
                 BridgeScope.async { safe { KaeruMode.readStatus() } },
-                Chroot.values().associateWith { c -> BridgeScope.async { safe { ChrootTools.status(c) } } },
+                BridgeScope.async { safe { ChrootTools.quickStatusAll() } },
             )
             BridgeScope.launch {
-                job.all().joinAll()
-                val snap = job.snapshot()
-                synchronized(lock) {
-                    cached = snap
-                    cachedAt = SystemClock.elapsedRealtime()
-                    if (inflight === job) inflight = null
+                try {
+                    job.all().joinAll()
+                    synchronized(lock) {
+                        val snap = job.snapshot(cached)
+                        cached = snap
+                        cachedAt = SystemClock.elapsedRealtime()
+                    }
+                } finally {
+                    synchronized(lock) {
+                        if (inflight === job) inflight = null
+                    }
                 }
             }
             return job

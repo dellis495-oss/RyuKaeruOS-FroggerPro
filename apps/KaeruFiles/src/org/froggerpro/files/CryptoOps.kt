@@ -3,6 +3,7 @@
 // Cryptographic primitives, metadata scrubber, and LUKS2 vault bridge for KaeruFiles.
 package org.froggerpro.files
 
+import org.froggerpro.common.KaeruRoot
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,8 +12,6 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.io.File
@@ -21,7 +20,6 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -283,19 +281,32 @@ object CryptoOps {
             }
         }
 
-    /** Overwrite the file's contents with random bytes then zeros and sync; does not unlink. */
-    private fun overwriteContents(file: File) {
+    enum class ShredPolicy(val label: String, val passes: Int, val description: String) {
+        ONE_PASS_RANDOM("1-Pass Random", 1, "Single CSPRNG overwrite + sync"),
+        TWO_PASS_RANDOM_ZERO("2-Pass Random+Zero", 2, "CSPRNG overwrite, then zeros + sync"),
+        THREE_PASS_DOD("3-Pass DoD", 3, "0x00, 0xFF, then CSPRNG overwrite + sync"),
+    }
+
+    /** Overwrite the file's contents according to [policy] and sync; does not unlink. */
+    private fun overwriteContents(file: File, policy: ShredPolicy = ShredPolicy.TWO_PASS_RANDOM_ZERO) {
         val len = file.length()
         if (len <= 0) return
         val rng = SecureRandom()
         val buf = ByteArray(64 * 1024)
         RandomAccessFile(file, "rws").use { raf ->
-            for (pass in 0..1) {
+            val modes = when (policy) {
+                ShredPolicy.ONE_PASS_RANDOM -> intArrayOf(2)
+                ShredPolicy.TWO_PASS_RANDOM_ZERO -> intArrayOf(2, 0)
+                ShredPolicy.THREE_PASS_DOD -> intArrayOf(0, 1, 2)
+            }
+            for (mode in modes) {
                 raf.seek(0)
                 var rem = len
+                if (mode == 0) buf.fill(0)
+                else if (mode == 1) buf.fill(0xFF.toByte())
                 while (rem > 0) {
                     val chunk = minOf(rem, buf.size.toLong()).toInt()
-                    if (pass == 0) rng.nextBytes(buf) else buf.fill(0)
+                    if (mode == 2) rng.nextBytes(buf)
                     raf.write(buf, 0, chunk)
                     rem -= chunk
                 }
@@ -305,11 +316,62 @@ object CryptoOps {
     }
 
     /** Overwrite file with random bytes + zeros, sync to storage, then unlink. */
-    suspend fun shredFile(file: File): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun shredFile(file: File): Result<Unit> =
+        shredFileWithPolicy(file, ShredPolicy.TWO_PASS_RANDOM_ZERO, obfuscateFilename = false)
+
+    /** Overwrite file with selectable [policy], optional filename obfuscation rename, then unlink. */
+    suspend fun shredFileWithPolicy(
+        file: File,
+        policy: ShredPolicy,
+        obfuscateFilename: Boolean = false,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(file.isFile) { "Can only shred regular files" }
-            overwriteContents(file)
-            check(file.delete()) { "Could not unlink ${file.name}" }
+            require(java.nio.file.Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                "Can only shred regular files"
+            }
+            overwriteContents(file, policy)
+            var target = file
+            if (obfuscateFilename && file.parentFile != null) {
+                val rnd = ByteArray(12).also { SecureRandom().nextBytes(it) }
+                val hex = rnd.joinToString("") { "%02x".format(it) }
+                val renamed = uniqueFile(file.parentFile, ".shred_$hex")
+                if (file.renameTo(renamed)) {
+                    target = renamed
+                }
+            }
+            check(target.delete()) { "Could not unlink ${target.name}" }
+        }
+    }
+
+    /** Archives [folder] into a temporary `.tar.gz`, encrypts it as `<folder>.tar.gz.kaeru`, and shreds the temp archive. */
+    suspend fun encryptFolderAsTarGz(
+        folder: File,
+        passphrase: String,
+        deleteOriginalFolder: Boolean = false,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(folder.isDirectory) { "Not a directory: ${folder.name}" }
+            require(passphrase.length >= MIN_PASSPHRASE) { "Use a passphrase of at least $MIN_PASSPHRASE characters" }
+            val parent = folder.parentFile ?: error("Folder has no parent directory")
+            val finalDst = uniqueFile(parent, "${folder.name}.tar.gz.kaeru")
+            val tmpTar = uniqueFile(parent, ".${folder.name}_enc_tmp.tar.gz")
+            var createdTar: File? = null
+            try {
+                // Build tar.gz in temp sibling file
+                createdTar = FileOps.createTarGzToFile(folder, tmpTar).getOrThrow()
+                val encTmp = encryptFile(createdTar, passphrase, shredOriginal = true).getOrThrow()
+                if (encTmp != finalDst) {
+                    check(encTmp.renameTo(finalDst)) { "Encrypted to ${encTmp.name}; could not rename to ${finalDst.name}" }
+                }
+                if (deleteOriginalFolder) {
+                    FileOps.deletePath(folder).getOrThrow()
+                }
+                finalDst
+            } catch (t: Throwable) {
+                createdTar?.takeIf { it.exists() }?.let { runCatching { shredFile(it) } }
+                if (tmpTar.exists()) runCatching { shredFile(tmpTar) }
+                throw t
+            }
         }
     }
 
@@ -597,48 +659,19 @@ object CryptoOps {
     ).first == 0
 
     /** Single-quote a string for /system/bin/sh. */
-    fun shq(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+    fun shq(s: String): String = KaeruRoot.q(s)
 
     /**
      * Like [runRoot], but writes [input] plus a newline to the command's stdin and closes it:
      * for secrets (vault passphrases) that must not appear in argv, /proc/<pid>/cmdline or logs.
      */
-    suspend fun runRootStdin(cmd: String, input: String, timeoutSec: Long = 60): Pair<Int, String> = withContext(Dispatchers.IO) {
-        try {
-            val p = ProcessBuilder("su", "-c", "nsenter -t 1 -m -- /system/bin/sh -c " + shq(cmd)).start()
-            runCatching { p.outputStream.use { it.write((input + "\n").toByteArray(Charsets.UTF_8)) } }
-            coroutineScope {
-                val out = async { p.inputStream.bufferedReader().readText() }
-                val err = async { p.errorStream.bufferedReader().readText() }
-                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                    p.destroyForcibly()
-                    124 to (out.await() + "\n" + err.await() + "\nTimed out").trim()
-                } else {
-                    p.exitValue() to (out.await() + "\n" + err.await()).trim()
-                }
-            }
-        } catch (e: Exception) {
-            127 to (e.message ?: "no root")
+    suspend fun runRootStdin(cmd: String, input: String, timeoutSec: Long = 60): Pair<Int, String> =
+        withContext(Dispatchers.IO) {
+            KaeruRoot.exec(cmd, timeoutSec, stdin = input, initNamespace = true).let { it.code to it.text }
         }
-    }
 
-    /** Runs [cmd] as root in init's mount namespace; stdout/stderr are drained concurrently. */
+    /** Runs [cmd] as root in init's mount namespace; output is drained concurrently and bounded. */
     suspend fun runRoot(cmd: String, timeoutSec: Long = 20): Pair<Int, String> = withContext(Dispatchers.IO) {
-        try {
-            val p = ProcessBuilder("su", "-c", "nsenter -t 1 -m -- /system/bin/sh -c " + shq(cmd)).start()
-            p.outputStream.close()
-            coroutineScope {
-                val out = async { p.inputStream.bufferedReader().readText() }
-                val err = async { p.errorStream.bufferedReader().readText() }
-                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                    p.destroyForcibly()
-                    124 to (out.await() + "\n" + err.await() + "\nTimed out").trim()
-                } else {
-                    p.exitValue() to (out.await() + "\n" + err.await()).trim()
-                }
-            }
-        } catch (e: Exception) {
-            127 to (e.message ?: "no root")
-        }
+        KaeruRoot.exec(cmd, timeoutSec, initNamespace = true).let { it.code to it.text }
     }
 }

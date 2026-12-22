@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-FileCopyrightText: 2026 David Ellis <reaper@reapingonline.org>
 # SPDX-License-Identifier: Apache-2.0
 
 # Enable Lineage BoardConfig exports even when invoked without breakfast.
@@ -18,13 +18,6 @@ endif
 # Ryū KaeruOS tag for non-RELEASE (userdebug/eng) builds:
 # 24.0-<date>-UNOFFICIAL-RyuKaeruOS-FroggerPro
 TARGET_UNOFFICIAL_BUILD_ID := RyuKaeruOS
-
-# GApps build selector (shared with BoardConfig.mk): none | sideload | gms | sandboxed.
-# Must run before common_full_phone.mk so vendor/lineage/config/partner_gms.mk sees WITH_GMS.
-FROGGER_GAPPS ?= none
-ifeq ($(FROGGER_GAPPS),gms)
-WITH_GMS := true
-endif
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
@@ -51,13 +44,12 @@ PRODUCT_BUILD_PVMFW_IMAGE := true
 # Ryū KaeruOS version and package name: RyuKaeruOS-<version>-<date>-FroggerPro.zip
 # (patches/0014-lineage-bacon-rom-package-name.patch). Recursive "=" so the build date
 # from vendor/lineage/config/version.mk is filled in when the package is named.
-KAERU_VERSION := 1.0
+KAERU_VERSION := 0.1
 TARGET_ROM_PACKAGE_NAME = RyuKaeruOS-$(KAERU_VERSION)-$(LINEAGE_BUILD_DATE)-$(LINEAGE_BUILD)
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.kaeru.name=RyuKaeruOS \
     ro.kaeru.version=$(KAERU_VERSION) \
     ro.kaeru.base=LineageOS \
     ro.kaeru.org=ReapinOnline \
-    ro.kaeru.maintainer=Reaps \
-    ro.kaeru.website=https://reapingonline.org \
-    ro.lineagelegal.url=https://reapingonline.org
+    ro.kaeru.maintainer=David.Ellis \
+    ro.kaeru.website=https://reapingonline.org

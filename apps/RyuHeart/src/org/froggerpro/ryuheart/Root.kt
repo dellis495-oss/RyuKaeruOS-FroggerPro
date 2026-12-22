@@ -3,10 +3,13 @@
 package org.froggerpro.ryuheart
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /** Runs root shell commands through su (KernelSU), always in init's mount namespace. */
@@ -16,7 +19,7 @@ object Root {
     }
 
     /** Single-quote a string for /system/bin/sh. */
-    fun q(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+    fun q(s: String): String = org.froggerpro.common.KaeruRoot.q(s)
 
     /**
      * su may give apps a private mount namespace; chroot mounts made or checked there would
@@ -28,55 +31,67 @@ object Root {
      * Run [cmd] as root. [stdin], if given, is written to the command's standard input, so secrets
      * (PINs, passwords) never appear in the su command line, which /proc exposes.
      */
-    suspend fun run(cmd: String, timeoutSec: Long = 900, stdin: String? = null): Result = withContext(Dispatchers.IO) {
-        try {
-            val p = ProcessBuilder("su", "-c", global(cmd)).start()
+    suspend fun run(cmd: String, timeoutSec: Long = 900, stdin: String? = null): Result =
+        runProcess(ProcessBuilder("su", "-c", global(cmd)), timeoutSec, stdin)
+
+    internal suspend fun runProcess(builder: ProcessBuilder, timeoutSec: Long, stdin: String? = null): Result =
+        withContext(Dispatchers.IO) {
             try {
-                if (stdin != null) p.outputStream.write(stdin.toByteArray())
-            } finally {
-                p.outputStream.close()
-            }
-            coroutineScope {
-                val out = async { readAll(p.inputStream) }
-                val err = async { readAll(p.errorStream) }
-                val finished = p.waitFor(timeoutSec, TimeUnit.SECONDS)
-                if (!finished) p.destroyForcibly()
-                // A background child that inherited stdout/stderr keeps the pipes open after su
-                // exits; don't wait for it forever. Closing the streams ends the readers.
-                val o = withTimeoutOrNull(PIPE_GRACE_MS) { out.await() }
-                val e = withTimeoutOrNull(PIPE_GRACE_MS) { err.await() }
-                if (o == null || e == null) {
-                    runCatching { p.inputStream.close() }
-                    runCatching { p.errorStream.close() }
-                }
-                val outText = o ?: out.await()
-                val errText = e ?: err.await()
-                if (!finished) Result(124, outText, errText + "\n(timed out)")
-                else Result(p.exitValue(), outText, errText)
-            }
-        } catch (e: Exception) {
-            Result(127, "", e.message ?: e.toString())
-        }
-    }
+                val process = builder.start()
+                try {
+                    if (stdin == null) {
+                        process.outputStream.close()
+                    } else {
+                        // Feed input concurrently so the command can write output before reading input.
+                        Thread {
+                            runCatching { process.outputStream.use { it.write(stdin.toByteArray()) } }
+                        }.apply { isDaemon = true; start() }
+                    }
 
-    private const val PIPE_GRACE_MS = 3000L
-
-    /** Read a stream to the end, returning what was read if the stream is closed under us. */
-    private fun readAll(s: java.io.InputStream): String {
-        val buf = StringBuilder()
-        try {
-            s.bufferedReader().use { r ->
-                val chunk = CharArray(8192)
-                while (true) {
-                    val n = r.read(chunk)
-                    if (n < 0) break
-                    synchronized(buf) { buf.append(chunk, 0, n) }
+                    val stdout = ByteArrayOutputStream()
+                    val stderr = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    val started = System.nanoTime()
+                    val timeout = TimeUnit.SECONDS.toNanos(timeoutSec)
+                    var exitCode: Int? = null
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        if (exitCode == null && !process.isAlive) exitCode = process.exitValue()
+                        val outCount = drainAvailable(process.inputStream, stdout, buffer)
+                        val errCount = drainAvailable(process.errorStream, stderr, buffer)
+                        val drained = outCount + errCount
+                        if (exitCode != null && drained == 0) break
+                        if (System.nanoTime() - started >= timeout) break
+                        if (drained == 0) delay(10)
+                    }
+                    val out = stdout.toString(Charsets.UTF_8.name())
+                    val err = stderr.toString(Charsets.UTF_8.name())
+                    if (exitCode == null) Result(124, out, err + "\n(timed out)")
+                    else Result(exitCode, out, err)
+                } finally {
+                    if (process.isAlive) process.destroyForcibly()
+                    runCatching { process.inputStream.close() }
+                    runCatching { process.errorStream.close() }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result(127, "", e.message ?: e.toString())
             }
-        } catch (_: java.io.IOException) {
-            // Closed after the grace period: keep the partial output.
         }
-        return synchronized(buf) { buf.toString() }
+
+    private const val MAX_CAPTURE_BYTES = 2 * 1024 * 1024
+
+    /** A child can inherit a pipe, so read only bytes already available; discard past cap to avoid OOM/deadlock. */
+    private fun drainAvailable(input: InputStream, output: ByteArrayOutputStream, buffer: ByteArray): Int {
+        val available = minOf(input.available(), buffer.size)
+        if (available == 0) return 0
+        val count = input.read(buffer, 0, available)
+        if (count > 0) {
+            val remaining = MAX_CAPTURE_BYTES - output.size()
+            if (remaining > 0) output.write(buffer, 0, minOf(count, remaining))
+        }
+        return count.coerceAtLeast(0)
     }
 
     /**
@@ -108,7 +123,7 @@ object Root {
         if (cachedAvailable == true) return run(cmd, timeoutSec)
         if (ShizukuBridge.currentBinder() != null) return ShizukuBridge.run(cmd, timeoutSec)
         if (cachedAvailable == null && available()) return run(cmd, timeoutSec)
-        return Result(126, "", "Requires Shizuku (authorize on Chroots tab) or root.")
+        return Result(126, "", "Requires Shizuku (authorize under Linux > Environments) or root.")
     }
 
     /**

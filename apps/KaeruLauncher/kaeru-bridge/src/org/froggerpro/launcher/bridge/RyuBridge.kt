@@ -6,7 +6,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.CancellationSignal
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.bridge.StatusSnapshot
 import org.froggerpro.launcher.core.BridgeSyntax
@@ -33,25 +36,41 @@ class RyuBridge(context: Context) {
 
     /** Live status; any failure (RyuHeart missing, permission, timeout) → all unknown. */
     suspend fun status(): StatusSnapshot = withContext(Dispatchers.IO) {
-        runCatching {
-            ctx.contentResolver.query(STATUS, null, null, null, null)?.use { c ->
+        val signal = CancellationSignal()
+        val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
+        try {
+            ctx.contentResolver.query(STATUS, null, null, null, null, signal)?.use { c ->
                 val k = c.getColumnIndexOrThrow("key")
                 val v = c.getColumnIndexOrThrow("value")
                 val rows = ArrayList<Pair<String, String>>()
                 while (c.moveToNext()) rows += c.getString(k) to c.getString(v)
                 StatusSnapshot.fromRows(rows)
-            }
-        }.getOrNull() ?: StatusSnapshot.fromRows(emptyList())
+            } ?: StatusSnapshot.fromRows(emptyList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            StatusSnapshot.fromRows(emptyList())
+        } finally {
+            handle?.dispose()
+        }
     }
 
     suspend fun favorites(): List<RyuFavorite> = withContext(Dispatchers.IO) {
-        runCatching {
-            ctx.contentResolver.query(FAVORITES, null, null, null, null)?.use { c ->
+        val signal = CancellationSignal()
+        val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
+        try {
+            ctx.contentResolver.query(FAVORITES, null, null, null, null, signal)?.use { c ->
                 val id = c.getColumnIndexOrThrow("id")
                 val title = c.getColumnIndexOrThrow("title")
                 buildList { while (c.moveToNext()) add(RyuFavorite(c.getString(id), c.getString(title))) }
-            }
-        }.getOrNull().orEmpty()
+            }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            handle?.dispose()
+        }
     }
 
     companion object {

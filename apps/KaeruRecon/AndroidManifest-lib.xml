@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- KaeruRecon as a library inside RyuHeart (Recon tab → "Wireless & RF suite"). No launcher
+     entry and not exported: only RyuHeart opens it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.froggerpro.recon">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 blocks local network traffic without this runtime permission. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <application>
+        <activity
+            android:name="org.froggerpro.recon.MainActivity"
+            android:exported="false"
+            android:label="Wireless &amp; RF recon"
+            android:theme="@style/Theme.KaeruRecon"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+    </application>
+</manifest>

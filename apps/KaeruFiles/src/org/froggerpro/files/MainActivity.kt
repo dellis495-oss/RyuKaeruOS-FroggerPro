@@ -6,6 +6,7 @@ package org.froggerpro.files
 
 import android.content.Intent
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -44,6 +45,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -98,11 +100,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -112,6 +118,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.EmptyStateCard
@@ -119,6 +126,7 @@ import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -127,11 +135,14 @@ import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import java.io.File
+import org.froggerpro.common.TabRequest
 
-private enum class FilesTab { FILES, VAULTS, CLOUD, METADATA }
+private enum class FilesTab { FILES, VAULTS, CLOUD, ROOT, METADATA }
 private enum class SortMode(val label: String) { NAME("Name"), SIZE("Size"), DATE("Date") }
 
 private data class SharedImageEvent(val uri: Uri, val seq: Long)
+
+private data class SharedTextEvent(val text: String, val subject: String?, val seq: Long)
 
 /** Deep link from another Kaeru app: open a folder/file or jump to the Vaults tab. */
 private data class OpenRequest(val path: String?, val vaults: Boolean, val seq: Long)
@@ -141,15 +152,32 @@ private data class DirEntry(
     val isDir: Boolean,
     val sizeBytes: Long,
     val lastModified: Long,
-)
+) {
+    val sortName = file.name.lowercase()
+}
+
+private enum class FileGroup(val label: String, val extensions: Set<String> = emptySet()) {
+    ALL("All"), FOLDERS("Folders"),
+    IMAGES("Images", setOf("jpg","jpeg","webp","png","gif","avif","heic","bmp","svg")),
+    DOCUMENTS("Documents", setOf("txt","md","pdf","doc","docx","odt","csv","xls","xlsx","ppt","pptx")),
+    MEDIA("Audio & video", setOf("mp3","m4a","ogg","flac","wav","opus","mp4","mkv","mov","webm")),
+    ARCHIVES("Archives", setOf("zip","tar","gz","xz","bz2","rar","7z","zst")), APKS("APKs", setOf("apk","apks","xapk"));
+    fun accepts(entry: DirEntry) = when (this) {
+        ALL -> true
+        FOLDERS -> entry.isDir
+        else -> !entry.isDir && entry.sortName.substringAfterLast('.', "") in extensions
+    }
+}
 
 private data class ClipboardFile(val file: File, val move: Boolean)
 
 class MainActivity : ComponentActivity() {
     private val sharedImage: MutableState<SharedImageEvent?> = mutableStateOf(null)
+    private val sharedText: MutableState<SharedTextEvent?> = mutableStateOf(null)
     private val openRequest: MutableState<OpenRequest?> = mutableStateOf(null)
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
     private var shareSeq = 0L
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -161,13 +189,23 @@ class MainActivity : ComponentActivity() {
         // Hardened default: block screenshots and recents preview thumbnails.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         handleShare(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(FilesTab.FILES.name, "Browse files"),
+                KaeruShortcuts.Entry(FilesTab.VAULTS.name, "Vaults"),
+                KaeruShortcuts.Entry(FilesTab.METADATA.name, "Clean metadata", "Clean photo metadata"),
+            ),
+        )
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     KaeruFilesApp(
                         lifecycle = this@MainActivity.lifecycle,
                         sharedImage = sharedImage,
+                        sharedText = sharedText,
                         openRequest = openRequest,
+                        tabRequest = tabRequest,
                         secureScreen = secureFlag.value,
                         onToggleSecure = { on ->
                             secureFlag.value = on
@@ -186,13 +224,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShare(i: Intent?) {
-        val openPath = i?.getStringExtra("kaeru_open_path")?.takeIf { it.isNotBlank() }
-        val openVaults = i?.getBooleanExtra("kaeru_open_vaults", false) == true
-        if (openPath != null || openVaults) openRequest.value = OpenRequest(openPath, openVaults, ++shareSeq)
-        if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("image/") == true) {
-            val u = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
-            if (u != null) sharedImage.value = SharedImageEvent(u, ++shareSeq)
+        if (i == null) return
+        tabRequest.read(i)
+        try {
+            val openPath = i.getStringExtra("kaeru_open_path")?.takeIf { it.isNotBlank() && it.length <= 4096 }
+            val openVaults = i.getBooleanExtra("kaeru_open_vaults", false)
+            if (openPath != null || openVaults) openRequest.value = OpenRequest(openPath, openVaults, ++shareSeq)
+            if (i.action == Intent.ACTION_SEND && i.type?.startsWith("image/") == true) {
+                val u = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                if (u?.scheme == android.content.ContentResolver.SCHEME_CONTENT && !u.authority.isNullOrEmpty()) {
+                    sharedImage.value = SharedImageEvent(u, ++shareSeq)
+                }
+            } else if (i.action == Intent.ACTION_SEND && i.type?.startsWith("text/") == true) {
+                val text = i.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(256 * 1024)
+                if (!text.isNullOrEmpty()) {
+                    val subj = i.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()?.take(80)
+                    sharedText.value = SharedTextEvent(text, subj, ++shareSeq)
+                }
+            }
+        } catch (_: BadParcelableException) {
+            return
+        } catch (_: ClassCastException) {
+            return
         }
     }
 }
@@ -202,13 +256,16 @@ class MainActivity : ComponentActivity() {
 private fun KaeruFilesApp(
     lifecycle: Lifecycle,
     sharedImage: MutableState<SharedImageEvent?>,
+    sharedText: MutableState<SharedTextEvent?>,
     openRequest: MutableState<OpenRequest?>,
+    tabRequest: TabRequest,
     secureScreen: Boolean,
     onToggleSecure: (Boolean) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(FilesTab.FILES) }
+    var tab by rememberSaveable { mutableStateOf(FilesTab.FILES) }
+    tabRequest.Handle { name -> FilesTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
 
     // Local file browser state
     val storageRoot = remember { Environment.getExternalStorageDirectory() }
@@ -219,14 +276,26 @@ private fun KaeruFilesApp(
     var storageStats by remember { mutableStateOf(FileOps.StorageStats(0L, 0L)) }
     var query by remember { mutableStateOf("") }
     var deepSearch by remember { mutableStateOf(false) }
-    var searchHits by remember { mutableStateOf<List<FileOps.SearchHit>>(emptyList()) }
-    var sortMode by remember { mutableStateOf(SortMode.NAME) }
+    var deepSearchMode by remember { mutableStateOf(FileForensics.DeepSearchMode.FILENAME) }
+    var searchHits by remember { mutableStateOf<List<FileForensics.DeepSearchHit>>(emptyList()) }
+    val viewPrefs = remember { ctx.getSharedPreferences("file_view", 0) }
+    var group by remember(curDir, deepSearch) { mutableStateOf(FileGroup.ALL) }
+    var sortMode by remember { mutableStateOf(SortMode.values().firstOrNull {
+        it.name == viewPrefs.getString("sort", null)
+    } ?: SortMode.NAME) }
     var showHidden by remember { mutableStateOf(false) }
-    var gridMode by remember { mutableStateOf(false) }
-    var multiSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var gridMode by remember { mutableStateOf(viewPrefs.getBoolean("grid", false)) }
+    LaunchedEffect(sortMode, gridMode) {
+        viewPrefs.edit().putBoolean("grid", gridMode).putString("sort", sortMode.name).apply()
+    }
+    var multiSelected by remember(curDir, query, showHidden, deepSearch) { mutableStateOf<Set<String>>(emptySet()) }
     var imagePreviewFile by remember { mutableStateOf<File?>(null) }
-    var hexViewerTarget by remember { mutableStateOf<Pair<File, Boolean>?>(null) }
+    var viewerTarget by remember { mutableStateOf<Pair<File, ViewerTab>?>(null) }
+    var storageAnalyzerDir by remember { mutableStateOf<File?>(null) }
+    var showDuplicateFinder by remember { mutableStateOf(false) }
+    var checksumStudioTarget by remember { mutableStateOf<Pair<File?, List<File>>?>(null) }
     var clipboard by remember { mutableStateOf<ClipboardFile?>(null) }
+    val rootPath = remember { mutableStateOf("/") }
 
     // Selection & busy/message state (reference-counted so overlapping work never gets stuck)
     var selected by remember { mutableStateOf<File?>(null) }
@@ -241,13 +310,17 @@ private fun KaeruFilesApp(
     var renameTarget by remember { mutableStateOf<File?>(null) }
     var deleteTarget by remember { mutableStateOf<File?>(null) }
 
-    // Crypto / EXIF dialogs
+    // Crypto / EXIF / Metadata dialogs
     var encryptTarget by remember { mutableStateOf<File?>(null) }
+    var encryptFolderTarget by remember { mutableStateOf<File?>(null) }
     var decryptTarget by remember { mutableStateOf<File?>(null) }
-    var shredTarget by remember { mutableStateOf<File?>(null) }
+    var shredTargets by remember { mutableStateOf<List<File>>(emptyList()) }
     var exifReport by remember { mutableStateOf<CryptoOps.ExifReport?>(null) }
     var exifFile by remember { mutableStateOf<File?>(null) }
     var exifSharedUri by remember { mutableStateOf<Uri?>(null) }
+    var pngMetadataReport by remember { mutableStateOf<FileForensics.PngMetadataReport?>(null) }
+    var pdfMetadataReport by remember { mutableStateOf<FileForensics.PdfMetadataReport?>(null) }
+    var metadataDocLabel by remember { mutableStateOf<String?>(null) }
 
     // Vault state & root-backed vault browser
     var vaults by remember { mutableStateOf<List<CryptoOps.Vault>>(emptyList()) }
@@ -348,8 +421,76 @@ private fun KaeruFilesApp(
         }
     }
 
-    // Auto-cancelling directory load
-    LaunchedEffect(curDir, dirNonce, sortMode, showHidden) {
+    fun inspectLocalMetadata(file: File) {
+        exifFile = file
+        exifSharedUri = null
+        metadataDocLabel = file.name
+        pngMetadataReport = null
+        pdfMetadataReport = null
+        exifReport = null
+        tab = FilesTab.METADATA
+        withBusy {
+            val magic = withContext(Dispatchers.IO) { FileForensics.detectMagic(file) }
+            if (magic.id == "PDF" || file.extension.equals("pdf", ignoreCase = true)) {
+                pdfMetadataReport = withContext(Dispatchers.IO) { FileForensics.inspectPdfMetadata(file) }
+            } else {
+                exifReport = CryptoOps.readExif(file).getOrElse {
+                    CryptoOps.ExifReport(file.name, null, listOf("Error" to (it.message ?: "failed")))
+                }
+                if (magic.id == "PNG" || file.extension.equals("png", ignoreCase = true)) {
+                    pngMetadataReport = withContext(Dispatchers.IO) {
+                        runCatching { java.io.FileInputStream(file).buffered().use { FileForensics.inspectPngChunks(it) } }.getOrNull()
+                    }
+                }
+            }
+        }
+    }
+
+    // In-tab document picker for the Metadata tab (images, PNGs, and PDFs)
+    val metadataDocPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            withBusy {
+                val displayName = FileOps.queryDisplayName(ctx, uri) ?: "document"
+                exifFile = null
+                metadataDocLabel = displayName
+                pngMetadataReport = null
+                pdfMetadataReport = null
+                exifReport = null
+                val mime = ctx.contentResolver.getType(uri).orEmpty().lowercase()
+                val isPdf = mime == "application/pdf" || displayName.lowercase().endsWith(".pdf")
+                if (isPdf) {
+                    exifSharedUri = null
+                    val bytes = withContext(Dispatchers.IO) {
+                        runCatching {
+                            ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                                val buf = ByteArray(512 * 1024)
+                                val n = ins.read(buf).coerceAtLeast(0)
+                                buf.copyOf(n)
+                            }
+                        }.getOrNull()
+                    }
+                    pdfMetadataReport = bytes?.let { FileForensics.inspectPdfMetadata(it) }
+                        ?: FileForensics.PdfMetadataReport(null, listOf("Error" to "Could not read PDF header"), false)
+                } else {
+                    exifSharedUri = uri
+                    exifReport = CryptoOps.readExifUri(ctx, uri).getOrElse {
+                        CryptoOps.ExifReport(displayName, null, listOf("Error" to (it.message ?: "failed")))
+                    }
+                    if (mime == "image/png" || displayName.lowercase().endsWith(".png")) {
+                        pngMetadataReport = withContext(Dispatchers.IO) {
+                            runCatching {
+                                ctx.contentResolver.openInputStream(uri)?.buffered()?.use { FileForensics.inspectPngChunks(it) }
+                            }.getOrNull()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Auto-cancelling directory load (re-sorts in memory when only sortMode changes)
+    var rawEntries by remember { mutableStateOf<List<DirEntry>>(emptyList()) }
+    LaunchedEffect(curDir, dirNonce, showHidden) {
         val dir = curDir
         val (loaded, parentReadable, stats) = withContext(Dispatchers.IO) {
             val raw = dir.listFiles().orEmpty()
@@ -358,29 +499,43 @@ private fun KaeruFilesApp(
                     val isDir = f.isDirectory
                     DirEntry(f, isDir, if (isDir) 0L else f.length(), f.lastModified())
                 }
-            val sorted = when (sortMode) {
-                SortMode.NAME -> raw.sortedWith(compareBy({ !it.isDir }, { it.file.name.lowercase() }))
-                SortMode.SIZE -> raw.sortedWith(compareBy<DirEntry> { !it.isDir }.thenByDescending { it.sizeBytes }.thenBy { it.file.name.lowercase() })
-                SortMode.DATE -> raw.sortedWith(compareBy<DirEntry> { !it.isDir }.thenByDescending { it.lastModified }.thenBy { it.file.name.lowercase() })
-            }
             val p = dir.parentFile
             val canUp = p != null && p.canRead()
-            Triple(sorted, canUp, FileOps.storageStats(storageRoot))
+            Triple(raw, canUp, FileOps.storageStats(storageRoot))
         }
-        entries = loaded
+        rawEntries = loaded
         canGoUp = parentReadable
         storageStats = stats
     }
+    LaunchedEffect(rawEntries, sortMode) {
+        entries = when (sortMode) {
+            SortMode.NAME -> rawEntries.sortedWith(compareBy({ !it.isDir }, { it.sortName }))
+            SortMode.SIZE -> rawEntries.sortedWith(compareBy<DirEntry> { !it.isDir }.thenByDescending { it.sizeBytes }.thenBy { it.sortName })
+            SortMode.DATE -> rawEntries.sortedWith(compareBy<DirEntry> { !it.isDir }.thenByDescending { it.lastModified }.thenBy { it.sortName })
+        }
+    }
 
-    // Auto-cancelling recursive search
-    LaunchedEffect(curDir, query, deepSearch, showHidden) {
-        if (!deepSearch || query.trim().length < 2) {
+    // Auto-cancelling recursive / advanced search
+    LaunchedEffect(curDir, query, deepSearch, deepSearchMode, showHidden) {
+        if (!deepSearch) {
             searchHits = emptyList()
             return@LaunchedEffect
         }
+        val needsQuery = deepSearchMode == FileForensics.DeepSearchMode.FILENAME ||
+            deepSearchMode == FileForensics.DeepSearchMode.CONTENT
+        if (needsQuery && query.trim().length < 2) {
+            searchHits = emptyList()
+            return@LaunchedEffect
+        }
+        if (query.isNotBlank()) delay(250)
         busyCount++
         try {
-            searchHits = FileOps.searchRecursive(curDir, query, showHidden)
+            searchHits = FileForensics.searchAdvanced(
+                root = curDir,
+                mode = deepSearchMode,
+                query = query,
+                includeHidden = showHidden,
+            )
         } finally {
             busyCount = (busyCount - 1).coerceAtLeast(0)
         }
@@ -391,30 +546,47 @@ private fun KaeruFilesApp(
         tab = FilesTab.METADATA
         exifFile = null
         exifSharedUri = ev.uri
+        pdfMetadataReport = null
+        pngMetadataReport = null
+        metadataDocLabel = FileOps.queryDisplayName(ctx, ev.uri) ?: "Shared image"
         exifReport = CryptoOps.readExifUri(ctx, ev.uri)
             .getOrElse { CryptoOps.ExifReport("Shared image", null, listOf("Error" to (it.message ?: "failed"))) }
+        pngMetadataReport = withContext(Dispatchers.IO) {
+            runCatching {
+                ctx.contentResolver.openInputStream(ev.uri)?.buffered()?.use { FileForensics.inspectPngChunks(it) }
+            }.getOrNull()
+        }
     }
 
     // Deep links from other Kaeru apps. Only paths inside shared storage are honoured: the
     // launcher activity is exported, so any app can send these extras.
     LaunchedEffect(openRequest.value) {
         val req = openRequest.value ?: return@LaunchedEffect
-        openRequest.value = null
         if (req.vaults) {
             tab = FilesTab.VAULTS
+            selected = null
+            openRequest.value = null
             return@LaunchedEffect
         }
+        val path = checkNotNull(req.path)
         val target = withContext(Dispatchers.IO) {
-            runCatching { File(req.path!!).canonicalFile }.getOrNull()
-                ?.takeIf { f -> f.exists() && (f == storageRoot.canonicalFile || f.path.startsWith(storageRoot.canonicalPath + "/")) }
+            runCatching {
+                val root = storageRoot.canonicalFile
+                val file = File(path).canonicalFile
+                file.takeIf { (it == root || it.path.startsWith(root.path + "/")) && it.exists() }
+            }.getOrNull()
         }
+        if (openRequest.value != req) return@LaunchedEffect
+        openRequest.value = null
         if (target == null) {
-            msg = "Cannot open ${req.path}"
+            msg = ctx.getString(R.string.cannot_open_path, path)
             return@LaunchedEffect
         }
         tab = FilesTab.FILES
         deepSearch = false
         query = ""
+        multiSelected = emptySet()
+        selected = null
         if (target.isDirectory) {
             curDir = target
         } else {
@@ -477,7 +649,7 @@ private fun KaeruFilesApp(
                     reloadSafDir(m, next.last().first)
                 }
             }
-            FilesTab.METADATA -> {}
+            FilesTab.ROOT, FilesTab.METADATA -> {}
         }
     }
 
@@ -509,6 +681,7 @@ private fun KaeruFilesApp(
                 NavigationBarItem(tab == FilesTab.FILES, { tab = FilesTab.FILES }, { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.app_name)) })
                 NavigationBarItem(tab == FilesTab.VAULTS, { tab = FilesTab.VAULTS; reloadVaults() }, { Icon(Icons.Default.Lock, null) }, label = { Text(stringResource(R.string.vaults)) })
                 NavigationBarItem(tab == FilesTab.CLOUD, { tab = FilesTab.CLOUD; reloadSafMounts() }, { Icon(Icons.Default.Cloud, null) }, label = { Text(stringResource(R.string.cloud_tab)) })
+                NavigationBarItem(tab == FilesTab.ROOT, { tab = FilesTab.ROOT }, { Icon(Icons.Default.Shield, null) }, label = { Text(stringResource(R.string.root_tab)) })
                 NavigationBarItem(tab == FilesTab.METADATA, { tab = FilesTab.METADATA }, { Icon(Icons.Default.CleaningServices, null) }, label = { Text(stringResource(R.string.exif)) })
             }
         },
@@ -560,7 +733,7 @@ private fun KaeruFilesApp(
                     }
 
                     // Quick shortcuts
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for ((label, path) in listOf(
                             "Storage" to storageRoot.absolutePath,
                             "Download" to File(storageRoot, "Download").absolutePath,
@@ -603,7 +776,7 @@ private fun KaeruFilesApp(
                             Icon(Icons.Default.CreateNewFolder, "New folder", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    FolderBreakdownBar(entries.map { it.file })
+                    FolderBreakdownBar(remember(entries) { entries.map { it.file } })
 
                     if (multiSelected.isNotEmpty()) {
                         Card(
@@ -611,57 +784,99 @@ private fun KaeruFilesApp(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text("${multiSelected.size} selected", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                TextButton(enabled = !busy, onClick = {
-                                    val targets = multiSelected.map(::File).filter { it.exists() }
-                                    multiSelected = emptySet()
-                                    withBusy {
-                                        var ok = 0
-                                        targets.forEach { if (FileOps.createZip(it).isSuccess) ok++ }
-                                        msg = "Zipped $ok / ${targets.size} item(s)."
-                                        triggerReloadDir()
-                                    }
-                                }) { Text("ZIP", fontSize = 11.sp) }
-                                TextButton(enabled = !busy, onClick = {
-                                    val targets = multiSelected.map(::File).filter { it.exists() }
-                                    multiSelected = emptySet()
-                                    withBusy {
-                                        var ok = 0
-                                        targets.forEach { f ->
-                                            val done = if (f.isFile) CryptoOps.shredFile(f).isSuccess else f.deleteRecursively()
-                                            if (done) ok++
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${multiSelected.size} selected", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { multiSelected = emptySet() }) { Text("Clear", fontSize = 11.sp) }
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    TextButton(enabled = !busy, onClick = {
+                                        val targets = multiSelected.map(::File).filter { it.exists() }
+                                        multiSelected = emptySet()
+                                        withBusy {
+                                            val res = FileOps.createCombinedZip(targets, curDir, "bundle_${curDir.name}")
+                                            msg = res.fold(
+                                                { "Created combined ZIP: ${it.name} (${targets.size} item(s))" },
+                                                { "Combined ZIP failed: ${it.message}" },
+                                            )
+                                            triggerReloadDir()
                                         }
-                                        msg = "Shredded/deleted $ok / ${targets.size} item(s)."
-                                        triggerReloadDir()
-                                    }
-                                }) { Text("Shred", fontSize = 11.sp, color = KaeruTokens.Crimson) }
-                                TextButton(onClick = { multiSelected = emptySet() }) { Text("Clear", fontSize = 11.sp) }
+                                    }) { Text("1 ZIP", fontSize = 11.sp) }
+                                    TextButton(enabled = !busy, onClick = {
+                                        val targets = multiSelected.map(::File).filter { it.exists() }
+                                        multiSelected = emptySet()
+                                        withBusy {
+                                            val res = FileOps.createCombinedTarGz(targets, curDir, "bundle_${curDir.name}")
+                                            msg = res.fold(
+                                                { "Created combined TAR.GZ: ${it.name} (${targets.size} item(s))" },
+                                                { "Combined TAR.GZ failed: ${it.message}" },
+                                            )
+                                            triggerReloadDir()
+                                        }
+                                    }) { Text("1 TAR.GZ", fontSize = 11.sp) }
+                                    TextButton(enabled = !busy, onClick = {
+                                        val targets = multiSelected.map(::File).filter { it.isFile }
+                                        if (targets.isEmpty()) {
+                                            msg = "Select at least one regular file for .sha256sums manifest."
+                                        } else {
+                                            checksumStudioTarget = targets.firstOrNull() to targets
+                                        }
+                                    }) { Text(".sha256", fontSize = 11.sp) }
+                                    TextButton(enabled = !busy, onClick = {
+                                        val targets = multiSelected.map(::File).filter { it.exists() }
+                                        if (targets.isNotEmpty()) shredTargets = targets
+                                    }) { Text("Shred…", fontSize = 11.sp, color = KaeruTokens.Crimson) }
+                                }
                             }
                         }
                     }
 
-                    // Search + Sort + Hidden + Recursive Search controls
+                    // Search + Sort + Hidden + Recursive Search + Offline Forensics/Storage Toolbelt
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, null) },
-                        label = { Text(if (deepSearch) "Recursive search under ${curDir.name} (min 2 chars)" else stringResource(R.string.filter_files)) },
+                        label = {
+                            Text(
+                                if (!deepSearch) stringResource(R.string.filter_files)
+                                else when (deepSearchMode) {
+                                    FileForensics.DeepSearchMode.FILENAME -> "Filename search under ${curDir.name} (min 2 chars)"
+                                    FileForensics.DeepSearchMode.CONTENT -> "Content grep inside text/code under ${curDir.name}"
+                                    FileForensics.DeepSearchMode.LARGE -> "Optional name filter (showing files >10 MB)"
+                                    FileForensics.DeepSearchMode.RECENT -> "Optional name filter (showing modified in 24h)"
+                                    FileForensics.DeepSearchMode.ENCRYPTED -> "Optional name filter (showing .kaeru files)"
+                                },
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    FlowRow(
+                    Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     ) {
                         FilterChip(
                             selected = deepSearch,
                             onClick = { deepSearch = !deepSearch },
                             label = { Text("Deep Search", fontSize = 11.sp) },
+                        )
+                        AssistChip(
+                            onClick = { storageAnalyzerDir = curDir },
+                            label = { Text("Storage", fontSize = 11.sp) },
+                        )
+                        AssistChip(
+                            onClick = { showDuplicateFinder = true },
+                            label = { Text("Duplicates", fontSize = 11.sp) },
+                        )
+                        AssistChip(
+                            onClick = {
+                                val filesInDir = entries.filter { !it.isDir }.map { it.file }
+                                checksumStudioTarget = null to filesInDir
+                            },
+                            label = { Text("Checksum", fontSize = 11.sp) },
                         )
                         FilterChip(
                             selected = showHidden,
@@ -679,6 +894,20 @@ private fun KaeruFilesApp(
                             onClick = { safQuickImport.launch(arrayOf("*/*")) },
                             label = { Text("Import Cloud/SAF", fontSize = 11.sp) },
                         )
+                    }
+                    if (deepSearch) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp),
+                        ) {
+                            for (modeOpt in FileForensics.DeepSearchMode.values()) {
+                                FilterChip(
+                                    selected = deepSearchMode == modeOpt,
+                                    onClick = { deepSearchMode = modeOpt },
+                                    label = { Text(modeOpt.label, fontSize = 11.sp) },
+                                )
+                            }
+                        }
                     }
 
                     // Clipboard Paste banner
@@ -712,19 +941,29 @@ private fun KaeruFilesApp(
                     }
 
                     if (deepSearch) {
-                        if (query.trim().length < 2) {
+                        val needsQuery = deepSearchMode == FileForensics.DeepSearchMode.FILENAME ||
+                            deepSearchMode == FileForensics.DeepSearchMode.CONTENT
+                        if (needsQuery && query.trim().length < 2) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text("Type at least 2 characters to search recursively.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    if (deepSearchMode == FileForensics.DeepSearchMode.CONTENT) {
+                                        "Type at least 2 characters to grep inside text/code files (up to 2 MB each)."
+                                    } else {
+                                        "Type at least 2 characters to search recursively."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         } else if (searchHits.isEmpty() && !busy) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text("No matches found under ${curDir.name}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("No matches found under ${curDir.name} (${deepSearchMode.label}).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         } else {
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(searchHits, key = { it.file.absolutePath }) { hit ->
                                     Card(
-                                        Modifier.fillMaxWidth().clickable {
+                                        Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                             if (hit.isDir) {
                                                 curDir = hit.file
                                                 deepSearch = false
@@ -738,13 +977,20 @@ private fun KaeruFilesApp(
                                     ) {
                                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
-                                                if (hit.isDir) Icons.Default.Folder else Icons.Default.Description,
+                                                if (hit.isDir) Icons.Default.Folder
+                                                else if (hit.file.name.endsWith(".kaeru")) Icons.Default.EnhancedEncryption
+                                                else Icons.Default.Description,
                                                 null,
-                                                tint = if (hit.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                tint = if (hit.isDir || hit.file.name.endsWith(".kaeru")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             Column(Modifier.weight(1f)) {
-                                                Text(hit.file.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(hit.file.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                                    hit.lineNumber?.let { ln ->
+                                                        StatusPill("L$ln", KaeruTokens.Cyan)
+                                                    }
+                                                }
                                                 Text(
                                                     "${hit.relPath}${if (!hit.isDir) " · ${FileOps.formatBytes(hit.sizeBytes)}" else ""}",
                                                     fontSize = 11.sp,
@@ -753,6 +999,16 @@ private fun KaeruFilesApp(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                                hit.snippet?.let { sn ->
+                                                    Text(
+                                                        sn,
+                                                        fontSize = 11.sp,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = KaeruTokens.Emerald,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -760,18 +1016,29 @@ private fun KaeruFilesApp(
                             }
                         }
                     } else {
-                        val shown = remember(entries, query) {
+                        val shown = remember(entries, query, group) {
                             val q = query.trim().lowercase()
-                            if (q.isEmpty()) entries else entries.filter { it.file.name.lowercase().contains(q) }
+                            if (q.isEmpty() && group == FileGroup.ALL) entries
+                            else entries.filter { group.accepts(it) && it.sortName.contains(q) }
                         }
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (choice in FileGroup.values()) {
+                                FilterChip(selected = group == choice, onClick = {
+                                    if (group != choice) multiSelected = emptySet()
+                                    group = choice
+                                }, label = { Text(if (group == choice) "${choice.label} · ${shown.size}" else choice.label) })
+                            }
+                        }
+                        val filtering = group != FileGroup.ALL || query.isNotBlank()
                         if (shown.isEmpty()) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 EmptyStateCard(
                                     icon = Icons.Default.Folder,
-                                    title = if (query.isNotBlank()) "No matching files" else "Empty folder",
-                                    subtitle = if (query.isNotBlank()) "No files match \"$query\" in ${curDir.name}." else "Create a new folder or import from Cloud/SAF.",
-                                    actionLabel = if (query.isNotBlank()) "Clear Filter" else "New Folder",
-                                    onAction = { if (query.isNotBlank()) query = "" else showNewFolderDialog = true },
+                                    title = if (filtering) "No matching files" else "Empty folder",
+                                    subtitle = if (filtering) "Try another category or clear the search." else "Create a new folder or import from Cloud/SAF.",
+                                    actionLabel = if (filtering) "Clear Filter" else "New Folder",
+                                    onAction = { if (filtering) { query = ""; group = FileGroup.ALL } else showNewFolderDialog = true },
                                 )
                             }
                         } else if (gridMode) {
@@ -786,7 +1053,9 @@ private fun KaeruFilesApp(
                                     val isSel = f.absolutePath in multiSelected
                                     val isEnc = !entry.isDir && f.name.endsWith(".kaeru")
                                     Card(
-                                        Modifier.fillMaxWidth().combinedClickable(
+                                        Modifier.fillMaxWidth().semantics { this.selected = isSel }.combinedClickable(
+                                            role = Role.Button,
+                                            onLongClickLabel = if (isSel) "Deselect" else "Select",
                                             onClick = {
                                                 if (multiSelected.isNotEmpty()) {
                                                     multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
@@ -840,7 +1109,7 @@ private fun KaeruFilesApp(
                                             )
                                             Text(
                                                 if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes),
-                                                fontSize = 9.sp,
+                                                fontSize = 11.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -856,7 +1125,9 @@ private fun KaeruFilesApp(
                                     val isEnc = f.name.endsWith(".kaeru")
                                     val isApk = f.extension.equals("apk", ignoreCase = true)
                                     Card(
-                                        Modifier.fillMaxWidth().combinedClickable(
+                                        Modifier.fillMaxWidth().semantics { this.selected = isSel }.combinedClickable(
+                                            role = Role.Button,
+                                            onLongClickLabel = if (isSel) "Deselect" else "Select",
                                             onClick = {
                                                 if (multiSelected.isNotEmpty()) {
                                                     multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
@@ -949,11 +1220,15 @@ private fun KaeruFilesApp(
                                     onClick = {
                                         withBusy {
                                             val (rc, out) = FileOps.vaultImport(browsingVault, cb.file, vaultRelPath)
-                                            if (rc == 0 && cb.move) {
-                                                if (cb.file.isFile) CryptoOps.shredFile(cb.file) else cb.file.deleteRecursively()
+                                            val cleanup = if (rc == 0 && cb.move) {
+                                                if (cb.file.isFile) CryptoOps.shredFile(cb.file) else FileOps.deletePath(cb.file)
+                                            } else null
+                                            if (cleanup?.isSuccess == true) {
                                                 clipboard = null
                                             }
-                                            msg = out.ifBlank { if (rc == 0) "Imported into vault." else "Import failed ($rc)" }
+                                            msg = if (cleanup?.isFailure == true) {
+                                                "Imported into vault, but could not remove the original: ${cleanup.exceptionOrNull()?.message.orEmpty()}"
+                                            } else out.ifBlank { if (rc == 0) "Imported into vault." else "Import failed ($rc)" }
                                             reloadVaultDir(browsingVault, vaultRelPath)
                                         }
                                     },
@@ -989,7 +1264,7 @@ private fun KaeruFilesApp(
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(vaultEntries, key = { it.relPath }) { ve ->
                                     Card(
-                                        Modifier.fillMaxWidth().clickable {
+                                        Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                             if (ve.isDir) {
                                                 vaultRelPath = ve.relPath
                                                 reloadVaultDir(browsingVault, ve.relPath)
@@ -1187,7 +1462,7 @@ private fun KaeruFilesApp(
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(safItems, key = { it.docId }) { item ->
                                     Card(
-                                        Modifier.fillMaxWidth().clickable {
+                                        Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                             if (item.isDir) {
                                                 safDocStack = safDocStack + (item.docId to item.name)
                                                 reloadSafDir(mount, item.docId)
@@ -1294,15 +1569,23 @@ private fun KaeruFilesApp(
                     }
                 }
 
+                FilesTab.ROOT -> RootExplorerTab(
+                    pathState = rootPath,
+                    clipboardFile = clipboard?.file,
+                    clipboardMove = clipboard?.move ?: false,
+                    onClipboardConsumed = { clipboard = null },
+                    onMessage = { msg = it },
+                    modifier = Modifier.weight(1f),
+                )
                 FilesTab.METADATA -> {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeroPanel(
-                            eyebrow = "PRIVACY HYGIENE · EXIF / GPS",
+                            eyebrow = "PRIVACY HYGIENE · EXIF / PNG / PDF",
                             title = stringResource(R.string.image_metadata_exif_gps_scrubber),
                             body = stringResource(R.string.select_an_image_in_the_files_tab_or_shar),
                             accent = if (exifReport?.gps != null) KaeruTokens.Crimson else KaeruTokens.Violet,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 StatusPill("OFFLINE SCRUB", KaeruTokens.Emerald)
                                 exifReport?.let { rep ->
                                     StatusPill(
@@ -1310,7 +1593,24 @@ private fun KaeruFilesApp(
                                         if (rep.gps != null) KaeruTokens.Crimson else if (rep.tags.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber,
                                     )
                                 }
+                                pngMetadataReport?.let { png ->
+                                    StatusPill(
+                                        if (png.metadataEntries.isEmpty()) "PNG CLEAN" else "${png.metadataEntries.size} PNG CHUNKS",
+                                        if (png.metadataEntries.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber,
+                                    )
+                                }
+                                pdfMetadataReport?.let { pdf ->
+                                    StatusPill(
+                                        "PDF ${pdf.entries.size} TAGS",
+                                        if (pdf.entries.isEmpty() && !pdf.hasXmp) KaeruTokens.Emerald else KaeruTokens.Amber,
+                                    )
+                                }
                             }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                enabled = !busy,
+                                onClick = { metadataDocPicker.launch(arrayOf("image/*", "application/pdf")) },
+                            ) { Text("Pick Image / PNG / PDF") }
                         }
                         val r = exifReport
                         if (r != null) {
@@ -1346,6 +1646,11 @@ private fun KaeruFilesApp(
                                                     res.onSuccess {
                                                         exifFile = it
                                                         exifReport = CryptoOps.readExif(it).getOrNull()
+                                                        pngMetadataReport = if (it.extension.equals("png", true)) {
+                                                            withContext(Dispatchers.IO) {
+                                                                runCatching { java.io.FileInputStream(it).buffered().use { ins -> FileForensics.inspectPngChunks(ins) } }.getOrNull()
+                                                            }
+                                                        } else null
                                                         msg = if (it == file) "Stripped metadata in place (original blocks overwritten)."
                                                         else "Stripped metadata; saved as ${it.name} (original blocks overwritten)."
                                                         triggerReloadDir()
@@ -1371,6 +1676,94 @@ private fun KaeruFilesApp(
                                 }
                             }
                         }
+
+                        // Lossless PNG Metadata Chunk Inspector & Stripper
+                        val pngRep = pngMetadataReport
+                        if (pngRep != null) {
+                            KaeruCard(accent = if (pngRep.metadataEntries.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "PNG Chunks (${pngRep.chunks.size} total)",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        StatusPill("LOSSLESS CHUNK STRIP", KaeruTokens.Cyan)
+                                    }
+                                    if (pngRep.metadataEntries.isEmpty()) {
+                                        Text("Clean — no tEXt, iTXt, zTXt, eXIf, or tIME metadata chunks.", color = KaeruTokens.Emerald, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    } else {
+                                        SelectionContainer {
+                                            Column {
+                                                for ((k, v) in pngRep.metadataEntries) KvRow(k, v)
+                                            }
+                                        }
+                                    }
+                                    val localPng = exifFile
+                                    if (localPng != null && localPng.isFile) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(enabled = !busy, onClick = {
+                                                withBusy {
+                                                    val res = FileForensics.stripPngFileLossless(localPng, overwrite = false)
+                                                    msg = res.fold(
+                                                        { (outFile, removed) -> "Lossless PNG strip: removed $removed chunk(s) → ${outFile.name}" },
+                                                        { "PNG strip failed: ${it.message}" },
+                                                    )
+                                                    triggerReloadDir()
+                                                }
+                                            }) { Text("Lossless Strip Copy", fontSize = 12.sp) }
+                                            OutlinedButton(enabled = !busy, onClick = {
+                                                withBusy {
+                                                    val res = FileForensics.stripPngFileLossless(localPng, overwrite = true)
+                                                    res.onSuccess { (outFile, removed) ->
+                                                        pngMetadataReport = withContext(Dispatchers.IO) {
+                                                            runCatching { java.io.FileInputStream(outFile).buffered().use { FileForensics.inspectPngChunks(it) } }.getOrNull()
+                                                        }
+                                                        exifReport = CryptoOps.readExif(outFile).getOrNull()
+                                                        msg = "Lossless PNG strip in-place: removed $removed metadata chunk(s) without re-encoding."
+                                                        triggerReloadDir()
+                                                    }.onFailure { msg = "PNG strip failed: ${it.message}" }
+                                                }
+                                            }) { Text("Strip Chunks In-Place", fontSize = 12.sp) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // PDF /Info & XMP Metadata Inspector
+                        val pdfRep = pdfMetadataReport
+                        if (pdfRep != null) {
+                            KaeruCard(accent = if (pdfRep.entries.isEmpty() && !pdfRep.hasXmp) KaeruTokens.Emerald else KaeruTokens.Amber) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(metadataDocLabel ?: "PDF Document", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                        StatusPill("PDF ${pdfRep.version ?: "?"}", KaeruTokens.Cyan)
+                                    }
+                                    KvRow("XMP Stream", if (pdfRep.hasXmp) "Present" else "Not detected")
+                                    if (pdfRep.entries.isEmpty()) {
+                                        Text("No plain /Info metadata entries detected.", color = KaeruTokens.Emerald, fontSize = 12.sp)
+                                    } else {
+                                        SelectionContainer {
+                                            Column {
+                                                for ((k, v) in pdfRep.entries) KvRow(k, v)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Batch Folder EXIF / GPS / PNG Scanner & Scrubber
+                        BatchMetadataScrubberSection(
+                            storageRoot = storageRoot,
+                            currentDir = curDir,
+                            busy = busy,
+                            onRunBusy = { block -> withBusy(block) },
+                            onMessage = { msg = it },
+                            onFilesChanged = { triggerReloadDir() },
+                        )
                     }
                 }
             }
@@ -1422,21 +1815,37 @@ private fun KaeruFilesApp(
                             if (isTxt) {
                                 OutlinedButton(
                                     modifier = Modifier.weight(1f),
-                                    onClick = { selected = null; hexViewerTarget = file to false },
-                                ) { Text("Text / Code", fontSize = 12.sp) }
+                                    onClick = { selected = null; viewerTarget = file to ViewerTab.TEXT },
+                                ) { Text("Text / Edit", fontSize = 11.sp) }
                             }
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
-                                onClick = { selected = null; hexViewerTarget = file to true },
-                            ) { Text("Hex Dump", fontSize = 12.sp) }
+                                onClick = { selected = null; viewerTarget = file to ViewerTab.HEX },
+                            ) { Text("Hex / Strings", fontSize = 11.sp) }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { selected = null; viewerTarget = file to ViewerTab.FORENSICS },
+                            ) { Text("Forensics", fontSize = 11.sp) }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { selected = null; storageAnalyzerDir = file },
+                            ) { Text("Analyze Size", fontSize = 11.sp) }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { selected = null; encryptFolderTarget = file },
+                            ) { Text("Encrypt .tar.gz.kaeru", fontSize = 11.sp) }
                         }
                     }
                     if (isApk) {
                         OutlinedButton(
                             onClick = {
                                 selected = null
-                                if (!KaeruIntents.openInPrivacyAudit(ctx, file.absolutePath)) {
-                                    msg = "KaeruPrivacyAudit not installed."
+                                val uri = runCatching { FileOps.uriForFile(ctx, file) }.getOrNull()
+                                if (uri == null || !KaeruIntents.openApkInPrivacyAudit(ctx, uri)) {
+                                    msg = "Could not share the APK with KaeruPrivacyAudit."
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -1532,29 +1941,20 @@ private fun KaeruFilesApp(
                                 Icon(Icons.Default.LockOpen, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.decrypt_kaeru_file))
                             }
                         }
-                        if (isImg) {
+                        val isPdf = file.extension.equals("pdf", ignoreCase = true)
+                        if (isImg || isPdf) {
                             OutlinedButton(onClick = {
                                 selected = null
-                                exifFile = file
-                                exifSharedUri = null
-                                tab = FilesTab.METADATA
-                                scope.launch {
-                                    exifReport = CryptoOps.readExif(file).getOrElse {
-                                        CryptoOps.ExifReport(file.name, null, listOf("Error" to (it.message ?: "failed")))
-                                    }
-                                }
-                            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.inspect_strip_exif_metadata)) }
+                                inspectLocalMetadata(file)
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (isPdf) "Inspect PDF /Info Metadata" else stringResource(R.string.inspect_strip_exif_metadata))
+                            }
                         }
                         OutlinedButton(onClick = {
                             selected = null
-                            withBusy {
-                                val res = CryptoOps.hashes(file)
-                                msg = res.fold(
-                                    { (s256, s512) -> "${file.name}\n\nSHA-256:\n$s256\n\nSHA-512:\n$s512" },
-                                    { "Hash error: ${it.message}" },
-                                )
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.compute_sha_256_sha_512)) }
+                            val siblings = file.parentFile?.listFiles()?.filter { it.isFile }.orEmpty().ifEmpty { listOf(file) }
+                            checksumStudioTarget = file to siblings
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Checksum Studio & Verify (MD5 / SHA / CRC32)") }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
@@ -1565,7 +1965,7 @@ private fun KaeruFilesApp(
                         if (!isDir) {
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
-                                onClick = { selected = null; shredTarget = file },
+                                onClick = { selected = null; shredTargets = listOf(file) },
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             ) { Text(stringResource(R.string.secure_delete), fontSize = 12.sp) }
                         }
@@ -1734,6 +2134,109 @@ private fun KaeruFilesApp(
         )
     }
 
+    sharedText.value?.let { ev ->
+        val defaultName = remember(ev.seq) {
+            val base = (ev.subject ?: "kaeru_report")
+                .lowercase()
+                .replace(Regex("[^a-z0-9._-]"), "_")
+                .trim('_')
+                .ifBlank { "kaeru_report" }
+                .take(48)
+            if (base.endsWith(".md") || base.endsWith(".txt")) base else "$base.md"
+        }
+        var reportName by remember(ev.seq) { mutableStateOf(defaultName) }
+        var pass by remember(ev.seq) { mutableStateOf("") }
+        var pass2 by remember(ev.seq) { mutableStateOf("") }
+        val longEnough = pass.length >= CryptoOps.MIN_PASSPHRASE
+        val matches = pass == pass2
+        val safeName = reportName.trim().replace('/', '_').replace("..", "_")
+        val validName = safeName.isNotEmpty() && !safeName.startsWith(".")
+        AlertDialog(
+            onDismissRequest = { sharedText.value = null },
+            title = { Text("Encrypt Evidence Report (.kaeru)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Received ${ev.text.length} chars · saves AES-256-GCM .kaeru in ${curDir.name.ifBlank { "storage" }} and shreds the plaintext staging file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = reportName,
+                        onValueChange = { reportName = it },
+                        singleLine = true,
+                        label = { Text("Report filename (.kaeru added)") },
+                        isError = !validName,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.passphrase_min_1_s_chars, CryptoOps.MIN_PASSPHRASE)) },
+                        isError = pass.isNotEmpty() && !longEnough,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pass2,
+                        onValueChange = { pass2 = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.confirm_passphrase)) },
+                        isError = pass2.isNotEmpty() && !matches,
+                        supportingText = { if (pass2.isNotEmpty() && !matches) Text(stringResource(R.string.passphrases_do_not_match)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = validName && longEnough && matches && !busy,
+                    onClick = {
+                        val destDir = curDir
+                        val name = safeName
+                        val p = pass
+                        val body = ev.text
+                        sharedText.value = null
+                        scope.launch {
+                            busyCount++
+                            try {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val staging = File(destDir, name)
+                                        if (staging.exists()) {
+                                            error("File already exists: $name")
+                                        }
+                                        staging.writeText(body, Charsets.UTF_8)
+                                        val enc = CryptoOps.encryptFile(staging, p, shredOriginal = true)
+                                        if (enc.isFailure) {
+                                            runCatching { CryptoOps.shredFile(staging) }
+                                        }
+                                        enc.getOrThrow()
+                                    }
+                                }
+                                msg = result.fold(
+                                    onSuccess = { out ->
+                                        tab = FilesTab.FILES
+                                        dirNonce++
+                                        "Encrypted evidence bundle: ${out.name}"
+                                    },
+                                    onFailure = { err -> "Encrypt failed: ${err.message}" },
+                                )
+                            } finally {
+                                busyCount = (busyCount - 1).coerceAtLeast(0)
+                            }
+                        }
+                    },
+                ) { Text("Encrypt") }
+            },
+            dismissButton = {
+                TextButton(onClick = { sharedText.value = null }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
     encryptTarget?.let { file ->
         var pass by remember { mutableStateOf("") }
         var pass2 by remember { mutableStateOf("") }
@@ -1817,26 +2320,87 @@ private fun KaeruFilesApp(
         )
     }
 
-    shredTarget?.let { file ->
+    encryptFolderTarget?.let { folder ->
+        var pass by remember { mutableStateOf("") }
+        var pass2 by remember { mutableStateOf("") }
+        var deleteOrig by remember { mutableStateOf(false) }
+        val longEnough = pass.length >= CryptoOps.MIN_PASSPHRASE
+        val matches = pass == pass2
         AlertDialog(
-            onDismissRequest = { shredTarget = null },
-            title = { Text(stringResource(R.string.securely_delete_1_s, file.name)) },
-            text = { Text(stringResource(R.string.overwrites_the_file_with_random_data_and)) },
-            confirmButton = {
-                Button(
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = {
-                        shredTarget = null
-                        withBusy {
-                            val res = CryptoOps.shredFile(file)
-                            msg = res.fold({ "Overwrote and deleted ${file.name}." }, { "Shred failed: ${it.message}" })
-                            triggerReloadDir()
-                        }
-                    },
-                ) { Text(stringResource(R.string.shred)) }
+            onDismissRequest = { encryptFolderTarget = null },
+            title = { Text("Encrypt Folder: ${folder.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Archives '${folder.name}' into a temporary TAR.GZ, encrypts it with AES-256-GCM (KAERUENC3) as ${folder.name}.tar.gz.kaeru, and shreds the temporary archive.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.passphrase_min_1_s_chars, CryptoOps.MIN_PASSPHRASE)) },
+                        isError = pass.isNotEmpty() && !longEnough,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = pass2,
+                        onValueChange = { pass2 = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(stringResource(R.string.confirm_passphrase)) },
+                        isError = pass2.isNotEmpty() && !matches,
+                        supportingText = { if (pass2.isNotEmpty() && !matches) Text(stringResource(R.string.passphrases_do_not_match)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(deleteOrig, { deleteOrig = it })
+                        Text("Delete original folder after encrypted archive is verified", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(stringResource(R.string.there_is_no_recovery_without_this_passph), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             },
-            dismissButton = { TextButton(onClick = { shredTarget = null }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {
+                Button(enabled = longEnough && matches && !busy, onClick = {
+                    val p = pass; val del = deleteOrig; encryptFolderTarget = null
+                    withBusy {
+                        val res = CryptoOps.encryptFolderAsTarGz(folder, p, deleteOriginalFolder = del)
+                        msg = res.fold(
+                            { "Encrypted folder to ${it.name}${if (del) " (original folder removed)" else ""}" },
+                            { "Encrypt folder failed: ${it.message}" },
+                        )
+                        triggerReloadDir()
+                    }
+                }) { Text(stringResource(R.string.encrypt)) }
+            },
+            dismissButton = { TextButton(onClick = { encryptFolderTarget = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    if (shredTargets.isNotEmpty()) {
+        val currentTargets = shredTargets
+        ShredPolicyDialog(
+            targets = currentTargets,
+            busy = busy,
+            onConfirm = { policy, obfuscate ->
+                shredTargets = emptyList()
+                multiSelected = emptySet()
+                withBusy {
+                    var ok = 0
+                    val errs = mutableListOf<String>()
+                    for (f in currentTargets) {
+                        val res = if (f.isFile) CryptoOps.shredFileWithPolicy(f, policy, obfuscate)
+                        else FileOps.deletePath(f)
+                        if (res.isSuccess) ok++
+                        else errs.add("${f.name}: ${res.exceptionOrNull()?.message ?: "failed"}")
+                    }
+                    msg = "Shredded/deleted $ok / ${currentTargets.size} item(s) (${policy.label}${if (obfuscate) ", name obfuscated" else ""})." +
+                        if (errs.isNotEmpty()) "\n" + errs.take(5).joinToString("\n") else ""
+                    triggerReloadDir()
+                }
+            },
+            onDismiss = { shredTargets = emptyList() },
         )
     }
 
@@ -1939,22 +2503,51 @@ private fun KaeruFilesApp(
         ImagePreviewDialog(
             file = img,
             onDismiss = { imagePreviewFile = null },
-            onInspectExif = {
-                tab = FilesTab.METADATA
-                exifFile = img
-                exifSharedUri = null
-                withBusy {
-                    exifReport = CryptoOps.readExif(img).getOrNull()
-                }
-            },
+            onInspectExif = { inspectLocalMetadata(img) },
         )
     }
 
-    hexViewerTarget?.let { (targetFile, startHex) ->
+    viewerTarget?.let { (targetFile, startTab) ->
         HexAndTextViewerDialog(
             file = targetFile,
-            startInHex = startHex,
-            onDismiss = { hexViewerTarget = null },
+            startInHex = startTab == ViewerTab.HEX,
+            startTab = startTab,
+            onFileSaved = { triggerReloadDir() },
+            onDismiss = { viewerTarget = null },
+        )
+    }
+
+    storageAnalyzerDir?.let { dir ->
+        StorageAnalyzerDialog(
+            rootDir = dir,
+            includeHidden = showHidden,
+            onJumpFolder = { dest ->
+                curDir = dest
+                query = ""
+                deepSearch = false
+                multiSelected = emptySet()
+            },
+            onInspectFile = { f -> selected = f },
+            onDismiss = { storageAnalyzerDir = null },
+        )
+    }
+
+    if (showDuplicateFinder) {
+        DuplicateFinderDialog(
+            rootDir = curDir,
+            includeHidden = showHidden,
+            onFilesChanged = { triggerReloadDir() },
+            onDismiss = { showDuplicateFinder = false },
+        )
+    }
+
+    checksumStudioTarget?.let { (targetFile, manifestFiles) ->
+        ChecksumStudioDialog(
+            targetFile = targetFile,
+            currentDir = targetFile?.parentFile ?: curDir,
+            manifestFiles = manifestFiles,
+            onManifestCreated = { triggerReloadDir() },
+            onDismiss = { checksumStudioTarget = null },
         )
     }
 

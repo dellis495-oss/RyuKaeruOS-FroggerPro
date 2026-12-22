@@ -15,7 +15,10 @@ object KaeruWindow {
      * Note: Compose AlertDialog creates its own Dialog Window; call [hardenWindow] on dialog
      * windows that confirm destructive actions.
      */
-    fun harden(activity: Activity) = hardenWindow(activity.window)
+    fun harden(activity: Activity) {
+        hardenWindow(activity.window)
+        KaeruRender.attach(activity)
+    }
 
     fun hardenWindow(window: Window) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.qr.core
+
+fun main() {
+    // 1. URL tracking-parameter stripping
+    val tracked = QrPayloadParser.parse("https://example.com/item?id=42&utm_source=qr&fbclid=abc123&gclid=xyz#top")
+    check(tracked.kind == QrPayloadKind.URL)
+    check(tracked.cleanUrl == "https://example.com/item?id=42#top") { "got ${tracked.cleanUrl}" }
+    check(tracked.strippedTrackers == listOf("utm_source", "fbclid", "gclid"))
+    check(tracked.risk == QrRiskLevel.SAFE)
+
+    // 2. Phishing / punycode / credentials / shortener warnings
+    val puny = QrPayloadParser.parse("https://xn--pple-43d.com/login")
+    check(puny.risk == QrRiskLevel.HIGH)
+    check(puny.warnings.any { it.contains("Punycode", ignoreCase = true) })
+
+    val shortener = QrPayloadParser.parse("http://bit.ly/3xyz")
+    check(shortener.risk == QrRiskLevel.CAUTION)
+    check(shortener.warnings.any { it.contains("HTTP", ignoreCase = true) })
+    check(shortener.warnings.any { it.contains("shortener", ignoreCase = true) })
+
+    val creds = QrPayloadParser.parse("https://bank.com@evil.xyz/auth")
+    check(creds.risk == QrRiskLevel.HIGH)
+    check(creds.warnings.any { it.contains("credentials", ignoreCase = true) })
+
+    // 3. Wi-Fi QR parsing with escaped characters & sensitive password flag
+    val wifi = QrPayloadParser.parse("""WIFI:T:WPA;S:Lab\:Net;P:S3cr\;et!;H:true;;""")
+    check(wifi.kind == QrPayloadKind.WIFI)
+    check(wifi.wifiSsid == "Lab:Net") { "got ${wifi.wifiSsid}" }
+    check(wifi.wifiPassword == "S3cr;et!") { "got ${wifi.wifiPassword}" }
+    check(wifi.wifiHidden)
+    check(wifi.fields.any { it.label == "Password" && it.sensitive })
+
+    val openWifi = QrPayloadParser.parse("WIFI:T:nopass;S:FreeAirport;;")
+    check(openWifi.risk == QrRiskLevel.CAUTION)
+
+    // 4. OTP 2FA parsing
+    val otp = QrPayloadParser.parse("otpauth://totp/Kaeru:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Kaeru&digits=6&period=30")
+    check(otp.kind == QrPayloadKind.OTP)
+    check(otp.title == "Kaeru")
+    check(otp.fields.any { it.label == "Secret" && it.sensitive })
+
+    // 5. vCard, Crypto, Product barcode
+    val vcard = QrPayloadParser.parse("BEGIN:VCARD\nVERSION:3.0\nFN:Ada Lovelace\nEMAIL:ada@example.org\nEND:VCARD")
+    check(vcard.kind == QrPayloadKind.CONTACT && vcard.title == "Ada Lovelace")
+
+    val btc = QrPayloadParser.parse("bitcoin:bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh?amount=0.01")
+    check(btc.kind == QrPayloadKind.CRYPTO && btc.risk == QrRiskLevel.CAUTION)
+
+    val ean = QrPayloadParser.parse("4006381333931", "EAN_13")
+    check(ean.kind == QrPayloadKind.PRODUCT)
+}

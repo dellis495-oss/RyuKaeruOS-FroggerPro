@@ -366,6 +366,9 @@ mobile devices. [CHAR LIMIT=25] -->
     <string name="kaeru_pref_clip_history_summary">Keep up to 20 recent clips in RAM only; cleared on screen off</string>
     <string name="kaeru_pref_terminal_haptics">Terminal row haptics</string>
     <string name="kaeru_pref_terminal_haptics_summary">Vibrate when tapping keys on the terminal bar</string>
+    <string name="kaeru_pref_terminal_profile">Terminal row profile</string>
+    <string name="kaeru_pref_clip_ttl">Clipboard history expiry</string>
+    <string name="kaeru_pref_my_snippets">My offline snippets</string>
     <string name="kaeru_pref_per_app_overrides">Per-app terminal mode</string>
 
     <!-- Title of the preference settings for custom input styles (language and keyboard layout pairs) [CHAR LIMIT=35]-->

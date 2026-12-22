@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: GPL-3.0-only
+# Host tests for kaeru-mode's firewall guards and the kaeru-bfu lock watchdog. No phone needed.
+#
+# Firewall tests load real rules inside a throwaway network namespace, so nothing on this
+# computer changes. They need iptables, ip6tables, ip, ping and user namespaces; without them they are
+# reported as SKIPPED, not passed.
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+MODES_DIR=${MODES_DIR:-$(dirname -- "$here")}
+export MODES_DIR
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export WORK=$work
+# The phone's /system/bin/sh is mksh.
+shell=$(command -v mksh || command -v bash)
+echo "shell: $shell"
+status=0
+
+"$shell" "$here/bfu-test.sh" || status=1
+
+if command -v iptables >/dev/null && command -v ip6tables >/dev/null && command -v ip >/dev/null &&
+    command -v ping >/dev/null &&
+    unshare -rn iptables -w -S >/dev/null 2>&1 && unshare -rn ip6tables -w -S >/dev/null 2>&1; then
+    unshare -rn "$shell" "$here/firewall-test.sh" || status=1
+else
+    echo "SKIPPED: firewall tests (need iptables, ip6tables, ip, ping and user namespaces)"
+fi
+exit "$status"

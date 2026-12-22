@@ -1,0 +1,3 @@
+# Suppress warnings for the dynamically loaded vendor CameraX extensions library.
+-dontwarn androidx.camera.extensions.impl.**
+-dontwarn androidx.camera.extensions.impl.advanced.**

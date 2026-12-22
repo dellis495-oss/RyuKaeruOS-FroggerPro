@@ -174,7 +174,7 @@ class GlyphNotificationListener : NotificationListenerService() {
         )
         seen += sbn.key
         if (seen.size > 256) seen.iterator().let { it.next(); it.remove() }
-        if (cue) GlyphEngine.playOneShotCue(this, "notif")
+        if (cue) GlyphEngine.playNotificationForPackage(this, sbn.packageName)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {

@@ -7,5 +7,6 @@
 <exceptions>
     <exception package="org.froggerpro.glyph">
         <permission name="android.permission.READ_PHONE_STATE" fixed="false"/>
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
     </exception>
 </exceptions>

@@ -2,15 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
-import androidx.compose.ui.res.stringResource
+import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Build
+import android.os.PersistableBundle
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,16 +29,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +58,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,20 +67,114 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Selectable extra-key bar profiles for different terminal workflows. */
+enum class KeyBarProfile(val label: String, val keys: List<Pair<String, String>>) {
+    SHELL(
+        "Shell",
+        listOf(
+            "ESC" to "\u001b", "TAB" to "\t", "←" to "\u001b[D", "↓" to "\u001b[B", "↑" to "\u001b[A",
+            "→" to "\u001b[C", "HOME" to "\u001b[H", "END" to "\u001b[F", "-" to "-", "/" to "/", "|" to "|", "~" to "~",
+        ),
+    ),
+    PENTEST_TMUX(
+        "Pentest / Tmux",
+        listOf(
+            "^D" to "\u0004", "^Z" to "\u001a", "^L" to "\u000c", "^R" to "\u0012",
+            "^A" to "\u0001", "^B" to "\u0002", "|" to "|", ">" to ">", "&" to "&", ";" to ";",
+            "grep " to "grep ", "sudo " to "sudo ",
+        ),
+    ),
+    VIM_NAV(
+        "Vim / Nav",
+        listOf(
+            "ESC" to "\u001b", ":w" to ":w\r", ":q!" to ":q!\r", ":wq" to ":wq\r", "/" to "/",
+            "gg" to "gg", "G" to "G", "u" to "u", "^R" to "\u0012", "dd" to "dd", "yy" to "yy", "p" to "p",
+            "←" to "\u001b[D", "↓" to "\u001b[B", "↑" to "\u001b[A", "→" to "\u001b[C",
+            "PGUP" to "\u001b[5~", "PGDN" to "\u001b[6~",
+        ),
+    ),
+}
+
+/** What TalkBack should say for a key whose label is a symbol; null when the label reads well. */
+private fun keyName(label: String): String? = when (label) {
+    "←" -> "Left"
+    "↓" -> "Down"
+    "↑" -> "Up"
+    "→" -> "Right"
+    "ESC" -> "Escape"
+    "PGUP" -> "Page up"
+    "PGDN" -> "Page down"
+    "|" -> "Pipe"
+    "~" -> "Tilde"
+    "/" -> "Slash"
+    "-" -> "Dash"
+    else -> if (label.startsWith("^")) "Control ${label.drop(1)}" else null
+}
+
+data class TerminalMatch(val lineNumber: Int, val line: String, val occurrences: Int)
+
+object TerminalSearch {
+    /** Case-insensitive line search over terminal scrollback transcript text. */
+    fun findMatches(transcript: String, query: String): List<TerminalMatch> {
+        val q = query.trim()
+        if (q.isEmpty() || transcript.isEmpty()) return emptyList()
+        val ql = q.lowercase()
+        val out = mutableListOf<TerminalMatch>()
+        transcript.lines().forEachIndexed { idx, line ->
+            val ll = line.lowercase()
+            var count = 0
+            var pos = 0
+            while (true) {
+                val found = ll.indexOf(ql, pos)
+                if (found < 0) break
+                count++
+                pos = found + ql.length
+            }
+            if (count > 0) out += TerminalMatch(idx + 1, line, count)
+        }
+        return out
+    }
+}
+
+private fun readTranscript(session: TerminalSession): String =
+    runCatching { session.emulator?.screen?.transcriptText.orEmpty() }.getOrDefault("")
+
+private fun copySensitive(ctx: Context, label: String, text: String) {
+    val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
+    val clip = ClipData.newPlainText(label, text)
+    if (Build.VERSION.SDK_INT >= 33) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    cm.setPrimaryClip(clip)
+}
 
 /** Modifier keys toggled from the extra-keys row; consumed by the next typed key. */
 private class Modifiers {
@@ -131,11 +240,65 @@ private class ViewClient(
 @Composable
 fun TerminalScreen(model: AppModel) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val current = Sessions.current.value
     val mods = remember { Modifiers() }
     var viewRef by remember { mutableStateOf<TerminalView?>(null) }
     var fontSize by remember { mutableIntStateOf(28) }
     var newMenu by remember { mutableStateOf(false) }
+    var actionsMenu by remember { mutableStateOf(false) }
+    var confirmStopAll by remember { mutableStateOf(false) }
+    var keyProfile by rememberSaveable { mutableStateOf(KeyBarProfile.SHELL) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchTick by remember { mutableIntStateOf(0) }
+    var selectedMatchIdx by remember { mutableIntStateOf(0) }
+    var renamingSession by remember { mutableStateOf<TermSession?>(null) }
+    var pendingExportText by remember { mutableStateOf<String?>(null) }
+
+    val exportTranscript = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val txt = pendingExportText
+        pendingExportText = null
+        if (uri != null && txt != null) {
+            scope.launch(Dispatchers.IO) {
+                val res = runCatching {
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(txt.toByteArray(Charsets.UTF_8)) }
+                        ?: throw IllegalStateException("Could not open export file.")
+                }
+                withContext(Dispatchers.Main) {
+                    model.message.value = res.fold(
+                        onSuccess = { "Exported terminal transcript (${txt.lines().size} lines)." },
+                        onFailure = { "Export failed: ${it.message}" },
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmStopAll) {
+        AlertDialog(
+            onDismissRequest = { confirmStopAll = false },
+            title = { Text("Stop all sessions?") },
+            text = { Text("Closes RyuHeart terminal tabs and stops its Linux displays. Running commands will be interrupted.") },
+            confirmButton = {
+                TextButton(onClick = { confirmStopAll = false; model.stopAllSessions() }) { Text("Stop all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStopAll = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
+    renamingSession?.let { targetSession ->
+        RenameSessionDialog(
+            currentTitle = targetSession.title,
+            onDismiss = { renamingSession = null },
+            onSave = { newName ->
+                targetSession.rename(newName)
+                renamingSession = null
+            },
+        )
+    }
 
     DisposableEffect(Unit) {
         Sessions.onScreenUpdate = { viewRef?.post { viewRef?.onScreenUpdated() } }
@@ -143,7 +306,7 @@ fun TerminalScreen(model: AppModel) {
     }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF05080B))) {
-        // Session tabs + "+" new shell menu.
+        // Session tabs + search / session actions / "+" new shell menu.
         Row(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -159,15 +322,112 @@ fun TerminalScreen(model: AppModel) {
                     }
                     FilterChip(
                         selected = t === current,
-                        onClick = { Sessions.current.value = t },
+                        onClick = {
+                            if (t === current) renamingSession = t
+                            else Sessions.current.value = t
+                        },
                         label = { Text(label, maxLines = 1, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
                         trailingIcon = {
-                            IconButton(onClick = { Sessions.close(t) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                            IconButton(onClick = { Sessions.close(t) }, modifier = Modifier.size(TOUCH)) {
+                                Icon(Icons.Default.Close, contentDescription = "Close ${t.title}", modifier = Modifier.size(18.dp))
                             }
                         },
                         modifier = Modifier.padding(end = 6.dp),
                     )
+                }
+            }
+            if (current != null) {
+                IconButton(
+                    onClick = {
+                        searchOpen = !searchOpen
+                        if (searchOpen) searchTick++
+                    },
+                    modifier = Modifier.size(TOUCH),
+                ) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = "Search scrollback",
+                        tint = if (searchOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { renamingSession = current },
+                    modifier = Modifier.size(TOUCH),
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Rename session",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Box {
+                    IconButton(onClick = { actionsMenu = true }, modifier = Modifier.size(TOUCH)) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Session actions", modifier = Modifier.size(20.dp))
+                    }
+                    DropdownMenu(expanded = actionsMenu, onDismissRequest = { actionsMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Rename session") },
+                            onClick = {
+                                actionsMenu = false
+                                renamingSession = current
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy transcript") },
+                            onClick = {
+                                actionsMenu = false
+                                val txt = readTranscript(current.session)
+                                if (txt.isBlank()) {
+                                    model.message.value = "Session transcript is empty."
+                                } else {
+                                    copySensitive(ctx, "Terminal transcript", txt)
+                                    model.message.value = "Copied transcript (${txt.lines().size} lines)."
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export transcript (.txt)") },
+                            onClick = {
+                                actionsMenu = false
+                                val txt = readTranscript(current.session)
+                                if (txt.isBlank()) {
+                                    model.message.value = "Session transcript is empty."
+                                } else {
+                                    pendingExportText = txt
+                                    val slug = current.title.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifBlank { "session" }
+                                    exportTranscript.launch("ryuheart-${slug}.txt")
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Append transcript to Red Board") },
+                            onClick = {
+                                actionsMenu = false
+                                val txt = readTranscript(current.session)
+                                val eng = model.red.active()
+                                val target = eng?.targets?.firstOrNull { it.id == model.red.openTargetId.value }
+                                    ?: eng?.targets?.firstOrNull()
+                                when {
+                                    txt.isBlank() -> model.message.value = "Session transcript is empty."
+                                    eng == null -> model.message.value = "No active Red Board engagement. Create one under Tools > Workspace > Red Teamer first."
+                                    target == null -> model.message.value = "Add a target to ${eng.name} on Red Board before appending notes."
+                                    else -> {
+                                        val excerpt = txt.lines().takeLast(80).joinToString("\n")
+                                        model.red.addFinding(
+                                            target.id,
+                                            org.froggerpro.ryuheart.red.Severity.INFO,
+                                            "Terminal · ${current.title}",
+                                            excerpt,
+                                            null,
+                                        )
+                                        model.message.value = "Appended last ${excerpt.lines().size} lines to ${target.value} (${eng.name})."
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
             Box {
@@ -187,6 +447,11 @@ fun TerminalScreen(model: AppModel) {
                             else Sessions.openLocal("Android shell", "exec /system/bin/sh")
                         },
                     )
+                    DropdownMenuItem(
+                        text = { Text(if (model.stoppingSessions.value) "Stopping sessions…" else "Kill all sessions") },
+                        enabled = !model.stoppingSessions.value,
+                        onClick = { newMenu = false; confirmStopAll = true },
+                    )
                 }
             }
         }
@@ -204,12 +469,12 @@ fun TerminalScreen(model: AppModel) {
                         Spacer(Modifier.height(10.dp))
                         Text(stringResource(R.string.no_terminal_session_open), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
-                        Text(stringResource(R.string.launch_a_root_shell_directly_or_run_any),
+                        Text(
+                            stringResource(R.string.launch_a_root_shell_directly_or_run_any),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(16.dp))
-                        // "Arch" opened BlackArch and Parrot had no button; label each with its chroot.
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                             for (c in Chroot.values()) Button(onClick = { model.shell(c) }) { Text(c.label) }
                             OutlinedButton(onClick = {
@@ -221,6 +486,26 @@ fun TerminalScreen(model: AppModel) {
                 }
             }
             return@Column
+        }
+
+        if (searchOpen) {
+            val transcript = remember(current, searchTick, searchQuery) { readTranscript(current.session) }
+            val matches = remember(transcript, searchQuery) { TerminalSearch.findMatches(transcript, searchQuery) }
+            val clampedIdx = if (matches.isEmpty()) 0 else selectedMatchIdx.coerceIn(0, matches.lastIndex)
+            ScrollbackSearchPanel(
+                query = searchQuery,
+                matches = matches,
+                selectedIndex = clampedIdx,
+                onQueryChange = { searchQuery = it; selectedMatchIdx = 0; searchTick++ },
+                onPrev = { if (matches.isNotEmpty()) selectedMatchIdx = (clampedIdx - 1 + matches.size) % matches.size },
+                onNext = { if (matches.isNotEmpty()) selectedMatchIdx = (clampedIdx + 1) % matches.size },
+                onRefresh = { searchTick++ },
+                onCopyLine = { line ->
+                    copySensitive(ctx, "Terminal line", line)
+                    model.message.value = "Copied matching line."
+                },
+                onClose = { searchOpen = false },
+            )
         }
 
         AndroidView(
@@ -241,13 +526,15 @@ fun TerminalScreen(model: AppModel) {
                     v.attachSession(current.session)
                 }
                 v.setTextSize(fontSize)
-                v.requestFocus()
+                if (!searchOpen) v.requestFocus()
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
 
         ExtraKeys(
             mods = mods,
+            profile = keyProfile,
+            onProfileChange = { keyProfile = it },
             onPaste = {
                 val clip = ctx.getSystemService(ClipboardManager::class.java)?.primaryClip
                 val txt = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
@@ -262,16 +549,165 @@ fun TerminalScreen(model: AppModel) {
 }
 
 @Composable
+private fun RenameSessionDialog(
+    currentTitle: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var name by remember(currentTitle) { mutableStateOf(currentTitle) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename Session") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(48) },
+                singleLine = true,
+                label = { Text("Session tab title") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(enabled = name.isNotBlank(), onClick = { onSave(name) }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun ScrollbackSearchPanel(
+    query: String,
+    matches: List<TerminalMatch>,
+    selectedIndex: Int,
+    onQueryChange: (String) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onRefresh: () -> Unit,
+    onCopyLine: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val totalHits = remember(matches) { matches.sumOf { it.occurrences } }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                placeholder = { Text("Search scrollback…") },
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onPrev, enabled = matches.isNotEmpty(), modifier = Modifier.size(TOUCH)) {
+                Icon(Icons.Default.KeyboardArrowUp, "Previous match", Modifier.size(18.dp))
+            }
+            IconButton(onClick = onNext, enabled = matches.isNotEmpty(), modifier = Modifier.size(TOUCH)) {
+                Icon(Icons.Default.KeyboardArrowDown, "Next match", Modifier.size(18.dp))
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(TOUCH)) {
+                Icon(Icons.Default.Close, "Close search", Modifier.size(18.dp))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val status = when {
+                query.isBlank() -> "Type to search session transcript"
+                matches.isEmpty() -> "0 matches"
+                else -> "${selectedIndex + 1}/${matches.size} lines ($totalHits hits) · tap line to copy"
+            }
+            Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                Text("Refresh", fontSize = 11.sp)
+            }
+        }
+        if (matches.isNotEmpty()) {
+            val hlBg = MaterialTheme.colorScheme.primaryContainer
+            val hlFg = MaterialTheme.colorScheme.primary
+            LazyColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 140.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF0A0F14))
+                    .padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(matches) { idx, m ->
+                    val isSelected = idx == selectedIndex
+                    val annotated = remember(m.line, query) {
+                        highlightMatches(m.line, query, hlBg, hlFg)
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable { onCopyLine(m.line) }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "L${m.lineNumber}",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            annotated,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+private fun highlightMatches(line: String, query: String, bg: Color, fg: Color) = buildAnnotatedString {
+    val q = query.trim()
+    if (q.isEmpty()) {
+        append(line)
+        return@buildAnnotatedString
+    }
+    val lower = line.lowercase()
+    val ql = q.lowercase()
+    var pos = 0
+    while (pos < line.length) {
+        val hit = lower.indexOf(ql, pos)
+        if (hit < 0) {
+            append(line.substring(pos))
+            break
+        }
+        if (hit > pos) append(line.substring(pos, hit))
+        withStyle(SpanStyle(background = bg, color = fg, fontWeight = FontWeight.Bold)) {
+            append(line.substring(hit, (hit + q.length).coerceAtMost(line.length)))
+        }
+        pos = hit + q.length
+    }
+}
+
+@Composable
 private fun ExtraKeys(
     mods: Modifiers,
+    profile: KeyBarProfile,
+    onProfileChange: (KeyBarProfile) -> Unit,
     onPaste: () -> Unit,
     onFontDelta: (Int) -> Unit,
     send: (String) -> Unit,
 ) {
-    val keys = listOf(
-        "ESC" to "\u001b", "TAB" to "\t", "←" to "\u001b[D", "↓" to "\u001b[B", "↑" to "\u001b[A",
-        "→" to "\u001b[C", "HOME" to "\u001b[H", "END" to "\u001b[F", "-" to "-", "/" to "/", "|" to "|", "~" to "~",
-    )
+    var profileMenu by remember { mutableStateOf(false) }
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
@@ -283,18 +719,54 @@ private fun ExtraKeys(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ModKey("CTRL", mods.ctrl) { mods.ctrl = !mods.ctrl }
-            ModKey("ALT", mods.alt) { mods.alt = !mods.alt }
-            TextButton(
-                onClick = { mods.ctrl = false; mods.alt = false; send("\u0003") },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            ) {
-                Text(stringResource(R.string.c), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+            Box {
+                TextButton(
+                    onClick = { profileMenu = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                ) {
+                    Text(
+                        "${profile.label} ▾",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                DropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
+                    for (p in KeyBarProfile.values()) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    p.label,
+                                    fontWeight = if (p == profile) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (p == profile) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            },
+                            onClick = {
+                                profileMenu = false
+                                onProfileChange(p)
+                            },
+                        )
+                    }
+                }
             }
-            IconButton(onClick = onPaste, modifier = Modifier.size(36.dp)) {
+            if (profile != KeyBarProfile.VIM_NAV) {
+                ModKey("CTRL", mods.ctrl) { mods.ctrl = !mods.ctrl }
+                ModKey("ALT", mods.alt) { mods.alt = !mods.alt }
+                TextButton(
+                    onClick = { mods.ctrl = false; mods.alt = false; send("\u0003") },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(stringResource(R.string.c), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+            IconButton(onClick = onPaste, modifier = Modifier.size(TOUCH)) {
                 Icon(Icons.Default.ContentPaste, "Paste", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            for ((label, seq) in keys) {
+            for ((label, seq) in profile.keys) {
                 TextButton(
                     onClick = {
                         val out = when {
@@ -305,6 +777,7 @@ private fun ExtraKeys(
                         mods.ctrl = false; mods.alt = false
                         send(out)
                     },
+                    modifier = Modifier.semantics { keyName(label)?.let { contentDescription = it } },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 ) { Text(label, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }

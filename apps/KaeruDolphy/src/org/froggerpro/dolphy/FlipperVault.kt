@@ -31,6 +31,12 @@ data class SubGhzSummary(
     val bits: Int = 0,
     val keyHex: String = "",
     val rawSampleCount: Int = 0,
+    val teUs: Int = 0,
+    val rawMinPulseUs: Int = 0,
+    val rawMaxPulseUs: Int = 0,
+    val rawTotalDurationMs: Double = 0.0,
+    val rawPositiveCount: Int = 0,
+    val rawNegativeCount: Int = 0,
 ) {
     fun frequencyMhzLabel(): String =
         if (frequencyHz > 0L) String.format(Locale.US, "%.2f MHz", frequencyHz / 1_000_000.0) else "—"
@@ -71,10 +77,16 @@ object FlipperVault {
         else -> null
     }
 
-    fun save(context: Context, category: VaultCategory, rawName: String, content: String): File {
+    fun save(context: Context, category: VaultCategory, rawName: String, content: String, replaceExisting: Boolean = true): File {
         val file = File(categoryDir(context, category), sanitizeName(rawName, category.ext))
-        file.writeText(content, StandardCharsets.UTF_8)
-        return file
+        if (!replaceExisting && !file.createNewFile()) throw java.io.IOException("Vault file already exists")
+        return try {
+            file.writeText(content, StandardCharsets.UTF_8)
+            file
+        } catch (e: java.io.IOException) {
+            if (!replaceExisting) file.delete()
+            throw e
+        }
     }
 
     fun list(context: Context, category: VaultCategory): List<VaultItem> {
@@ -91,11 +103,22 @@ object FlipperVault {
     fun counts(context: Context): Map<VaultCategory, Int> =
         VaultCategory.entries.associateWith { cat -> list(context, cat).size }
 
+    private fun safeVaultFile(context: Context, category: VaultCategory, name: String): File? {
+        if (name.isBlank() || name.contains('/') || name.contains('\\') || name == "." || name == ".." || name.contains("..")) {
+            return null
+        }
+        val dir = categoryDir(context, category)
+        val file = File(dir, name)
+        return runCatching {
+            if (file.canonicalFile.parentFile == dir.canonicalFile) file else null
+        }.getOrNull()
+    }
+
     fun read(context: Context, category: VaultCategory, name: String): String =
-        runCatching { File(categoryDir(context, category), name).readText(StandardCharsets.UTF_8) }.getOrDefault("")
+        runCatching { safeVaultFile(context, category, name)?.readText(StandardCharsets.UTF_8) ?: "" }.getOrDefault("")
 
     fun delete(context: Context, category: VaultCategory, name: String): Boolean =
-        runCatching { File(categoryDir(context, category), name).delete() }.getOrDefault(false)
+        runCatching { safeVaultFile(context, category, name)?.delete() ?: false }.getOrDefault(false)
 
     fun seedDefaultsIfEmpty(context: Context) {
         val root = File(context.filesDir, VAULT_ROOT)
@@ -194,7 +217,13 @@ object FlipperVault {
         var protocol = "—"
         var bits = 0
         var keyHex = ""
+        var teUs = 0
         var rawSamples = 0
+        var rawMin = Int.MAX_VALUE
+        var rawMax = 0
+        var rawTotalUs = 0L
+        var rawPos = 0
+        var rawNeg = 0
         for (raw in content.lines()) {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith('#')) continue
@@ -209,10 +238,36 @@ object FlipperVault {
                 "protocol" -> protocol = v
                 "bit" -> bits = v.toIntOrNull() ?: 0
                 "key" -> keyHex = v
-                "raw_data" -> rawSamples += v.split(Regex("\\s+")).count { it.isNotBlank() }
+                "te" -> teUs = v.toIntOrNull() ?: 0
+                "raw_data" -> {
+                    for (tok in v.split(Regex("\\s+"))) {
+                        val pulse = tok.toIntOrNull() ?: continue
+                        val absUs = kotlin.math.abs(pulse)
+                        rawSamples++
+                        if (pulse >= 0) rawPos++ else rawNeg++
+                        if (absUs > 0 && absUs < rawMin) rawMin = absUs
+                        if (absUs > rawMax) rawMax = absUs
+                        rawTotalUs += absUs
+                    }
+                }
             }
         }
-        return SubGhzSummary(name, fileType, freq, preset, protocol, bits, keyHex, rawSamples)
+        return SubGhzSummary(
+            name = name,
+            fileType = fileType,
+            frequencyHz = freq,
+            preset = preset,
+            protocol = protocol,
+            bits = bits,
+            keyHex = keyHex,
+            rawSampleCount = rawSamples,
+            teUs = teUs,
+            rawMinPulseUs = if (rawMin == Int.MAX_VALUE) 0 else rawMin,
+            rawMaxPulseUs = rawMax,
+            rawTotalDurationMs = rawTotalUs / 1000.0,
+            rawPositiveCount = rawPos,
+            rawNegativeCount = rawNeg,
+        )
     }
 
     fun loadAllSavedIrSignals(context: Context): List<IrSignal> {

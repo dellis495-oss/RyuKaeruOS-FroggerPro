@@ -40,8 +40,22 @@ case "$CHROOT" in
     *)
         echo "[chroot] ERROR: unknown CHROOT=$CHROOT (blackarch|kali|alpine|parrot)" >&2; exit 1 ;;
 esac
-# 1 = bind the phone's shared storage at /mnt/sdcard inside the chroot.
-BA_SDCARD="${BA_SDCARD:-1}"
+# How much of the phone's shared storage the chroot sees at /mnt/sdcard:
+#   download (default)  only Download, at /mnt/sdcard/Download (where RyuHeart's tools save)
+#   full                all of shared storage (photos, documents, other apps' files)
+#   none                nothing
+# Set per chroot with: echo full > /data/local/chroots/<chroot>.storage   (1 = full, 0 = none)
+if [ -z "$BA_SDCARD" ] && [ -r "$BA_DIR/$CHROOT.storage" ]; then
+    read -r BA_SDCARD < "$BA_DIR/$CHROOT.storage" || true
+fi
+case "${BA_SDCARD:-download}" in
+    1|full) BA_SDCARD=full ;;
+    0|none|off) BA_SDCARD=none ;;
+    *) BA_SDCARD=download ;;
+esac
+# 1 = pass USB hardware into the chroot's /dev: /dev/bus/usb (SDR, HackRF, USB Wi-Fi via libusb)
+# and USB serial/video nodes. The phone's own partitions and devices are never passed in.
+BA_DEV_HW="${BA_DEV_HW:-1}"
 # Used only when the phone's own DNS servers can't be read.
 BA_DNS_FALLBACK="${BA_DNS_FALLBACK:-1.1.1.1 9.9.9.9}"
 
@@ -156,4 +170,151 @@ ba_pids_rooted_under() {
 
 ba_chroot_pids() {
     ba_pids_rooted_under "$BA_MNT"
+}
+
+# --- Entering a chroot --------------------------------------------------------------------------
+# kaeru-chroot-exec (ROM, /system_ext/bin) chroots and drops root's escape capabilities
+# (SYS_ADMIN, SYS_PTRACE, SYS_MODULE, SYS_RAWIO, MKNOD, SYS_CHROOT, DAC_READ_SEARCH, BPF...) before
+# exec. Without it a chroot is not a boundary: root inside reaches the phone via /proc/1/root.
+BA_EXEC="${BA_EXEC:-/system_ext/bin/kaeru-chroot-exec}"
+
+# ba_exec_in <root> [-u NAME] [-n] [-P] [-U UID:GID[:G1,G2...]] <command...>   (execs; never returns)
+# Falls back to plain chroot only when the ROM has no helper (older build), and says so. -U never
+# falls back: a plain chroot would run the command as root, so it is refused without the helper.
+ba_exec_in() {
+    _r="$1"; shift
+    if [ -x "$BA_EXEC" ]; then
+        _o=""
+        while :; do
+            case "$1" in
+                -u|-U) _o="$_o $1 $2"; shift 2 ;;
+                -n|-P) _o="$_o $1"; shift ;;
+                *) break ;;
+            esac
+        done
+        # _o holds only -u NAME, -U SPEC (digits, ':' and ','), -n, -P (NAME is a profile id), so word splitting is wanted.
+        # shellcheck disable=SC2086
+        exec "$BA_EXEC" $_o "$_r" "$@"
+    fi
+    echo "[chroot] WARNING: $BA_EXEC missing: entering with FULL root (no isolation)" >&2
+    _h=""
+    while :; do
+        case "$1" in
+            -u) _h="$2"; shift 2 ;;
+            -U) echo "[chroot] ERROR: -U needs $BA_EXEC (refusing to run as root)" >&2; exit 1 ;;
+            -n|-P) shift ;;
+            *) break ;;
+        esac
+    done
+    if [ -n "$_h" ] && unshare -u true 2>/dev/null; then
+        exec unshare -u /system/bin/sh -c 'hostname "$0" 2>/dev/null; exec chroot "$@"' "$_h" "$_r" "$@"
+    fi
+    exec chroot "$_r" "$@"
+}
+
+# --- Mounting the pseudo filesystems -----------------------------------------------------------
+
+# ba_mount_at <absolute target> <mount args...>: mount once, then make it private (see
+# ba_make_private). Fails closed: a shared /dev bind is what took the phone's /dev/pts away.
+ba_mount_at() {
+    _t="$1"; shift
+    mkdir -p "$_t" 2>/dev/null || [ -e "$_t" ]
+    if ! ba_is_mounted "$_t"; then
+        mount "$@" "$_t" || ba_die "mount failed: $* -> $_t"
+    fi
+    ba_make_private "$_t" || ba_die "could not make $_t private (no busybox?)"
+}
+
+# True if the mount at exactly $1 is read-only.
+ba_is_ro() {
+    awk -v m="$1" '$2 == m { split($4, o, ","); ro = (o[1] == "ro") } END { exit !ro }' /proc/mounts
+}
+
+# ba_bind_ro <source> <absolute target>: bind, then remount read-only. Also turns an existing
+# read-write bind read-only in place, so running chroots get it without a restart.
+ba_bind_ro() {
+    ba_mount_at "$2" -o bind "$1"
+    # toybox turns remount,ro,bind into a superblock remount (EBUSY for sysfs); busybox doesn't.
+    ba_is_ro "$2" || "$BA_BUSYBOX" mount -o remount,ro,bind "$2" || ba_die "cannot make $2 read-only"
+}
+
+# Old ba-mount.sh bound the phone's whole /dev; it still has /dev/block in it.
+ba_dev_is_host_bind() {
+    [ -d "$1/dev/block" ] && ba_is_mounted "$1/dev"
+}
+
+# ba_mknod_like <host char device> <target>: same numbers, mode 0660 (never block devices).
+ba_mknod_like() {
+    [ -c "$1" ] && [ ! -e "$2" ] || return 0
+    # shellcheck disable=SC2046
+    set -- "$2" $(stat -c '%t %T' "$1" 2>/dev/null)
+    [ $# -eq 3 ] || return 0
+    mkdir -p "${1%/*}"
+    mknod -m 0660 "$1" c "$((0x$2))" "$((0x$3))" 2>/dev/null || true
+}
+
+# A /dev with only what programs need, instead of the phone's: no partitions (/dev/block),
+# no binder, kmsg, GPU, modem or sensor nodes.
+ba_mount_dev() {
+    _d="$1/dev"
+    if ba_dev_is_host_bind "$1"; then
+        if [ -n "$(ba_pids_rooted_under "$1")" ]; then
+            ba_log "WARNING: $_d is still the phone's whole /dev; stop the chroot (Kill All) to switch to the minimal /dev"
+            return 0
+        fi
+        for _s in "$_d/shm" "$_d/pts" "$_d"; do
+            if ba_is_mounted "$_s"; then
+                ba_make_private "$_s" || ba_die "cannot make $_s private"
+                umount "$_s" 2>/dev/null || umount -l "$_s" || ba_die "cannot unmount old $_s"
+            fi
+        done
+        ba_log "replaced the phone's /dev with a minimal /dev"
+    fi
+    ba_mount_at "$_d" -t tmpfs -o mode=0755,nosuid,noexec,size=1m tmpfs
+    for _n in "null 1 3" "zero 1 5" "full 1 7" "random 1 8" "urandom 1 9" "tty 5 0" "ptmx 5 2"; do
+        set -- $_n
+        [ -e "$_d/$1" ] || mknod -m 0666 "$_d/$1" c "$2" "$3" || ba_die "mknod $_d/$1"
+    done
+    mkdir -p "$_d/net" "$_d/pts" "$_d/shm"
+    [ -e "$_d/net/tun" ] || mknod -m 0666 "$_d/net/tun" c 10 200 2>/dev/null || true
+    for _l in "fd /proc/self/fd" "stdin /proc/self/fd/0" "stdout /proc/self/fd/1" "stderr /proc/self/fd/2"; do
+        set -- $_l
+        [ -e "$_d/$1" ] || [ -L "$_d/$1" ] || ln -s "$2" "$_d/$1"
+    done
+    # The phone's pts, so terminals RyuHeart hands in keep their /dev/pts/N names.
+    ba_mount_at "$_d/pts" -o bind /dev/pts
+    if [ "$BA_DEV_HW" = 1 ]; then
+        [ -d /dev/bus/usb ] && ba_mount_at "$_d/bus/usb" -o bind /dev/bus/usb
+        # USB serial and USB video (UVC) nodes present now; re-entering picks up new ones. The
+        # phone's own video nodes (camera, codecs) and /dev/rfkill (radios) stay out.
+        for _h in /dev/ttyUSB* /dev/ttyACM*; do
+            ba_mknod_like "$_h" "$_d/${_h#/dev/}"
+        done
+        for _h in /dev/video*; do
+            case "$(readlink -f "/sys/class/video4linux/${_h#/dev/}/device" 2>/dev/null)" in
+                */usb*) ba_mknod_like "$_h" "$_d/${_h#/dev/}" ;;
+            esac
+        done
+    fi
+}
+
+# /proc, /sys, /dev, /dev/shm for the chroot at $1. /sys and /proc/sys are read-only (writable
+# kernel knobs such as core_pattern, modprobe or uevent_helper run programs as full root
+# outside the chroot); /proc/sys/net stays writable for ip_forward and other MITM tooling.
+# Pass "noshm" as $2 to leave /dev/shm to the caller (Dark mode mounts it noswap).
+ba_mount_pseudo() {
+    ba_mount_at "$1/proc" -t proc proc
+    ba_bind_ro "$1/proc/sys" "$1/proc/sys"
+    ba_mount_at "$1/proc/sys/net" -o bind /proc/sys/net
+    ba_bind_ro "$1/proc/sysrq-trigger" "$1/proc/sysrq-trigger"
+    ba_bind_ro /sys "$1/sys"
+    ba_mount_dev "$1"
+    [ "$2" = noshm ] || ba_mount_at "$1/dev/shm" -t tmpfs -o mode=1777,nosuid,nodev tmpfs
+}
+
+# ba_run_in <root> [-u NAME] [-n] [-P] [-U SPEC] <command...>: ba_exec_in in a subshell, for scripts that
+# carry on afterwards. Use it for every command run inside a chroot from outside: a plain
+# `chroot $BA_MNT pacman -Qq` runs the chroot's own (replaceable) pacman as full phone root.
+ba_run_in() {
+    ( ba_exec_in "$@" )
 }

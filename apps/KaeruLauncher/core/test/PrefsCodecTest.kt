@@ -14,6 +14,11 @@ object PrefsCodecTest {
         eqP("squircle", s.iconShape, "icon_shape"); eqP(emptySet<String>(), s.hiddenApps, "hidden_apps")
         eqP("az", s.drawerSort, "drawer_sort"); eqP(emptyMap<String, List<String>>(), s.drawerFolders, "drawer_folders")
         eqP(true, s.showClock, "show_clock"); eqP("lock", s.doubleTap, "double_tap")
+        eqP(emptySet<String>(), s.panelHiddenWidgets, "panel_hidden_widgets")
+        eqP("android", s.terminalDefaultTab, "terminal_default_tab")
+        eqP(14, s.terminalFontSp, "terminal_font_sp")
+        eqP(true, s.edgeHandleEnabled, "edge_handle_enabled")
+        eqP("right", s.edgeHandleSide, "edge_handle_side")
         eqP(LauncherSettings(), s, "data class defaults match")
     }
 
@@ -28,6 +33,12 @@ object PrefsCodecTest {
         eqP(5, PrefsCodec.decode(mapOf("grid_cols" to "x")).gridCols, "junk cols → default")
         eqP(8, PrefsCodec.decode(mapOf("grid_cols" to "99")).gridCols, "cols clamped to 8")
         eqP(false, PrefsCodec.decode(mapOf("show_labels" to "false")).showLabels, "labels off")
+        eqP("android", PrefsCodec.decode(mapOf("terminal_default_tab" to "bogus")).terminalDefaultTab, "unknown term tab")
+        eqP("cli", PrefsCodec.decode(mapOf("terminal_default_tab" to "cli")).terminalDefaultTab, "cli term tab")
+        eqP(10, PrefsCodec.decode(mapOf("terminal_font_sp" to "4")).terminalFontSp, "term font min clamp")
+        eqP(24, PrefsCodec.decode(mapOf("terminal_font_sp" to "99")).terminalFontSp, "term font max clamp")
+        eqP("right", PrefsCodec.decode(mapOf("edge_handle_side" to "top")).edgeHandleSide, "unknown edge side")
+        eqP("left", PrefsCodec.decode(mapOf("edge_handle_side" to "left")).edgeHandleSide, "left edge side")
     }
 
     fun roundTrip() {
@@ -35,8 +46,13 @@ object PrefsCodecTest {
             gridCols = 4, iconScale = 0.9f, iconPack = "com.pack", hiddenApps = setOf("a/b.C", "x/y"),
             drawerSort = "usage", doubleTap = "none",
             drawerFolders = mapOf("Tools\tweird\nname" to listOf("a/b.C", "d/e.F"), "Empty" to emptyList()),
+            panelHiddenWidgets = setOf("Clock", "Glyph"),
+            terminalDefaultTab = "termux",
+            terminalFontSp = 18,
+            edgeHandleEnabled = false,
+            edgeHandleSide = "left",
         )
-        eqP(s, PrefsCodec.decode(PrefsCodec.encode(s)), "full round trip incl. folders")
+        eqP(s, PrefsCodec.decode(PrefsCodec.encode(s)), "full round trip incl. folders and terminal")
     }
 
     fun changedKeys() {

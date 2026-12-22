@@ -66,6 +66,30 @@ public class WorkspaceItemSpaceFinder {
                         FIRST_SCREEN_ID, /* cellX= */ 0, /* cellY= */ 0));
     }
 
+    /** Finds a vacant cell on Kaeru's visible Home page without creating another page. */
+    @androidx.annotation.Nullable
+    public WorkspaceItemCoordinates findSpaceOnHome(List<ItemInfo> pending, int spanX, int spanY) {
+        ArrayList<ItemInfo> occupied = new ArrayList<>();
+        synchronized (mDataModel) {
+            for (ItemInfo item : mDataModel.itemsIdMap) {
+                if (isOnFirstScreen(item)) occupied.add(item);
+            }
+        }
+        for (ItemInfo item : pending) {
+            if (isOnFirstScreen(item)) occupied.add(item);
+        }
+        int[] cell = new int[2];
+        if (!findNextAvailableIconSpaceInScreen(occupied, 0, 0, spanX, spanY, cell)) {
+            return null;
+        }
+        return new WorkspaceItemCoordinates(FIRST_SCREEN_ID, cell[0], cell[1]);
+    }
+
+    private static boolean isOnFirstScreen(ItemInfo item) {
+        return item.container == LauncherSettings.Favorites.CONTAINER_DESKTOP
+                && item.screenId == FIRST_SCREEN_ID;
+    }
+
     /**
      * Find a position on the screen for the given size or adds a new screen.
      *

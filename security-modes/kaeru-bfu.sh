@@ -21,6 +21,7 @@ STATE_DIR="/data/local/kaeru"
 CONF="$STATE_DIR/bfu.conf"
 PIDFILE="$STATE_DIR/bfu.pid"
 SAVED_USB="$STATE_DIR/usb.saved"
+PROC_DIR=/proc
 
 BFU_HOURS=0
 USB_LOCKDOWN=0
@@ -42,15 +43,26 @@ EOF
     chmod 600 "$CONF"
 }
 
-is_locked() {
-    # Check lightweight trust service first; fall back to window policy only if needed.
+# Print locked, unlocked or unknown for the user on screen.
+# `dumpsys trust` lists every user, and a Private Space or a background Lab/Dark compartment is
+# locked even while the phone is in use, so only the "(current)" line counts. "unknown" means the
+# framework did not answer (e.g. it is restarting); the caller then keeps the last known state
+# instead of treating the phone as unlocked.
+lock_state() {
     trust_out=$(dumpsys trust 2>/dev/null)
-    case "$trust_out" in
-        *deviceLocked=1*) return 0 ;;
-        *deviceLocked=0*) return 1 ;;
+    cur_user=$(printf '%s\n' "$trust_out" | sed 's/".*"//' | grep -m 1 -F '(current)')
+    case "${cur_user:-$trust_out}" in
+        *deviceLocked=1*) echo locked; return ;;
+        *deviceLocked=0*) echo unlocked; return ;;
     esac
-    dumpsys window policy 2>/dev/null | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true' && return 0
-    return 1
+    policy_out=$(dumpsys window policy 2>/dev/null)
+    if [ -z "$policy_out" ]; then
+        echo unknown
+    elif printf '%s\n' "$policy_out" | grep -qE 'showing=true|isKeyguardLocked=true|mShowingLockscreen=true'; then
+        echo locked
+    else
+        echo unlocked
+    fi
 }
 
 SELINUX_MARKER="/data/adb/selinux-switch/permissive-boot"
@@ -98,10 +110,27 @@ usb_restore_unlocked() {
     if [ -f "$SAVED_USB" ]; then
         prev=$(cat "$SAVED_USB" 2>/dev/null)
         rm -f "$SAVED_USB"
+        # ADB may have been turned off since (Hardened and Dark do): do not bring it back.
+        if [ "$(settings get global adb_enabled 2>/dev/null)" != 1 ]; then
+            prev=$(printf '%s' "$prev" | tr ',' '\n' | grep -vx adb | tr '\n' ',')
+            prev=${prev%,}
+        fi
         if [ -n "$prev" ] && [ "$prev" != "none" ]; then
             setprop sys.usb.config "$prev" 2>/dev/null || true
         fi
     fi
+}
+
+# True if the PID file names a running watchdog. The file outlives a reboot, so its PID can belong
+# to an unrelated process: checking only that the PID exists left the watchdog off after a reboot
+# and let stop_daemon kill that other process.
+daemon_alive() {
+    dpid=$(cat "$PIDFILE" 2>/dev/null)
+    case "$dpid" in ""|*[!0-9]*) return 1 ;; esac
+    case "$(cat "$PROC_DIR/$dpid/cmdline" 2>/dev/null | tr '\000' ' ')" in
+        *kaeru-bfu*" daemon "*) return 0 ;;
+    esac
+    return 1
 }
 
 # On the ROM the daemon is the init service kaeru_bfu (init.kaeru-security.rc). A background
@@ -109,9 +138,7 @@ usb_restore_unlocked() {
 # cgroup, which left the watchdog dead after boot (2026-11-26). setsid is only the fallback for
 # the standalone RyuHeart app on phones without the service.
 start_daemon_bg() {
-    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
-        return 0
-    fi
+    daemon_alive && return 0
     # init.svc.kaeru_bfu only exists after the service's first start, so look for its definition.
     if grep -qs '^service kaeru_bfu ' /system_ext/etc/init/init.kaeru-security.rc; then
         setprop ctl.start kaeru_bfu
@@ -121,10 +148,8 @@ start_daemon_bg() {
 }
 
 stop_daemon() {
-    if [ -f "$PIDFILE" ]; then
-        kill "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null || true
-        rm -f "$PIDFILE"
-    fi
+    daemon_alive && kill "$dpid" 2>/dev/null
+    rm -f "$PIDFILE"
     usb_restore_unlocked
 }
 
@@ -133,6 +158,7 @@ run_daemon() {
     echo "$$" > "$PIDFILE"
     locked_since=0
     was_locked=0
+    seen_unlocked=0
 
     while true; do
         load_conf
@@ -143,7 +169,11 @@ run_daemon() {
             exit 0
         fi
 
-        if is_locked; then
+        state=$(lock_state)
+        if [ "$state" = unknown ] && [ "$was_locked" = 1 ]; then
+            state=locked
+        fi
+        if [ "$state" = locked ]; then
             now=$(boottime_sec)
             if [ "$was_locked" = 0 ]; then
                 locked_since="$now"
@@ -155,22 +185,31 @@ run_daemon() {
             if [ "$BFU_HOURS" -gt 0 ] 2>/dev/null; then
                 limit=$((BFU_HOURS * 3600))
                 elapsed=$((now - locked_since))
-                if [ "$elapsed" -ge "$limit" ]; then
+                # Skip it if the phone was never unlocked since boot: it is already in BFU, and
+                # rebooting again every BFU_HOURS would only cost alarms and calls.
+                if [ "$elapsed" -ge "$limit" ] && { [ "$seen_unlocked" = 1 ] ||
+                    [ "$(getprop sys.user.0.ce_available 2>/dev/null)" = true ]; }; then
                     # Lock any open vaults before rebooting to BFU.
                     [ -x /system_ext/bin/kaeru-vault ] && /system_ext/bin/kaeru-vault close-all >/dev/null 2>&1 || true
                     sync
                     svc power reboot kaeru-bfu-timeout 2>/dev/null || reboot
+                    # svc returns before the shutdown runs. Force it if the framework is stuck.
+                    sleep 60
+                    setprop sys.powerctl reboot,kaeru-bfu-timeout 2>/dev/null || reboot
                     exit 0
                 fi
             fi
-        else
-            if [ "$was_locked" = 1 ]; then
+        elif [ "$state" = unlocked ]; then
+            # The first unlocked sample also restores USB: a watchdog that died while the phone was
+            # locked left it off.
+            if [ "$was_locked" = 1 ] || [ "$seen_unlocked" = 0 ]; then
                 was_locked=0
                 locked_since=0
                 if [ "$USB_LOCKDOWN" = "1" ]; then
                     usb_restore_unlocked
                 fi
             fi
+            seen_unlocked=1
         fi
         # Poll faster when USB lockdown is enabled; when locked and USB lockdown is on,
         # keep polling responsive without hammering dumpsys while unlocked.
@@ -190,7 +229,7 @@ shift || true
 case "$cmd" in
     status)
         running=0
-        [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null && running=1
+        daemon_alive && running=1
         echo "bfu_hours=$BFU_HOURS"
         echo "usb_lockdown=$USB_LOCKDOWN"
         echo "daemon_running=$running"

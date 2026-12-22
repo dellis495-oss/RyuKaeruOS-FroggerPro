@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="kaeru_dropdown_title">Kaeru terminal</string>
+    <string name="kaeru_dropdown_enable_edge">Enable edge swipe</string>
+    <string name="kaeru_dropdown_edge_on">Edge: on</string>
+    <string name="kaeru_dropdown_edge_off">Edge: off</string>
+    <string name="kaeru_dropdown_full">Full</string>
+    <string name="kaeru_dropdown_half">Half</string>
+    <string name="kaeru_dropdown_close">Close</string>
+    <string name="kaeru_dropdown_edge_description">Swipe left to open the terminal</string>
+
+    <style name="KaeruDropDownWindowAnimation">
+        <item name="android:activityOpenEnterAnimation">@anim/kaeru_drop_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/kaeru_drop_out</item>
+        <item name="android:windowEnterAnimation">@anim/kaeru_drop_in</item>
+        <item name="android:windowExitAnimation">@anim/kaeru_drop_out</item>
+    </style>
+
+    <!-- Floating, translucent, dims the app behind it; size and gravity are set in code. -->
+    <style name="KaeruDropDownTerminal" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@style/KaeruDropDownWindowAnimation</item>
+        <item name="android:windowSoftInputMode">adjustResize|stateHidden</item>
+    </style>
+</resources>
