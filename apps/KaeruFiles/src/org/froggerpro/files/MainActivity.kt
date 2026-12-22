@@ -100,11 +100,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -122,6 +126,7 @@ import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -130,6 +135,7 @@ import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import java.io.File
+import org.froggerpro.common.TabRequest
 
 private enum class FilesTab { FILES, VAULTS, CLOUD, ROOT, METADATA }
 private enum class SortMode(val label: String) { NAME("Name"), SIZE("Size"), DATE("Date") }
@@ -171,6 +177,7 @@ class MainActivity : ComponentActivity() {
     private val openRequest: MutableState<OpenRequest?> = mutableStateOf(null)
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
     private var shareSeq = 0L
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -182,6 +189,14 @@ class MainActivity : ComponentActivity() {
         // Hardened default: block screenshots and recents preview thumbnails.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         handleShare(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(FilesTab.FILES.name, "Browse files"),
+                KaeruShortcuts.Entry(FilesTab.VAULTS.name, "Vaults"),
+                KaeruShortcuts.Entry(FilesTab.METADATA.name, "Clean metadata", "Clean photo metadata"),
+            ),
+        )
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -190,6 +205,7 @@ class MainActivity : ComponentActivity() {
                         sharedImage = sharedImage,
                         sharedText = sharedText,
                         openRequest = openRequest,
+                        tabRequest = tabRequest,
                         secureScreen = secureFlag.value,
                         onToggleSecure = { on ->
                             secureFlag.value = on
@@ -209,6 +225,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(i: Intent?) {
         if (i == null) return
+        tabRequest.read(i)
         try {
             val openPath = i.getStringExtra("kaeru_open_path")?.takeIf { it.isNotBlank() && it.length <= 4096 }
             val openVaults = i.getBooleanExtra("kaeru_open_vaults", false)
@@ -241,12 +258,14 @@ private fun KaeruFilesApp(
     sharedImage: MutableState<SharedImageEvent?>,
     sharedText: MutableState<SharedTextEvent?>,
     openRequest: MutableState<OpenRequest?>,
+    tabRequest: TabRequest,
     secureScreen: Boolean,
     onToggleSecure: (Boolean) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(FilesTab.FILES) }
+    var tab by rememberSaveable { mutableStateOf(FilesTab.FILES) }
+    tabRequest.Handle { name -> FilesTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
 
     // Local file browser state
     val storageRoot = remember { Environment.getExternalStorageDirectory() }
@@ -944,7 +963,7 @@ private fun KaeruFilesApp(
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(searchHits, key = { it.file.absolutePath }) { hit ->
                                     Card(
-                                        Modifier.fillMaxWidth().clickable {
+                                        Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                             if (hit.isDir) {
                                                 curDir = hit.file
                                                 deepSearch = false
@@ -983,7 +1002,7 @@ private fun KaeruFilesApp(
                                                 hit.snippet?.let { sn ->
                                                     Text(
                                                         sn,
-                                                        fontSize = 10.sp,
+                                                        fontSize = 11.sp,
                                                         fontFamily = FontFamily.Monospace,
                                                         color = KaeruTokens.Emerald,
                                                         maxLines = 2,
@@ -1034,7 +1053,9 @@ private fun KaeruFilesApp(
                                     val isSel = f.absolutePath in multiSelected
                                     val isEnc = !entry.isDir && f.name.endsWith(".kaeru")
                                     Card(
-                                        Modifier.fillMaxWidth().combinedClickable(
+                                        Modifier.fillMaxWidth().semantics { this.selected = isSel }.combinedClickable(
+                                            role = Role.Button,
+                                            onLongClickLabel = if (isSel) "Deselect" else "Select",
                                             onClick = {
                                                 if (multiSelected.isNotEmpty()) {
                                                     multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
@@ -1088,7 +1109,7 @@ private fun KaeruFilesApp(
                                             )
                                             Text(
                                                 if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes),
-                                                fontSize = 9.sp,
+                                                fontSize = 11.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -1104,7 +1125,9 @@ private fun KaeruFilesApp(
                                     val isEnc = f.name.endsWith(".kaeru")
                                     val isApk = f.extension.equals("apk", ignoreCase = true)
                                     Card(
-                                        Modifier.fillMaxWidth().combinedClickable(
+                                        Modifier.fillMaxWidth().semantics { this.selected = isSel }.combinedClickable(
+                                            role = Role.Button,
+                                            onLongClickLabel = if (isSel) "Deselect" else "Select",
                                             onClick = {
                                                 if (multiSelected.isNotEmpty()) {
                                                     multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
@@ -1241,7 +1264,7 @@ private fun KaeruFilesApp(
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(vaultEntries, key = { it.relPath }) { ve ->
                                     Card(
-                                        Modifier.fillMaxWidth().clickable {
+                                        Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                             if (ve.isDir) {
                                                 vaultRelPath = ve.relPath
                                                 reloadVaultDir(browsingVault, ve.relPath)
@@ -1439,7 +1462,7 @@ private fun KaeruFilesApp(
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(safItems, key = { it.docId }) { item ->
                                     Card(
-                                        Modifier.fillMaxWidth().clickable {
+                                        Modifier.fillMaxWidth().clickable(role = Role.Button) {
                                             if (item.isDir) {
                                                 safDocStack = safDocStack + (item.docId to item.name)
                                                 reloadSafDir(mount, item.docId)

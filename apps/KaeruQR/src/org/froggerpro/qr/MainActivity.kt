@@ -93,6 +93,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,11 +116,14 @@ import kotlinx.coroutines.launch
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.SuiteSendChip
+import org.froggerpro.common.TabRequest
 import org.froggerpro.common.copyText
 import org.froggerpro.qr.core.ParsedQrPayload
 import org.froggerpro.qr.core.QrHistoryCodec
@@ -148,6 +152,7 @@ class MainActivity : ComponentActivity() {
     private val incomingImage: MutableState<Pair<Long, Uri>?> = mutableStateOf(null)
     private val incomingText: MutableState<Pair<Long, String>?> = mutableStateOf(null)
     private var seq = 0L
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -158,6 +163,14 @@ class MainActivity : ComponentActivity() {
         KaeruWindow.harden(this)
         applyFlagSecure(true)
         consumeIntent(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(QrTab.SCAN.name, "Scan a code"),
+                KaeruShortcuts.Entry(QrTab.GENERATE.name, "Make a code"),
+                KaeruShortcuts.Entry(QrTab.HISTORY.name, "Scan history"),
+            ),
+        )
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -169,6 +182,7 @@ class MainActivity : ComponentActivity() {
                         },
                         incomingImage = incomingImage,
                         incomingText = incomingText,
+                        tabRequest = tabRequest,
                     )
                 }
             }
@@ -181,6 +195,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeIntent(i: Intent?) {
+        tabRequest.read(i)
         if (i?.action != Intent.ACTION_SEND) return
         val type = i.type.orEmpty()
         if (type.startsWith("image/")) {
@@ -219,12 +234,14 @@ private fun KaeruQrApp(
     onToggleFlagSecure: (Boolean) -> Unit,
     incomingImage: MutableState<Pair<Long, Uri>?>,
     incomingText: MutableState<Pair<Long, String>?>,
+    tabRequest: TabRequest,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("kaeru_qr", Context.MODE_PRIVATE) }
 
-    var tab by remember { mutableStateOf(QrTab.SCAN) }
+    var tab by rememberSaveable { mutableStateOf(QrTab.SCAN) }
+    tabRequest.Handle { name -> QrTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
     var ephemeralMode by remember { mutableStateOf(prefs.getBoolean("ephemeral", false)) }
     var history by remember { mutableStateOf(QrHistoryCodec.decode(prefs.getString("history", null))) }
     var activeDecoded by remember { mutableStateOf<Pair<ParsedQrPayload, DecodedBarcode>?>(null) }
@@ -648,7 +665,7 @@ private fun DecodedPayloadInspector(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(f.label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(f.label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(shown, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                             }
                             if (f.sensitive) {
@@ -704,25 +721,7 @@ private fun DecodedPayloadInspector(
                 label = { Text("Copy", fontSize = 11.sp) },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null, Modifier.size(15.dp)) },
             )
-            val osint = parsed.osintTarget
-            if (!osint.isNullOrBlank()) {
-                AssistChip(
-                    onClick = {
-                        if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_OSINT, osint, subject = "QR scan")) {
-                            Toast.makeText(ctx, "KaeruOSINT not installed", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    label = { Text("To OSINT", fontSize = 11.sp) },
-                )
-                AssistChip(
-                    onClick = {
-                        if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_RYUHEART, osint, subject = "QR target")) {
-                            Toast.makeText(ctx, "RyuHeart not installed", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    label = { Text("To RyuHeart", fontSize = 11.sp) },
-                )
-            }
+            SuiteSendChip(text = { parsed.osintTarget?.takeIf { it.isNotBlank() } ?: parsed.raw }, subject = "QR scan")
             AssistChip(
                 onClick = {
                     val prompt = "Inspect this decoded ${barcode.formatLabel} payload (${parsed.kind.label}) for security risks or hidden meaning:\n\n${parsed.raw.take(2400)}"
@@ -760,11 +759,11 @@ private fun DecodedPayloadInspector(
             Spacer(Modifier.height(6.dp))
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Raw payload:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Raw payload:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(parsed.raw, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                     barcode.rawBytes?.takeIf { it.isNotEmpty() }?.let { rawB ->
-                        Text("Bytes (${rawB.size}):", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(rawB.take(128).joinToString(" ") { "%02X".format(it) }, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                        Text("Bytes (${rawB.size}):", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(rawB.take(128).joinToString(" ") { "%02X".format(it) }, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
@@ -876,7 +875,7 @@ private fun GenerateTab(initialText: String) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 QrEccLevel.entries.forEach { lvl ->
-                    FilterChip(selected = ecc == lvl, onClick = { ecc = lvl }, label = { Text("ECC ${lvl.label}", fontSize = 10.sp) })
+                    FilterChip(selected = ecc == lvl, onClick = { ecc = lvl }, label = { Text("ECC ${lvl.label}", fontSize = 11.sp) })
                 }
             }
         }
@@ -990,7 +989,7 @@ private fun HistoryTab(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     StatusPill(entry.kindName, KaeruTokens.Cyan)
                                     StatusPill(entry.formatLabel, KaeruTokens.SlateMuted)
-                                    Text(fmt.format(Date(entry.timestampMs)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(fmt.format(Date(entry.timestampMs)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(entry.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

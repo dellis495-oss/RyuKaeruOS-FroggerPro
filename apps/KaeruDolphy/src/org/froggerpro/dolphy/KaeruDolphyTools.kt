@@ -37,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -205,6 +207,7 @@ internal fun HidTrackpadSurface(
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .semantics { contentDescription = "Bluetooth touchpad. Drag to move the pointer on the connected host." }
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
@@ -217,7 +220,7 @@ internal fun HidTrackpadSurface(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("BT HID TOUCHPAD", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Emerald)
-                Text("Drag to move host cursor", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Drag to move host cursor", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,7 +281,7 @@ internal fun DuckyScriptHelperBar(
             Text(
                 analysis.third.take(3).joinToString(" · "),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = KaeruTokens.Amber,
             )
         }
@@ -296,7 +299,7 @@ internal fun DuckyScriptHelperBar(
             ).forEach { snippet ->
                 AssistChip(
                     onClick = { onInsertSnippet(snippet) },
-                    label = { Text("+ $snippet", fontFamily = FontFamily.Monospace, fontSize = 10.sp) },
+                    label = { Text("+ $snippet", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
                 )
             }
         }

@@ -6,12 +6,14 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,7 +163,7 @@ fun formatReviewOutput(
                         }
                         items(matching, key = { it }) { i ->
                             Row(
-                                Modifier.fillMaxWidth().clickable {
+                                Modifier.fillMaxWidth().toggleable(i in chosen, role = Role.Checkbox) {
                                     chosen = if (i in chosen) chosen - i else chosen + i
                                 }.padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -183,7 +185,7 @@ fun formatReviewOutput(
                             }
                             for (mask in Mask.values()) {
                                 Row(
-                                    Modifier.fillMaxWidth().clickable {
+                                    Modifier.fillMaxWidth().toggleable(mask in masks, role = Role.Checkbox) {
                                         masks = if (mask in masks) masks - mask else masks + mask
                                     }.padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
