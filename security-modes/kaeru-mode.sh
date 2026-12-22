@@ -2675,16 +2675,17 @@ case "$cmd" in
                     normal|off|0)  setprop persist.kaeru.restrict_dcl 0; log "Strict DCL disabled." ;;
                     *) die "usage: kaeru-mode exploit-prot dcl <strict|normal>" ;;
                 esac ;;
+            # Both are read by the zygote (patch 0026) each time an app starts.
             zero-init)
                 case "${1:-}" in
-                    on|1)  setprop persist.kaeru.heap_zero_init 1; log "Native heap zero-init enabled." ;;
-                    off|0) setprop persist.kaeru.heap_zero_init 0; log "Native heap zero-init disabled." ;;
+                    on|1)  setprop persist.kaeru.heap_zero_init 1; log "Native heap zero-init enabled for newly launched apps." ;;
+                    off|0) setprop persist.kaeru.heap_zero_init 0; log "Native heap zero-init disabled for newly launched 32-bit apps. 64-bit apps use hardened_malloc, which always zeroes freed memory." ;;
                     *) die "usage: kaeru-mode exploit-prot zero-init <on|off>" ;;
                 esac ;;
             native-debug)
                 case "${1:-}" in
-                    off|0) setprop persist.native_debug 0; log "Unprivileged ptrace/native debugging disabled." ;;
-                    on|1)  setprop persist.native_debug 1; log "Native debugging enabled." ;;
+                    off|0) setprop persist.native_debug 0; log "Native debugging and shell profiling disabled for newly launched non-debuggable apps." ;;
+                    on|1)  setprop persist.native_debug 1; log "Shell profiling allowed again for newly launched apps that opt in to it." ;;
                     *) die "usage: kaeru-mode exploit-prot native-debug <on|off>" ;;
                 esac ;;
             apps)
