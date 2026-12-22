@@ -80,8 +80,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +92,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +110,7 @@ import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruIntents
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
@@ -114,6 +120,10 @@ import org.froggerpro.common.SectionCard
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.SignalBars
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.SuiteKind
+import org.froggerpro.common.SuiteRoutes
+import org.froggerpro.common.SuiteSendChip
+import org.froggerpro.common.TabRequest
 import org.froggerpro.common.copyText
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -136,6 +146,8 @@ class MainActivity : ComponentActivity() {
     private val pendingImportUri = mutableStateOf<Uri?>(null)
     private val pendingOpenFlipper = mutableStateOf(false)
     private val pendingTargetHost = mutableStateOf<String?>(null)
+    private val pendingNfcText = mutableStateOf<String?>(null)
+    private val tabRequest = TabRequest()
     private val secureFlag = mutableStateOf(true)
     private var nfcAdapter: NfcAdapter? = null
 
@@ -149,6 +161,15 @@ class MainActivity : ComponentActivity() {
         applyFlagSecure(true)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         handleIncomingIntent(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(DolphyTab.NFC.name, "NFC"),
+                KaeruShortcuts.Entry(DolphyTab.IR.name, "IR remote"),
+                KaeruShortcuts.Entry(DolphyTab.FLIPPER.name, "Flipper"),
+                KaeruShortcuts.Entry(DolphyTab.NET.name, "Network tools"),
+            ),
+        )
 
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
@@ -162,6 +183,9 @@ class MainActivity : ComponentActivity() {
                         onConsumeOpenFlipper = { pendingOpenFlipper.value = false },
                         pendingTargetHost = pendingTargetHost.value,
                         onConsumeTargetHost = { pendingTargetHost.value = null },
+                        pendingNfcText = pendingNfcText.value,
+                        onConsumeNfcText = { pendingNfcText.value = null },
+                        tabRequest = tabRequest,
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -185,6 +209,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        tabRequest.read(intent)
         try {
             intent.getStringExtra("kaeru_target_host")?.trim()
                 ?.takeIf { it.isNotEmpty() && it.length <= 4096 }?.let { pendingTargetHost.value = it }
@@ -195,6 +220,13 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.data?.takeIf {
                 it.scheme == android.content.ContentResolver.SCHEME_CONTENT && !it.authority.isNullOrEmpty()
             }?.let { pendingImportUri.value = it }
+            Intent.ACTION_SEND -> if (intent.type == "text/plain") {
+                val text = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()
+                    ?.trim()?.take(SuiteRoutes.MAX_TEXT).orEmpty()
+                val host = SuiteRoutes.hostOf(text)
+                if (host != null) pendingTargetHost.value = host
+                else if (text.isNotEmpty()) pendingNfcText.value = text
+            }
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> pendingOpenFlipper.value = true
         }
     }
@@ -231,10 +263,13 @@ private fun KaeruDolphyApp(
     onConsumeOpenFlipper: () -> Unit,
     pendingTargetHost: String? = null,
     onConsumeTargetHost: () -> Unit = {},
+    pendingNfcText: String? = null,
+    onConsumeNfcText: () -> Unit = {},
+    tabRequest: TabRequest,
     flagSecure: Boolean = true,
     onToggleFlagSecure: (Boolean) -> Unit = {},
 ) {
-    var tab by remember { mutableStateOf(DolphyTab.HOME) }
+    var tab by rememberSaveable { mutableStateOf(DolphyTab.HOME) }
     val ctx = LocalContext.current
 
     // Shared persistent Flipper Vault & cross-tab handoff state
@@ -276,9 +311,19 @@ private fun KaeruDolphyApp(
         val h = pendingTargetHost ?: return@LaunchedEffect
         onConsumeTargetHost()
         forwardedHost = h
-        globalBanner = "Target host from KaeruRecon: $h"
+        globalBanner = "Target host received: $h"
         tab = DolphyTab.NET
     }
+
+    LaunchedEffect(pendingNfcText) {
+        val text = pendingNfcText ?: return@LaunchedEffect
+        onConsumeNfcText()
+        pendingNfcHceText = text
+        globalBanner = "Shared text is ready under NFC tag emulation. Nothing is broadcast until you turn it on."
+        tab = DolphyTab.NFC
+    }
+
+    tabRequest.Handle { name -> DolphyTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
 
     // Handle VIEW intents for .ir / .dolphyplugin / .kaeruplugin
     LaunchedEffect(pendingImportUri) {
@@ -409,9 +454,9 @@ private fun KaeruDolphyApp(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                         )
-                        IconButton(onClick = { globalBanner = "" }, modifier = Modifier.size(44.dp)) {
+                        IconButton(onClick = { globalBanner = "" }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Close, "Dismiss", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -729,7 +774,7 @@ private fun BleTabScreen() {
                                             Text(
                                                 "• ${ch.name} (${BleEngine.shortUuidLabel(ch.uuid)}) [${ch.properties}]",
                                                 fontFamily = FontFamily.Monospace,
-                                                fontSize = 10.sp,
+                                                fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
                                             FlowRow(
@@ -743,14 +788,14 @@ private fun BleTabScreen() {
                                                             val ok = BleEngine.readCharacteristic(activeGatt, svc.uuid, ch.uuid)
                                                             status = if (ok) "Reading ${ch.name}..." else "Read request rejected."
                                                         },
-                                                        label = { Text("Read", fontSize = 10.sp) },
+                                                        label = { Text("Read", fontSize = 11.sp) },
                                                     )
                                                 }
                                                 if (ch.canWrite || ch.canWriteNoResponse) {
                                                     AssistChip(
                                                         enabled = gattConnected,
                                                         onClick = { writeTarget = svc to ch },
-                                                        label = { Text("Write", fontSize = 10.sp) },
+                                                        label = { Text("Write", fontSize = 11.sp) },
                                                     )
                                                 }
                                                 if (ch.canNotify) {
@@ -767,7 +812,7 @@ private fun BleTabScreen() {
                                                                 status = "Notify toggle failed on ${ch.name}."
                                                             }
                                                         },
-                                                        label = { Text(if (isNotif) "Notify ON" else "Notify", fontSize = 10.sp) },
+                                                        label = { Text(if (isNotif) "Notify ON" else "Notify", fontSize = 11.sp) },
                                                     )
                                                 }
                                             }
@@ -780,7 +825,7 @@ private fun BleTabScreen() {
                                 Spacer(Modifier.height(6.dp))
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text("Live GATT Value Log", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = { gattEvents.clear() }) { Text("Clear Log", fontSize = 10.sp) }
+                                    TextButton(onClick = { gattEvents.clear() }) { Text("Clear Log", fontSize = 11.sp) }
                                 }
                                 Box(
                                     modifier = Modifier
@@ -794,7 +839,7 @@ private fun BleTabScreen() {
                                         val logText = gattEvents.take(15).joinToString("\n") { ev ->
                                             "[${ev.direction}] ${ev.label}: ${ev.hex.ifEmpty { "(empty)" }} |${ev.ascii}|"
                                         }
-                                        Text(logText, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp)
+                                        Text(logText, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
                                     }
                                 }
                             }
@@ -1968,7 +2013,11 @@ private fun NetQrTabScreen(
         if (h.isNotEmpty()) {
             manualPrinterHost = h
             qrMode = QrPayloadMode.PLAIN
-            qrInput = if (h.startsWith("http://") || h.startsWith("https://")) h else "http://$h"
+            qrInput = when {
+                h.startsWith("http://") || h.startsWith("https://") -> h
+                SuiteRoutes.classify(h) == SuiteKind.IPV6 -> "http://[$h]"
+                else -> "http://$h"
+            }
             status = "Focused target host: $h (ready for IPP print, QR, or LAN scan)"
             onConsumeIncomingHost()
         }
@@ -2034,10 +2083,7 @@ private fun NetQrTabScreen(
                             Text("Camera / RTSP: ${h.rtspBanner}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                         }
                         Spacer(Modifier.height(4.dp))
-                        AssistChip(
-                            onClick = { KaeruIntents.openInOsint(ctx, h.ip) },
-                            label = { Text("Pivot → KaeruOSINT", fontSize = 11.sp) },
-                        )
+                        SuiteSendChip(text = { h.ip }, subject = "LAN host")
                     }
                 }
             }
@@ -2111,9 +2157,9 @@ private fun NetQrTabScreen(
                     SectionCard("SSDP: ${r.host}") {
                         Text(r.server, fontSize = 12.sp)
                         if (r.st.isNotBlank()) {
-                            Text("ST: ${r.st}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Cyan)
+                            Text("ST: ${r.st}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Cyan)
                         }
-                        Text(r.location, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                        Text(r.location, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
                 }
             }
@@ -2285,7 +2331,10 @@ private fun PluginsTabScreen(onPreviewPlugin: (InstalledPlugin) -> Unit) {
             dismissButton = { TextButton(onClick = { rootAsk = null }) { Text("Cancel") } },
         )
     }
-    val plugins = remember(reloadTick) { PluginEngine.loadAll(ctx) }
+    // Plugin packages are read from disk, so keep that off the main thread.
+    val plugins by produceState(emptyList<InstalledPlugin>(), reloadTick) {
+        value = withContext(Dispatchers.IO) { PluginEngine.loadAll(ctx) }
+    }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult

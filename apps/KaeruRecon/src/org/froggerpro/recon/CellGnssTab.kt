@@ -314,7 +314,7 @@ internal fun CellGnssTab(
                         FilterChip(
                             selected = cellFilter == f,
                             onClick = { cellFilter = f },
-                            label = { Text(f.label, fontSize = 10.sp) },
+                            label = { Text(f.label, fontSize = 11.sp) },
                         )
                     }
                 }
@@ -393,7 +393,7 @@ private fun CellAnomalyMonitorCard(
             Text(
                 "Baseline: PLMN ${baseline.plmn ?: "?"} · Peak ${baseline.lastTech ?: "?"} · TACs seen: ${baseline.observedTacs.size} · Checks: ${baseline.samples}",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -459,7 +459,7 @@ private fun GnssIntegrityCard(
                 FilterChip(
                     selected = gnssFilter == f,
                     onClick = { onSelectFilter(f) },
-                    label = { Text(f.label, fontSize = 10.sp) },
+                    label = { Text(f.label, fontSize = 11.sp) },
                 )
             }
         }
@@ -490,7 +490,7 @@ private fun GnssIntegrityCard(
                             report.cn0Mean, report.cn0StdDev, report.elevationSpanDeg, report.l1Count, report.l5Count,
                         ),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (fix != null) {
@@ -499,18 +499,18 @@ private fun GnssIntegrityCard(
                         Text(
                             "Fix acc: $accStr · Alt: $altStr",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = KaeruTokens.Cyan,
                         )
                     }
                     Text(
                         byConst.entries.joinToString(" · ") { "${it.key}:${it.value}" },
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text("GPS=Green · GLO=Cyan · GAL=Violet · BDS=Amber", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("GPS=Green · GLO=Cyan · GAL=Violet · BDS=Amber", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (report.anomalies.isNotEmpty()) {
@@ -528,7 +528,7 @@ private fun GnssIntegrityCard(
                     StatusPill(a.severity.name, col)
                     StatusPill(a.title, col)
                 }
-                Text(a.detail, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
+                Text(a.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }

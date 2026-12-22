@@ -66,7 +66,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -283,13 +289,6 @@ internal fun BleRadarTab(
             bleRssiHistory.remove(bleRssiHistory.keys.first())
         }
     }
-    val infiniteTransition = rememberInfiniteTransition(label = "bleSweep")
-    val sweepAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
-        label = "sweep",
-    )
 
     val followingTrackers = remember(sortedDevices, persistenceSnapshot, trustedAddrs, followDurSec, followMinHits) {
         sortedDevices.filter { d ->
@@ -342,7 +341,7 @@ internal fun BleRadarTab(
             selected = showConfig,
             onClick = { showConfig = !showConfig },
             leadingIcon = { Icon(Icons.Filled.Tune, null, modifier = Modifier.size(14.dp)) },
-            label = { Text("${scanProfile.label} · ${followDurSec}s/${followMinHits}x", fontSize = 10.sp) },
+            label = { Text("${scanProfile.label} · ${followDurSec}s/${followMinHits}x", fontSize = 11.sp) },
         )
         if (sortedDevices.isNotEmpty()) {
             OutlinedButton(onClick = {
@@ -400,7 +399,7 @@ internal fun BleRadarTab(
             FilterChip(
                 selected = filterMode == mode,
                 onClick = { filterMode = mode },
-                label = { Text("${mode.label}$badge", fontSize = 10.sp) },
+                label = { Text("${mode.label}$badge", fontSize = 11.sp) },
             )
         }
     }
@@ -422,7 +421,7 @@ internal fun BleRadarTab(
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    Text(statusMsg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(statusMsg, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Spacer(Modifier.height(4.dp))
 
@@ -475,9 +474,9 @@ internal fun BleRadarTab(
             item(key = "ble_radar_canvas") {
                 KaeruCard(accent = if (activeAlerts > 0) KaeruTokens.Crimson else KaeruTokens.Emerald) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PolarRadarPlot(
+                        BleRadar(
                             blips = radarBlips,
-                            sweepAngleDeg = if (scanning) sweepAngle else null,
+                            scanning = scanning,
                             sweepColor = if (activeAlerts > 0) KaeruTokens.Crimson else KaeruTokens.Emerald,
                             modifier = Modifier.size(136.dp),
                         )
@@ -494,7 +493,7 @@ internal fun BleRadarTab(
                             )
                             Text(
                                 "Tap any device for proximity, beacon decoder, AD-TLV hex & Trust allowlist.",
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -537,6 +536,22 @@ internal fun BleRadarTab(
     }
 }
 
+/** The radar plot. The sweep animates only while a scan runs, so an idle tab draws no frames. */
+@Composable
+private fun BleRadar(blips: List<RadarBlip>, scanning: Boolean, sweepColor: Color, modifier: Modifier) {
+    if (!scanning) {
+        PolarRadarPlot(blips = blips, sweepAngleDeg = null, sweepColor = sweepColor, modifier = modifier)
+        return
+    }
+    val angle by rememberInfiniteTransition(label = "bleSweep").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "sweep",
+    )
+    PolarRadarPlot(blips = blips, sweepAngleDeg = angle, sweepColor = sweepColor, modifier = modifier)
+}
+
 @Composable
 private fun BleConfigCard(
     scanProfile: ReconAnalyzers.BleScanProfile,
@@ -558,7 +573,7 @@ private fun BleConfigCard(
                 FilterChip(
                     selected = scanProfile == p,
                     onClick = { onSelectProfile(p) },
-                    label = { Text(p.label, fontSize = 10.sp) },
+                    label = { Text(p.label, fontSize = 11.sp) },
                 )
             }
         }
@@ -569,21 +584,21 @@ private fun BleConfigCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Duration:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Duration:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             listOf(30L, 60L, 90L, 180L).forEach { sec ->
                 FilterChip(
                     selected = followDurSec == sec,
                     onClick = { onSelectDuration(sec) },
-                    label = { Text("${sec}s", fontSize = 10.sp) },
+                    label = { Text("${sec}s", fontSize = 11.sp) },
                 )
             }
             Spacer(Modifier.width(4.dp))
-            Text("Hits:", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Hits:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             listOf(2, 3, 5).forEach { h ->
                 FilterChip(
                     selected = followMinHits == h,
                     onClick = { onSelectMinHits(h) },
-                    label = { Text("≥$h", fontSize = 10.sp) },
+                    label = { Text("≥$h", fontSize = 11.sp) },
                 )
             }
         }
@@ -592,11 +607,11 @@ private fun BleConfigCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "Trusted allowlist: $trustedCount device(s) muted from tracker alerts (in-memory)",
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     color = KaeruTokens.Emerald,
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(onClick = onClearTrusted) { Text("Clear", fontSize = 10.sp) }
+                OutlinedButton(onClick = onClearTrusted) { Text("Clear", fontSize = 11.sp) }
             }
         }
     }
@@ -657,7 +672,11 @@ private fun BleDeviceCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggleExpand),
+        modifier = Modifier.fillMaxWidth().clickable(
+            onClickLabel = if (expanded) "Hide details" else "Show details",
+            role = Role.Button,
+            onClick = onToggleExpand,
+        ).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
     ) {
         Column(Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -668,7 +687,7 @@ private fun BleDeviceCard(
             }
             Text("${device.address}  ·  ${device.vendor}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (device.services.isNotEmpty()) {
-                Text("Services: ${device.services.joinToString(", ")}", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.secondary)
+                Text("Services: ${device.services.joinToString(", ")}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
             }
             val beacons = device.decodedFrame?.beacons.orEmpty()
             if (trusted || device.trackerAlert != null || beacons.isNotEmpty() || device.primaryPhy != null) {
@@ -705,7 +724,7 @@ private fun BleDeviceCard(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Live Proximity ($hits pings · ${if (device.isConnectable == true) "Connectable" else "Non-connectable"})",
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     StatusPill(proximity, if (device.rssi >= -60) KaeruTokens.Crimson else KaeruTokens.Emerald)
@@ -744,7 +763,7 @@ private fun BleDeviceCard(
                         val summaryPart = if (!ad.summary.isNullOrBlank()) " — ${ad.summary}" else ""
                         Text(
                             "[$typeHex] ${ad.typeName} (${ad.length}B)$summaryPart",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(top = 2.dp),
@@ -752,7 +771,7 @@ private fun BleDeviceCard(
                         Text(
                             ad.hex,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

@@ -123,7 +123,7 @@ internal fun EntityGraphCard(
         }
         Text(
             "Tap any discovered entity to pivot lookup (IP=Cyan · ASN=Red · MX=Violet · NS=Green · Sub=Amber):",
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))
@@ -135,7 +135,7 @@ internal fun EntityGraphCard(
                         Text(
                             "${n.kind}: ${n.value}",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = n.color,
                         )
                     },

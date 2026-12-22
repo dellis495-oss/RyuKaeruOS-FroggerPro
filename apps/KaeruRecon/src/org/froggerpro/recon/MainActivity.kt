@@ -45,10 +45,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,14 +62,19 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.SuiteRoutes
+import org.froggerpro.common.TabRequest
 
 private enum class ReconTab { WIFI, BLE, CELL_GNSS, LAN }
 
 class MainActivity : ComponentActivity() {
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
+    private val incomingHost: MutableState<String?> = mutableStateOf(null)
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -77,11 +84,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
         applyFlagSecure(true)
+        handleIntent(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(ReconTab.WIFI.name, "Wi-Fi scan"),
+                KaeruShortcuts.Entry(ReconTab.BLE.name, "Tracker radar", "Bluetooth tracker radar"),
+                KaeruShortcuts.Entry(ReconTab.LAN.name, "LAN scan"),
+                KaeruShortcuts.Entry(ReconTab.CELL_GNSS.name, "Cell & GNSS", "Cell and satellite check"),
+            ),
+        )
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     ReconApp(
                         lifecycle = this@MainActivity.lifecycle,
+                        incomingHost = incomingHost.value,
+                        onConsumeHost = { incomingHost.value = null },
+                        tabRequest = tabRequest,
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -91,6 +111,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Fill in the LAN target from shared text. A scan still needs a tap. */
+    private fun handleIntent(intent: Intent?) {
+        tabRequest.read(intent)
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = runCatching { intent.getStringExtra(Intent.EXTRA_TEXT) }.getOrNull()?.take(SuiteRoutes.MAX_TEXT) ?: return
+        val host = SuiteRoutes.hostOf(text)
+        if (host != null) incomingHost.value = host
+        else Toast.makeText(this, "No address or host name in the shared text", Toast.LENGTH_SHORT).show()
     }
 
     override fun onStop() {
@@ -133,13 +168,31 @@ internal fun hasWifiScanPerm(ctx: Context): Boolean =
         (Build.VERSION.SDK_INT >= 33 && hasPerm(ctx, Manifest.permission.NEARBY_WIFI_DEVICES))
 
 @Composable
-private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecure: (Boolean) -> Unit) {
+private fun ReconApp(
+    lifecycle: Lifecycle,
+    incomingHost: String?,
+    onConsumeHost: () -> Unit,
+    tabRequest: TabRequest,
+    flagSecure: Boolean,
+    onToggleFlagSecure: (Boolean) -> Unit,
+) {
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf(ReconTab.WIFI) }
+    var tab by rememberSaveable { mutableStateOf(ReconTab.WIFI) }
+    var lanTarget by remember { mutableStateOf<String?>(null) }
     var privacyInfo by remember { mutableStateOf(false) }
     var permVersion by remember { mutableStateOf(0) }
     var covered by remember { mutableStateOf(false) }
     var glyphAlerts by remember { mutableStateOf(true) }
+
+    tabRequest.Handle { name -> ReconTab.entries.firstOrNull { it.name == name }?.let { covered = false; tab = it } }
+    LaunchedEffect(incomingHost) {
+        if (incomingHost != null) {
+            lanTarget = incomingHost
+            covered = false
+            tab = ReconTab.LAN
+            onConsumeHost()
+        }
+    }
 
     val neededPerms = remember(tab) {
         buildList {
@@ -269,7 +322,7 @@ private fun ReconApp(lifecycle: Lifecycle, flagSecure: Boolean, onToggleFlagSecu
                 ReconTab.WIFI -> WifiTab(ctx, permVersion, glyphAlerts) { permLauncher.launch(neededPerms) }
                 ReconTab.BLE -> BleRadarTab(ctx, lifecycle, permVersion, glyphAlerts) { permLauncher.launch(neededPerms) }
                 ReconTab.CELL_GNSS -> CellGnssTab(ctx, lifecycle, permVersion, glyphAlerts) { permLauncher.launch(neededPerms) }
-                ReconTab.LAN -> LanTab()
+                ReconTab.LAN -> LanTab(lanTarget) { lanTarget = null }
             }
         }
     }

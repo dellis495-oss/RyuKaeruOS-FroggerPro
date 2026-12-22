@@ -44,6 +44,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.StrengthMeter
+import org.froggerpro.common.SuiteKind
+import org.froggerpro.common.SuiteRoutes
 import org.froggerpro.common.entropyTier
 
 private enum class HygieneSection(val title: String) {
@@ -72,8 +76,28 @@ private enum class HygieneSection(val title: String) {
 }
 
 @Composable
-internal fun HygieneTab() {
+internal fun HygieneTab(incomingText: String? = null, onConsumeText: () -> Unit = {}) {
     var activeSection by remember { mutableStateOf(HygieneSection.ALL) }
+    // Held here, not in the cards: a lazy list forgets a card's input once it scrolls away.
+    val urlInput = remember { mutableStateOf("") }
+    val urlResult = remember { mutableStateOf<PrivacyTools.UrlCleanResult?>(null) }
+    val unicodeInput = remember { mutableStateOf("") }
+    val unicodeReport = remember { mutableStateOf<PrivacyTools.DeepUnicodeReport?>(null) }
+
+    LaunchedEffect(incomingText) {
+        if (incomingText != null) {
+            if (SuiteRoutes.classify(incomingText) == SuiteKind.URL) {
+                urlInput.value = incomingText
+                urlResult.value = null
+                activeSection = HygieneSection.URL_SCRUB
+            } else {
+                unicodeInput.value = incomingText
+                unicodeReport.value = PrivacyTools.inspectUnicodeDeep(incomingText)
+                activeSection = HygieneSection.UNICODE
+            }
+            onConsumeText()
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -91,7 +115,7 @@ internal fun HygieneTab() {
         Spacer(Modifier.height(6.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
             if (activeSection == HygieneSection.ALL || activeSection == HygieneSection.URL_SCRUB) {
-                item(key = "url_scrubber") { UrlScrubberCard() }
+                item(key = "url_scrubber") { UrlScrubberCard(urlInput, urlResult) }
             }
             if (activeSection == HygieneSection.ALL || activeSection == HygieneSection.SECRETS) {
                 item(key = "secret_studio") { SecretStudioCard() }
@@ -100,7 +124,7 @@ internal fun HygieneTab() {
                 item(key = "password_auditor") { PasswordAuditorCard() }
             }
             if (activeSection == HygieneSection.ALL || activeSection == HygieneSection.UNICODE) {
-                item(key = "unicode_inspector") { UnicodeInspectorCard() }
+                item(key = "unicode_inspector") { UnicodeInspectorCard(unicodeInput, unicodeReport) }
             }
         }
     }
@@ -108,11 +132,11 @@ internal fun HygieneTab() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UrlScrubberCard() {
+private fun UrlScrubberCard(input: MutableState<String>, output: MutableState<PrivacyTools.UrlCleanResult?>) {
     val ctx = LocalContext.current
-    var rawUrl by remember { mutableStateOf("") }
+    var rawUrl by input
     var cleanMode by remember { mutableStateOf(PrivacyTools.UrlCleanMode.STANDARD) }
-    var result by remember { mutableStateOf<PrivacyTools.UrlCleanResult?>(null) }
+    var result by output
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -199,7 +223,7 @@ private fun UrlScrubberCard() {
                     Text(
                         "Removed: ${r.removedParams.joinToString(", ")}",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = KaeruTokens.Amber,
                     )
                 }
@@ -457,10 +481,10 @@ private fun PasswordAuditorCard() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UnicodeInspectorCard() {
+private fun UnicodeInspectorCard(input: MutableState<String>, output: MutableState<PrivacyTools.DeepUnicodeReport?>) {
     val ctx = LocalContext.current
-    var rawText by remember { mutableStateOf("") }
-    var report by remember { mutableStateOf<PrivacyTools.DeepUnicodeReport?>(null) }
+    var rawText by input
+    var report by output
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -530,7 +554,7 @@ private fun UnicodeInspectorCard() {
                     Text(
                         "Scripts: ${r.scriptsFound.joinToString(", ")}",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -568,12 +592,12 @@ private fun UnicodeInspectorCard() {
                         Text(
                             "#${f.index} · ${f.hex} [${f.script}] ${f.kind.label}: ${f.name}",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = color,
                         )
                     }
                     if (r.findings.size > 30) {
-                        Text("…and ${r.findings.size - 30} more codepoints", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("…and ${r.findings.size - 30} more codepoints", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 SelectionContainer {

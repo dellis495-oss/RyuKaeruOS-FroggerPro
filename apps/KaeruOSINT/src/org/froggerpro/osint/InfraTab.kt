@@ -74,6 +74,7 @@ import org.froggerpro.common.SectionCard
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.StepState
+import org.froggerpro.common.SuiteSendChip
 
 private const val STEP_DNS = "dns"
 private const val STEP_RDAP = "rdap"
@@ -346,15 +347,7 @@ internal fun DomainTab(
                 label = { Text("Save Case", fontSize = 11.sp) },
                 leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
             )
-            AssistChip(
-                onClick = {
-                    val t = target.trim()
-                    if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_RYUHEART, t, subject = "OSINT target")) {
-                        Toast.makeText(ctx, "RyuHeart not installed", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                label = { Text("To RyuHeart", fontSize = 11.sp) },
-            )
+            SuiteSendChip(text = { target.trim() }, subject = "OSINT target", enabled = target.isNotBlank())
             AssistChip(
                 onClick = {
                     val md = buildMarkdownDossier(target.ifBlank { "target" }, dns, rdap, http, crt, ipIntel, footprint, wayback)
@@ -555,7 +548,7 @@ internal fun DomainTab(
                                 ip.vulns.take(20).forEach { cve ->
                                     AssistChip(
                                         onClick = { onTargetChange(cve); onSwitchTab(OsintTab.IDENTITY) },
-                                        label = { Text(cve, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = KaeruTokens.Crimson) },
+                                        label = { Text(cve, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson) },
                                     )
                                 }
                             }
@@ -730,7 +723,7 @@ internal fun DomainTab(
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("${snap.dateLabel} · HTTP ${snap.statusCode} · ${snap.mimeType}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(snap.originalUrl, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                        Text(snap.originalUrl, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
                                     IconButton(onClick = { copyText(ctx, "Wayback URL", snap.archiveUrl) }) {
                                         Icon(Icons.Filled.ContentCopy, "Copy archive URL")

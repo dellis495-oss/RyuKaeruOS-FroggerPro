@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,6 +108,7 @@ import org.froggerpro.common.StatusPill
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.Locale
+import org.froggerpro.common.SuiteSendChip
 
 private object ThumbCache {
     private val cache = object : LruCache<String, Bitmap>(16 * 1024) {
@@ -254,7 +256,7 @@ internal fun BreadcrumbBar(
                 color = if (isLast) KaeruTokens.Emerald.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, if (isLast) KaeruTokens.Emerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.clickable { onNavigate(dir) },
+                modifier = Modifier.clickable(onClickLabel = "Open folder", role = Role.Button) { onNavigate(dir) },
             ) {
                 Text(
                     label,
@@ -587,14 +589,7 @@ internal fun HexAndTextViewerDialog(
                         }.trim().take(3000)
                     }
                     if (exportSnippet.isNotEmpty()) {
-                        AssistChip(
-                            onClick = {
-                                if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_OSINT, exportSnippet, subject = file.name, maxChars = 3000)) {
-                                    Toast.makeText(ctx, "KaeruOSINT not installed", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            label = { Text("To OSINT", fontSize = 11.sp) },
-                        )
+                        SuiteSendChip(text = { exportSnippet }, subject = file.name)
                         AssistChip(
                             onClick = {
                                 val prompt = "Inspect this local file excerpt (${file.name}, ${activeTab.label}):\n\n$exportSnippet"
@@ -710,7 +705,7 @@ internal fun HexAndTextViewerDialog(
                                                 Text(
                                                     String.format(Locale.US, "%4d ", lineNo),
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                                 Text(
@@ -835,7 +830,7 @@ internal fun HexAndTextViewerDialog(
                                         Text(
                                             entry.formatted,
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             color = if (isHitRow) KaeruTokens.Amber else KaeruTokens.Emerald,
                                             fontWeight = if (isHitRow) FontWeight.Bold else FontWeight.Normal,
                                             softWrap = false,
@@ -893,7 +888,7 @@ internal fun HexAndTextViewerDialog(
                                                 Text(
                                                     String.format(Locale.US, "0x%06x ", item.offset),
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     color = KaeruTokens.Cyan,
                                                 )
                                                 Text(
