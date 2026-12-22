@@ -8,7 +8,7 @@ import org.froggerpro.ryuheart.Root.q
  * The "basics" every bootstrap installs, so the tools and buttons RyuHeart shows work right after
  * a chroot is created instead of each one stopping to ask for its package:
  *  - every command-line tool in [Blue.TOOLS] and the [Role] boards (GUI-only tools such as Burp,
- *    ZAP or Ghidra stay on demand: they are large and the Quick tab installs them when tapped),
+ *    ZAP or Ghidra stay on demand: they are large and the Desktop page installs them when tapped),
  *  - the display: XFCE desktop, openbox, xterm, a font and XKB data ([Gui.setupPackages]),
  *  - what the wrappers rely on: Tor + proxychains (Dark/OSINT), unshare (Lab airgap), pipx.
  *

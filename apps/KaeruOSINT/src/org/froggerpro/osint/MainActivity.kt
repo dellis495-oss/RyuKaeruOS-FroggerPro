@@ -44,6 +44,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,15 +52,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.TabRequest
 
 internal enum class OsintTab { DOMAIN, IDENTITY, URL_CODEC, DORKS, REVIEW }
 
 class MainActivity : ComponentActivity() {
     private val sharedInput: MutableState<String?> = mutableStateOf(null)
     private val secureFlag: MutableState<Boolean> = mutableStateOf(true)
+    private val tabRequest = TabRequest()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -70,12 +74,22 @@ class MainActivity : ComponentActivity() {
         KaeruWindow.harden(this)
         applyFlagSecure(true)
         handleIntent(intent)
+        KaeruShortcuts.publish(
+            this,
+            listOf(
+                KaeruShortcuts.Entry(OsintTab.DOMAIN.name, "Domain lookup"),
+                KaeruShortcuts.Entry(OsintTab.IDENTITY.name, "Identity lookup"),
+                KaeruShortcuts.Entry(OsintTab.URL_CODEC.name, "Link tools"),
+                KaeruShortcuts.Entry(OsintTab.DORKS.name, "Case notes"),
+            ),
+        )
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     OsintApp(
                         sharedText = sharedInput.value,
                         onConsumeShared = { sharedInput.value = null },
+                        tabRequest = tabRequest,
                         flagSecure = secureFlag.value,
                         onToggleFlagSecure = { next ->
                             secureFlag.value = next
@@ -93,6 +107,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        tabRequest.read(intent)
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
         try {
             intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(8192)?.toString()?.trim()
@@ -225,10 +240,12 @@ internal fun detectTargetKind(raw: String): TargetKind? {
 private fun OsintApp(
     sharedText: String?,
     onConsumeShared: () -> Unit,
+    tabRequest: TabRequest,
     flagSecure: Boolean,
     onToggleFlagSecure: (Boolean) -> Unit,
 ) {
-    var tab by remember { mutableStateOf(OsintTab.DOMAIN) }
+    var tab by rememberSaveable { mutableStateOf(OsintTab.DOMAIN) }
+    tabRequest.Handle { name -> OsintTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
     var reviewDraft by remember { mutableStateOf("") }
     LaunchedEffect(tab) { if (tab == OsintTab.REVIEW) reviewDraft = "" }
     val ctx = LocalContext.current

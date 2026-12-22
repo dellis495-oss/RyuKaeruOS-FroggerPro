@@ -4,4 +4,30 @@
     package="org.froggerpro.common">
     <!-- KaeruWindow.harden(): hide other apps' overlays while a Kaeru window is shown. -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Android 11+ hides other packages by default. Without these the suite menu and the
+         hand-offs between Kaeru apps report every app as missing. Our own packages only. -->
+    <queries>
+        <package android:name="org.froggerpro.assistant" />
+        <package android:name="org.froggerpro.ryuheart" />
+        <package android:name="org.froggerpro.osint" />
+        <package android:name="org.froggerpro.recon" />
+        <package android:name="org.froggerpro.dolphy" />
+        <package android:name="org.froggerpro.privacyaudit" />
+        <package android:name="org.froggerpro.files" />
+        <package android:name="org.froggerpro.glyph" />
+        <package android:name="org.froggerpro.camera" />
+        <package android:name="org.froggerpro.qr" />
+        <package android:name="org.froggerpro.keyboard" />
+        <package android:name="org.froggerpro.launcher" />
+        <package android:name="org.froggerpro.ryuheart.standalone" />
+        <package android:name="org.froggerpro.osint.standalone" />
+        <package android:name="org.froggerpro.recon.standalone" />
+        <package android:name="org.froggerpro.dolphy.standalone" />
+        <package android:name="org.froggerpro.privacyaudit.standalone" />
+        <package android:name="org.froggerpro.files.standalone" />
+        <package android:name="org.froggerpro.camera.standalone" />
+        <package android:name="org.froggerpro.qr.standalone" />
+        <package android:name="org.froggerpro.keyboard.standalone" />
+        <package android:name="org.froggerpro.launcher.standalone" />
+    </queries>
 </manifest>

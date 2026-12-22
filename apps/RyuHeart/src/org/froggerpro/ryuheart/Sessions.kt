@@ -25,6 +25,8 @@ import android.system.OsConstants
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import java.util.concurrent.Executors
@@ -36,6 +38,11 @@ class TermSession(initialTitle: String, val session: TerminalSession, val isRoot
     val title: String get() = titleState.value
     val finished = mutableStateOf(false)
     val exitCode = mutableStateOf<Int?>(null)
+
+    /** Suspends until the session has ended, without waking the CPU to check. */
+    suspend fun awaitFinished() {
+        snapshotFlow { finished.value }.first { it }
+    }
 
     fun rename(newTitle: String) {
         val clean = newTitle.trim().take(48)
@@ -65,8 +72,8 @@ object Sessions {
         override fun onTitleChanged(changedSession: TerminalSession) {}
         override fun onSessionFinished(finishedSession: TerminalSession) {
             sessions.firstOrNull { it.session === finishedSession }?.let {
-                it.finished.value = true
                 it.exitCode.value = finishedSession.exitStatus
+                it.finished.value = true
             }
             if (current.value?.session === finishedSession) onScreenUpdate?.invoke()
             SessionService.update(app)

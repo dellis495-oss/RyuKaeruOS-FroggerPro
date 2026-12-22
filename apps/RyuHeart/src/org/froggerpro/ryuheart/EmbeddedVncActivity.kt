@@ -74,6 +74,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.sp
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
@@ -275,7 +277,7 @@ private fun EmbeddedVncScreen(
                     Text(
                         status,
                         color = if (connected) KaeruTokens.Emerald else KaeruTokens.Amber,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                     )
@@ -283,7 +285,7 @@ private fun EmbeddedVncScreen(
                 IconButton(onClick = { directTouch = !directTouch }) {
                     Icon(
                         if (directTouch) Icons.Filled.TouchApp else Icons.Filled.Mouse,
-                        contentDescription = if (directTouch) "Direct touch" else "Trackpad",
+                        contentDescription = if (directTouch) "Direct touch, switch to trackpad" else "Trackpad, switch to direct touch",
                         tint = KaeruTokens.Cyan,
                     )
                 }
@@ -292,7 +294,10 @@ private fun EmbeddedVncScreen(
                     c.sendPointer(cursorX.roundToInt(), cursorY.roundToInt(), 4) // right-click
                     c.sendPointer(cursorX.roundToInt(), cursorY.roundToInt(), 0)
                 }) {
-                    Text("R", color = KaeruTokens.Violet, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        "R", color = KaeruTokens.Violet, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = "Right click" },
+                    )
                 }
                 IconButton(onClick = { showKeyboardBar = !showKeyboardBar }) {
                     Icon(Icons.Filled.Keyboard, "Keyboard", tint = if (showKeyboardBar) KaeruTokens.Emerald else Color.White)
@@ -453,8 +458,8 @@ private fun EmbeddedVncScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(selected = ctrlHeld, onClick = { ctrlHeld = !ctrlHeld }, label = { Text("Ctrl", fontSize = 11.sp) })
-                    FilterChip(selected = altHeld, onClick = { altHeld = !altHeld }, label = { Text("Alt", fontSize = 11.sp) })
+                    FilterChip(selected = ctrlHeld, onClick = { ctrlHeld = !ctrlHeld }, label = { Text("Ctrl", fontSize = 13.sp) })
+                    FilterChip(selected = altHeld, onClick = { altHeld = !altHeld }, label = { Text("Alt", fontSize = 13.sp) })
                     val keys = listOf(
                         "Esc" to 0xFF1B, "Tab" to 0xFF09, "Super" to 0xFFEB,
                         "←" to 0xFF51, "↑" to 0xFF52, "↓" to 0xFF54, "→" to 0xFF53,
@@ -470,7 +475,7 @@ private fun EmbeddedVncScreen(
                                 if (altHeld) { c.sendKey(0xFFE9, false); altHeld = false }
                                 if (ctrlHeld) { c.sendKey(0xFFE3, false); ctrlHeld = false }
                             },
-                            label = { Text(label, fontSize = 11.sp) },
+                            label = { Text(label, fontSize = 13.sp) },
                             shape = RoundedCornerShape(8.dp),
                         )
                     }
