@@ -26,6 +26,19 @@ While a Dark guard is rebuilt, outbound traffic is held, so nothing leaves on th
 
 Not covered: traffic between power-on and `boot_completed`, before `boot-init` has loaded the rules.
 
+## Exploit protection switches
+
+`kaeru-mode exploit-prot` sets properties that the zygote reads (framework patch 0026), so a change applies to apps started afterwards. What each one really does:
+
+| Switch | Effect |
+|---|---|
+| `jit off` | No JIT compilation in apps. |
+| `dcl strict` | Apps outside `/system` run without their precompiled (OAT) code. It does not stop an app from loading its own dex or native code. |
+| `zero-init` | Zeroes native heap memory in 32-bit apps. 64-bit apps use `hardened_malloc`, which zeroes freed memory either way. |
+| `native-debug off` | Default on user builds. Also stops `adb shell` profilers from attaching to apps that allow profiling. Apps built as debuggable stay debuggable; other apps are never debuggable, whatever the switch says. |
+
+Per-app overrides and the `dcl` exemptions need patch 0108 (FroggerPro-build, `patches-gmscompat/`). Without it, an app can dodge them by choosing its own process name.
+
 ## Tests
 
 `bash security-modes/tests/run-host-tests.sh` runs on a computer, without a phone. The firewall tests use real rules in a throwaway network namespace.
