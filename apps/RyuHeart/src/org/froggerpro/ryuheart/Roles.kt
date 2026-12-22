@@ -643,7 +643,7 @@ fun RoleChrootRow(
 }
 
 @Composable
-fun RoleToolCard(t: Blue.Tool, onRun: () -> Unit) {
+fun RoleToolCard(t: Blue.Tool, trailing: (@Composable () -> Unit)? = null, onRun: () -> Unit) {
     Card(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -663,6 +663,7 @@ fun RoleToolCard(t: Blue.Tool, onRun: () -> Unit) {
             }
             // The whole card is the button; a second one here would only repeat it to TalkBack.
             Icon(Icons.Default.PlayArrow, null, Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.primary)
+            trailing?.invoke()
         }
     }
 }
@@ -787,7 +788,13 @@ internal fun filterRoleTools(tools: List<Blue.Tool>, query: String): List<Blue.T
  * role's open/closed state apart.
  */
 @Composable
-fun RoleToolList(scope: String, tools: List<Blue.Tool>, onRun: (Blue.Tool) -> Unit) {
+fun RoleToolList(
+    model: AppModel,
+    scope: String,
+    tools: List<Blue.Tool>,
+    allowGui: Boolean = true,
+    onRun: (Blue.Tool) -> Unit,
+) {
     var filterQuery by rememberSaveable(scope) { mutableStateOf("") }
     if (tools.size >= 5) {
         OutlinedTextField(
@@ -808,7 +815,10 @@ fun RoleToolList(scope: String, tools: List<Blue.Tool>, onRun: (Blue.Tool) -> Un
     }
     val visibleTools = remember(tools, filterQuery) { filterRoleTools(tools, filterQuery) }
     val filtering = filterQuery.isNotBlank()
-    if (filtering && visibleTools.isEmpty()) {
+    val noneOfMine = remember(filterQuery, model.customTools.toList(), model.role.value) {
+        filterRoleTools(model.customTools.filter { it.role == model.role.value.name }.map { it.asTool() }, filterQuery).isEmpty()
+    }
+    if (filtering && visibleTools.isEmpty() && noneOfMine) {
         Text(
             "No tools match \"$filterQuery\".",
             style = MaterialTheme.typography.bodySmall,
@@ -850,6 +860,7 @@ fun RoleToolList(scope: String, tools: List<Blue.Tool>, onRun: (Blue.Tool) -> Un
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
+    CustomToolsSection(model, filterQuery, allowGui, onRun)
 }
 
 
@@ -943,7 +954,7 @@ fun OsintQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.OSINT.roleVars)
     RoleChrootRow(chroot, model.status) { chroot = it }
-    RoleToolList("osint", Role.OSINT.tools) { t ->
+    RoleToolList(model, "osint", Role.OSINT.tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, osintWrapped(chroot, t, useTor, saveOut))
     }
@@ -1243,7 +1254,7 @@ fun MobileQuick(model: AppModel) {
 
     RoleVarsCard(model, Role.MOBILE.roleVars)
     RoleChrootRow(chroot, model.status) { chroot = it }
-    RoleToolList("mobile", Role.MOBILE.tools) { t ->
+    RoleToolList(model, "mobile", Role.MOBILE.tools) { t ->
         if (t.title.startsWith("ADB install APK")) packageMode = Transfer.INSTALL
         else if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
@@ -1338,7 +1349,7 @@ fun RedQuickTools(model: AppModel) {
     if (!quickExpanded) return
     RoleVarsCard(model, Role.RED.roleVars)
     RoleChrootRow(chroot, model.status) { chroot = it }
-    RoleToolList("red", Role.RED.tools) { t ->
+    RoleToolList(model, "red", Role.RED.tools) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd)
         else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
@@ -1366,7 +1377,7 @@ fun RoleQuick(model: AppModel) {
     if (tools.size != role.tools.size) {
         Text("Graphical tools are unavailable when per-command airgap is enabled.", style = MaterialTheme.typography.bodySmall)
     }
-    RoleToolList(role.name, tools) { t ->
+    RoleToolList(model, role.name, tools, allowGui = !useAirgap) { t ->
         if (t.gui) {
             model.launchGui(chroot, t.title, t.cmd)
         } else if (useAirgap || t.title == AIRGAP_CHECK) {

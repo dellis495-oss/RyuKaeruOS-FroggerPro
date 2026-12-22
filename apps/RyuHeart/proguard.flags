@@ -44,3 +44,7 @@
 # ADB parsing and command building, exercised by RyuHeartTests.
 -keep class org.froggerpro.ryuheart.AdbCore { *; }
 -keep class org.froggerpro.ryuheart.AdbCore$* { *; }
+# User-added tools, exercised by RyuHeartTests.
+-keep class org.froggerpro.ryuheart.CustomTool { *; }
+-keep class org.froggerpro.ryuheart.CustomTool$* { *; }
+-keep class org.froggerpro.ryuheart.Blue { *; }

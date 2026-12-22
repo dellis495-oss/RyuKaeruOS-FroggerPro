@@ -192,6 +192,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** ADB to other devices, and the computers allowed to debug this one. */
     val adb = AdbController(this)
     val favorites = mutableStateListOf<Fav>()
+    val customTools = mutableStateListOf<CustomTool>()
     val recent = mutableStateListOf<Recent>()
     val vars = mutableStateMapOf<String, String>()
     val targetProfiles = mutableStateListOf<TargetProfile>()
@@ -235,6 +236,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         activeAppModel = WeakReference(this)
         for (c in Chroot.values()) loadToolCache(c)?.let { tools[c] = it }
         favorites.addAll(Store.favorites(ctx))
+        customTools.addAll(Store.customTools(ctx))
         recent.addAll(Store.recent(ctx))
         vars.putAll(Vars.DEFAULTS.keys.associateWith { "" })
         vars.putAll(Store.vars(ctx))
@@ -636,6 +638,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         favorites.add(Fav(Store.newId(), c, title.trim().ifEmpty { t.substringBefore(' ') }, t, gui))
         saveFavorites()
         message.value = "Saved to favorites."
+    }
+
+    /** Adds [t], or replaces the saved tool with the same id. */
+    fun saveCustomTool(t: CustomTool) {
+        val i = customTools.indexOfFirst { it.id == t.id }
+        if (i >= 0) customTools[i] = t else customTools.add(t.copy(id = Store.newId()))
+        Store.saveCustomTools(ctx, customTools.toList())
+    }
+
+    fun deleteCustomTool(t: CustomTool) {
+        customTools.removeAll { it.id == t.id }
+        Store.saveCustomTools(ctx, customTools.toList())
     }
 
     fun deleteFavorite(f: Fav) {

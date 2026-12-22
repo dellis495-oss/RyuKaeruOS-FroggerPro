@@ -52,7 +52,9 @@ import kotlinx.coroutines.launch
 object Blue {
     /** A defensive or role tool run inside a chroot terminal. [exe] is checked first; [pkg] per chroot. */
     data class Tool(val title: String, val desc: String, val exe: String, val kaliPkg: String,
-                    val archPkg: String, val cmd: String, val gui: Boolean = false)
+                    val archPkg: String, val cmd: String, val gui: Boolean = false,
+                    /** Set for a tool the user added; its package name is used as typed on every distro. */
+                    val customId: String? = null)
 
     private const val DL = "d=/mnt/sdcard/Download; [ -d \"\$d\" ] || d=/root; "
 
@@ -203,6 +205,7 @@ object Blue {
      * tool is not available there (see [Pkg.installSpec]).
      */
     fun pkgSpec(c: Chroot, t: Tool) = when {
+        t.customId != null -> t.kaliPkg
         c.usesPacman -> t.archPkg
         c.usesApk -> ALPINE[t.exe] ?: t.kaliPkg
         else -> t.kaliPkg
@@ -211,6 +214,7 @@ object Blue {
     /** Shell prefix that offers to install [t] when its executable is missing (exits 127 if declined). */
     fun installCheck(c: Chroot, t: Tool): String {
         val spec = pkgSpec(c, t)
+        if (t.customId != null && spec.isBlank()) return ""
         val alias = Pkg.linkAlias(t.exe).let { if (it.isEmpty()) "" else "$it; " }
         if (spec.isBlank()) return alias + "command -v ${t.exe} >/dev/null || { ${Pkg.installSpec(c, spec, t.exe)}; }; "
         val shown = spec.removePrefix("pipx:").removePrefix("recipe:")
@@ -668,7 +672,7 @@ fun BlueQuick(model: AppModel) {
 
     Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
     RoleChrootRow(chroot) { chroot = it }
-    RoleToolList("blue", Blue.TOOLS) { t ->
+    RoleToolList(model, "blue", Blue.TOOLS) { t ->
         if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
 
