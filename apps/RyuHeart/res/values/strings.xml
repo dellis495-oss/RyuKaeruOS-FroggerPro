@@ -317,6 +317,8 @@
     <string name="intrusion_adb_root">The Android debugging daemon ran as root.</string>
     <string name="intrusion_selinux_restored">Unauthorized SELinux change detected. Enforcing was restored.</string>
     <string name="intrusion_selinux_restore_failed">An attempt to restore SELinux Enforcing failed.</string>
+    <string name="intrusion_guard_restored">The active firewall rules were removed. They were put back.</string>
+    <string name="intrusion_guard_restore_failed">The active firewall rules were removed and could not be put back. Traffic may not be filtered.</string>
     <string name="intrusion_system_mount">Something was mounted over a system partition after boot.</string>
     <string name="intrusion_root_grants">The list of apps allowed root access changed.</string>
     <string name="intrusion_accessibility">A new accessibility service was enabled. These can read the screen and act for you.</string>
