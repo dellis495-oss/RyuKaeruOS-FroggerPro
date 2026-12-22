@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: GPL-3.0-only
+# Turns the Updater app off while the other slot holds Linux (see kaeru-ota-guard.sh).
+# The other slot is only rewritten while Android is down or by an update, so once per boot is enough.
+service kaeru_ota_guard /system/bin/sh /system_ext/bin/kaeru-ota-guard check
+    user root
+    group root
+    seclabel u:r:ksu:s0
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start kaeru_ota_guard
