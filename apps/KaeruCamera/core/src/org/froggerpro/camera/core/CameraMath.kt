@@ -26,6 +26,9 @@ data class ClassifiedLens(
     val isDefaultMain: Boolean = false,
 )
 
+/** Mirror horizontally first (when [mirror]), then rotate clockwise by [rotationDegrees]. */
+data class UprightTransform(val rotationDegrees: Int, val mirror: Boolean)
+
 /**
  * Pure Kotlin camera utilities: lossless JPEG EXIF/GPS/XMP/IPTC/Comment scrubber,
  * 35mm-equivalent multi-lens classifier (0.6x UW / 1x Main / 3.5x Tele + Front),
@@ -85,6 +88,29 @@ object CameraMath {
             pos += segLen
         }
         return out.toByteArray()
+    }
+
+    /**
+     * Maps an EXIF orientation value (1..8) to the transform that shows the image upright.
+     * Falls back to the rotation reported with the capture when EXIF is missing or says "normal".
+     */
+    fun uprightTransform(exifOrientation: Int, captureRotationDegrees: Int): UprightTransform = when (exifOrientation) {
+        2 -> UprightTransform(0, mirror = true)
+        3 -> UprightTransform(180, mirror = false)
+        4 -> UprightTransform(180, mirror = true)
+        5 -> UprightTransform(270, mirror = true)
+        6 -> UprightTransform(90, mirror = false)
+        7 -> UprightTransform(90, mirror = true)
+        8 -> UprightTransform(270, mirror = false)
+        else -> UprightTransform(((captureRotationDegrees % 360) + 360) % 360, mirror = false)
+    }
+
+    /** Smallest power-of-two sample size that brings the longest edge down to [maxEdge] or less. */
+    fun sampleSizeFor(width: Int, height: Int, maxEdge: Int): Int {
+        val longest = maxOf(width, height)
+        var sample = 1
+        while (maxEdge > 0 && longest / sample > maxEdge) sample *= 2
+        return sample
     }
 
     /** Computes 35mm-equivalent focal length when sensor width is available, else raw focal length. */

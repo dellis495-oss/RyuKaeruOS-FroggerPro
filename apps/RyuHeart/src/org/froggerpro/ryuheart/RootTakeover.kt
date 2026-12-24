@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
 
@@ -50,6 +50,7 @@ data class RootTakeoverStatus(
     val idsRunning: Boolean = false,
     val activeSlot: String = "",
     val bootctlAvailable: Boolean = false,
+    val otherSlotIsLinux: Boolean = false,
 )
 
 object RootTakeover {
@@ -86,6 +87,14 @@ object RootTakeover {
               boot_ok=1
             fi
             echo "bootctl=${'$'}boot_ok"
+            ota_kind=unknown
+            for g in /system_ext/bin/kaeru-ota-guard /system/bin/kaeru-ota-guard /data/local/kaeru/kaeru-ota-guard; do
+              if [ -x "${'$'}g" ]; then
+                ota_kind=$("${'$'}g" status 2>/dev/null | sed -n 's/^other_slot_kind=//p' | head -n 1)
+                break
+              fi
+            done
+            echo "other_slot_kind=${'$'}ota_kind"
             """.trimIndent(),
             15,
         )
@@ -104,6 +113,7 @@ object RootTakeover {
             idsRunning = kv["ids"] == "1",
             activeSlot = kv["slot"].orEmpty(),
             bootctlAvailable = kv["bootctl"] == "1",
+            otherSlotIsLinux = kv["other_slot_kind"] == "linux",
         )
     }
 
@@ -117,6 +127,13 @@ object RootTakeover {
         }
         Root.run(
             """
+            # Vaults first: closing one can be slow, and nothing may stall between the slot change and the reboot.
+            for v in /system_ext/bin/kaeru-vault /data/local/kaeru/kaeru-vault; do
+                if [ -x "${'$'}v" ]; then
+                    "${'$'}v" close-all >/dev/null 2>&1 || true
+                    break
+                fi
+            done
             BC=""
             for c in /system/bin/bootctl /data/local/kaeru/bootctl /data/local/tmp/bootctl; do
                 [ -x "${'$'}c" ] && BC="${'$'}c" && break
@@ -133,7 +150,7 @@ object RootTakeover {
             sync
             svc power reboot
             """.trimIndent(),
-            15,
+            60,
         )
     }
 
@@ -229,12 +246,12 @@ fun RootTakeoverCard(
     }
 
     if (confirmSlotSwitch && otherSlot != null && onSwitchSlot != null) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmSlotSwitch = false },
             title = { Text("Reboot to Slot $otherSlot (Ryu Linux)?") },
             text = {
                 Text(
-                    "Switches the active A/B boot slot from ${status.activeSlot.uppercase()} to $otherSlot via bootctl and reboots immediately.\n\n" +
+                    "Switches the active A/B boot slot from ${status.activeSlot.uppercase()} to $otherSlot via bootctl, closes open LUKS2 vaults and reboots immediately.\n\n" +
                         "Only use this when bare-metal Ryu Linux (or another bootable OS) is flashed to Slot $otherSlot. " +
                         "You can switch back anytime via `sudo qbootctl -s ${status.activeSlot.lowercase()} && sudo reboot` or `fastboot set_active ${status.activeSlot.lowercase()}`."
                 )
@@ -249,7 +266,7 @@ fun RootTakeoverCard(
     }
 
     if (confirmEnable) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmEnable = false },
             title = { Text("Enable Root Takeover Mode?") },
             text = {
@@ -270,7 +287,7 @@ fun RootTakeoverCard(
         )
     }
     if (confirmDisable) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmDisable = false },
             title = { Text("Revert Root Takeover?") },
             text = {
@@ -355,7 +372,7 @@ fun RootTakeoverCard(
                     }
                 }
             }
-            if (otherSlot != null && status.bootctlAvailable && onSwitchSlot != null) {
+            if (otherSlot != null && status.bootctlAvailable && status.otherSlotIsLinux && onSwitchSlot != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,

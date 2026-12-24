@@ -9,6 +9,7 @@ package org.froggerpro.ryuheart
 
 import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.MetricTile
@@ -286,7 +287,7 @@ private fun IntrusionMonitorCard(
     }
 
     if (confirmReset) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset intrusion baselines?") },
             text = {
@@ -1305,7 +1306,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     }
 
     if (confirmBurn) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmBurn = false },
             title = { Text(stringResource(R.string.trigger_burn_panic_lockdown)) },
             text = { Text(stringResource(R.string.stops_tor_x11_wipes_ram_overlays_dark_co)) },
@@ -1326,7 +1327,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     }
 
     if (showDuressDialog) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = {
                 duressPin1 = ""; duressPin2 = ""; duressErr = null
                 showDuressDialog = false
@@ -1385,7 +1386,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     }
 
     confirmWipeUser?.let { u ->
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmWipeUser = null },
             title = { Text(stringResource(R.string.eject_wipe_1_s_user_2_s, u.name, u.id)) },
             text = { Text(stringResource(R.string.switches_back_to_user_0_clears_clipboard)) },

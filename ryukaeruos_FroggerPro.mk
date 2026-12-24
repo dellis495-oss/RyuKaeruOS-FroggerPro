@@ -47,7 +47,7 @@ PRODUCT_BUILD_PVMFW_IMAGE := true
 # Ryū KaeruOS version and package name: RyuKaeruOS-<version>-<date>-FroggerPro.zip
 # (patches/0014-lineage-bacon-rom-package-name.patch). Recursive "=" so the build date
 # from vendor/lineage/config/version.mk is filled in when the package is named.
-KAERU_VERSION := 1.0.5
+KAERU_VERSION := 1.0.7
 TARGET_ROM_PACKAGE_NAME = RyuKaeruOS-$(KAERU_VERSION)-$(LINEAGE_BUILD_DATE)-$(LINEAGE_BUILD)
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.kaeru.name=RyuKaeruOS \
