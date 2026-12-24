@@ -15,6 +15,7 @@ import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.StatusPill
 import android.content.Intent
+import android.content.Context
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -345,6 +346,7 @@ private fun IntrusionMonitorCard(
 private data class OsSecuritySnapshot(
     val rootOk: Boolean = false,
     val takeover: RootTakeoverStatus = RootTakeoverStatus(),
+    val suiteRoot: SuiteRootStatus = SuiteRootStatus(),
     val posture: OsModeStatus = OsModeStatus(),
     val bfuHours: Int = 0,
     val usbLockdown: Boolean = false,
@@ -406,11 +408,12 @@ private object OsSecurityCtl {
         // PIN on stdin, not in the command line (visible in /proc/<pid>/cmdline while it runs).
         Root.run("${findBin("kaeru-duress")}\"\$B\" set", 20, stdin = pin + "\n")
 
-    suspend fun readSnapshot(): OsSecuritySnapshot = coroutineScope {
+    suspend fun readSnapshot(ctx: Context): OsSecuritySnapshot = coroutineScope {
         val rootOk = Root.available()
         if (!rootOk) return@coroutineScope OsSecuritySnapshot(rootOk = false)
 
         val takeoverJob = async { RootTakeover.probe() }
+        val suiteRootJob = async { SuiteRootAccess.probe(ctx) }
         val postureJob = async { KaeruMode.readStatus() }
         val bfuJob = async { runTool("kaeru-bfu", "status", 15) }
         val glyphJob = async { runTool("kaeru-glyph", "status", 15) }
@@ -507,6 +510,7 @@ private object OsSecurityCtl {
         OsSecuritySnapshot(
             rootOk = true,
             takeover = takeoverJob.await(),
+            suiteRoot = suiteRootJob.await(),
             ramExpansionMib = ramMib,
             ramExpansionActiveMib = ((v("active").toLongOrNull() ?: 0L).takeIf { it > 0 }
                 ?: v("backing").toLongOrNull() ?: 0L) shr 20,
@@ -614,7 +618,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
         scope.launch {
             busy = true
             try {
-                snap = OsSecurityCtl.readSnapshot()
+                snap = OsSecurityCtl.readSnapshot(ctx)
             } finally {
                 busy = false
             }
@@ -626,7 +630,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             busy = true
             try {
                 val r = block()
-                snap = OsSecurityCtl.readSnapshot()
+                snap = OsSecurityCtl.readSnapshot(ctx)
                 val txt = (r.out + "\n" + r.err).trim()
                 if (!r.ok) note = txt.ifBlank { "Operation failed (${r.code})" }
                 else if (txt.isNotBlank()) note = txt.lines().takeLast(3).joinToString("\n")
@@ -775,6 +779,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 onEnable = { withModule -> runAction { RootTakeover.enable(ctx, withModule) } },
                 onDisable = { runAction { RootTakeover.disable() } },
                 onSwitchSlot = { runAction { RootTakeover.switchSlotAndReboot(s.takeover.activeSlot) } },
+            )
+
+            // Kaeru Suite & RyuHeart KernelSU Superuser Activation
+            SuiteRootAccessCard(
+                status = s.suiteRoot,
+                busy = busy,
+                onActivateAll = { runAction { SuiteRootAccess.activateAll(ctx) } },
+                onRevokeSuite = { runAction { SuiteRootAccess.revokeSuite(ctx) } },
+                onToggleApp = { pkg, on -> runAction { SuiteRootAccess.setAppRoot(ctx, pkg, on) } },
             )
 
             // 2. BFU Auto-Reboot & Lock-Screen USB Lockdown
