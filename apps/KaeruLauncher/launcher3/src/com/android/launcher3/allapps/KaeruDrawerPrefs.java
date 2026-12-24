@@ -20,6 +20,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -45,6 +46,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * horizontal tab state, and change listener registry.
  */
 public final class KaeruDrawerPrefs {
+    private static final String TAG = "KaeruDrawerPrefs";
 
     public static final String PREF_CATEGORIZED_DRAWER = "pref_kaeru_drawer_categories";
     public static final String PREF_ACTIVE_TAB = "kaeru_active_tab";
@@ -240,7 +242,9 @@ public final class KaeruDrawerPrefs {
                     result.put(pkg, cat);
                 }
             }
-        } catch (JSONException ignored) {
+        } catch (JSONException e) {
+            // The exception quotes the stored JSON, which lists installed apps, so it is not logged.
+            Log.w(TAG, "Saved drawer categories are not valid JSON; using the defaults");
         }
         return result;
     }
@@ -252,7 +256,8 @@ public final class KaeruDrawerPrefs {
             if (entry.getKey() != null && isValidCategory(entry.getValue())) {
                 try {
                     obj.put(entry.getKey(), entry.getValue());
-                } catch (JSONException ignored) {
+                } catch (JSONException e) {
+                    Log.w(TAG, "Could not save one drawer category");
                 }
             }
         }

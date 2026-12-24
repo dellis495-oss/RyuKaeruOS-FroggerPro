@@ -88,6 +88,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -343,6 +345,26 @@ private fun KaeruFilesApp(
     var safItems by remember { mutableStateOf<List<CloudSafOps.SafItem>>(emptyList()) }
     var showSafNewFolder by remember { mutableStateOf(false) }
 
+    val snackbar = remember { SnackbarHostState() }
+
+    /** Short confirmations. Errors and long output use [msg], a dialog that can be read and copied. */
+    fun notice(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
+
+    fun <T> report(res: Result<T>, ok: (T) -> String, failed: (Throwable) -> String) {
+        res.onSuccess { notice(ok(it)) }.onFailure { msg = failed(it) }
+    }
+
+    /** Result of a root helper: its own output when it printed any, else [ok] or [failed]. */
+    fun reportRoot(rc: Int, out: String, ok: String, failed: String) {
+        val text = out.trim()
+        if (rc == 0 && '\n' !in text) notice(text.ifEmpty { ok }) else msg = text.ifEmpty { if (rc == 0) ok else "$failed ($rc)" }
+    }
+
     fun withBusy(block: suspend () -> Unit) {
         scope.launch {
             busyCount++
@@ -413,7 +435,8 @@ private fun KaeruFilesApp(
             withBusy {
                 val name = FileOps.queryDisplayName(ctx, uri) ?: "imported_file"
                 val res = CloudSafOps.downloadToLocal(ctx, uri, name, curDir)
-                msg = res.fold(
+                report(
+                    res,
                     { "Imported '${it.name}' to ${curDir.name}/" },
                     { "Import failed: ${it.message}" },
                 )
@@ -656,6 +679,7 @@ private fun KaeruFilesApp(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_files),
@@ -750,7 +774,7 @@ private fun KaeruFilesApp(
                                         query = ""
                                         deepSearch = false
                                     } else {
-                                        msg = "$label folder does not exist yet ($path)."
+                                        notice("$label folder does not exist yet ($path).")
                                     }
                                 },
                                 label = { Text(label, fontSize = 11.sp) },
@@ -799,7 +823,8 @@ private fun KaeruFilesApp(
                                         multiSelected = emptySet()
                                         withBusy {
                                             val res = FileOps.createCombinedZip(targets, curDir, "bundle_${curDir.name}")
-                                            msg = res.fold(
+                                            report(
+                                                res,
                                                 { "Created combined ZIP: ${it.name} (${targets.size} item(s))" },
                                                 { "Combined ZIP failed: ${it.message}" },
                                             )
@@ -811,7 +836,8 @@ private fun KaeruFilesApp(
                                         multiSelected = emptySet()
                                         withBusy {
                                             val res = FileOps.createCombinedTarGz(targets, curDir, "bundle_${curDir.name}")
-                                            msg = res.fold(
+                                            report(
+                                                res,
                                                 { "Created combined TAR.GZ: ${it.name} (${targets.size} item(s))" },
                                                 { "Combined TAR.GZ failed: ${it.message}" },
                                             )
@@ -821,7 +847,7 @@ private fun KaeruFilesApp(
                                     TextButton(enabled = !busy, onClick = {
                                         val targets = multiSelected.map(::File).filter { it.isFile }
                                         if (targets.isEmpty()) {
-                                            msg = "Select at least one regular file for .sha256sums manifest."
+                                            notice("Select at least one regular file for .sha256sums manifest.")
                                         } else {
                                             checksumStudioTarget = targets.firstOrNull() to targets
                                         }
@@ -929,7 +955,8 @@ private fun KaeruFilesApp(
                                     clipboard = null
                                     withBusy {
                                         val res = FileOps.copyOrMove(cb.file, curDir, cb.move)
-                                        msg = res.fold(
+                                        report(
+                                            res,
                                             { "${if (cb.move) "Moved" else "Copied"} to ${it.name}" },
                                             { "Paste failed: ${it.message}" },
                                         )
@@ -1227,9 +1254,9 @@ private fun KaeruFilesApp(
                                             if (cleanup?.isSuccess == true) {
                                                 clipboard = null
                                             }
-                                            msg = if (cleanup?.isFailure == true) {
-                                                "Imported into vault, but could not remove the original: ${cleanup.exceptionOrNull()?.message.orEmpty()}"
-                                            } else out.ifBlank { if (rc == 0) "Imported into vault." else "Import failed ($rc)" }
+                                            if (cleanup?.isFailure == true) {
+                                                msg = "Imported into vault, but could not remove the original: ${cleanup.exceptionOrNull()?.message.orEmpty()}"
+                                            } else reportRoot(rc, out, "Imported into vault.", "Import failed")
                                             reloadVaultDir(browsingVault, vaultRelPath)
                                         }
                                     },
@@ -1240,11 +1267,11 @@ private fun KaeruFilesApp(
                                 enabled = !busy,
                                 onClick = {
                                     withBusy {
-                                        val (_, out) = CryptoOps.closeVault(browsingVault)
+                                        val (rc, out) = CryptoOps.closeVault(browsingVault)
                                         activeVaultName = null
                                         vaultRelPath = ""
                                         vaultEntries = emptyList()
-                                        msg = out
+                                        reportRoot(rc, out, "Vault locked.", "Could not lock the vault")
                                         reloadVaults()
                                     }
                                 },
@@ -1294,13 +1321,13 @@ private fun KaeruFilesApp(
                                                 withBusy {
                                                     val exportDir = File(storageRoot, "Download/KaeruVaultExport")
                                                     val (rc, out) = FileOps.vaultExport(browsingVault, ve.relPath, exportDir)
-                                                    msg = out.ifBlank { if (rc == 0) "Exported to Download/KaeruVaultExport" else "Export failed ($rc)" }
+                                                    reportRoot(rc, out, "Exported to Download/KaeruVaultExport", "Export failed")
                                                 }
                                             }) { Text("Export", fontSize = 11.sp) }
                                             TextButton(enabled = !busy, onClick = {
                                                 withBusy {
                                                     val (rc, out) = FileOps.vaultRemove(browsingVault, ve.relPath)
-                                                    msg = out.ifBlank { if (rc == 0) "Removed from vault." else "Remove failed ($rc)" }
+                                                    reportRoot(rc, out, "Removed from vault.", "Remove failed")
                                                     reloadVaultDir(browsingVault, vaultRelPath)
                                                 }
                                             }) { Text("Shred", fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
@@ -1340,8 +1367,8 @@ private fun KaeruFilesApp(
                                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                                             onClick = {
                                                 withBusy {
-                                                    val (_, out) = CryptoOps.runRoot("sh /system_ext/bin/kaeru-vault close-all")
-                                                    msg = out.ifBlank { "All vaults locked." }
+                                                    val (rc, out) = CryptoOps.runRoot("sh /system_ext/bin/kaeru-vault close-all")
+                                                    reportRoot(rc, out, "All vaults locked.", "Could not lock every vault")
                                                     reloadVaults()
                                                 }
                                             },
@@ -1394,8 +1421,8 @@ private fun KaeruFilesApp(
                                                     )
                                                     AssistChip(enabled = !busy, onClick = {
                                                         withBusy {
-                                                            val (_, out) = CryptoOps.closeVault(v.name)
-                                                            msg = out
+                                                            val (rc, out) = CryptoOps.closeVault(v.name)
+                                                            reportRoot(rc, out, "Vault locked.", "Could not lock the vault")
                                                             reloadVaults()
                                                         }
                                                     }, label = { Text(stringResource(R.string.vault_close)) })
@@ -1444,7 +1471,8 @@ private fun KaeruFilesApp(
                                     onClick = {
                                         withBusy {
                                             val res = CloudSafOps.uploadLocalFile(ctx, mount.treeUri, curDocId, cb.file)
-                                            msg = res.fold(
+                                            report(
+                                                res,
                                                 { "Uploaded '$it' to ${mount.label}" },
                                                 { "Upload failed: ${it.message}" },
                                             )
@@ -1493,7 +1521,8 @@ private fun KaeruFilesApp(
                                                     withBusy {
                                                         val dl = File(storageRoot, "Download")
                                                         val res = CloudSafOps.downloadToLocal(ctx, item.uri, item.name, dl)
-                                                        msg = res.fold(
+                                                        report(
+                                                            res,
                                                             { "Downloaded to Download/${it.name}" },
                                                             { "Download failed: ${it.message}" },
                                                         )
@@ -1503,7 +1532,8 @@ private fun KaeruFilesApp(
                                             TextButton(enabled = !busy, onClick = {
                                                 withBusy {
                                                     val res = CloudSafOps.deleteDocument(ctx, item.uri)
-                                                    msg = res.fold(
+                                                    report(
+                                                        res,
                                                         { "Deleted '${item.name}'" },
                                                         { "Delete failed: ${it.message}" },
                                                     )
@@ -1637,7 +1667,7 @@ private fun KaeruFilesApp(
                                             Button(enabled = !busy, onClick = {
                                                 withBusy {
                                                     val res = CryptoOps.stripImageMetadata(file, overwrite = false)
-                                                    msg = res.fold({ "Saved clean copy: ${it.name}" }, { "Strip failed: ${it.message}" })
+                                                    report(res, { "Saved clean copy: ${it.name}" }, { "Strip failed: ${it.message}" })
                                                     triggerReloadDir()
                                                 }
                                             }) { Text(stringResource(R.string.save_clean_copy)) }
@@ -1652,8 +1682,10 @@ private fun KaeruFilesApp(
                                                                 runCatching { java.io.FileInputStream(it).buffered().use { ins -> FileForensics.inspectPngChunks(ins) } }.getOrNull()
                                                             }
                                                         } else null
-                                                        msg = if (it == file) "Stripped metadata in place (original blocks overwritten)."
-                                                        else "Stripped metadata; saved as ${it.name} (original blocks overwritten)."
+                                                        notice(
+                                                            if (it == file) "Stripped metadata in place (original blocks overwritten)."
+                                                            else "Stripped metadata; saved as ${it.name} (original blocks overwritten).",
+                                                        )
                                                         triggerReloadDir()
                                                     }.onFailure { msg = "Strip failed: ${it.message}" }
                                                 }
@@ -1668,7 +1700,7 @@ private fun KaeruFilesApp(
                                                     exifFile = cleaned
                                                     exifSharedUri = null
                                                     exifReport = CryptoOps.readExif(cleaned).getOrNull()
-                                                    msg = "Saved clean copy: Pictures/KaeruClean/${cleaned.name}"
+                                                    notice("Saved clean copy: Pictures/KaeruClean/${cleaned.name}")
                                                     triggerReloadDir()
                                                 }.onFailure { msg = "Strip failed: ${it.message}" }
                                             }
@@ -1707,7 +1739,8 @@ private fun KaeruFilesApp(
                                             Button(enabled = !busy, onClick = {
                                                 withBusy {
                                                     val res = FileForensics.stripPngFileLossless(localPng, overwrite = false)
-                                                    msg = res.fold(
+                                                    report(
+                                                        res,
                                                         { (outFile, removed) -> "Lossless PNG strip: removed $removed chunk(s) → ${outFile.name}" },
                                                         { "PNG strip failed: ${it.message}" },
                                                     )
@@ -1722,7 +1755,7 @@ private fun KaeruFilesApp(
                                                             runCatching { java.io.FileInputStream(outFile).buffered().use { FileForensics.inspectPngChunks(it) } }.getOrNull()
                                                         }
                                                         exifReport = CryptoOps.readExif(outFile).getOrNull()
-                                                        msg = "Lossless PNG strip in-place: removed $removed metadata chunk(s) without re-encoding."
+                                                        notice("Lossless PNG strip in-place: removed $removed metadata chunk(s) without re-encoding.")
                                                         triggerReloadDir()
                                                     }.onFailure { msg = "PNG strip failed: ${it.message}" }
                                                 }
@@ -1860,7 +1893,7 @@ private fun KaeruFilesApp(
                                     selected = null
                                     withBusy {
                                         val res = FileOps.extractArchive(file)
-                                        msg = res.fold({ "Extracted to ${it.name}/" }, { "Extract failed: ${it.message}" })
+                                        report(res, { "Extracted to ${it.name}/" }, { "Extract failed: ${it.message}" })
                                         triggerReloadDir()
                                     }
                                 },
@@ -1887,7 +1920,7 @@ private fun KaeruFilesApp(
                                 selected = null
                                 withBusy {
                                     val res = FileOps.createZip(file)
-                                    msg = res.fold({ "Created ${it.name}" }, { "ZIP failed: ${it.message}" })
+                                    report(res, { "Created ${it.name}" }, { "ZIP failed: ${it.message}" })
                                     triggerReloadDir()
                                 }
                             },
@@ -1898,7 +1931,7 @@ private fun KaeruFilesApp(
                                 selected = null
                                 withBusy {
                                     val res = FileOps.createTarGz(file)
-                                    msg = res.fold({ "Created ${it.name}" }, { "TAR.GZ failed: ${it.message}" })
+                                    report(res, { "Created ${it.name}" }, { "TAR.GZ failed: ${it.message}" })
                                     triggerReloadDir()
                                 }
                             },
@@ -1989,7 +2022,7 @@ private fun KaeruFilesApp(
                     val n = name.trim(); showNewFolderDialog = false
                     withBusy {
                         val res = FileOps.createFolder(curDir, n)
-                        msg = res.fold({ "Created folder '${it.name}'" }, { "Create failed: ${it.message}" })
+                        report(res, { "Created folder '${it.name}'" }, { "Create failed: ${it.message}" })
                         triggerReloadDir()
                     }
                 }) { Text("Create") }
@@ -2012,7 +2045,7 @@ private fun KaeruFilesApp(
                     val rel = if (vaultRelPath.isBlank()) n else "$vaultRelPath/$n"
                     withBusy {
                         val (rc, out) = FileOps.vaultMkdir(vn, rel)
-                        msg = out.ifBlank { if (rc == 0) "Folder created." else "mkdir failed ($rc)" }
+                        reportRoot(rc, out, "Folder created.", "mkdir failed")
                         reloadVaultDir(vn, vaultRelPath)
                     }
                 }) { Text("Create") }
@@ -2035,7 +2068,7 @@ private fun KaeruFilesApp(
                     val n = name.trim(); showSafNewFolder = false
                     withBusy {
                         val res = CloudSafOps.createFolder(ctx, m.treeUri, parentDocId, n)
-                        msg = res.fold({ "Created '$it'" }, { "Create failed: ${it.message}" })
+                        report(res, { "Created '$it'" }, { "Create failed: ${it.message}" })
                         reloadSafDir(m, parentDocId)
                     }
                 }) { Text("Create") }
@@ -2056,7 +2089,7 @@ private fun KaeruFilesApp(
                     val n = newName.trim(); renameTarget = null
                     withBusy {
                         val res = FileOps.renameFile(target, n)
-                        msg = res.fold({ "Renamed to ${it.name}" }, { "Rename failed: ${it.message}" })
+                        report(res, { "Renamed to ${it.name}" }, { "Rename failed: ${it.message}" })
                         triggerReloadDir()
                     }
                 }) { Text("Rename") }
@@ -2079,7 +2112,7 @@ private fun KaeruFilesApp(
                         deleteTarget = null
                         withBusy {
                             val res = FileOps.deletePath(target)
-                            msg = res.fold({ "Deleted ${target.name}" }, { "Delete failed: ${it.message}" })
+                            report(res, { "Deleted ${target.name}" }, { "Delete failed: ${it.message}" })
                             triggerReloadDir()
                         }
                     },
@@ -2107,7 +2140,7 @@ private fun KaeruFilesApp(
                                     importToVaultFile = null
                                     withBusy {
                                         val (rc, out) = FileOps.vaultImport(v.name, srcFile, "")
-                                        msg = out.ifBlank { if (rc == 0) "Imported into vault '${v.name}'" else "Import failed ($rc)" }
+                                        reportRoot(rc, out, "Imported into vault '${v.name}'", "Import failed")
                                     }
                                 },
                             ) { Text("Copy into ${v.name}") }
@@ -2217,13 +2250,14 @@ private fun KaeruFilesApp(
                                         enc.getOrThrow()
                                     }
                                 }
-                                msg = result.fold(
-                                    onSuccess = { out ->
+                                report(
+                                    result,
+                                    ok = { out ->
                                         tab = FilesTab.FILES
                                         dirNonce++
                                         "Encrypted evidence bundle: ${out.name}"
                                     },
-                                    onFailure = { err -> "Encrypt failed: ${err.message}" },
+                                    failed = { err -> "Encrypt failed: ${err.message}" },
                                 )
                             } finally {
                                 busyCount = (busyCount - 1).coerceAtLeast(0)
@@ -2280,7 +2314,8 @@ private fun KaeruFilesApp(
                     val p = pass; encryptTarget = null
                     withBusy {
                         val res = CryptoOps.encryptFile(file, p, shredOrig)
-                        msg = res.fold(
+                        report(
+                            res,
                             { "Encrypted to ${it.name}${if (shredOrig) " (plaintext shredded)" else ""}" },
                             { "Encrypt failed: ${it.message}" },
                         )
@@ -2312,7 +2347,7 @@ private fun KaeruFilesApp(
                     val p = pass; decryptTarget = null
                     withBusy {
                         val res = CryptoOps.decryptFile(file, p)
-                        msg = res.fold({ "Decrypted to ${it.name}" }, { "Decrypt failed: ${it.message}" })
+                        report(res, { "Decrypted to ${it.name}" }, { "Decrypt failed: ${it.message}" })
                         triggerReloadDir()
                     }
                 }) { Text(stringResource(R.string.decrypt)) }
@@ -2367,7 +2402,8 @@ private fun KaeruFilesApp(
                     val p = pass; val del = deleteOrig; encryptFolderTarget = null
                     withBusy {
                         val res = CryptoOps.encryptFolderAsTarGz(folder, p, deleteOriginalFolder = del)
-                        msg = res.fold(
+                        report(
+                            res,
                             { "Encrypted folder to ${it.name}${if (del) " (original folder removed)" else ""}" },
                             { "Encrypt folder failed: ${it.message}" },
                         )
@@ -2396,8 +2432,8 @@ private fun KaeruFilesApp(
                         if (res.isSuccess) ok++
                         else errs.add("${f.name}: ${res.exceptionOrNull()?.message ?: "failed"}")
                     }
-                    msg = "Shredded/deleted $ok / ${currentTargets.size} item(s) (${policy.label}${if (obfuscate) ", name obfuscated" else ""})." +
-                        if (errs.isNotEmpty()) "\n" + errs.take(5).joinToString("\n") else ""
+                    val summary = "Shredded/deleted $ok / ${currentTargets.size} item(s) (${policy.label}${if (obfuscate) ", name obfuscated" else ""})."
+                    if (errs.isEmpty()) notice(summary) else msg = summary + "\n" + errs.take(5).joinToString("\n")
                     triggerReloadDir()
                 }
             },
@@ -2438,8 +2474,8 @@ private fun KaeruFilesApp(
                 Button(enabled = nameOk && sizeOk && passOk && matches && !busy, onClick = {
                     val n = name; val mb = sizeMb; val p = pass; createVault = false
                     withBusy {
-                        val (_, out) = CryptoOps.createVault(n, mb, p)
-                        msg = out
+                        val (rc, out) = CryptoOps.createVault(n, mb, p)
+                        reportRoot(rc, out, "Vault created.", "Could not create the vault")
                         reloadVaults()
                     }
                 }) { Text(stringResource(R.string.vault_create)) }
@@ -2462,7 +2498,7 @@ private fun KaeruFilesApp(
                     val p = pass; openVaultTarget = null
                     withBusy {
                         val (rc, out) = CryptoOps.openVault(v.name, p)
-                        msg = out
+                        reportRoot(rc, out, "Vault opened.", "Could not open the vault")
                         reloadVaults()
                         if (rc == 0) {
                             activeVaultName = v.name
@@ -2485,13 +2521,13 @@ private fun KaeruFilesApp(
                 Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = {
                     shredVaultTarget = null
                     withBusy {
-                        val (_, out) = CryptoOps.shredVault(v.name)
+                        val (rc, out) = CryptoOps.shredVault(v.name)
                         if (activeVaultName == v.name) {
                             activeVaultName = null
                             vaultRelPath = ""
                             vaultEntries = emptyList()
                         }
-                        msg = out
+                        reportRoot(rc, out, "Vault destroyed.", "Could not destroy the vault")
                         reloadVaults()
                     }
                 }) { Text(stringResource(R.string.vault_shred)) }

@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -186,6 +187,8 @@ private fun ReconApp(
     var glyphAlerts by remember { mutableStateOf(true) }
 
     tabRequest.Handle { name -> ReconTab.entries.firstOrNull { it.name == name }?.let { covered = false; tab = it } }
+    // Back returns to the first tab before it leaves the app. A hidden view stays hidden.
+    BackHandler(enabled = tab != ReconTab.WIFI && !covered) { tab = ReconTab.WIFI }
     LaunchedEffect(incomingHost) {
         if (incomingHost != null) {
             lanTarget = incomingHost

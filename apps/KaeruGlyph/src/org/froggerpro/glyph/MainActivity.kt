@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -188,6 +189,10 @@ private fun KaeruGlyphApp(
     var tab by rememberSaveable { mutableStateOf(GlyphTab.LIVE) }
     val ctx = LocalContext.current
     tabRequest.Handle { name -> GlyphTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+
+    // Back returns to Live before it leaves the app. Studio is left out: closing that tab drops an
+    // unsaved drawing, so a back gesture there must not discard it.
+    BackHandler(enabled = tab != GlyphTab.LIVE && tab != GlyphTab.STUDIO) { tab = GlyphTab.LIVE }
 
     // Any app can share text here, so show it first and light nothing until the user agrees.
     if (incomingText != null) {

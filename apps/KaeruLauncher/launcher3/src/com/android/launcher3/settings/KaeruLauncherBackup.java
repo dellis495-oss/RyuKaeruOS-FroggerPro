@@ -19,8 +19,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteException;
 import android.net.Uri;
 import android.text.TextUtils;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 
@@ -28,6 +30,7 @@ import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.allapps.KaeruDrawerPrefs;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -47,6 +50,7 @@ import java.util.Set;
  * custom drawer category assignments, and homescreen layout snapshots.
  */
 public final class KaeruLauncherBackup {
+    private static final String TAG = "KaeruLauncherBackup";
 
     private static final String[] BOOLEAN_PREF_KEYS = new String[] {
             KaeruDrawerPrefs.PREF_CATEGORIZED_DRAWER,
@@ -228,7 +232,10 @@ public final class KaeruLauncherBackup {
                     arr.put(item);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (SQLiteException | IllegalStateException | JSONException e) {
+            // Only the type is logged: the message can contain shortcut titles or paths.
+            Log.w(TAG, "Home screen snapshot incomplete after " + arr.length() + " items: "
+                    + e.getClass().getSimpleName());
         }
         return arr;
     }
