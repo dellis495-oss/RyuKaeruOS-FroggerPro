@@ -305,7 +305,7 @@ fun TerminalScreen(model: AppModel) {
         onDispose { Sessions.onScreenUpdate = null }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF05080B))) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
         // Session tabs + search / session actions / "+" new shell menu.
         Row(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 6.dp, vertical = 2.dp),
@@ -636,7 +636,7 @@ private fun ScrollbackSearchPanel(
                     .fillMaxWidth()
                     .heightIn(max = 160.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF0A0F14))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {

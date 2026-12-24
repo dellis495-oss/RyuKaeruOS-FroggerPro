@@ -145,8 +145,8 @@ import kotlinx.coroutines.withContext
 import org.froggerpro.camera.core.CameraMath
 import org.froggerpro.camera.core.LensFacing
 import org.froggerpro.common.EmptyStateCard
-import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruSuite
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.StatusPill
@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
         } else null
 
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(Modifier.fillMaxSize(), color = Color.Black) {
                     KaeruCameraApp(
                         startInVideo = startInVideo.value,
@@ -834,7 +834,7 @@ private fun KaeruCameraApp(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(Color(0x88090D12))
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
                 .statusBarsPadding()
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -892,7 +892,7 @@ private fun KaeruCameraApp(
                                 FlashOption.ON, FlashOption.TORCH -> Icons.Filled.FlashOn
                             },
                             "Flash",
-                            tint = if (flash == FlashOption.OFF) Color.White else KaeruTokens.Amber,
+                            tint = if (flash == FlashOption.OFF) MaterialTheme.colorScheme.onSurface else KaeruTokens.Amber,
                         )
                     }
                     if (mode == CaptureMode.PHOTO) {
@@ -903,7 +903,7 @@ private fun KaeruCameraApp(
                             Icon(
                                 Icons.Filled.Timer,
                                 "Timer",
-                                tint = if (timer == TimerOption.OFF) Color.White else KaeruTokens.Cyan,
+                                tint = if (timer == TimerOption.OFF) MaterialTheme.colorScheme.onSurface else KaeruTokens.Cyan,
                             )
                         }
                     }
@@ -911,11 +911,11 @@ private fun KaeruCameraApp(
                         Icon(
                             Icons.Filled.Exposure,
                             "Exposure",
-                            tint = if (showEvBar || evIndex != 0) KaeruTokens.Emerald else Color.White,
+                            tint = if (showEvBar || evIndex != 0) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Settings, "Camera Settings", tint = Color.White)
+                        Icon(Icons.Filled.Settings, "Camera Settings", tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -994,7 +994,7 @@ private fun KaeruCameraApp(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color(0xB8090D12))
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1014,7 +1014,7 @@ private fun KaeruCameraApp(
                             lens.spec.label
                         }
                         Surface(
-                            color = if (selected) KaeruTokens.Emerald else Color(0xAA1B2430),
+                            color = if (selected) KaeruTokens.Emerald else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.67f),
                             shape = CircleShape,
                             modifier = Modifier.minimumInteractiveComponentSize()
                                 .selectable(selected = selected, role = Role.RadioButton) { activeLensId = lens.spec.cameraId }
@@ -1025,7 +1025,7 @@ private fun KaeruCameraApp(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFF071014) else Color.White,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -1039,7 +1039,7 @@ private fun KaeruCameraApp(
                         "PHOTO",
                         fontSize = 12.sp,
                         fontWeight = if (mode == CaptureMode.PHOTO) FontWeight.Bold else FontWeight.Medium,
-                        color = if (mode == CaptureMode.PHOTO) KaeruTokens.Emerald else Color.White.copy(alpha = 0.65f),
+                        color = if (mode == CaptureMode.PHOTO) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                         modifier = Modifier.minimumInteractiveComponentSize().selectable(
                             selected = mode == CaptureMode.PHOTO,
                             enabled = activeRecording == null,
@@ -1050,7 +1050,7 @@ private fun KaeruCameraApp(
                         "VIDEO",
                         fontSize = 12.sp,
                         fontWeight = if (mode == CaptureMode.VIDEO) FontWeight.Bold else FontWeight.Medium,
-                        color = if (mode == CaptureMode.VIDEO) KaeruTokens.Emerald else Color.White.copy(alpha = 0.65f),
+                        color = if (mode == CaptureMode.VIDEO) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                         modifier = Modifier.minimumInteractiveComponentSize().selectable(
                             selected = mode == CaptureMode.VIDEO,
                             enabled = activeRecording == null,
@@ -1087,8 +1087,8 @@ private fun KaeruCameraApp(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF17202A))
-                        .border(1.5.dp, if (lastCapture != null) KaeruTokens.Emerald else Color.White.copy(alpha = 0.25f), CircleShape)
+                        .background(KaeruTokens.SurfaceElevated)
+                        .border(1.5.dp, if (lastCapture != null) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)
                         .clickable(
                             enabled = lastCapture != null,
                             onClickLabel = "Review the last capture",
@@ -1103,7 +1103,7 @@ private fun KaeruCameraApp(
                         Icon(
                             if (lastCapture?.isVideo == true) Icons.Filled.Videocam else Icons.Filled.PhotoCamera,
                             if (lastCapture == null) "No capture yet" else "Last capture",
-                            tint = Color.White.copy(alpha = 0.6f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -1115,7 +1115,7 @@ private fun KaeruCameraApp(
                     modifier = Modifier
                         .size(76.dp)
                         .clip(CircleShape)
-                        .border(4.dp, if (isRec) KaeruTokens.Crimson else Color.White, CircleShape)
+                        .border(4.dp, if (isRec) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurface, CircleShape)
                         .padding(6.dp)
                         .clip(if (isRec) RoundedCornerShape(12.dp) else CircleShape)
                         .background(
@@ -1140,8 +1140,8 @@ private fun KaeruCameraApp(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF17202A))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                        .background(KaeruTokens.SurfaceElevated)
+                        .border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)
                         .clickable(
                             enabled = activeRecording == null && frontLens != null && backLenses.isNotEmpty(),
                             role = Role.Button,
@@ -1154,7 +1154,7 @@ private fun KaeruCameraApp(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Cameraswitch, "Switch between front and back camera", tint = Color.White, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Filled.Cameraswitch, "Switch between front and back camera", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                 }
             }
         }

@@ -27,6 +27,8 @@ import android.os.Message;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ImageView;
@@ -50,7 +52,7 @@ public final class SetupWizardActivity extends Activity implements View.OnClickL
 
     // For debugging purpose.
     private static final boolean FORCE_TO_SHOW_WELCOME_SCREEN = false;
-    private static final boolean ENABLE_WELCOME_VIDEO = true;
+    private static final boolean ENABLE_WELCOME_VIDEO = false;
 
     private InputMethodManager mImm;
 
@@ -125,6 +127,12 @@ public final class SetupWizardActivity extends Activity implements View.OnClickL
 
         mImm = (InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
         mHandler = new SettingsPoolingHandler(this, mImm);
+
+        final Window window = getWindow();
+        final int backgroundColor = getResources().getColor(R.color.setup_background);
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(backgroundColor);
+        window.setNavigationBarColor(backgroundColor);
 
         setContentView(R.layout.setup_wizard);
         mSetupWizard = findViewById(R.id.setup_wizard);
@@ -417,8 +425,6 @@ public final class SetupWizardActivity extends Activity implements View.OnClickL
         if (welcomeScreen) {
             if (ENABLE_WELCOME_VIDEO) {
                 showAndStartWelcomeVideo();
-            } else {
-                hideWelcomeVideoAndShowWelcomeImage();
             }
             return;
         }
@@ -448,7 +454,7 @@ public final class SetupWizardActivity extends Activity implements View.OnClickL
             mBulletView = bulletView;
             final Resources res = stepView.getResources();
             mActivatedColor = res.getColor(R.color.setup_text_action);
-            mDeactivatedColor = res.getColor(R.color.setup_text_dark);
+            mDeactivatedColor = res.getColor(R.color.setup_text_inactive);
 
             final TextView titleView = (TextView)mStepView.findViewById(R.id.setup_step_title);
             titleView.setText(res.getString(title, applicationName));

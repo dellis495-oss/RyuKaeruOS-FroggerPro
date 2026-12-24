@@ -124,10 +124,10 @@ import kotlinx.coroutines.withContext
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
-import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruShortcuts
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
             ),
         )
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     KaeruFilesApp(
                         lifecycle = this@MainActivity.lifecycle,

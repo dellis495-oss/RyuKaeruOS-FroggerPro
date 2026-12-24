@@ -30,7 +30,7 @@ import org.froggerpro.assistant.core.ContextTurnsPreset
 import org.froggerpro.assistant.core.InferenceConfig
 import org.froggerpro.assistant.core.ReplyLengthPreset
 import org.froggerpro.assistant.core.SamplingPreset
-import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruWindow
 
 open class MainActivity : ComponentActivity() {
@@ -69,7 +69,7 @@ open class MainActivity : ComponentActivity() {
         gated = prefs.getBoolean("lock", false)
         opened = !gated
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(Modifier.fillMaxSize()) {
                     if (opened) ChatScreen(this, prefs, active, gated)
                     if (gated) {

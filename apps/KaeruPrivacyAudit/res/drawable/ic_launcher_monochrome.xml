@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: GPL-3.0-only
+     Themed icon: only the alpha is used, so dark details of the foreground are holes here.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,24L30,34v18c0,15.5 10.2,29.9 24,34 13.8,-4.1 24,-18.5 24,-34V34L54,24z M49,64L39,54l4,-4 6,6 15,-15 4,4 -19,19z" />
+</vector>

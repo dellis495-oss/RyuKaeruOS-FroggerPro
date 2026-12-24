@@ -45,7 +45,7 @@ internal object ChatEngine {
         val result = KaeruRoot.exec(command, timeoutSec = 280, stdin = script, initNamespace = true)
         when (result.code) {
             0 -> "Engine installed. Sign in to Claude to start a chat."
-            73 -> "Grant Kaeru Assistant root in KernelSU, then retry."
+            73 -> "Grant Assistant root in KernelSU, then retry."
             74 -> "Engine installation needs Internet access. Leave the current restricted OS mode first."
             75 -> "Update RyuKaeruOS to a build with unprivileged chroot support."
             124 -> "Installation timed out. Check the connection before retrying."
@@ -143,7 +143,7 @@ internal object ChatEngine {
         val output = result.text
         val detail = when {
             result.code == 73 || output.contains("permission denied", ignoreCase = true)
-                && !output.contains(CLAUDE) -> "Grant Kaeru Assistant root in KernelSU, then retry."
+                && !output.contains(CLAUDE) -> "Grant Assistant root in KernelSU, then retry."
             result.code == 74 -> "Cloud chat is unavailable in Dark, RF Silent, or the Lab airgap."
             result.code == 75 -> "Update RyuKaeruOS to a build with unprivileged chroot support."
             result.code == 76 -> "The engine launcher failed to drop root. Update RyuKaeruOS before retrying."

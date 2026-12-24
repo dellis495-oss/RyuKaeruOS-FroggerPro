@@ -29,7 +29,7 @@
         <item name="android:layout_height">@dimen/setup_step_triangle_indicator_height</item>
     </style>
     <style name="setupStepBulletStyle">
-        <item name="android:textColor">@color/setup_text_dark</item>
+        <item name="android:textColor">@color/setup_text_inactive</item>
         <item name="android:textSize">@dimen/setup_step_bullet_text_size</item>
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1.0</item>
@@ -61,6 +61,7 @@
         <item name="android:layout_height">@dimen/setup_step_action_height</item>
         <item name="android:paddingLeft">@dimen/setup_step_horizontal_padding_half</item>
         <item name="android:textSize">@dimen/setup_step_action_text_size</item>
+        <item name="android:drawableTint">@color/setup_step_action_color</item>
         <item name="android:drawablePadding">@dimen/setup_step_horizontal_padding_half</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:clickable">true</item>

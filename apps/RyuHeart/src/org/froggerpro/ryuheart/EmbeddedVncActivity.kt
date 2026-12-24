@@ -50,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -257,14 +258,14 @@ private fun EmbeddedVncScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF060A10))
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
     ) {
         // Compact Floating Top HUD
         Surface(
-            color = Color(0xEE0D1520),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.93f),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -422,7 +423,7 @@ private fun EmbeddedVncScreen(
 
         // Optional Keyboard Text Input Bar
         if (showKeyboardBar) {
-            Surface(color = Color(0xFF0D1520), modifier = Modifier.fillMaxWidth()) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -452,7 +453,7 @@ private fun EmbeddedVncScreen(
 
         // Extra Terminal/Desktop Keys Bar
         if (showExtraKeys) {
-            Surface(color = Color(0xEE0A1018), modifier = Modifier.fillMaxWidth()) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.93f), modifier = Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

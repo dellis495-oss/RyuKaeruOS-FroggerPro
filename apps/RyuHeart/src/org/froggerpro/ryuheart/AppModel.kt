@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.ref.WeakReference
+import org.froggerpro.common.SuiteRoutes
 
 /** Bottom navigation. Each tab holds one or more [Page]s. */
 enum class Tab { HOME, LINUX, TOOLS, DEVICES, TERMINAL }
@@ -1277,6 +1278,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val text = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(4096)?.toString()?.trim()
                 val t = ShareParse.parse(text)
                 if (t == null) message.value = "No URL, hostname or IP address found in the shared text."
+                else if (i.getStringExtra(KaeruSuite.EXTRA_TAB) == SuiteRoutes.TAB_PORTS) {
+                    shared.value = t; reconTarget.value = text.orEmpty(); reconTab.value = RECON_PORTS; go(Page.RECON)
+                }
                 else { shared.value = t; reconTarget.value = text.orEmpty(); go(Page.WORKSPACE) }
             }
         }

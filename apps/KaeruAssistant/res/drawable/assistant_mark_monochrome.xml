@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Themed icons only use alpha, so the inner details are holes. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M28,54 Q28,47 33,43 L33,39 A10,10 0,0 1,53 39 H55 A10,10 0,0 1,75 39 L75,43 Q80,47 80,54 V59 Q80,71 67,71 H54 L39,80 V71 Q28,69 28,59 Z M39,40 a4,4 0,1 0,8 0 a4,4 0,1 0,-8 0 M61,40 a4,4 0,1 0,8 0 a4,4 0,1 0,-8 0 M43,51 H65 a7,7 0,0 1,0 14 H43 a7,7 0,0 1,0 -14 Z M44,56 h4 v4 h-4 Z M52,56 h4 v4 h-4 Z M60,56 h4 v4 h-4 Z" />
+</vector>

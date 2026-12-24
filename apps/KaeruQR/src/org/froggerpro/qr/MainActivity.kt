@@ -115,9 +115,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
-import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruSuite
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
             ),
         )
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     KaeruQrApp(
                         flagSecure = secureFlag.value,
@@ -296,7 +296,7 @@ private fun KaeruQrApp(
     Scaffold(
         topBar = {
             KaeruTopBar(
-                title = stringResource(R.string.app_name),
+                title = stringResource(R.string.heading),
                 subtitle = stringResource(R.string.subtitle),
                 icon = Icons.Filled.QrCodeScanner,
                 accent = KaeruTokens.Emerald,
@@ -482,7 +482,7 @@ private fun ScanTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
-                        color = Color(0xCC0D131A),
+                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.8f),
                         shape = RoundedCornerShape(20.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
@@ -490,11 +490,11 @@ private fun ScanTab(
                                 Icon(
                                     if (torchOn) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
                                     "Torch",
-                                    tint = if (torchOn) KaeruTokens.Amber else Color.White,
+                                    tint = if (torchOn) KaeruTokens.Amber else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                             TextButton(onClick = { zoom2x = !zoom2x }) {
-                                Text(if (zoom2x) "2.0×" else "1.0×", color = if (zoom2x) KaeruTokens.Emerald else Color.White, fontWeight = FontWeight.Bold)
+                                Text(if (zoom2x) "2.0×" else "1.0×", color = if (zoom2x) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                             }
                             IconButton(onClick = {
                                 if (activeDecoded != null) {
@@ -507,7 +507,7 @@ private fun ScanTab(
                                 Icon(
                                     if (paused || activeDecoded != null) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                                     "Pause or Resume",
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }

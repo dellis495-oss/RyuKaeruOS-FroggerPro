@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Themed icons only use alpha, so the inner details are holes. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.88" android:scaleY="0.88">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M28,28h18v18h-18z M33,33v8h8v-8z M62,28h18v18h-18z M67,33v8h8v-8z M28,62h18v18h-18z M33,67v8h8v-8z M51,33h6v6h-6z M51,45h6v6h-6z M33,51h6v6h-6z M45,51h12v6h-12z M62,51h6v6h-6z M74,51h6v6h-6z M51,62h6v18h-6z M62,62h12v6h-12z M68,74h12v6h-12z" />
+    </group>
+</vector>

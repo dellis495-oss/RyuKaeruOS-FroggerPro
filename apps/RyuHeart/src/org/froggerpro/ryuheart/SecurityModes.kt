@@ -55,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTokens
 
 /** System-wide Ryū KaeruOS security postures managed by /system_ext/bin/kaeru-mode. */
 enum class OsMode(
@@ -63,15 +65,13 @@ enum class OsMode(
     val label: String,
     val short: String,
     val blurb: String,
-    val accentHex: Long,
+    val accentColor: Color,
 ) {
-    OPS("ops", "🗡️", "Ops", "OPS", "Standard pentest posture; firewall guards off, chroots ready.", 0xFF3DDC84),
-    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Tor kill-switch, RAM workspace, and ADB, Bluetooth, NFC and Location off.", 0xFFA78BFA),
-    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, inbound firewall.", 0xFF38BDF8),
-    LAB("lab", "🧪", "Lab", "LAB", "Sandbox/reversing workspace with optional OS-wide airgap.", 0xFF8AB4F8),
-    RF("rf", "📡", "RF Silent", "RF", "Phone radios silent; USB OTG ready for external Wi-Fi & SDR.", 0xFFF59E0B);
-
-    val accentColor get() = Color(accentHex)
+    OPS("ops", "🗡️", "Ops", "OPS", "Standard pentest posture; firewall guards off, chroots ready.", KaeruTokens.Emerald),
+    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Tor kill-switch, RAM workspace, and ADB, Bluetooth, NFC and Location off.", KaeruTokens.Violet),
+    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, inbound firewall.", KaeruTokens.Cyan),
+    LAB("lab", "🧪", "Lab", "LAB", "Sandbox/reversing workspace with optional OS-wide airgap.", KaeruColors.secondary),
+    RF("rf", "📡", "RF Silent", "RF", "Phone radios silent; USB OTG ready for external Wi-Fi & SDR.", KaeruTokens.Amber);
 
     companion object {
         fun fromId(id: String?): OsMode = values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: OPS

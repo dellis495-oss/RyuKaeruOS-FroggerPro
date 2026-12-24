@@ -255,7 +255,7 @@ internal object AppUpdater {
             }
             "Handed verified update to Android Package Installer for confirmation."
         } catch (_: SecurityException) {
-            "Allow Kaeru Assistant to install updates in system settings, then retry."
+            "Allow Assistant to install updates in system settings, then retry."
         } catch (_: Exception) {
             "Could not start Android package installation."
         } finally {

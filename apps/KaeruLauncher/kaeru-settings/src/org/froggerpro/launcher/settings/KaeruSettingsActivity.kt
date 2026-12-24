@@ -45,7 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import org.froggerpro.common.KaeruCard
-import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.launcher.api.KaeruLauncherHost
@@ -58,7 +58,7 @@ class KaeruSettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         KaeruWindow.harden(this)
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SettingsScreen() }
             }
         }

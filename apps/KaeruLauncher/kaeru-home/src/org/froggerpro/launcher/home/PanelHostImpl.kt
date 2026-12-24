@@ -40,7 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.launcher.api.PanelHost
 import org.froggerpro.launcher.core.HomePanel
@@ -163,7 +163,7 @@ class PanelHostImpl(
         val root = activity.window?.decorView as? ViewGroup ?: return
         overlay = ComposeView(activity).apply {
             isClickable = true
-            setContent { MaterialTheme(colorScheme = KaeruColors) { Panels() } }
+            setContent { KaeruTheme { Panels() } }
             root.addView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
     }

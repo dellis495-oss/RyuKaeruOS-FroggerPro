@@ -60,6 +60,17 @@ fun main() {
         "example.com", "network tools get the host only",
     )
 
+    // Without a Recon app RyuHeart checks ports itself, and still offers its general target action.
+    val noRecon = SuiteRoutes.routesFor("https://example.com:8443/x", hasRecon = false)
+    check(noRecon.none { it.app == SuiteApp.RECON })
+    eq(
+        noRecon.single { it.action == "Check ports and banners" },
+        SuiteRoute(SuiteApp.RYUHEART, "Check ports and banners", "example.com", SuiteRoutes.TAB_PORTS), "ports in RyuHeart",
+    )
+    check(noRecon.any { it.app == SuiteApp.RYUHEART && it.action == "Use as target" && it.tab == null })
+    check(SuiteRoutes.routesFor("example.com", SuiteApp.RYUHEART, hasRecon = false).none { it.app == SuiteApp.RYUHEART })
+    check(SuiteRoutes.routesFor("hello world", hasRecon = false).none { it.tab != null })
+
     check(SuiteApp.GLYPH in apps("HELLO"))
     check(SuiteApp.GLYPH !in apps("A".repeat(33)))
     check(SuiteApp.GLYPH !in apps("caf\u00e9 time"))
