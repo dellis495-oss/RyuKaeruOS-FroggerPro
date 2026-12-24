@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -246,6 +247,10 @@ private fun KaeruQrApp(
     var history by remember { mutableStateOf(QrHistoryCodec.decode(prefs.getString("history", null))) }
     var activeDecoded by remember { mutableStateOf<Pair<ParsedQrPayload, DecodedBarcode>?>(null) }
     var genPrefill by remember { mutableStateOf("") }
+    // Back closes a decoded result, then returns to Scan, before it leaves the app.
+    BackHandler(enabled = tab != QrTab.SCAN || activeDecoded != null) {
+        if (tab == QrTab.SCAN) activeDecoded = null else tab = QrTab.SCAN
+    }
 
     fun saveHistory(next: List<QrHistoryEntry>) {
         history = next

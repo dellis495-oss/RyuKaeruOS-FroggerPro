@@ -18,6 +18,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
+import android.os.RemoteException
+import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -512,7 +514,11 @@ object ShizukuBridge {
             data.writeInterfaceToken(desc)
             b.transact(tx, data, reply, 0)
             reply.readException()
-        } catch (_: Throwable) {
+        } catch (e: RemoteException) {
+            Log.w("RyuHeart", "Shizuku call $tx failed: ${e.javaClass.simpleName}")
+        } catch (e: RuntimeException) {
+            // Parcel.readException rethrows the server's exception. Its message is not logged.
+            Log.w("RyuHeart", "Shizuku call $tx was refused: ${e.javaClass.simpleName}")
         } finally {
             reply.recycle()
             data.recycle()

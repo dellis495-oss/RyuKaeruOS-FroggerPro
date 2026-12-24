@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart.red
 
+import android.util.Log
 import android.util.Xml
 import java.io.IOException
 import java.io.StringReader
@@ -60,7 +61,10 @@ object NmapXml {
                 ev = p.next()
             }
         } catch (_: XmlPullParserException) {
+            // The parser message can quote scan data, so only the count is logged.
+            Log.w("RyuHeart", "nmap XML is malformed or cut short; kept ${out.size} open services")
         } catch (_: IOException) {
+            Log.w("RyuHeart", "nmap XML could not be read to the end; kept ${out.size} open services")
         }
         return out
     }

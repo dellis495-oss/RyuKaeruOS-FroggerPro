@@ -20,6 +20,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -327,6 +328,9 @@ private fun KaeruDolphyApp(
     }
 
     tabRequest.Handle { name -> DolphyTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+
+    // Back returns to Home before it leaves the app.
+    BackHandler(enabled = tab != DolphyTab.HOME) { tab = DolphyTab.HOME }
 
     // Handle VIEW intents for .ir / .dolphyplugin / .kaeruplugin
     LaunchedEffect(pendingImportUri) {

@@ -30,6 +30,7 @@ import android.view.ScaleGestureDetector
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -139,6 +140,7 @@ import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -374,6 +376,7 @@ private fun KaeruCameraApp(
     var capturing by remember { mutableStateOf(false) }
     var shutterFlashAlpha by remember { mutableFloatStateOf(0f) }
     var countdownLeft by remember { mutableIntStateOf(0) }
+    var countdownJob by remember { mutableStateOf<Job?>(null) }
     var focusRing by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var lastCapture by remember(captureEpoch) { mutableStateOf<SavedCapture?>(null) }
     var lastThumb by remember(captureEpoch) { mutableStateOf<Bitmap?>(null) }
@@ -687,7 +690,7 @@ private fun KaeruCameraApp(
         }
         if (capturing || countdownLeft > 0) return
         if (timer.seconds > 0) {
-            scope.launch {
+            countdownJob = scope.launch {
                 for (sec in timer.seconds downTo 1) {
                     countdownLeft = sec
                     if (glyphCue) KaeruSuite.sendGlyphCue(ctx, "frog")
@@ -698,6 +701,20 @@ private fun KaeruCameraApp(
             }
         } else {
             takePhotoNow()
+        }
+    }
+
+    // Back cancels a timer, stops a recording or closes the exposure bar before it leaves the camera.
+    // A recording made for another app is left alone: there, back means cancel.
+    val stopsRecording = activeRecording != null && externalVideo == null
+    BackHandler(enabled = countdownLeft > 0 || stopsRecording || showEvBar) {
+        when {
+            countdownLeft > 0 -> {
+                countdownJob?.cancel()
+                countdownLeft = 0
+            }
+            stopsRecording -> toggleVideoRecording()
+            else -> showEvBar = false
         }
     }
 

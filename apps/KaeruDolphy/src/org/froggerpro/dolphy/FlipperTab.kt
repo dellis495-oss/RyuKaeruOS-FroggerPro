@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -130,6 +131,9 @@ internal fun FlipperTabScreen(
     var subInspecting by remember { mutableStateOf<Pair<SubGhzSummary, String>?>(null) }
     var subRxLog by remember { mutableStateOf("Sub-GHz inspector ready. Tap any .sub file below or run Flipper RX capture.") }
     var subVaultItems by remember { mutableStateOf<List<Pair<VaultItem, Pair<String, SubGhzSummary>>>>(emptyList()) }
+    // Back returns to the overview; the next back returns to Home.
+    BackHandler(enabled = subMode != "OVERVIEW") { subMode = "OVERVIEW" }
+
     LaunchedEffect(vaultRevision, subMode) {
         if (subMode == "SUBGHZ") {
             subVaultItems = withContext(Dispatchers.IO) {
