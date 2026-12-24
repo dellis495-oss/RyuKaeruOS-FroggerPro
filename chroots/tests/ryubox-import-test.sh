@@ -39,6 +39,19 @@ echo "\$*" >> "$T/losetup.args"
 case "\$1" in -d) exit 0 ;; esac
 echo "$BLK"
 EOS
+cat > "$T/bin/od" <<'EOS'
+#!/bin/sh
+# Never read the stand-in device. Simulate the byte offsets requested by read_hex.
+case "${FAKE_HEADER:-plain}:$4" in
+    primary:0) echo '4c 55 4b 53 ba be' ;;
+    secondary:16384) echo '53 4b 55 4c ba be' ;;
+    short:32768) echo '00' ;;
+    unreadable:0) exit 1 ;;
+    unknown:1080) echo '00 00' ;;
+    *:1080) echo '53 ef' ;;
+    *) echo '00 00 00 00 00 00' ;;
+esac
+EOS
 cat > "$T/bin/mount" <<EOS
 #!/bin/sh
 echo "\$*" > "$T/mount.args"
@@ -51,10 +64,13 @@ exit 0
 EOS
 chmod 755 "$T/bin/"* "$T/scripts/"*
 
+# Use bash on hosts where /bin/sh lacks Android mksh's pipefail.
+TEST_SHELL=sh
+if ! (set -o pipefail) 2>/dev/null; then TEST_SHELL=bash; fi
 run() {
     rm -f "$T/created"
     PATH="$T/bin:$PATH" BA_IN_GLOBAL_NS=1 BA_DIR="$T/chroots" RYU_LINUX_DEV="$BLK" \
-        sh "$T/scripts/ryubox-import.sh" "$@" > "$T/out" 2>&1
+        "$TEST_SHELL" "$T/scripts/ryubox-import.sh" "$@" > "$T/out" 2>&1
 }
 fresh() { rm -rf "$T/chroots" "$T/losetup.args"; mkdir -p "$T/chroots"; }
 put() { (cd "$T/fixture/home/ryu/RyuBox" && echo "$2" > "$1" && sha256sum "$1" > "$1.sha256"); }
@@ -114,4 +130,45 @@ if run alpine; then fail existing_image "accepted"
 elif grep -q "already exists" "$T/out"; then pass existing_image
 else fail existing_image "$(cat "$T/out")"; fi
 
+for header in primary secondary short unreadable unknown; do
+    fresh
+    rm -f "$T/mount.args"
+    if FAKE_HEADER=$header run blackarch || [ -e "$T/mount.args" ] || [ -e "$T/created" ]; then
+        fail "$header" "expected refusal before mount"
+    elif grep -q -- "^-d " "$T/losetup.args"; then pass "$header"
+    else fail "$header" "loop not released"; fi
+done
+refuse_path() {
+    if run blackarch || [ -e "$T/created" ]; then fail "$1" "archive imported"
+    elif grep -q "$2" "$T/out"; then pass "$1"
+    else fail "$1" "$(cat "$T/out")"; fi
+}
+boxdir="$T/fixture/home/ryu/RyuBox"
+archive="$boxdir/blackarch-rootfs-20261217-120000.tar.gz"
+fresh
+mv "$archive.sha256" "$T/real.sha256"
+ln -s "$T/real.sha256" "$archive.sha256"
+refuse_path checksum_link "regular checksum"
+rm "$archive.sha256"
+mv "$T/real.sha256" "$archive.sha256"
+fresh
+mv "$archive" "$T/real.tar.gz"
+ln -s "$T/real.tar.gz" "$archive"
+refuse_path archive_link "regular archive"
+rm "$archive"
+mv "$T/real.tar.gz" "$archive"
+fresh
+mv "$boxdir" "$T/exports"
+ln -s "$T/exports" "$boxdir"
+refuse_path source_link "refusing symlink"
+rm "$boxdir"
+mv "$T/exports" "$boxdir"
+fresh
+ln -s "$T/fixture" "$T/chroots/import"
+refuse_path import_link "refusing symlink"
+fresh
+badname="blackarch-rootfs-z
+new.tar.gz"
+put "$badname" unsafe
+refuse_path newline_name "plain file name"
 exit $FAILED
