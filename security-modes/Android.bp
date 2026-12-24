@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Ryū KaeruOS system-wide security suite (/system_ext/bin):
-//   - kaeru-mode  : OS security postures (Ops, Dark, Hardened, Lab, RF), firewall guards, RAM overlays, Burn
+//   - kaeru-mode  : OS security postures (Ops, Dark, Hardened, Lab, RF), firewall guards, RAM overlays
+//   - kaeru-burn  : Erases Android and the Linux system, then factory resets (recovery/kaeru-burn-wipe.sh)
 //   - kaeru-vault : LUKS2 / dm-crypt encrypted containers independent of Android FBE
 //   - kaeru-bfu   : Auto-reboot to BFU timer & lock-screen USB data lockdown watchdog
 //   - kaeru-glyph : Nothing Phone (4a) Pro 13x13 Glyph Matrix hardware security cues
@@ -10,6 +11,13 @@ sh_binary {
     name: "kaeru_vault",
     src: "kaeru-vault.sh",
     filename: "kaeru-vault",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_burn",
+    src: "kaeru-burn.sh",
+    filename: "kaeru-burn",
     system_ext_specific: true,
 }
 
@@ -74,6 +82,7 @@ sh_binary {
     system_ext_specific: true,
     init_rc: ["init.kaeru-security.rc"],
     required: [
+        "kaeru_burn",
         "kaeru_vault",
         "kaeru_bfu",
         "kaeru_glyph",

@@ -12,7 +12,7 @@
 //   kaeru-duress clear
 //   kaeru-duress reboot <on|off>         (also reboot to BFU after burn completes)
 //   kaeru-duress shred-vaults <on|off>   (cryptographically shred LUKS2 vault headers on burn/duress)
-//   kaeru-duress factory-reset <on|off>  (default on: destroy the storage keys and factory reset)
+//   kaeru-duress factory-reset <on|off>  (default on: erase Android and Linux, factory reset)
 
 #include <errno.h>
 #include <fcntl.h>
@@ -36,7 +36,7 @@ constexpr const char* kHashPath = "/data/system/kaeru_duress.hash";
 constexpr const char* kStateDir = "/data/local/kaeru";
 constexpr const char* kRebootFlag = "/data/local/kaeru/duress_reboot";
 constexpr const char* kShredVaultsFlag = "/data/local/kaeru/duress_shred_vaults";
-// On unless the file says 0: duress destroys every key that decrypts /data and factory resets.
+// On unless the file says 0: duress runs kaeru-burn (Android and Linux).
 constexpr const char* kFactoryResetFlag = "/data/local/kaeru/duress_factory_reset";
 constexpr uint32_t kIterations = 120000;
 constexpr size_t kSaltLen = 16;

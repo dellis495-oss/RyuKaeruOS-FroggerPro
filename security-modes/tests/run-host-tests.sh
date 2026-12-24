@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 # SPDX-License-Identifier: GPL-3.0-only
-# Host tests for kaeru-mode's firewall guards and the kaeru-bfu lock watchdog. No phone needed.
+# Host tests for kaeru-mode's firewall guards, the kaeru-bfu lock watchdog and kaeru-burn. No phone needed.
 #
 # Firewall tests load real rules inside a throwaway network namespace, so nothing on this
 # computer changes. They need iptables, ip6tables, ip, ping and user namespaces; without them they are
@@ -20,6 +20,12 @@ echo "shell: $shell"
 status=0
 
 "$shell" "$here/bfu-test.sh" || status=1
+# Burn runs against stubs in a throwaway directory only, never as root.
+if [ "$(id -u)" != 0 ]; then
+    BURN_SHELL=$shell bash "$here/burn-test.sh" || status=1
+else
+    echo "SKIPPED: burn tests (never run as root)"
+fi
 
 if command -v iptables >/dev/null && command -v ip6tables >/dev/null && command -v ip >/dev/null &&
     command -v ping >/dev/null &&

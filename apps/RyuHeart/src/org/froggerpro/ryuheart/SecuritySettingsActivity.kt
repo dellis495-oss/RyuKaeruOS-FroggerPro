@@ -842,7 +842,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     )
                     SettingSwitchRow(
                         title = "5× rapid press Hardware Panic",
-                        subtitle = "5 rapid presses, even when locked, factory reset the phone (Burn wipes everything)",
+                        subtitle = "5 rapid presses, even when locked, erase Android and Linux and factory reset the phone (Burn)",
                         checked = s.buttonRapidBurn,
                         enabled = !busy && s.buttonEnabled,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set rapid-burn ${if (on) "on" else "off"}") } },
@@ -884,7 +884,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     Text(
                         if (!s.duressConfigured) "Not configured — set a secondary PIN/password distinct from your real unlock PIN."
                         else if (s.duressFactoryReset) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen destroys the keys " +
-                            "that decrypt all data and factory resets the phone: every app, account, photo and file is gone for good."
+                            "that decrypt Android's storage, overwrites the Linux system and factory resets the phone. Linux will not start until it is flashed again."
                         else "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen silently deletes Private Space, " +
                             "every Lab and Dark compartment and any other profile, all chroot and proot containers and the Lab workspace, then runs Burn. " +
                             "Your main profile's apps and files are kept."
@@ -910,7 +910,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     }
                     SettingSwitchRow(
                         title = "Wipe everything on duress (factory reset)",
-                        subtitle = "Overwrites the storage keys first, then recovery formats /data. Off: only compartments, containers and vaults are wiped",
+                        subtitle = "Destroys the storage keys first, then overwrites Linux, then recovery erases /data. Off: only compartments, containers and vaults are wiped",
                         checked = s.duressFactoryReset,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "factory-reset ${if (on) "on" else "off"}") } },
