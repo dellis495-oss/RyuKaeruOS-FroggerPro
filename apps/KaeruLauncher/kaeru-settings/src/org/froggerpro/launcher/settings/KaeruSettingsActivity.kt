@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTopBar
@@ -83,6 +84,7 @@ private fun SettingsScreen() {
     fun set(change: (LauncherSettings) -> LauncherSettings) { s = Prefs.update(ctx, change) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -98,11 +100,32 @@ private fun SettingsScreen() {
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val msg = runCatching { Prefs.Backup.importFromUri(ctx, uri) }
-            .getOrElse { "Import failed: ${it.message ?: it.javaClass.simpleName}" }
-        s = Prefs.get(ctx)
-        backupStatus = msg
-        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+        runCatching { Prefs.Backup.prepareImport(ctx, uri) }
+            .onSuccess { pendingImport = it }
+            .onFailure {
+                val msg = "Nothing was imported: ${it.message ?: it.javaClass.simpleName}"
+                backupStatus = msg
+                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    pendingImport?.let { pending ->
+        KaeruAlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text(PendingImport.TITLE) },
+            text = { Text(pending.message, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImport = null
+                    val msg = runCatching { pending.apply() }
+                        .getOrElse { "Import failed: ${it.message ?: it.javaClass.simpleName}" }
+                    s = Prefs.get(ctx)
+                    backupStatus = msg
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                }) { Text(PendingImport.CONFIRM) }
+            },
+            dismissButton = { Button(onClick = { pendingImport = null }) { Text("Cancel") } },
+        )
     }
 
     Column(

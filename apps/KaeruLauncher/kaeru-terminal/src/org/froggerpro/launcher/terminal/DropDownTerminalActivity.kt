@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.launcher.home.ObscuredTouchGuard
 
 /**
  * The terminal from anywhere: a drop-down sheet that slides over whatever app is open. Opened by
@@ -119,6 +121,11 @@ class DropDownTerminalActivity : ComponentActivity() {
             }
         }
     }
+
+    // Runs before the window's own filter, which would drop covered touches without ending the gesture.
+    private val touchGuard = ObscuredTouchGuard { super.dispatchTouchEvent(it) }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = touchGuard.onTouch(ev)
 
     override fun onResume() {
         super.onResume()

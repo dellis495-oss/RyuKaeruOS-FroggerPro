@@ -25,23 +25,25 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.allapps.KaeruDrawerPrefs;
 
+import org.froggerpro.launcher.settings.PendingImport;
+import org.froggerpro.launcher.settings.Prefs;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -100,7 +102,7 @@ public final class KaeruLauncherBackup {
 
         JSONArray workspaceArr = readWorkspaceSnapshot(context);
         root.put("workspace_snapshot", workspaceArr);
-        JSONObject kaeruSettings = org.froggerpro.launcher.settings.Prefs.exportKaeruSettingsJson(context);
+        JSONObject kaeruSettings = Prefs.exportKaeruSettingsJson(context);
         root.put("kaeru_settings", kaeruSettings);
 
         try (OutputStream os = context.getContentResolver().openOutputStream(uri)) {
@@ -114,89 +116,115 @@ public final class KaeruLauncherBackup {
                 + " custom categories, " + workspaceArr.length() + " workspace items";
     }
 
-    private static final int MAX_IMPORT_CHARS = 2 * 1024 * 1024;
-
+    /**
+     * Reads and checks a backup without changing anything. Throws when the file is not a launcher
+     * backup, when a value has the wrong type, or when there is nothing in it to restore.
+     */
     @NonNull
-    public static String importFromUri(@NonNull Context context, @NonNull Uri uri)
-            throws Exception {
-        StringBuilder sb = new StringBuilder();
-        try (InputStream is = context.getContentResolver().openInputStream(uri)) {
-            if (is == null) {
-                throw new IllegalStateException("Could not open input stream");
-            }
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                char[] buf = new char[8192];
-                int n;
-                while ((n = reader.read(buf)) != -1) {
-                    if (sb.length() + n > MAX_IMPORT_CHARS) {
-                        throw new IllegalArgumentException("Backup file exceeds 2 MiB limit");
-                    }
-                    sb.append(buf, 0, n);
-                }
-            }
-        }
+    public static PendingImport prepareImport(@NonNull Context context, @NonNull Uri uri) {
+        JSONObject root = Prefs.readBackup(context, uri);
+        List<String> replaces = new ArrayList<>();
 
-        JSONObject root = new JSONObject(sb.toString());
-        SharedPreferences prefs = KaeruDrawerPrefs.getPrefs(context);
-        SharedPreferences.Editor editor = prefs.edit();
-
-        int restoredPrefs = 0;
-        JSONObject prefsJson = root.optJSONObject("preferences");
+        Map<String, Boolean> switches = new HashMap<>();
+        String activeTab = null;
+        Set<String> collapsed = null;
+        JSONObject prefsJson = Prefs.section(root, "preferences");
         if (prefsJson != null) {
             for (String key : BOOLEAN_PREF_KEYS) {
                 if (prefsJson.has(key)) {
-                    editor.putBoolean(key, prefsJson.optBoolean(key, false));
-                    restoredPrefs++;
+                    switches.put(key, typed(prefsJson, key, Boolean.class));
                 }
             }
-            String activeTab = prefsJson.optString(
-                    KaeruDrawerPrefs.PREF_ACTIVE_TAB, KaeruDrawerPrefs.TAB_ALL);
-            if (KaeruDrawerPrefs.TAB_ALL.equals(activeTab)
-                    || KaeruDrawerPrefs.isValidCategory(activeTab)) {
-                editor.putString(KaeruDrawerPrefs.PREF_ACTIVE_TAB, activeTab);
+            if (prefsJson.has(KaeruDrawerPrefs.PREF_ACTIVE_TAB)) {
+                String tab = typed(prefsJson, KaeruDrawerPrefs.PREF_ACTIVE_TAB, String.class);
+                if (KaeruDrawerPrefs.TAB_ALL.equals(tab) || KaeruDrawerPrefs.isValidCategory(tab)) {
+                    activeTab = tab;
+                }
             }
-            JSONArray collapsedArr = prefsJson.optJSONArray(
-                    KaeruDrawerPrefs.PREF_COLLAPSED_CATEGORIES);
-            if (collapsedArr != null) {
-                Set<String> collapsed = new HashSet<>();
-                for (int i = 0; i < collapsedArr.length(); i++) {
-                    String cat = collapsedArr.optString(i, null);
+            if (prefsJson.has(KaeruDrawerPrefs.PREF_COLLAPSED_CATEGORIES)) {
+                JSONArray names = typed(prefsJson, KaeruDrawerPrefs.PREF_COLLAPSED_CATEGORIES,
+                        JSONArray.class);
+                collapsed = new HashSet<>();
+                for (int i = 0; i < names.length(); i++) {
+                    String cat = names.optString(i, null);
                     if (KaeruDrawerPrefs.isValidCategory(cat)) {
                         collapsed.add(cat);
                     }
                 }
-                editor.putStringSet(KaeruDrawerPrefs.PREF_COLLAPSED_CATEGORIES, collapsed);
+            }
+            if (!switches.isEmpty()) {
+                replaces.add(switches.size() + " home screen and drawer switches");
+            }
+            if (activeTab != null || collapsed != null) {
+                replaces.add("The open drawer tab and collapsed categories");
             }
         }
-        editor.apply();
 
-        int restoredCats = 0;
-        JSONObject customCatJson = root.optJSONObject("custom_categories");
-        if (customCatJson != null) {
-            Map<String, String> overrides = new HashMap<>();
-            Iterator<String> keys = customCatJson.keys();
+        Map<String, String> categories = null;
+        JSONObject categoriesJson = Prefs.section(root, "custom_categories");
+        if (categoriesJson != null) {
+            categories = new HashMap<>();
+            Iterator<String> keys = categoriesJson.keys();
             while (keys.hasNext()) {
                 String pkg = keys.next();
-                String cat = customCatJson.optString(pkg, null);
+                String cat = typed(categoriesJson, pkg, String.class);
                 if (KaeruDrawerPrefs.isValidCategory(cat)) {
-                    overrides.put(pkg, cat);
-                    restoredCats++;
+                    categories.put(pkg, cat);
                 }
             }
-            KaeruDrawerPrefs.setCustomCategoryOverrides(context, overrides);
+            replaces.add("Every app category you chose, with " + categories.size()
+                    + " from the file");
+        }
+
+        JSONObject kaeruJson = Prefs.section(root, "kaeru_settings");
+        int kaeruCount = kaeruJson == null ? 0 : Prefs.checkKaeruSettings(kaeruJson);
+        if (kaeruCount > 0) {
+            replaces.add(Prefs.kaeruSettingsLine(kaeruCount));
+        }
+        if (replaces.isEmpty()) {
+            throw new IllegalArgumentException("the backup has no settings to restore");
+        }
+
+        final String tab = activeTab;
+        final Set<String> closed = collapsed;
+        final Map<String, String> overrides = categories;
+        final JSONObject kaeru = kaeruCount > 0 ? kaeruJson : null;
+        return new PendingImport(replaces,
+                () -> apply(context, switches, tab, closed, overrides, kaeru));
+    }
+
+    @NonNull
+    private static <T> T typed(JSONObject obj, String key, Class<T> type) {
+        Object value = obj.opt(key);
+        if (!type.isInstance(value)) {
+            throw new IllegalArgumentException("the setting \"" + key + "\" is damaged");
+        }
+        return type.cast(value);
+    }
+
+    @NonNull
+    private static String apply(Context context, Map<String, Boolean> switches,
+            @Nullable String activeTab, @Nullable Set<String> collapsed,
+            @Nullable Map<String, String> categories, @Nullable JSONObject kaeru) {
+        SharedPreferences.Editor editor = KaeruDrawerPrefs.getPrefs(context).edit();
+        for (Map.Entry<String, Boolean> e : switches.entrySet()) {
+            editor.putBoolean(e.getKey(), e.getValue());
+        }
+        if (activeTab != null) {
+            editor.putString(KaeruDrawerPrefs.PREF_ACTIVE_TAB, activeTab);
+        }
+        if (collapsed != null) {
+            editor.putStringSet(KaeruDrawerPrefs.PREF_COLLAPSED_CATEGORIES, collapsed);
+        }
+        editor.apply();
+        if (categories != null) {
+            KaeruDrawerPrefs.setCustomCategoryOverrides(context, categories);
         } else {
             KaeruDrawerPrefs.notifyListeners();
         }
-
-        int restoredKaeru = 0;
-        JSONObject kaeruJson = root.optJSONObject("kaeru_settings");
-        if (kaeruJson != null) {
-            restoredKaeru = org.froggerpro.launcher.settings.Prefs.importKaeruSettingsJson(context, kaeruJson);
-        }
-
-        return "Restored " + (restoredPrefs + restoredKaeru) + " settings and " + restoredCats
-                + " custom categories";
+        int kaeruCount = kaeru == null ? 0 : Prefs.importKaeruSettingsJson(context, kaeru);
+        return "Restored " + (switches.size() + kaeruCount) + " settings and "
+                + (categories == null ? 0 : categories.size()) + " custom categories";
     }
 
     @NonNull
