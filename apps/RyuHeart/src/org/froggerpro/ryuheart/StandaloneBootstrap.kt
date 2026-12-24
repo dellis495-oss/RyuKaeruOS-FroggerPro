@@ -43,6 +43,7 @@ object StandaloneBootstrap {
 
     private val KAERU_ASSETS = listOf(
         "kaeru-mode",
+        "kaeru-burn",
         "kaeru-vault",
         "kaeru-compartment",
         "kaeru-exif-scrub",

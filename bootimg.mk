@@ -70,6 +70,9 @@ FROGGER_RECOVERY_MODULES := \
 FROGGER_RECOVERY_TOUCH_RC := device/nothing/FroggerPro/recovery/init.recovery.kaeru-touch.rc
 FROGGER_RECOVERY_PERF_RC := device/nothing/FroggerPro/recovery/init.recovery.kaeru-perf.rc
 FROGGER_RECOVERY_PERF_SH := device/nothing/FroggerPro/recovery/kaeru-recovery-perf.sh
+# Finishes a Burn: recovery alone would keep /data/media (see the script).
+FROGGER_RECOVERY_BURN_RC := device/nothing/FroggerPro/recovery/init.recovery.kaeru-burn.rc
+FROGGER_RECOVERY_BURN_SH := device/nothing/FroggerPro/recovery/kaeru-burn-wipe.sh
 FROGGER_RECOVERY_OVERLAY_DIR := $(call intermediates-dir-for,PACKAGING,frogger_recovery_overlay)
 # Recovery's KeyMint reports its boot header os_version/os_patch_level and its prop.default
 # version/patch props to the TEE. Prebuilt OrangeFox ships 99.87.36 / 2099-12(-31): booting it
@@ -82,6 +85,7 @@ FROGGER_RECOVERY_VENDOR_SPL := $(or $(VENDOR_SECURITY_PATCH),$(PLATFORM_SECURITY
 
 $(INSTALLED_RECOVERYIMAGE_TARGET): $(FROGGER_PREBUILT_RECOVERY_IMAGE) $(INSTALLED_KERNEL_TARGET) \
 		$(FROGGER_RECOVERY_TOUCH_RC) $(FROGGER_RECOVERY_PERF_RC) $(FROGGER_RECOVERY_PERF_SH) \
+		$(FROGGER_RECOVERY_BURN_RC) $(FROGGER_RECOVERY_BURN_SH) \
 		$(FROGGER_RECOVERY_PROPS_PY) \
 		$(MKBOOTIMG) $(UNPACK_BOOTIMG) $(LZ4) $(HOST_OUT_EXECUTABLES)/toybox \
 		$(if $(filter true,$(BOARD_AVB_ENABLE)),$(AVBTOOL) $(BOARD_AVB_RECOVERY_KEY_PATH))
@@ -94,6 +98,9 @@ $(INSTALLED_RECOVERYIMAGE_TARGET): $(FROGGER_PREBUILT_RECOVERY_IMAGE) $(INSTALLE
 	$(hide) cp -f $(FROGGER_RECOVERY_PERF_RC) $(FROGGER_RECOVERY_OVERLAY_DIR)/root/system/etc/init/init.recovery.kaeru-perf.rc
 	$(hide) cp -f $(FROGGER_RECOVERY_PERF_SH) $(FROGGER_RECOVERY_OVERLAY_DIR)/root/system/bin/kaeru-recovery-perf.sh && \
 		chmod 0755 $(FROGGER_RECOVERY_OVERLAY_DIR)/root/system/bin/kaeru-recovery-perf.sh
+	$(hide) cp -f $(FROGGER_RECOVERY_BURN_RC) $(FROGGER_RECOVERY_OVERLAY_DIR)/root/system/etc/init/init.recovery.kaeru-burn.rc
+	$(hide) cp -f $(FROGGER_RECOVERY_BURN_SH) $(FROGGER_RECOVERY_OVERLAY_DIR)/root/system/bin/kaeru-burn-wipe.sh && \
+		chmod 0755 $(FROGGER_RECOVERY_OVERLAY_DIR)/root/system/bin/kaeru-burn-wipe.sh
 	$(hide) moddir=$(MODULES_INTERMEDIATES)/lib/modules/$$(cat $(KERNEL_RELEASE)); \
 		for p in $(FROGGER_RECOVERY_MODULES); do \
 			src=$${p%%:*}; dst=$${p##*:}; \

@@ -80,7 +80,7 @@ suspend fun burnSession(ctx: Context, root: Boolean, model: AppModel? = activeAp
     val text = if (root) {
         val r = withContext(Dispatchers.IO) { KaeruMode.burn() }
         model?.osModeStatus?.value = withContext(Dispatchers.IO) { KaeruMode.readStatus() }
-        (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+        (r.out + "\n" + r.err).trim().ifBlank { "Burn finished. The phone restarts to complete the factory reset." }
     } else {
         withContext(Dispatchers.IO) {
             for (c in Chroot.values()) {

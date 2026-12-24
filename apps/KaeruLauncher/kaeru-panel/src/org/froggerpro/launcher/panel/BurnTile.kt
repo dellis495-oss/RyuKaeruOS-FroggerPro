@@ -40,7 +40,7 @@ import org.froggerpro.launcher.core.HoldToFire
 
 /**
  * Hold-only Burn: fires after a continuous 1500 ms press (ring fills, haptic at start and on fire).
- * On a rooted phone RyuHeart then runs `kaeru-mode burn`, which factory resets it, so the label says so.
+ * On a rooted phone RyuHeart then runs `kaeru-mode burn`, which erases Android and Linux, so the label says so.
  * Releasing early, sliding off the tile, or a cancelled gesture does nothing. Neither does a press
  * while another app's window covers any part of ours, even one that does not reach the finger.
  */
@@ -112,7 +112,7 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
             }
             Column(Modifier.padding(start = 8.dp)) {
                 Text(
-                    "Hold to erase phone",
+                    "Hold to erase Android and Linux",
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -120,7 +120,7 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                     if (covered) {
                         "Blocked: another app is drawing over the screen. Close it and hold again."
                     } else {
-                        "With root this factory resets the phone and cannot be undone. Without root it clears Kaeru session data."
+                        "With root this erases Android and Linux and factory resets the phone. It can take up to 16 minutes and cannot be undone. Linux must be flashed again. Without root it clears Kaeru session data."
                     },
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                     fontSize = 12.sp,

@@ -110,7 +110,7 @@
     <string name="kaeru_mode_not_installed_in_system_ext_b">kaeru-mode not installed in /system_ext/bin yet (arrives on next ROM build, or push security-modes/kaeru-mode.sh to /data/local/kaeru/kaeru-mode).</string>
     <string name="burn_panic_session">Erase phone</string>
     <string name="wipe_history">Clear history</string>
-    <string name="burn_dark_session">Erase everything on this phone?</string>
+    <string name="burn_dark_session">Erase Android and Linux?</string>
     <string name="burn_now">Erase now</string>
     <string name="switches_back_to_user_0_stops_tor_ram_ov">Switches back to User 0, stops Tor &amp; RAM overlays, clears clipboard, and permanently deletes this compartment and all apps/data inside it.</string>
     <string name="dark_anonymity_opsec">Dark / Anonymity OPSEC</string>
@@ -151,8 +151,8 @@
     <string name="no_vaults_yet_create_interactively_in_a">No vaults yet. Create interactively in a root shell: kaeru-vault create &lt;name&gt; &lt;mb&gt;</string>
     <string name="lock_all_open_vaults">Lock All Open Vaults</string>
     <string name="kernel_runtime_hardening">Kernel &amp; Runtime Hardening</string>
-    <string name="trigger_burn_panic_lockdown">Erase everything on this phone?</string>
-    <string name="stops_tor_x11_wipes_ram_overlays_dark_co">Destroys the keys that decrypt all data, then factory resets the phone: every app, account, photo and file is gone for good. This cannot be undone.</string>
+    <string name="trigger_burn_panic_lockdown">Erase Android and Linux?</string>
+    <string name="stops_tor_x11_wipes_ram_overlays_dark_co">This deletes your vaults, containers and files, overwrites the Linux system, destroys the keys that decrypt Android\'s storage and then factory resets the phone.\n\nLinux will not start until you flash it again. Overwriting it can take up to 16 minutes: keep the phone on and charged.\n\nNot erased: a USB backup drive (it is only locked), SD cards and anything in the cloud. This cannot be undone.</string>
     <string name="switches_back_to_user_0_clears_clipboard">Switches back to User 0, clears clipboard &amp; Dark overlays, and permanently deletes this compartment and all apps/data inside it. User 0 (Personal) is untouched.</string>
     <string name="chroot_shell">%1$s shell</string>
     <string name="install_basics">Install basics</string>

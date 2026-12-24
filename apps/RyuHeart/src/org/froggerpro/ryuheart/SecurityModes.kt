@@ -5,6 +5,7 @@
 // Wireless/RF, Hardware/USB Gadget, and enhanced quick-settings cards for Lab/Network/Web/Cracker.
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.ConsoleChoices
 
 import android.net.ConnectivityManager
@@ -225,7 +226,8 @@ object KaeruMode {
     suspend fun usbGadget(profile: String, iso: String = "") =
         exec("usb-gadget ${Root.q(profile)}" + if (iso.isNotBlank()) " ${Root.q(iso)}" else "", 25)
     // kaeru-mode finishes a burn even if this times out (it runs it in its own session).
-    suspend fun burn() = exec("burn", 180)
+    // Overwriting Linux alone may take up to 16 minutes (kaeru-burn).
+    suspend fun burn() = exec("burn", 1800)
     suspend fun intrusionCheck() = exec("intrusion-check", 25)
     suspend fun intrusionAck(event: String = "all") = exec("intrusion-ack ${Root.q(event)}", 15)
     suspend fun intrusionResetBaselines() = exec("intrusion-reset-baselines", 25)
@@ -446,14 +448,10 @@ fun OsPostureCard(model: AppModel) {
     }
 
     if (confirmBurn) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmBurn = false },
             title = { Text(stringResource(R.string.burn_dark_session)) },
-            text = {
-                Text(
-                    "Destroys the keys that decrypt all data, then factory resets the phone: every app, account, photo and file is gone for good. This cannot be undone."
-                )
-            },
+            text = { Text(stringResource(R.string.stops_tor_x11_wipes_ram_overlays_dark_co)) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
