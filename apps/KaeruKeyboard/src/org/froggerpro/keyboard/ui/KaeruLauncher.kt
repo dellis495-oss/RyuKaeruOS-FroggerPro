@@ -28,13 +28,13 @@ object KaeruLauncher {
     @JvmStatic
     fun apps(ctx: Context): List<AppEntry> {
         val pm = ctx.packageManager
+        val standalone = isStandalone(ctx)
         return SUITE_APPS.mapNotNull { entry ->
-            val resolved = when {
-                pm.getLaunchIntentForPackage(entry.pkg) != null -> entry.pkg
-                pm.getLaunchIntentForPackage("${entry.pkg}.standalone") != null -> "${entry.pkg}.standalone"
-                else -> null
-            }
-            resolved?.let { AppEntry(entry.label, it) }
+            // The caller's own flavour first, as KaeruSuite.candidates does for the other apps.
+            val both = listOf(entry.pkg, "${entry.pkg}.standalone")
+            (if (standalone) both.reversed() else both)
+                .firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+                ?.let { AppEntry(entry.label, it) }
         }
     }
 
@@ -46,8 +46,10 @@ object KaeruLauncher {
         return runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
     }
 
+    private fun isStandalone(ctx: Context): Boolean = ctx.packageName.endsWith(".standalone")
+
     private fun ryuheartPkg(ctx: Context): String =
-        if (ctx.packageName.endsWith(".standalone")) "org.froggerpro.ryuheart.standalone"
+        if (isStandalone(ctx)) "org.froggerpro.ryuheart.standalone"
         else "org.froggerpro.ryuheart"
 
     @JvmStatic

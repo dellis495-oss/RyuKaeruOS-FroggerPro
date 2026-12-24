@@ -6,11 +6,13 @@ package org.froggerpro.camera
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -40,6 +42,8 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileDescriptorOutputOptions
+import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
@@ -132,6 +136,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -145,6 +150,7 @@ import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.StatusPill
+import java.io.ByteArrayInputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -156,8 +162,19 @@ private enum class FlashOption(val label: String) { OFF("Off"), AUTO("Auto"), ON
 private enum class GridOverlay(val label: String) { OFF("Off"), THIRDS("3×3"), GOLDEN("Phi"), CROSS("Cross") }
 private enum class TimerOption(val label: String, val seconds: Int) { OFF("Off", 0), S3("3s", 3), S10("10s", 10) }
 
+/** Longest edge of the in-app preview of the last photo. */
+private const val PREVIEW_MAX_EDGE = 1024
+/** Longest edge of the bitmap returned in an intent result; must stay well below the 1 MB binder limit. */
+private const val RESULT_MAX_EDGE = 320
+
+/** Limits another app asked for through ACTION_VIDEO_CAPTURE (0 = none). */
+private data class ExternalVideoRequest(val durationLimitMs: Long, val sizeLimitBytes: Long, val lowQuality: Boolean)
+
 class MainActivity : ComponentActivity() {
     private val hardwareShutterSeq: MutableState<Long> = mutableLongStateOf(0L)
+    private val startInVideo = mutableStateOf(false)
+    private val launchSeq = mutableIntStateOf(0)
+    private val captureEpoch = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -170,8 +187,16 @@ class MainActivity : ComponentActivity() {
         val action = intent?.action.orEmpty()
         val isExternalImageCapture = action == MediaStore.ACTION_IMAGE_CAPTURE ||
             action == MediaStore.ACTION_IMAGE_CAPTURE_SECURE
-        val startInVideo = action == MediaStore.INTENT_ACTION_VIDEO_CAMERA || action == MediaStore.ACTION_VIDEO_CAPTURE
-        val externalOutputUri: Uri? = if (isExternalImageCapture) {
+        val externalVideo = if (action == MediaStore.ACTION_VIDEO_CAPTURE) {
+            ExternalVideoRequest(
+                durationLimitMs = intent.getIntExtra(MediaStore.EXTRA_DURATION_LIMIT, 0).coerceAtLeast(0) * 1000L,
+                sizeLimitBytes = intent.getLongExtra(MediaStore.EXTRA_SIZE_LIMIT, 0L).coerceAtLeast(0L),
+                lowQuality = intent.getIntExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1) == 0,
+            )
+        } else null
+        startInVideo.value = isVideoLaunch(action)
+        applyLockScreenPolicy(action)
+        val externalOutputUri: Uri? = if (isExternalImageCapture || externalVideo != null) {
             runCatching {
                 if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT, Uri::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(MediaStore.EXTRA_OUTPUT)
@@ -182,18 +207,59 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = Color.Black) {
                     KaeruCameraApp(
-                        startInVideo = startInVideo,
+                        startInVideo = startInVideo.value,
+                        launchSeq = launchSeq.intValue,
+                        captureEpoch = captureEpoch.intValue,
                         isExternalImageCapture = isExternalImageCapture,
+                        externalVideo = externalVideo,
                         externalOutputUri = externalOutputUri,
                         hardwareShutterSeq = hardwareShutterSeq.value,
-                        onExternalCaptureDone = { uri ->
-                            setResult(Activity.RESULT_OK, Intent().setData(uri))
+                        onExternalCaptureDone = { result ->
+                            setResult(Activity.RESULT_OK, result)
                             finish()
                         },
                     )
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        forgetCapturesIfLocked()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val current = this.intent?.action
+        // A capture started for another app keeps its own request until it returns a result.
+        if (current == MediaStore.ACTION_IMAGE_CAPTURE || current == MediaStore.ACTION_IMAGE_CAPTURE_SECURE ||
+            current == MediaStore.ACTION_VIDEO_CAPTURE
+        ) return
+        setIntent(intent)
+        val action = intent.action.orEmpty()
+        applyLockScreenPolicy(action)
+        forgetCapturesIfLocked()
+        if (action != Intent.ACTION_MAIN) {
+            startInVideo.value = isVideoLaunch(action)
+            launchSeq.intValue++
+        }
+    }
+
+    private fun isVideoLaunch(action: String): Boolean =
+        action == MediaStore.INTENT_ACTION_VIDEO_CAMERA || action == MediaStore.ACTION_VIDEO_CAPTURE
+
+    /** Only the *_SECURE actions may draw over the lock screen; the manifest flag alone allows every launch. */
+    private fun applyLockScreenPolicy(action: String) {
+        if (Build.VERSION.SDK_INT < 27) return
+        setShowWhenLocked(
+            action == MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE || action == MediaStore.ACTION_IMAGE_CAPTURE_SECURE,
+        )
+    }
+
+    /** Drops the last-capture preview so photos taken while unlocked are not reachable from the lock screen. */
+    private fun forgetCapturesIfLocked() {
+        if (getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true) captureEpoch.intValue++
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -216,14 +282,38 @@ private fun pulseShutterHaptic(ctx: Context) {
     }
 }
 
+/** Decodes a captured JPEG downsampled to [maxEdge] and turned upright. Call off the main thread. */
+private fun decodeUpright(jpeg: ByteArray, captureRotation: Int, maxEdge: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = CameraMath.sampleSizeFor(bounds.outWidth, bounds.outHeight, maxEdge)
+    }
+    val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts) ?: return@runCatching null
+    val orientation = runCatching {
+        ExifInterface(ByteArrayInputStream(jpeg))
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
+    }.getOrDefault(ExifInterface.ORIENTATION_UNDEFINED)
+    val t = CameraMath.uprightTransform(orientation, captureRotation)
+    if (t.rotationDegrees == 0 && !t.mirror) return@runCatching bmp
+    val matrix = Matrix().apply {
+        if (t.mirror) postScale(-1f, 1f)
+        postRotate(t.rotationDegrees.toFloat())
+    }
+    Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+}.getOrNull()
+
 @SuppressLint("MissingPermission")
 @Composable
 private fun KaeruCameraApp(
     startInVideo: Boolean,
+    launchSeq: Int,
+    captureEpoch: Int,
     isExternalImageCapture: Boolean,
+    externalVideo: ExternalVideoRequest?,
     externalOutputUri: Uri?,
     hardwareShutterSeq: Long,
-    onExternalCaptureDone: (Uri) -> Unit,
+    onExternalCaptureDone: (Intent) -> Unit,
 ) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -254,7 +344,10 @@ private fun KaeruCameraApp(
         mutableStateOf(GridOverlay.entries.firstOrNull { it.name == prefs.getString("grid", null) } ?: GridOverlay.THIRDS)
     }
     var videoQuality by remember {
-        mutableStateOf(VideoQualityOption.entries.firstOrNull { it.name == prefs.getString("vid_q", null) } ?: VideoQualityOption.FHD_1080)
+        mutableStateOf(
+            if (externalVideo?.lowQuality == true) VideoQualityOption.HD_720
+            else VideoQualityOption.entries.firstOrNull { it.name == prefs.getString("vid_q", null) } ?: VideoQualityOption.FHD_1080,
+        )
     }
 
     // Live camera state
@@ -282,10 +375,17 @@ private fun KaeruCameraApp(
     var shutterFlashAlpha by remember { mutableFloatStateOf(0f) }
     var countdownLeft by remember { mutableIntStateOf(0) }
     var focusRing by remember { mutableStateOf<Pair<Float, Float>?>(null) }
-    var lastCapture by remember { mutableStateOf<SavedCapture?>(null) }
-    var lastThumb by remember { mutableStateOf<Bitmap?>(null) }
-    var reviewCapture by remember { mutableStateOf<SavedCapture?>(null) }
+    var lastCapture by remember(captureEpoch) { mutableStateOf<SavedCapture?>(null) }
+    var lastThumb by remember(captureEpoch) { mutableStateOf<Bitmap?>(null) }
+    var reviewCapture by remember(captureEpoch) { mutableStateOf<SavedCapture?>(null) }
     var rollDeg by remember { mutableFloatStateOf(0f) }
+
+    // A camera intent delivered to the running activity selects its mode, unless a recording is in progress
+    LaunchedEffect(launchSeq) {
+        if (launchSeq > 0 && activeRecording == null) {
+            mode = if (startInVideo) CaptureMode.VIDEO else CaptureMode.PHOTO
+        }
+    }
 
     // Horizon accelerometer sensor
     DisposableEffect(showLevel) {
@@ -461,6 +561,17 @@ private fun KaeruCameraApp(
                     image.close()
 
                     scope.launch {
+                        // Without EXTRA_OUTPUT the caller expects a small bitmap in "data" and no saved file.
+                        if (isExternalImageCapture && externalOutputUri == null) {
+                            val small = withContext(Dispatchers.Default) { decodeUpright(bytes, rot, RESULT_MAX_EDGE) }
+                            capturing = false
+                            if (small != null) {
+                                onExternalCaptureDone(Intent("inline-data").putExtra("data", small))
+                            } else {
+                                Toast.makeText(ctx, "Capture error: could not decode photo", Toast.LENGTH_SHORT).show()
+                            }
+                            return@launch
+                        }
                         val saved = CameraHardware.saveJpegPhoto(
                             ctx = ctx,
                             rawJpeg = bytes,
@@ -470,17 +581,13 @@ private fun KaeruCameraApp(
                         )
                         capturing = false
                         saved.onSuccess { cap ->
-                            lastCapture = cap
                             if (isExternalImageCapture) {
-                                onExternalCaptureDone(cap.uri)
+                                onExternalCaptureDone(Intent().setData(cap.uri))
                                 return@onSuccess
                             }
-                            lastThumb = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                                }.getOrNull()
-                            }
+                            val thumb = withContext(Dispatchers.Default) { decodeUpright(bytes, rot, PREVIEW_MAX_EDGE) }
+                            lastCapture = cap
+                            lastThumb = thumb
                         }.onFailure { err ->
                             Toast.makeText(ctx, "Save failed: ${err.message}", Toast.LENGTH_SHORT).show()
                         }
@@ -498,8 +605,11 @@ private fun KaeruCameraApp(
     }
 
     fun toggleVideoRecording() {
+        if (capturing) return
         val current = activeRecording
         if (current != null) {
+            // The caller's result is sent on Finalize; do not start a second recording before that.
+            if (externalVideo != null) capturing = true
             current.stop()
             activeRecording = null
             recordingSeconds = 0L
@@ -507,7 +617,30 @@ private fun KaeruCameraApp(
         }
         val vc = videoCapture ?: return
         val outputOpts = CameraHardware.buildVideoOutputOptions(ctx)
-        var pending = vc.output.prepareRecording(ctx, outputOpts)
+        val callerFd = if (externalVideo != null && externalOutputUri != null) {
+            runCatching { ctx.contentResolver.openFileDescriptor(externalOutputUri, "rwt") }.getOrNull() ?: run {
+                Toast.makeText(ctx, "Save failed: could not write to caller output URI", Toast.LENGTH_SHORT).show()
+                return
+            }
+        } else null
+        var pending = when {
+            callerFd != null && externalVideo != null -> vc.output.prepareRecording(
+                ctx,
+                FileDescriptorOutputOptions.Builder(callerFd).apply {
+                    setDurationLimitMillis(externalVideo.durationLimitMs)
+                    setFileSizeLimit(externalVideo.sizeLimitBytes)
+                }.build(),
+            )
+            externalVideo != null -> vc.output.prepareRecording(
+                ctx,
+                MediaStoreOutputOptions.Builder(outputOpts.contentResolver, outputOpts.collectionUri).apply {
+                    setContentValues(outputOpts.contentValues)
+                    setDurationLimitMillis(externalVideo.durationLimitMs)
+                    setFileSizeLimit(externalVideo.sizeLimitBytes)
+                }.build(),
+            )
+            else -> vc.output.prepareRecording(ctx, outputOpts)
+        }
         if (recordAudio && hasAudioPerm) {
             pending = pending.withAudioEnabled()
         }
@@ -521,11 +654,25 @@ private fun KaeruCameraApp(
                 is VideoRecordEvent.Finalize -> {
                     activeRecording = null
                     recordingSeconds = 0L
-                    if (!ev.hasError()) {
+                    runCatching { callerFd?.close() }
+                    // Reaching a limit the caller asked for still leaves a complete file.
+                    val limitReached = ev.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED ||
+                        ev.error == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED
+                    if (externalVideo != null && (!ev.hasError() || limitReached)) {
+                        onExternalCaptureDone(
+                            if (externalOutputUri != null) {
+                                Intent().setData(externalOutputUri)
+                            } else {
+                                Intent().setData(ev.outputResults.outputUri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            },
+                        )
+                    } else if (!ev.hasError()) {
                         val uri = ev.outputResults.outputUri
+                        lastThumb = null
                         lastCapture = SavedCapture(uri, isVideo = true, exifStripped = false, byteSize = 0L)
                         Toast.makeText(ctx, "Video saved to Movies/KaeruCamera", Toast.LENGTH_SHORT).show()
                     } else {
+                        if (externalVideo != null) capturing = false
                         Toast.makeText(ctx, "Recording failed (${ev.error})", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -886,7 +1033,7 @@ private fun KaeruCameraApp(
             }
 
             // Mode switcher: PHOTO | VIDEO | QR (opens dedicated KaeruQR)
-            if (!isExternalImageCapture) {
+            if (!isExternalImageCapture && externalVideo == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "PHOTO",

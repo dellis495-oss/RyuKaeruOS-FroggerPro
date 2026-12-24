@@ -63,6 +63,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruRoot
 import java.io.File
 import java.text.SimpleDateFormat
@@ -498,7 +499,7 @@ fun RootExplorerTab(
     }
 
     if (confirmWrites) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmWrites = false },
             title = { Text("Enable root writes?") },
             text = {
@@ -560,7 +561,7 @@ fun RootExplorerTab(
             RootAction.CHMOD -> RootFs.validMode(actionText)
             RootAction.DELETE -> true
         }
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { action = null },
             title = {
                 Text(

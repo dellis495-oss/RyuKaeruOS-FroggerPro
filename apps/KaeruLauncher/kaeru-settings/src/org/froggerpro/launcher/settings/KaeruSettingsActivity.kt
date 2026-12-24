@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruTopBar
+import org.froggerpro.common.KaeruWindow
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.core.LauncherSettings
 import org.froggerpro.launcher.core.PrefsCodec
@@ -54,6 +56,7 @@ import org.froggerpro.launcher.core.PrefsCodec
 class KaeruSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        KaeruWindow.harden(this)
         setContent {
             MaterialTheme(colorScheme = KaeruColors) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { SettingsScreen() }
@@ -78,7 +81,7 @@ private fun SettingsScreen() {
     val ctx = LocalContext.current
     var s by remember { mutableStateOf(Prefs.get(ctx)) }
     fun set(change: (LauncherSettings) -> LauncherSettings) { s = Prefs.update(ctx, change) }
-    var dialog by remember { mutableStateOf<String?>(null) }
+    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -263,7 +266,7 @@ private fun <T> PickDialog(title: String, items: List<Pair<T, String>>, onDismis
 @Composable
 private fun AppChecklist(title: String, selected: Set<String>, onDismiss: () -> Unit, onChange: (Set<String>) -> Unit) {
     val apps = remember { runCatching { KaeruLauncherHost.apps.apps() }.getOrDefault(emptyList()).sortedBy { it.label.lowercase() } }
-    var sel by remember { mutableStateOf(selected) }
+    var sel by rememberSaveable { mutableStateOf(selected) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onChange(sel); onDismiss() }) { Text("Done") } },
@@ -281,8 +284,8 @@ private fun AppChecklist(title: String, selected: Set<String>, onDismiss: () -> 
 
 @Composable
 private fun FoldersDialog(folders: Map<String, List<String>>, onDismiss: () -> Unit, onChange: (Map<String, List<String>>) -> Unit) {
-    var editing by remember { mutableStateOf<String?>(null) }
-    var name by remember { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var name by rememberSaveable { mutableStateOf("") }
     val e = editing
     if (e != null) {
         AppChecklist(e, folders[e].orEmpty().toSet(), onDismiss = { editing = null }) { keys ->

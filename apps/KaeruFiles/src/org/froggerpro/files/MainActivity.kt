@@ -125,6 +125,7 @@ import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruShortcuts
 import org.froggerpro.common.KaeruTokens
@@ -2066,7 +2067,7 @@ private fun KaeruFilesApp(
 
     // Standard delete confirmation dialog
     deleteTarget?.let { target ->
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete ${target.name}?") },
             text = { Text(if (target.isDirectory) "Deletes this folder and everything inside it." else "Deletes this file from storage.") },
@@ -2151,7 +2152,7 @@ private fun KaeruFilesApp(
         val matches = pass == pass2
         val safeName = reportName.trim().replace('/', '_').replace("..", "_")
         val validName = safeName.isNotEmpty() && !safeName.startsWith(".")
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { sharedText.value = null },
             title = { Text("Encrypt Evidence Report (.kaeru)") },
             text = {
@@ -2243,7 +2244,7 @@ private fun KaeruFilesApp(
         var shredOrig by remember { mutableStateOf(true) }
         val longEnough = pass.length >= CryptoOps.MIN_PASSPHRASE
         val matches = pass == pass2
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { encryptTarget = null },
             title = { Text(stringResource(R.string.encrypt_1_s, file.name)) },
             text = {
@@ -2293,7 +2294,7 @@ private fun KaeruFilesApp(
 
     decryptTarget?.let { file ->
         var pass by remember { mutableStateOf("") }
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { decryptTarget = null },
             title = { Text(stringResource(R.string.decrypt_1_s, file.name)) },
             text = {
@@ -2326,7 +2327,7 @@ private fun KaeruFilesApp(
         var deleteOrig by remember { mutableStateOf(false) }
         val longEnough = pass.length >= CryptoOps.MIN_PASSPHRASE
         val matches = pass == pass2
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { encryptFolderTarget = null },
             title = { Text("Encrypt Folder: ${folder.name}") },
             text = {
@@ -2414,7 +2415,7 @@ private fun KaeruFilesApp(
         val sizeOk = sizeMb >= CryptoOps.VAULT_MIN_MB
         val passOk = pass.length >= CryptoOps.VAULT_MIN_PASSPHRASE
         val matches = pass == pass2
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { createVault = false },
             title = { Text(stringResource(R.string.vault_create)) },
             text = {
@@ -2449,7 +2450,7 @@ private fun KaeruFilesApp(
 
     openVaultTarget?.let { v ->
         var pass by remember { mutableStateOf("") }
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { openVaultTarget = null },
             title = { Text(stringResource(R.string.vault_open_1_s, v.name)) },
             text = {
@@ -2476,7 +2477,7 @@ private fun KaeruFilesApp(
     }
 
     shredVaultTarget?.let { v ->
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { shredVaultTarget = null },
             title = { Text(stringResource(R.string.vault_shred_1_s, v.name)) },
             text = { Text(stringResource(R.string.vault_shred_warning)) },
