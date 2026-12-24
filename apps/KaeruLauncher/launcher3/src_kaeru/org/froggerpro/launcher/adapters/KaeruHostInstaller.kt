@@ -37,7 +37,7 @@ object KaeruHostInstaller {
             }
         }
         Prefs.Backup.exportToUri = { ctx, uri -> KaeruLauncherBackup.exportToUri(ctx, uri) }
-        Prefs.Backup.importFromUri = { ctx, uri -> KaeruLauncherBackup.importFromUri(ctx, uri) }
+        Prefs.Backup.prepareImport = { ctx, uri -> KaeruLauncherBackup.prepareImport(ctx, uri) }
         Prefs.seedIfEmpty(app, KaeruGrid.current(app))
         if (Prefs.servedLockedDefaults) {
             // The device profile was built before unlock with default settings; rebuild it with the real ones.

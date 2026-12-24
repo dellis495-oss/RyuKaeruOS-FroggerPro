@@ -3,6 +3,7 @@
 package org.froggerpro.launcher.panel
 
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,10 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -37,22 +41,34 @@ import org.froggerpro.launcher.core.HoldToFire
 /**
  * Hold-only Burn: fires after a continuous 1500 ms press (ring fills, haptic at start and on fire).
  * On a rooted phone RyuHeart then runs `kaeru-mode burn`, which factory resets it, so the label says so.
- * Releasing early, sliding off the tile, or a cancelled gesture does nothing.
+ * Releasing early, sliding off the tile, or a cancelled gesture does nothing. Neither does a press
+ * while another app's window covers any part of ours, even one that does not reach the finger.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
     val view = LocalView.current
     var progress by remember { mutableFloatStateOf(0f) }
     val hold = remember { HoldToFire(HOLD_MS) }
+    var covered by remember { mutableStateOf(false) }
     Box(
         modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(12.dp))
+            // Sees each event before the gesture below does, and consumes nothing.
+            .motionEventSpy { ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) covered = false
+                if (ev.flags and COVERED != 0) {
+                    covered = true
+                    if (!hold.fired) hold.cancel()
+                }
+            }
             .pointerInput(Unit) {
                 coroutineScope {
                     val ui = this
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        if (covered) return@awaitEachGesture
                         val start = System.currentTimeMillis()
                         hold.down(0)
                         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -101,7 +117,11 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "With root this factory resets the phone and cannot be undone. Without root it clears Kaeru session data.",
+                    if (covered) {
+                        "Blocked: another app is drawing over the screen. Close it and hold again."
+                    } else {
+                        "With root this factory resets the phone and cannot be undone. Without root it clears Kaeru session data."
+                    },
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                     fontSize = 12.sp,
                 )
@@ -111,4 +131,6 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 const val HOLD_MS = 1500L
+private const val COVERED =
+    MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED
 
