@@ -310,26 +310,57 @@ fw_clear_all() {
     echo "off" > "$GUARD_FILE"
 }
 
-# Temporary outbound block (loopback stays open) held while the Dark guard is rebuilt. Without it,
-# re-arming the kill-switch let every app out on the clear network between the clear and the
-# last new rule.
+# Temporary block of everything that leaves the phone, its own traffic and routed traffic alike
+# (loopback stays open), held while the Dark or Lab guard is rebuilt. Without it, a change let
+# packets out on the clear network between the clear and the last new rule.
 FW_HOLDING=0
 fw_hold() {
+    local hold_rc=0
     for bin in iptables ip6tables; do
         command -v "$bin" >/dev/null 2>&1 || continue
         if [ "$1" = on ]; then
-            "$bin" -w -N KAERU_HOLD 2>/dev/null || true
-            "$bin" -w -F KAERU_HOLD
-            "$bin" -w -A KAERU_HOLD -o lo -j RETURN
-            "$bin" -w -A KAERU_HOLD -j DROP
-            "$bin" -w -C OUTPUT -j KAERU_HOLD 2>/dev/null || "$bin" -w -I OUTPUT 1 -j KAERU_HOLD
+            # A hold left by an interrupted change may be all that blocks now: never empty it.
+            if ! fw_hold_filled "$bin"; then
+                "$bin" -w -N KAERU_HOLD 2>/dev/null || true
+                "$bin" -w -F KAERU_HOLD
+                "$bin" -w -A KAERU_HOLD -o lo -j RETURN
+                "$bin" -w -A KAERU_HOLD -j DROP
+            fi
+            for hook in OUTPUT FORWARD; do
+                fw_hold_first "$bin" "$hook" || "$bin" -w -I "$hook" 1 -j KAERU_HOLD
+                fw_hold_filled "$bin" && fw_hold_first "$bin" "$hook" || hold_rc=1
+            done
         else
-            while "$bin" -w -D OUTPUT -j KAERU_HOLD 2>/dev/null; do :; done
+            for hook in OUTPUT FORWARD; do
+                while "$bin" -w -D "$hook" -j KAERU_HOLD 2>/dev/null; do :; done
+            done
             "$bin" -w -F KAERU_HOLD 2>/dev/null || true
             "$bin" -w -X KAERU_HOLD 2>/dev/null || true
         fi
     done
     if [ "$1" = on ]; then FW_HOLDING=1; else FW_HOLDING=0; fi
+    return "$hold_rc"
+}
+
+fw_hold_filled() {
+    [ "$("$1" -w -S KAERU_HOLD 2>/dev/null | tail -n 1)" = "-A KAERU_HOLD -j DROP" ]
+}
+
+# The per-app block only ever blocks, so it may sit in front.
+fw_hold_first() {
+    [ "$("$1" -w -S "$2" 2>/dev/null | grep '^-A ' | grep -vxF -e "-A $2 -j KAERU_APP_NET_BLOCK" | head -n 1)" = "-A $2 -j KAERU_HOLD" ]
+}
+
+# Take the hold before the old rules are cleared. If it cannot be installed, a guard that still
+# stands must not be touched: fail instead.
+fw_swap_begin() {
+    fw_hold on && return 0
+    log "ERROR: could not block traffic for the firewall change." >&2
+    if guard_rules_active dark_tor || guard_rules_active lab_airgap; then
+        log "The current firewall stays as it is." >&2
+        fw_hold off
+        return 1
+    fi
 }
 
 # Block routed traffic (hotspot and USB-tethering clients, virtual machines). It passes FORWARD,
@@ -553,7 +584,7 @@ fw_tor_guard() {
             tor_uids=$(detect_tor_uids)
             ims_out=""
             netc_on netc_dark_ims && ims_out=$(ims_ifaces)
-            fw_hold on
+            fw_swap_begin || return 1
             fw_clear_all
             fw_hardened_in_apply "$ims_out"
             fw_block_forward
@@ -637,6 +668,7 @@ fw_tor_guard() {
 fw_airgap() {
     case "$1" in
         on)
+            fw_swap_begin || return 1
             fw_clear_all
             for bin in iptables ip6tables; do
                 command -v "$bin" >/dev/null 2>&1 || continue
@@ -655,9 +687,11 @@ fw_airgap() {
             fw_block_forward
             if ! guard_rules_active lab_airgap; then
                 log "ERROR: Lab airgap did not install in both address families." >&2
+                FW_HOLDING=0   # the rule stays until the previous guard is back
                 restore_posture_guard || log "ERROR: could not restore the previous posture firewall." >&2
                 return 1
             fi
+            fw_hold off
             echo "lab_airgap" > "$GUARD_FILE" || return 1
             log "Lab Airgap ON (all non-loopback IPv4/IPv6 blocked)."
             ;;
