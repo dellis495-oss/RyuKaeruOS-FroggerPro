@@ -399,6 +399,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         message.value = text
     }
 
+    /** "Clear sessions" on a phone without root. Never the full Burn, even if root has just appeared. */
+    fun clearSession() = viewModelScope.launch {
+        osModeBusy.value = true
+        val text = burnSession(ctx, root = false, this@AppModel)
+        osModeBusy.value = false
+        message.value = text
+    }
+
     fun refreshAll() = viewModelScope.launch {
         val previousBackend = useProot
         rootOk.value = Root.available()

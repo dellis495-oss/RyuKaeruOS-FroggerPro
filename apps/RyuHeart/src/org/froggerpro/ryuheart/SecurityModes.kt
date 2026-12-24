@@ -288,6 +288,9 @@ fun OsPostureCard(model: AppModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     if (model.rootOk.value == false) {
+        // Its own state: if root turns up while this dialog is open, it must close, not turn into
+        // the "Erase Android and Linux?" dialog below under the same finger.
+        var confirmClear by remember { mutableStateOf(false) }
         val shizRev = ShizukuBridge.revision.value
         var shiz by remember { mutableStateOf(ShizukuBridge.cachedStatus(ctx)) }
         LaunchedEffect(shizRev) { shiz = ShizukuBridge.statusAsync(ctx) }
@@ -344,7 +347,7 @@ fun OsPostureCard(model: AppModel) {
                     enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.weight(1f),
-                    onClick = { confirmBurn = true },
+                    onClick = { confirmClear = true },
                 ) { Text("Clear sessions") }
                 OutlinedButton(
                     enabled = !busy,
@@ -352,9 +355,9 @@ fun OsPostureCard(model: AppModel) {
                 ) { Text(stringResource(R.string.wipe_history)) }
             }
         }
-        if (confirmBurn) {
+        if (confirmClear) {
             AlertDialog(
-                onDismissRequest = { confirmBurn = false },
+                onDismissRequest = { confirmClear = false },
                 title = { Text("Clear this app's sessions and data?") },
                 text = {
                     Text(
@@ -365,10 +368,10 @@ fun OsPostureCard(model: AppModel) {
                 confirmButton = {
                     Button(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        onClick = { confirmBurn = false; model.burnDarkSession() },
+                        onClick = { confirmClear = false; model.clearSession() },
                     ) { Text("Clear now") }
                 },
-                dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text(stringResource(R.string.cancel)) } },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } },
             )
         }
         return

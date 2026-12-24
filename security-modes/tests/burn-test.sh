@@ -67,8 +67,11 @@ new_root() {
     stub service '[ "$1 $2" = "call recovery" ] || exit 1
 echo "service $3" >> "$R/log"
 [ ! -e "$R/arm-fails" ] || exit 0
+[ "$3" != 4 ] || [ ! -e "$R/clear-fails" ] || exit 0
 m=$R/dev/block/misc
 dd if=/dev/zero of="$m" bs=2048 count=1 conv=notrunc 2>/dev/null
+[ "$3" != 4 ] || exit 0
+[ ! -e "$R/arm-garbled" ] || set -- "$1" "$2" "$3" "$4" --wipe_data
 printf boot-recovery | dd of="$m" conv=notrunc 2>/dev/null
 printf "recovery\n%s\n" "$5" | dd of="$m" bs=1 seek=64 conv=notrunc 2>/dev/null'
     stub dd 'for a in "$@"; do case $a in of=/dev/null) ;; of="$R"/*) ;; of=*) echo "ESCAPE dd $a" >> "$R/log"; exit 9 ;; esac; done
@@ -145,6 +148,17 @@ new_root; : > "$R/arm-fails"; burn
 ok "stops with an error" [ "$rc" = 1 ]
 ok "deletes nothing" not logged 'kaeru-|delete|key |zero|discard|setprop|reboot|service 5'
 ok "says nothing was erased" said "Nothing was erased"
+requested() { [ "$(head -c 13 "$R/dev/block/misc" | tr -d '\000')" = boot-recovery ]; }
+new_root; : > "$R/arm-garbled"; burn
+ok "a request that does not read back is withdrawn" not requested
+ok "then nothing was erased or is pending" said "Nothing was erased"
+ok "and nothing is deleted" not logged 'kaeru-|delete|key |zero|discard|setprop|reboot|service 5'
+ok "slot data stays" grep -q slotdata "$R/dev/block/misc"
+new_root; : > "$R/arm-garbled"; : > "$R/clear-fails"; burn
+ok "a request that cannot be withdrawn is an error" [ "$rc" = 1 ]
+ok "and the person is warned about the next restart" said "may still erase itself at the next restart"
+new_root; rm -f "$R/dev/block/by-name/misc"; burn
+ok "an unreadable request is not called withdrawn" said "may still erase itself at the next restart"
 new_root; : > "$R/arm-fails"; burn --silent
 ok "duress goes on anyway" logged 'zero sda14'
 

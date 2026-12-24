@@ -130,7 +130,7 @@ set_message() {
     fi
 }
 
-# IRecoverySystem.setupBcb is call 3 and rebootRecoveryWithCommand is call 5. A wrong number after
+# IRecoverySystem.setupBcb is call 3, clearBcb 4 and rebootRecoveryWithCommand 5. A wrong number after
 # a platform update cannot go unnoticed: arm() reads the message back.
 send_message() { service call recovery "$1" s16 "$MESSAGE"; }
 
@@ -149,6 +149,15 @@ arm() {
         sleep 1
     done
     return 1
+}
+
+# Takes back a request that could not be confirmed: left in place, it would erase the phone at the
+# next restart. Fails unless the message is seen to be gone.
+disarm() {
+    bounded 20 service call recovery 4
+    d_msg=$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr '\000' .)
+    [ -n "$d_msg" ] || return 1
+    case "$d_msg" in boot-recovery*) return 1 ;; esac
 }
 
 # ---------------------------------------------------------------- 2. data, 4. keys
@@ -367,7 +376,11 @@ run() {
     FAILED=""
     if ! arm; then
         if [ "$SILENT" = 0 ]; then
-            notify "Burn stopped: the factory reset could not be requested. Nothing was erased."
+            if disarm; then
+                notify "Burn stopped: the factory reset could not be requested. Nothing was erased."
+            else
+                notify "Burn stopped before deleting anything, but its request could not be withdrawn: the phone may still erase itself at the next restart. Save what you need first."
+            fi
             exit 1
         fi
         log "the factory reset could not be requested"
