@@ -74,7 +74,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
-import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruReadableColors
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.SuiteMenu
 
@@ -122,18 +123,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The suite's red is slightly too dark for text on these surfaces (4.4:1), so RyuHeart lightens it. */
-private val RyuHeartColors = KaeruColors.copy(
-    error = Color(0xFFFF7A70),
-    onError = Color(0xFF3A0A08),
-    tertiary = Color(0xFFFF7A70),
-    onTertiary = Color(0xFF3A0A08),
-    onSurfaceVariant = Color(0xFFA3B1C2),
-)
-
 @Composable
 fun ChrootsTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = RyuHeartColors) {
+    KaeruTheme(KaeruReadableColors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }

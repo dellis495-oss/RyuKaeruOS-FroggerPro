@@ -15,7 +15,7 @@
 -->
 <resources>
     <!-- Application name -->
-    <string name="lineageos_app_name" translatable="false">Kaeru Launcher</string> <!-- KAERU: rebrand -->
+    <string name="lineageos_app_name" translatable="false">Launcher</string> <!-- KAERU: rebrand -->
 
     <!-- Folder titles -->
     <string name="google_folder_title" translatable="false">Google</string>

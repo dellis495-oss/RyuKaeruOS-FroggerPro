@@ -140,20 +140,20 @@
     <string name="prefs_enable_emoji_alt_physical_key" msgid="2935264131313540056">"Emoji for physical keyboard"</string>
     <string name="prefs_enable_emoji_alt_physical_key_summary" msgid="1002326516601127090">"Physical Alt key shows the emoji palette"</string>
     <string name="button_default" msgid="4824983794085575316">"Default"</string>
-    <string name="setup_welcome_title" msgid="6678758294706106216">"Welcome to <xliff:g id="APPLICATION_NAME">%s</xliff:g>"</string>
+    <string name="setup_welcome_title" msgid="6678758294706106216">"Welcome to the <xliff:g id="APPLICATION_NAME">%s</xliff:g> app"</string>
     <string name="setup_welcome_additional_description" msgid="5109278388931620095">"with Gesture Typing"</string>
     <string name="setup_start_action" msgid="4261815646635054773">"Get started"</string>
     <string name="setup_next_action" msgid="7388109452671117767">"Next step"</string>
-    <string name="setup_steps_title" msgid="750835620571733090">"Setting up <xliff:g id="APPLICATION_NAME">%s</xliff:g>"</string>
-    <string name="setup_step1_title" msgid="7160930459489282227">"Enable <xliff:g id="APPLICATION_NAME">%s</xliff:g>"</string>
+    <string name="setup_steps_title" msgid="750835620571733090">"Setting up the <xliff:g id="APPLICATION_NAME">%s</xliff:g> app"</string>
+    <string name="setup_step1_title" msgid="7160930459489282227">"Enable the <xliff:g id="APPLICATION_NAME">%s</xliff:g> app"</string>
     <string name="setup_step1_instruction" msgid="7576103876848322594">"Please tick \"<xliff:g id="APPLICATION_NAME">%s</xliff:g>\" in your Languages &amp; input settings. This will authorise it to run on your device."</string>
-    <string name="setup_step1_finished_instruction" msgid="9170737556500224736">"<xliff:g id="APPLICATION_NAME">%s</xliff:g> is already enabled in your Languages &amp; input settings, so this step is complete. On to the next one."</string>
+    <string name="setup_step1_finished_instruction" msgid="9170737556500224736">"The <xliff:g id="APPLICATION_NAME">%s</xliff:g> app is already enabled in your Languages &amp; input settings, so this step is complete. On to the next one."</string>
     <string name="setup_step1_action" msgid="6741430464134100280">"Enable in Settings"</string>
-    <string name="setup_step2_title" msgid="6087917340371885886">"Switch to <xliff:g id="APPLICATION_NAME">%s</xliff:g>"</string>
+    <string name="setup_step2_title" msgid="6087917340371885886">"Switch to the <xliff:g id="APPLICATION_NAME">%s</xliff:g> app"</string>
     <string name="setup_step2_instruction" msgid="1656822854161841686">"Next, select \"<xliff:g id="APPLICATION_NAME">%s</xliff:g>\" as your active text-input method."</string>
     <string name="setup_step2_action" msgid="7850810726169586795">"Switch input methods"</string>
     <string name="setup_step3_title" msgid="8037349177063816231">"Congratulations, you\'re all set!"</string>
-    <string name="setup_step3_instruction" msgid="6738330437227290519">"Now you can type in all your favourite apps with <xliff:g id="APPLICATION_NAME">%s</xliff:g>."</string>
+    <string name="setup_step3_instruction" msgid="6738330437227290519">"Now you can type in all your favourite apps with the <xliff:g id="APPLICATION_NAME">%s</xliff:g> app."</string>
     <string name="setup_step3_action" msgid="1049832326490515701">"Configure additional languages"</string>
     <string name="setup_finish_action" msgid="4208185697271120108">"Finished"</string>
     <string name="show_setup_wizard_icon" msgid="2985876024078390815">"Show app icon"</string>

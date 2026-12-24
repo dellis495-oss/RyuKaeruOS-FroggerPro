@@ -2,12 +2,14 @@
 <!--
      SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
      SPDX-License-Identifier: Apache-2.0
-     Updates header card in the ReapinOnline crimson instead of LineageOS teal. The mark
-     (drawable/lineage_mark_tight.png, the reaper emblem) is tinted on_brand_surface.
+     Updates header card in Obsidian + Emerald instead of LineageOS teal, with the values of
+     KaeruColors: surfaceContainer, primaryContainer (the arcs behind the text), onSurface and
+     onPrimaryContainer. The mark (drawable/lineage_mark_tight.png, the reaper emblem) is tinted
+     on_brand_surface.
 -->
 <resources>
-    <color name="brand_primary">#5A0F1A</color>
-    <color name="brand_pattern">#7A1E2C</color>
-    <color name="on_brand_surface">#FFFFFF</color>
-    <color name="brand_sheen">#FFD9DE</color>
+    <color name="brand_primary">#0F151D</color>
+    <color name="brand_pattern">#143524</color>
+    <color name="on_brand_surface">#EAEFF4</color>
+    <color name="brand_sheen">#A7F7C8</color>
 </resources>

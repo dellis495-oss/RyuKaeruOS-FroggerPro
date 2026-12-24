@@ -29,11 +29,11 @@ enum class SuiteApp(val label: String, val pkg: String, val mark: String) {
     OSINT("OSINT", "org.froggerpro.osint", "osint"),
     RECON("Recon", "org.froggerpro.recon", "recon"),
     DOLPHY("Dolphy", "org.froggerpro.dolphy", "dolphy"),
-    PRIVACY("Privacy Audit", "org.froggerpro.privacyaudit", "privacyaudit"),
+    PRIVACY("Privacy", "org.froggerpro.privacyaudit", "privacyaudit"),
     FILES("Files", "org.froggerpro.files", "files"),
     GLYPH("Glyph", "org.froggerpro.glyph", "glyph"),
     CAMERA("Camera", "org.froggerpro.camera", "camera"),
-    QR("QR Scanner", "org.froggerpro.qr", "qr"),
+    QR("QR", "org.froggerpro.qr", "qr"),
     KEYBOARD("Keyboard", "org.froggerpro.keyboard", "keyboard"),
     LAUNCHER("Launcher", "org.froggerpro.launcher", "launcher"),
     ;
@@ -45,8 +45,11 @@ enum class SuiteApp(val label: String, val pkg: String, val mark: String) {
     }
 }
 
-/** Something [app] can do with the text; [payload] is exactly what it will receive. */
-data class SuiteRoute(val app: SuiteApp, val action: String, val payload: String)
+/**
+ * Something [app] can do with the text; [payload] is exactly what it will receive. [tab] names the
+ * screen to open when the app's usual one is not where the action happens.
+ */
+data class SuiteRoute(val app: SuiteApp, val action: String, val payload: String, val tab: String? = null)
 
 object SuiteRoutes {
     /** Binder transactions stay far below their limit, and receivers cap at or above this. */
@@ -57,6 +60,9 @@ object SuiteRoutes {
 
     /** Beyond this a QR code gets too dense to scan from a phone screen. */
     const val MAX_QR = 1200
+
+    /** RyuHeart's port scanner. It fills in the target; the scan still starts by hand. */
+    const val TAB_PORTS = "PORTS"
 
     private const val OCTET = "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)"
     private val IPV4 = Regex("^(?:$OCTET\\.){3}$OCTET$")
@@ -118,9 +124,10 @@ object SuiteRoutes {
 
     /**
      * Everything the suite can do with [raw], most specific first. [self] is left out so an app
-     * never offers to send to itself. Whether each app is installed is the caller's check.
+     * never offers to send to itself. Whether each app is installed is the caller's check, except
+     * [hasRecon]: the ROM has no separate Recon app, so RyuHeart's own scanner takes the port check.
      */
-    fun routesFor(raw: String, self: SuiteApp? = null): List<SuiteRoute> {
+    fun routesFor(raw: String, self: SuiteApp? = null, hasRecon: Boolean = true): List<SuiteRoute> {
         val text = raw.trim().take(MAX_TEXT)
         val kind = classify(text)
         if (kind == SuiteKind.EMPTY) return emptyList()
@@ -134,7 +141,8 @@ object SuiteRoutes {
             }
             add(SuiteRoute(SuiteApp.OSINT, if (kind == SuiteKind.TEXT) "Open as target text" else "Look up", text))
             if (host != null) {
-                add(SuiteRoute(SuiteApp.RECON, "Check ports and banners", host))
+                val ports = "Check ports and banners"
+                add(if (hasRecon) SuiteRoute(SuiteApp.RECON, ports, host) else SuiteRoute(SuiteApp.RYUHEART, ports, host, TAB_PORTS))
                 add(SuiteRoute(SuiteApp.DOLPHY, "Open in network tools", host))
             } else if (kind == SuiteKind.TEXT) {
                 add(SuiteRoute(SuiteApp.DOLPHY, "Prepare as NFC tag text", text))

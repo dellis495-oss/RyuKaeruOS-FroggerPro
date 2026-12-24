@@ -73,15 +73,24 @@ public final class KaeruDrawerPrefs {
             {CAT_INSTALLED, "APPS", "A"},
     };
 
+    /** Standalone suite builds use the ROM package ID plus this suffix. */
+    private static final String SUITE_PREFIX = "org.froggerpro.";
+    private static final String STANDALONE_SUFFIX = ".standalone";
+
     private static final Map<String, String> DEFAULT_PKG_CATEGORY = new HashMap<>();
     static {
         // Kaeru Suite
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.ryuheart", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.assistant", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.camera", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.dolphy", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.files", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.glyph", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.keyboard", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.launcher", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.osint", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.privacyaudit", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.qr", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.recon", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("com.rifsxd.ksunext", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("com.termux.x11", CAT_KAERU);
@@ -256,7 +265,9 @@ public final class KaeruDrawerPrefs {
     @NonNull
     public static String getDefaultCategoryForPackage(@Nullable String pkg) {
         if (pkg == null) return CAT_INSTALLED;
-        String cat = DEFAULT_PKG_CATEGORY.get(pkg);
+        String key = pkg.startsWith(SUITE_PREFIX) && pkg.endsWith(STANDALONE_SUFFIX)
+                ? pkg.substring(0, pkg.length() - STANDALONE_SUFFIX.length()) : pkg;
+        String cat = DEFAULT_PKG_CATEGORY.get(key);
         return cat != null ? cat : CAT_INSTALLED;
     }
 

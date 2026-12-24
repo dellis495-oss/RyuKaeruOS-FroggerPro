@@ -1238,7 +1238,7 @@ fun MobileQuick(model: AppModel) {
                         model.message.value = "Kaeru Privacy Audit is not installed."
                     }
                 },
-                label = { Text("Privacy Audit") },
+                label = { Text("Privacy") },
             )
             AssistChip(
                 enabled = !busySetting,

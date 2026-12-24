@@ -39,7 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruWindow
 
 /**
@@ -68,7 +68,7 @@ class DropDownTerminalActivity : ComponentActivity() {
         applySize()
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(
                     Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)),
                     color = MaterialTheme.colorScheme.surface,

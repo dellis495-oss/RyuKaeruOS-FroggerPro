@@ -104,6 +104,7 @@ import javax.net.ssl.SSLSocketFactory
 
 val RECON_TABS = listOf("Domain / IP", "EXIF", "Phone", "Sockets", "Ports", "Audit", "Wireless / RF")
 const val RECON_EXIF = 1
+const val RECON_PORTS = 4
 
 // ------------------------------------------------------------------------------- logic
 

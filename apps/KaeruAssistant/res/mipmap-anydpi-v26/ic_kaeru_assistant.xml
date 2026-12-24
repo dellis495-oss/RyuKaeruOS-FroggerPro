@@ -1,4 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/assistant_night" />
     <foreground android:drawable="@drawable/assistant_mark" />
+    <monochrome android:drawable="@drawable/assistant_mark_monochrome" />
 </adaptive-icon>
