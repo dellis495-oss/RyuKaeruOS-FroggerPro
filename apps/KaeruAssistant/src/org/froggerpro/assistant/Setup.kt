@@ -2,25 +2,26 @@
 package org.froggerpro.assistant
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import org.froggerpro.assistant.core.ChatTemplate
+import org.froggerpro.assistant.core.CloudConfig
+import org.froggerpro.assistant.core.CloudPreset
+import org.froggerpro.assistant.core.OpenAiProtocol
 
 internal class SetupState(private val scope: CoroutineScope) {
     var result by mutableStateOf("")
     var job by mutableStateOf<Job?>(null)
-    var link by mutableStateOf<String?>(null)
+    var discoveredModels by mutableStateOf<List<String>>(emptyList())
     fun runSetup(block: suspend () -> String) {
         if (job != null) return
-        link = null
         result = "Working…"
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -29,9 +30,8 @@ internal class SetupState(private val scope: CoroutineScope) {
                 result = "Stopped"
                 throw e
             } catch (_: Exception) {
-                result = "Setup failed. Verify engine access."
+                result = "Setup check failed. Verify network and configuration."
             } finally {
-                link = null
                 job = null
             }
         }
@@ -45,7 +45,8 @@ internal class SetupState(private val scope: CoroutineScope) {
     chooseSlot: (ModelSlot) -> Unit, importModel: () -> Unit, remove: () -> Unit,
     customInfo: CustomModelInfo?, importCustom: () -> Unit, removeCustom: () -> Unit,
     customTemplate: ChatTemplate, selectCustomTemplate: (ChatTemplate) -> Unit,
-    model: String, select: (String) -> Unit,
+    cloudConfig: CloudConfig, updateCloudConfig: (CloudConfig) -> Unit,
+    hasApiKey: Boolean, saveApiKey: (String) -> Boolean, clearApiKey: () -> Unit,
     locked: Boolean, changeLock: () -> Unit, save: Boolean, changeHistory: () -> Unit,
     cue: Boolean, changeCue: () -> Unit,
 ) {
@@ -54,6 +55,7 @@ internal class SetupState(private val scope: CoroutineScope) {
     var removeModel by remember { mutableStateOf(false) }
     var removeCustomConfirm by remember { mutableStateOf(false) }
     var eraseHistory by remember { mutableStateOf(false) }
+    var apiKeyDraft by remember { mutableStateOf("") }
     if (removeModel) ConfirmRemoval("Remove the 1.5B model?", "The original document and the built-in 0.5B model will stay available.",
         { removeModel = false; remove() }, { removeModel = false })
     if (removeCustomConfirm) ConfirmRemoval("Remove the custom GGUF?", "Deletes the imported copy from Assistant storage. Built-in 0.5B stays available.",
@@ -63,7 +65,7 @@ internal class SetupState(private val scope: CoroutineScope) {
     SectionPicker(listOf("Models", "Cloud", "Privacy", "Backup"), page) { selectPage(it) }
     if (job != null) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
-        TextButton(onClick = { job.cancel() }) { Text("Stop setup") }
+        TextButton(onClick = { job.cancel() }) { Text("Stop") }
     }
     if (result.isNotEmpty()) Text(result, style = MaterialTheme.typography.bodyMedium)
     key(page) {
@@ -73,7 +75,7 @@ internal class SetupState(private val scope: CoroutineScope) {
                     Text("Privacy", style = MaterialTheme.typography.titleLarge)
                     Text("Lock uses strong biometrics or the phone credential. Returning from another app requires unlocking again.")
                     OutlinedButton(onClick = changeLock) { Text(if (locked) "Disable conversation lock" else "Enable conversation lock") }
-                    Text("Encrypted history keeps the last 40 messages in each of six chats on this device. Turning it off clears the local copy. Provider and CLI records are separate.")
+                    Text("Encrypted history keeps the last 40 messages in each of six chats on this device. Turning it off clears the local copy. Provider records are separate.")
                     OutlinedButton(onClick = { if (save) eraseHistory = true else changeHistory() }) { Text(if (save) "Disable and erase history" else "Save encrypted history") }
                     Text("Reply notifications contain no message text. Enable the Glyph notification listener for light cues.")
                     OutlinedButton(onClick = changeCue) { Text(if (cue) "Disable reply cues" else "Enable reply cues") }
@@ -139,35 +141,101 @@ internal class SetupState(private val scope: CoroutineScope) {
                     GgufInspectorCard(availableLarge = available, availableCustom = customInfo != null)
                 }
                 "Cloud" -> {
-                    Text("Claude Code", style = MaterialTheme.typography.titleLarge)
-                    Text("Setup requires KernelSU access and the BlackArch environment. Chat runs as the observer with tools disabled. Installation downloads software. Sign-in opens your browser.")
+                    Text("OpenAI-Compatible API", style = MaterialTheme.typography.titleLarge)
+                    Text("Connect directly over HTTPS to OpenAI, OpenRouter, Gemini, Mistral, Groq, or any OpenAI-compatible server (or local Ollama). No root or chroot is needed. API keys are encrypted with Android Keystore and never backed up.")
+                    Text("Provider preset", style = MaterialTheme.typography.labelLarge)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("default", "sonnet", "opus", "haiku").forEach { name ->
-                            FilterChip(model == name, { select(name) }, { Text(name) })
+                        CloudPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = cloudConfig.preset == preset,
+                                onClick = {
+                                    state.discoveredModels = emptyList()
+                                    updateCloudConfig(
+                                        CloudConfig(
+                                            preset = preset,
+                                            baseUrl = if (preset == CloudPreset.CUSTOM) cloudConfig.baseUrl else preset.defaultBaseUrl,
+                                            model = if (preset == CloudPreset.CUSTOM) cloudConfig.model else preset.defaultModel,
+                                        )
+                                    )
+                                },
+                                label = { Text(preset.label) },
+                            )
                         }
                     }
-                    Button(enabled = job == null, onClick = {
-                        state.runSetup {
-                            val script = withContext(Dispatchers.IO) {
-                                activity.assets.open("kaeru-ai-setup.sh").bufferedReader().use { it.readText() }
+                    val urlError = remember(cloudConfig.baseUrl, cloudConfig.preset) {
+                        OpenAiProtocol.validateEndpointUrl(cloudConfig.effectiveBaseUrl)
+                    }
+                    OutlinedTextField(
+                        value = cloudConfig.baseUrl,
+                        onValueChange = { updateCloudConfig(cloudConfig.copy(baseUrl = it.take(300))) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("API Base URL") },
+                        placeholder = { Text(cloudConfig.preset.defaultBaseUrl.ifEmpty { "https://example.com/v1" }) },
+                        isError = cloudConfig.baseUrl.isNotBlank() && urlError != null,
+                    )
+                    if (cloudConfig.baseUrl.isNotBlank() && urlError != null) {
+                        Text(urlError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedTextField(
+                        value = cloudConfig.model,
+                        onValueChange = { updateCloudConfig(cloudConfig.copy(model = it.take(120))) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Model ID") },
+                        placeholder = { Text(cloudConfig.preset.defaultModel.ifEmpty { "e.g. gpt-4o-mini" }) },
+                    )
+                    if (state.discoveredModels.isNotEmpty()) {
+                        Text("Available models", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.discoveredModels.take(30).forEach { m ->
+                                FilterChip(
+                                    selected = cloudConfig.effectiveModel == m,
+                                    onClick = { updateCloudConfig(cloudConfig.copy(model = m)) },
+                                    label = { Text(m) },
+                                )
                             }
-                            ChatEngine.install(script)
                         }
-                    }) { Text("Download and install Claude Code") }
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton(enabled = job == null, onClick = {
-                            state.runSetup { ChatEngine.login { url -> activity.runOnUiThread { if (state.job != null) state.link = url } } }
-                        }) { Text("Sign in") }
-                        TextButton(enabled = job == null, onClick = { state.runSetup { ChatEngine.authStatus() } }) { Text("Check account") }
                     }
-                    state.link?.let { url ->
-                        Button(onClick = {
-                            runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                .onFailure { activity.notice("Open the manual login command in a terminal") }
-                        }) { Text("Continue in browser") }
+                    HorizontalDivider()
+                    Text(
+                        if (hasApiKey) "API key: Saved (encrypted)" else if (cloudConfig.preset.requiresApiKey) "API key: Required" else "API key: Optional",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    OutlinedTextField(
+                        value = apiKeyDraft,
+                        onValueChange = { apiKeyDraft = it.take(512) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(if (hasApiKey) "Replace API key" else "API key") },
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = apiKeyDraft.isNotBlank() && job == null,
+                            onClick = {
+                                if (saveApiKey(apiKeyDraft.trim())) {
+                                    apiKeyDraft = ""
+                                    state.result = "API key encrypted and saved."
+                                } else {
+                                    state.result = "Could not encrypt API key with Android Keystore."
+                                }
+                            },
+                        ) { Text("Save key") }
+                        if (hasApiKey) {
+                            TextButton(enabled = job == null, onClick = {
+                                clearApiKey()
+                                state.result = "Saved API key cleared."
+                            }) { Text("Clear key") }
+                        }
+                        OutlinedButton(enabled = job == null, onClick = {
+                            state.runSetup {
+                                val res = ChatEngine.testConnection(activity, cloudConfig)
+                                if (res.models.isNotEmpty()) state.discoveredModels = res.models
+                                res.message
+                            }
+                        }) { Text("Test connection") }
                     }
-                    Text("Manual sign-in from a device terminal")
-                    SelectionContainer { Text(ChatEngine.signInCommand, fontFamily = FontFamily.Monospace) }
                 }
                 "Backup" -> {
                     Text("Encrypted backups", style = MaterialTheme.typography.titleLarge)

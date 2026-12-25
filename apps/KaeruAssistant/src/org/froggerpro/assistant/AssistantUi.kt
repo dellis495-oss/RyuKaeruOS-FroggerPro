@@ -21,7 +21,7 @@ import org.froggerpro.common.KaeruMark
     }
 }
 
-@Composable internal fun Welcome(cloud: Boolean, model: String, setup: () -> Unit, health: () -> Unit) {
+@Composable internal fun Welcome(cloud: Boolean, model: String, providerLabel: String, cloudHost: String, setup: () -> Unit, health: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val accent = if (cloud) colors.secondary else colors.primary
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(
@@ -30,11 +30,11 @@ import org.froggerpro.common.KaeruMark
         Row(verticalAlignment = Alignment.CenterVertically) {
             KaeruMark(accent)
             Spacer(Modifier.width(10.dp))
-            Text(if (cloud) "CLAUDE  /  CLOUD" else "KAERU  /  OFFLINE", color = accent,
+            Text(if (cloud) "CLOUD  /  ${providerLabel.uppercase()}" else "KAERU  /  OFFLINE", color = accent,
                 style = MaterialTheme.typography.labelLarge)
         }
-        Text(if (cloud) "Ask Claude" else "What can I help with?", style = MaterialTheme.typography.headlineSmall)
-        Text(if (cloud) "Messages and approved attachments go to Claude. Sign in before your first request."
+        Text(if (cloud) "Ask $providerLabel" else "What can I help with?", style = MaterialTheme.typography.headlineSmall)
+        Text(if (cloud) "Messages and approved attachments go to $cloudHost. Configure your API URL, model, and key in Setup first."
             else "$model runs on this phone. Try a short question, dictate a message or attach a text excerpt.")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = setup) { Text(if (cloud) "Cloud setup" else "Local models") }

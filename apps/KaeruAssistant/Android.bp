@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Kaeru Assistant uses the observer identity for inference and Android APIs for diagnostics.
-// The Android-free core (levels, command lines, stream parser, MCP handler) is host-tested
+// Kaeru Assistant runs offline llama.cpp models and direct HTTPS OpenAI-compatible cloud APIs.
+// The Android-free core (protocol, presets, templates, redactor, MCP handler) is host-tested
 // by tests/run-host-tests.sh.
 
 java_library {
@@ -14,7 +14,6 @@ android_app {
     name: "KaeruAssistant",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
-    asset_dirs: ["assets"],
     manifest: "AndroidManifest.xml",
     static_libs: [
         "kaeru-common",

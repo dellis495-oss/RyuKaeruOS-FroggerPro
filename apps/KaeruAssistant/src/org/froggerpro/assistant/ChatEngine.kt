@@ -2,25 +2,89 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.assistant
 
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
-import org.froggerpro.assistant.core.EngineCommand
-import org.froggerpro.assistant.core.EngineEvent
-import org.froggerpro.assistant.core.Level
-import org.froggerpro.assistant.core.StreamParser
-import org.froggerpro.common.KaeruRoot
+import org.froggerpro.assistant.core.CloudConfig
+import org.froggerpro.assistant.core.OpenAiProtocol
+import org.froggerpro.assistant.core.SseEvent
+
+/** Android Keystore AES-256-GCM vault for the user's cloud API key. Never backed up or exported. */
+internal object CloudSecrets {
+    private const val ALIAS = "kaeru.cloudkey.v1"
+    private fun file(ctx: Context) = AtomicFile(File(ctx.noBackupFilesDir, "cloud_key.gcm"))
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        return ks.getKey(ALIAS, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+            init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build()
+            )
+            generateKey()
+        }
+    }
+
+    fun hasKey(ctx: Context): Boolean = file(ctx).baseFile.let { it.isFile && it.length() > 28L }
+
+    fun load(ctx: Context): String = synchronized(this) {
+        val input = file(ctx)
+        if (!input.baseFile.exists()) return ""
+        if (input.baseFile.length() !in 29L..8192L) return ""
+        runCatching {
+            val bytes = input.readFully()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOf(12)))
+            String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8).trim()
+        }.getOrDefault("")
+    }
+
+    fun save(ctx: Context, rawKey: String): Boolean = synchronized(this) {
+        val trimmed = rawKey.trim()
+        val out = file(ctx)
+        if (trimmed.isEmpty()) {
+            out.delete()
+            return true
+        }
+        runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+            val stream = out.startWrite()
+            try {
+                stream.write(cipher.iv)
+                stream.write(encrypted)
+                out.finishWrite(stream)
+            } catch (e: Exception) {
+                out.failWrite(stream)
+                throw e
+            }
+        }.isSuccess
+    }
+
+    fun clear(ctx: Context) = synchronized(this) {
+        file(ctx).delete()
+    }
+}
 
 internal object ChatEngine {
-    private const val ENTER = "sh /system_ext/bin/ba-enter.sh"
-    private const val CLAUDE = "/opt/kaeru-ai/bin/claude"
-    private val chroot = "CHROOT=blackarch BA_USER=${EngineCommand.UID} BA_HOME=${Level.OBSERVER.home}"
-    private val checkIdentity = """
-        [ "${'$'}(id -u)" = 2990 ] && [ "${'$'}(id -g)" = 2990 ] || exit 76
-        exec "${'$'}@"
-    """.trimIndent()
-    private val observer = "$chroot $ENTER /bin/sh -c ${KaeruRoot.q(checkIdentity)} sh"
-    val signInCommand = "su -c ${KaeruRoot.q("$observer $CLAUDE auth login")}"
-
     data class Reply(
         val text: String,
         val sessionId: String? = null,
@@ -28,135 +92,169 @@ internal object ChatEngine {
         val telemetry: String? = null,
     )
 
-    private val networkPreflight = """
-        [ "${'$'}(id -u)" = 0 ] || exit 73
-        mode=${'$'}(cat /data/local/kaeru/mode 2>/dev/null)
-        guard=${'$'}(cat /data/local/kaeru/guard 2>/dev/null)
-        case "${'$'}mode:${'$'}guard" in dark:*|rf:*|*:lab_airgap) exit 74 ;; esac
-        [ -x /system_ext/bin/kaeru-chroot-exec ] && [ -r /system_ext/bin/ba-enter.sh ] || exit 75
-        grep -Fq BA_USER /system_ext/bin/ba-enter.sh || exit 75
-    """.trimIndent()
+    data class TestResult(
+        val ok: Boolean,
+        val message: String,
+        val models: List<String> = emptyList(),
+    )
 
-    suspend fun install(script: String): String = runInterruptible(Dispatchers.IO) {
-        val command = """
-            $networkPreflight
-            CHROOT=blackarch $ENTER /usr/bin/timeout -k 5 270 /bin/sh -s -- install
-        """.trimIndent()
-        val result = KaeruRoot.exec(command, timeoutSec = 280, stdin = script, initNamespace = true)
-        when (result.code) {
-            0 -> "Engine installed. Sign in to Claude to start a chat."
-            73 -> "Grant Assistant root in KernelSU, then retry."
-            74 -> "Engine installation needs Internet access. Leave the current restricted OS mode first."
-            75 -> "Update RyuKaeruOS to a build with unprivileged chroot support."
-            124 -> "Installation timed out. Check the connection before retrying."
-            else -> "Installation failed. Check that the BlackArch chroot can mount and reach Claude."
+    private fun isBlockedByOsMode(config: CloudConfig): Boolean {
+        if (config.isLoopback) return false
+        val mode = runCatching { File("/data/local/kaeru/mode").readText().trim() }.getOrDefault("")
+        val guard = runCatching { File("/data/local/kaeru/guard").readText().trim() }.getOrDefault("")
+        return mode == "dark" || mode == "rf" || guard == "lab_airgap"
+    }
+
+    suspend fun testConnection(ctx: Context, config: CloudConfig): TestResult = runInterruptible(Dispatchers.IO) {
+        val baseUrl = config.effectiveBaseUrl
+        OpenAiProtocol.validateEndpointUrl(baseUrl)?.let { return@runInterruptible TestResult(false, it) }
+        if (isBlockedByOsMode(config)) {
+            return@runInterruptible TestResult(false, "Cloud access is disabled in Dark, RF Silent, or the Lab airgap.")
+        }
+        val apiKey = CloudSecrets.load(ctx)
+        if (config.preset.requiresApiKey && apiKey.isEmpty()) {
+            return@runInterruptible TestResult(false, "Save an API key for ${config.preset.label} first.")
+        }
+        val conn = (URL(OpenAiProtocol.modelsUrl(baseUrl)).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "application/json")
+            if (apiKey.isNotEmpty()) setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        try {
+            val code = conn.responseCode
+            val body = runCatching {
+                (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(262_144) }.orEmpty()
+            }.getOrDefault("")
+            if (code !in 200..299) {
+                return@runInterruptible TestResult(false, OpenAiProtocol.explainHttpError(code, body, config.hostLabel))
+            }
+            val models = OpenAiProtocol.parseModelsList(body)
+            val summary = if (models.isNotEmpty()) {
+                "Connected to ${config.hostLabel} · ${models.size} models available"
+            } else {
+                "Connected to ${config.hostLabel}"
+            }
+            TestResult(true, summary, models)
+        } catch (_: UnknownHostException) {
+            TestResult(false, "Could not reach ${config.hostLabel}. Check the URL and network connection.")
+        } catch (_: SocketTimeoutException) {
+            TestResult(false, "Connection to ${config.hostLabel} timed out.")
+        } catch (e: Exception) {
+            val kind = e.javaClass.simpleName
+            TestResult(false, "Could not connect to ${config.hostLabel} ($kind).")
+        } finally {
+            conn.disconnect()
         }
     }
 
-    suspend fun authStatus(): String = runInterruptible(Dispatchers.IO) {
-        val result = KaeruRoot.exec("$networkPreflight\n$observer $CLAUDE auth status", initNamespace = true)
-        when (result.code) {
-            0 -> "Signed in to Claude"
-            74 -> "Cloud disabled by the current OS mode"
-            else -> "Check installation, KernelSU permission and sign-in"
+    suspend fun send(
+        ctx: Context,
+        config: CloudConfig,
+        systemPrompt: String,
+        history: List<Pair<String, String>>,
+        prompt: String,
+        image: String?,
+        update: (String) -> Unit,
+    ): Reply = runInterruptible(Dispatchers.IO) {
+        val baseUrl = config.effectiveBaseUrl
+        OpenAiProtocol.validateEndpointUrl(baseUrl)?.let { return@runInterruptible Reply(it, isError = true) }
+        if (isBlockedByOsMode(config)) {
+            return@runInterruptible Reply("Cloud chat is unavailable in Dark, RF Silent, or the Lab airgap.", isError = true)
         }
-    }
+        val model = config.effectiveModel
+        if (model.isBlank()) {
+            return@runInterruptible Reply("Set a model name in Cloud setup first.", isError = true)
+        }
+        val apiKey = CloudSecrets.load(ctx)
+        if (config.preset.requiresApiKey && apiKey.isEmpty()) {
+            return@runInterruptible Reply("Save an API key for ${config.preset.label} in Cloud setup first.", isError = true)
+        }
+        val payload = OpenAiProtocol.buildChatRequest(
+            model = model,
+            systemPrompt = systemPrompt,
+            history = history,
+            prompt = prompt,
+            imageBase64 = image,
+        ).toByteArray(Charsets.UTF_8)
 
-    suspend fun login(onUrl: (String) -> Unit): String = runInterruptible(Dispatchers.IO) {
-        val output = StringBuilder()
-        var offered = false
-        val result = KaeruRoot.exec("$networkPreflight\n$observer /usr/bin/timeout 180 $CLAUDE auth login",
-            timeoutSec = 190, initNamespace = true, maxOut = 32768, onChunk = { part ->
-                output.append(part)
-                if (!offered) {
-                    val link = Regex("""https://(?:claude\.ai|console\.anthropic\.com|platform\.claude\.com)/[^\s\u001b]+(?=[\s\u001b])""")
-                        .find(output)?.value
-                    if (link != null) {
-                        offered = true
-                        onUrl(link)
+        val conn = (URL(OpenAiProtocol.chatCompletionsUrl(baseUrl)).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 20_000
+            readTimeout = 120_000
+            instanceFollowRedirects = false
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "text/event-stream, application/json")
+            if (apiKey.isNotEmpty()) setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        try {
+            conn.outputStream.use { it.write(payload) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = runCatching {
+                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(16_384) }.orEmpty()
+                }.getOrDefault("")
+                return@runInterruptible Reply(
+                    OpenAiProtocol.explainHttpError(code, errBody, config.hostLabel),
+                    isError = true,
+                )
+            }
+            val collected = StringBuilder()
+            var streamError: String? = null
+            var unexpectedTool = false
+            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
+                while (true) {
+                    if (Thread.currentThread().isInterrupted) break
+                    val line = reader.readLine() ?: break
+                    when (val ev = OpenAiProtocol.parseSseLine(line)) {
+                        is SseEvent.Delta -> {
+                            val room = 32_000 - collected.length
+                            if (room > 0) {
+                                val chunk = ev.text.take(room)
+                                collected.append(chunk)
+                                update(chunk)
+                            }
+                        }
+                        SseEvent.Done -> break
+                        SseEvent.ToolCall -> {
+                            unexpectedTool = true
+                            break
+                        }
+                        is SseEvent.Error -> {
+                            streamError = ev.message
+                            break
+                        }
+                        SseEvent.Ignore -> Unit
                     }
                 }
-            })
-        if (result.ok) "Signed in" else "Login did not finish. Use the terminal command for manual login."
-    }
-
-    suspend fun send(prompt: String, sessionId: String?, model: String, image: String?,
-                     update: (String) -> Unit): Reply = runInterruptible(Dispatchers.IO) {
-        require(model in listOf("default", "sonnet", "opus", "haiku"))
-        val pick = if (model == "default") "" else "--model $model"
-        val format = if (image == null) "" else "--input-format stream-json"
-        val input = if (image == null) prompt else org.json.JSONObject()
-            .put("type", "user").put("message", org.json.JSONObject().put("role", "user")
-                .put("content", org.json.JSONArray()
-                    .put(org.json.JSONObject().put("type", "image").put("source", org.json.JSONObject()
-                        .put("type", "base64").put("media_type", "image/jpeg").put("data", image)))
-                    .put(org.json.JSONObject().put("type", "text").put("text", prompt)))).toString()
-        val resume = sessionId?.let { " --resume ${KaeruRoot.q(it)}" }.orEmpty()
-        val command = """
-            $networkPreflight
-            $observer /usr/bin/env DISABLE_AUTOUPDATER=1 /usr/bin/timeout -k 5 115 $CLAUDE \
-                -p $pick $format --output-format stream-json --include-partial-messages --verbose --safe-mode --disable-slash-commands \
-                --tools '' --disallowedTools '*' --strict-mcp-config --mcp-config '{"mcpServers":{}}'$resume
-        """.trimIndent()
-        val partial = StringBuilder()
-        val live = StreamParser()
-        val parser = StreamParser()
-        var response: EngineEvent.Finished? = null
-        var startedSession: String? = null
-        val text = StringBuilder()
-        var unexpectedTool = false
-        fun handleLine(line: String) {
-            val obj = org.froggerpro.assistant.core.Json.parseOrNull(line) as? Map<*, *> ?: return
-            if (obj["type"] == "stream_event") {
-                for (event in live.line(line)) if (event is EngineEvent.Text) update(event.text)
-                return
             }
-            for (event in parser.line(line)) {
-                when (event) {
-                    is EngineEvent.Started -> startedSession = event.sessionId
-                    is EngineEvent.Text -> text.append(event.text)
-                    is EngineEvent.Finished -> response = event
-                    is EngineEvent.ToolUse, is EngineEvent.ToolResult -> unexpectedTool = true
-                }
+            if (unexpectedTool) {
+                return@runInterruptible Reply("The reply was dropped because the provider returned a tool call.", isError = true)
             }
+            if (streamError != null) {
+                return@runInterruptible Reply("Provider error: ${streamError.take(160)}", isError = true)
+            }
+            val answer = collected.toString().trim()
+            if (answer.isNotBlank()) {
+                Reply(answer)
+            } else {
+                Reply("No reply received from ${config.hostLabel}. Check the model name and try again.", isError = true)
+            }
+        } catch (_: UnknownHostException) {
+            Reply("Could not reach ${config.hostLabel}. Check the URL and network connection.", isError = true)
+        } catch (_: SocketTimeoutException) {
+            Reply("The request to ${config.hostLabel} timed out. Try again.", isError = true)
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) {
+            val kind = e.javaClass.simpleName
+            Reply("Cloud request failed ($kind). Check Cloud setup and network connection.", isError = true)
+        } finally {
+            conn.disconnect()
         }
-        val result = KaeruRoot.exec(command, timeoutSec = 125, stdin = input, initNamespace = true,
-            onChunk = { chunk ->
-                partial.append(chunk)
-                while (true) {
-                    val end = partial.indexOf("\n")
-                    if (end < 0) break
-                    val line = partial.substring(0, end)
-                    partial.delete(0, end + 1)
-                    handleLine(line)
-                }
-            })
-        if (partial.isNotEmpty()) handleLine(partial.toString())
-        if (unexpectedTool) {
-            return@runInterruptible Reply("The engine returned an unexpected tool event.", isError = true)
-        }
-        val completed = response
-        if (result.ok && completed?.ok == true) {
-            val answer = completed.text.ifBlank { text.toString() }
-            if (answer.isNotBlank()) return@runInterruptible Reply(answer, completed.sessionId ?: startedSession)
-        }
-        val output = result.text
-        val detail = when {
-            result.code == 73 || output.contains("permission denied", ignoreCase = true)
-                && !output.contains(CLAUDE) -> "Grant Assistant root in KernelSU, then retry."
-            result.code == 74 -> "Cloud chat is unavailable in Dark, RF Silent, or the Lab airgap."
-            result.code == 75 -> "Update RyuKaeruOS to a build with unprivileged chroot support."
-            result.code == 76 -> "The engine launcher failed to drop root. Update RyuKaeruOS before retrying."
-            result.code == 124 -> "The assistant timed out. Check the connection and retry."
-            output.contains("not logged in", true) || output.contains("/login", true) ||
-                output.contains("authentication", true) -> "Sign in to Claude using Setup, then retry."
-            result.code == 127 && !output.contains(CLAUDE) ->
-                "The root helper or engine could not start. Check KernelSU access and the engine setup."
-            output.contains("unknown option", true) -> "Update Claude Code in the engine chroot."
-            output.contains("not found", true) || output.contains("No such file", true) ->
-                "Set up the Claude Code engine in the BlackArch chroot, then sign in."
-            else -> "The assistant returned no reply. Check the BlackArch engine and network connection."
-        }
-        Reply(detail, isError = true)
     }
 }

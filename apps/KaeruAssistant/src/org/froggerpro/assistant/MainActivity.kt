@@ -26,6 +26,8 @@ import kotlinx.coroutines.*
 import org.froggerpro.assistant.core.AssistantPersona
 import org.froggerpro.assistant.core.AssistantStats
 import org.froggerpro.assistant.core.ChatTemplate
+import org.froggerpro.assistant.core.CloudConfig
+import org.froggerpro.assistant.core.CloudPreset
 import org.froggerpro.assistant.core.ContextTurnsPreset
 import org.froggerpro.assistant.core.InferenceConfig
 import org.froggerpro.assistant.core.ReplyLengthPreset
@@ -186,7 +188,28 @@ private enum class Mode { Local, Cloud, System }
     var operation by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf<Float?>(null) }
     var mode by remember { mutableStateOf(Mode.Local) }
-    var model by remember { mutableStateOf(prefs.getString("model", null) ?: "default") }
+    val legacyModels = remember { setOf("default", "sonnet", "opus", "haiku") }
+    var cloudConfig by remember {
+        val preset = CloudPreset.fromId(prefs.getString("cloud_preset", null))
+        val savedModel = prefs.getString("model", null)?.takeIf { it.isNotBlank() && it !in legacyModels }
+        val savedUrl = prefs.getString("cloud_base_url", null)?.takeIf { it.isNotBlank() }
+        mutableStateOf(
+            CloudConfig(
+                preset = preset,
+                baseUrl = savedUrl ?: preset.defaultBaseUrl,
+                model = savedModel ?: preset.defaultModel,
+            )
+        )
+    }
+    var hasApiKey by remember { mutableStateOf(CloudSecrets.hasKey(activity)) }
+    fun updateCloudConfig(next: CloudConfig) {
+        cloudConfig = next
+        prefs.edit()
+            .putString("cloud_preset", next.preset.id)
+            .putString("cloud_base_url", next.baseUrl)
+            .putString("model", next.effectiveModel)
+            .apply()
+    }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val threads = remember { mutableStateListOf<List<ChatMessage>>() }
     var drawer by remember { mutableStateOf(false) }
@@ -195,9 +218,10 @@ private enum class Mode { Local, Cloud, System }
     var customInfo by remember { mutableStateOf(ModelLibrary.customInfo(activity)) }
     var customTemplate by remember { mutableStateOf(customInfo?.template ?: ChatTemplate.CHATML) }
     val list = rememberLazyListState()
-    var session by remember { mutableStateOf<String?>(null) }
+    var cloudConfirmed by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     val localContext = remember { mutableStateListOf<Pair<String, String>>() }
+    val cloudContext = remember { mutableStateListOf<Pair<String, String>>() }
     var partial by remember { mutableStateOf("") }
     var task by remember { mutableStateOf<Job?>(null) }
     var file by remember { mutableStateOf<Attachment?>(null) }
@@ -266,12 +290,16 @@ private enum class Mode { Local, Cloud, System }
     fun setFlag(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
     fun rebuildContext() {
         localContext.clear()
+        cloudContext.clear()
         for ((q, a) in messages.zipWithNext()) {
             if (q.author == "You · Local" && a.author == "Local model" && !a.isError &&
                 !q.text.endsWith("[Attachment]")) localContext.add(q.text to a.text)
+            if (q.author == "You · Cloud" && !a.author.startsWith("You") && a.author != "Local model" && !a.isError &&
+                !q.text.endsWith("[Attachment]")) cloudContext.add(q.text to a.text)
         }
         val cap = inferenceConfig.contextTurns.turns
         while (localContext.size > cap) localContext.removeAt(0)
+        while (cloudContext.size > cap) cloudContext.removeAt(0)
     }
     fun append(item: ChatMessage) {
         messages.add(item)
@@ -288,7 +316,7 @@ private enum class Mode { Local, Cloud, System }
             restored.onSuccess {
                 messages.clear()
                 threads.clear()
-                session = null
+                cloudConfirmed = false
                 drawer = false
                 messages.addAll(it.firstOrNull().orEmpty())
                 threads.addAll(it.drop(1))
@@ -348,7 +376,8 @@ private enum class Mode { Local, Cloud, System }
         val question = draft.trim()
         if (!fits || !active || gated || busy || question.isBlank() || mode == Mode.System) return
         val cloud = mode == Mode.Cloud
-        val chosen = model
+        val activeCloud = cloudConfig
+        val chosen = activeCloud.effectiveModel
         val id = ++generation
         draft = ""
         file = null
@@ -379,20 +408,31 @@ private enum class Mode { Local, Cloud, System }
                         }
                     }
                 }
-                val reply = if (cloud) ChatEngine.send(prompt, session, chosen, attachment?.image, update)
-                    else OfflineModel.reply(activity, prompt, localContext.toList(), update, inferenceConfig)
+                val reply = if (cloud) ChatEngine.send(
+                    ctx = activity,
+                    config = activeCloud,
+                    systemPrompt = inferenceConfig.resolveSystemPrompt(),
+                    history = cloudContext.toList(),
+                    prompt = prompt,
+                    image = attachment?.image,
+                    update = update,
+                ) else OfflineModel.reply(activity, prompt, localContext.toList(), update, inferenceConfig)
                 if (!cloud && !reply.isError && attachment == null) {
                     localContext.add(question to reply.text)
                     val cap = inferenceConfig.contextTurns.turns
                     while (localContext.size > cap) localContext.removeAt(0)
                 }
+                if (cloud && !reply.isError && attachment == null) {
+                    cloudContext.add(question to reply.text)
+                    val cap = inferenceConfig.contextTurns.turns
+                    while (cloudContext.size > cap) cloudContext.removeAt(0)
+                }
                 if (!cloud && !reply.isError) lastLocalTelemetry = reply.telemetry.orEmpty()
                 if (reply.isError) { draft = question; file = attachment }
-                if (cloud && !reply.isError) session = reply.sessionId ?: session
-                append(ChatMessage(if (cloud) "Claude · $chosen" else "Local model", reply.text.take(32000), reply.isError))
+                if (cloud && !reply.isError) cloudConfirmed = true
+                append(ChatMessage(if (cloud) "${activeCloud.preset.label} · $chosen" else "Local model", reply.text.take(32000), reply.isError))
                 if (cue && !reply.isError) runCatching { notifyReply(activity) }
             } catch (e: CancellationException) {
-                session = null
                 if (draft.isBlank()) { draft = question; file = attachment }
                 append(ChatMessage("Assistant", "Reply stopped.", true))
                 throw e
@@ -428,7 +468,7 @@ private enum class Mode { Local, Cloud, System }
         backupFile = null
         val snapshotMsgs = messages.toList()
         val others = if (all) threads.toList() else null
-        val chosenModel = model
+        val chosenModel = cloudConfig.effectiveModel
         val chosenProfile = prefs.getString("profile", null) ?: "Auto"
         val chosenOverrides = prefs.getString("fps_overrides", null).orEmpty()
         operation = if (writing) "Encrypting backup…" else "Checking backup…"
@@ -527,7 +567,7 @@ private enum class Mode { Local, Cloud, System }
                     messages.clear()
                     messages.addAll(next)
                     rebuildContext()
-                    session = null
+                    cloudConfirmed = false
                     file = null
                     draft = ""
                     lastLocalTelemetry = ""
@@ -597,9 +637,11 @@ private enum class Mode { Local, Cloud, System }
                                 messages.addAll(data.messages)
                                 rebuildContext()
                                 historyVersion++
-                                session = null
-                                model = data.model
-                                prefs.edit().putString("profile", data.profile).putString("model", model)
+                                cloudConfirmed = false
+                                val restoredModel = data.model.takeIf { it.isNotBlank() && it !in legacyModels }
+                                    ?: cloudConfig.effectiveModel
+                                updateCloudConfig(cloudConfig.copy(model = restoredModel))
+                                prefs.edit().putString("profile", data.profile)
                                     .putString("fps_overrides", org.froggerpro.assistant.core.PerformancePolicy.encodeOverrides(
                                         org.froggerpro.assistant.core.PerformancePolicy.decodeOverrides(data.fpsOverrides))).apply()
                                 draft = ""
@@ -623,13 +665,13 @@ private enum class Mode { Local, Cloud, System }
             text = { Text("Removes the current chat from Assistant. Other chats and provider records are unchanged.") },
             confirmButton = { TextButton(onClick = {
                 clearRequested = false
-                drafts.clear(); messages.clear(); localContext.clear(); session = null; file = null; draft = ""; historyVersion++
+                drafts.clear(); messages.clear(); localContext.clear(); cloudContext.clear(); cloudConfirmed = false; file = null; draft = ""; historyVersion++
             }) { Text("Clear chat") } },
             dismissButton = { TextButton(onClick = { clearRequested = false }) { Text("Cancel") } })
         if (confirm) {
-            AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Send to Claude?") },
-                text = { Text(if (file != null) "Your message and attachment will be sent to Claude." else "This starts a cloud session. Your new messages go to Claude. Earlier local messages stay on this phone.") },
-                confirmButton = { TextButton(onClick = { confirm = false; send() }) { Text("Send to Claude") } },
+            AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Send to ${cloudConfig.preset.label}?") },
+                text = { Text(if (file != null) "Your message and attachment will be sent to ${cloudConfig.hostLabel}." else "This starts a cloud chat with ${cloudConfig.hostLabel}. Earlier local messages stay on this phone.") },
+                confirmButton = { TextButton(onClick = { confirm = false; send() }) { Text("Send") } },
                 dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
         }
     }
@@ -679,7 +721,12 @@ private enum class Mode { Local, Cloud, System }
                     customInfo = ModelLibrary.customInfo(activity)
                     localContext.clear()
                 },
-                model, { model = it; prefs.edit().putString("model", it).apply(); session = null }, locked, {
+                cloudConfig,
+                { next -> updateCloudConfig(next); cloudConfirmed = false },
+                hasApiKey,
+                { raw -> val ok = CloudSecrets.save(activity, raw); hasApiKey = CloudSecrets.hasKey(activity); ok },
+                { CloudSecrets.clear(activity); hasApiKey = false },
+                locked, {
                 if (locked) { locked = false; setFlag("lock", false) }
                 else activity.runAuth(false) { ok, msg ->
                     if (ok) { locked = true; setFlag("lock", true) } else activity.notice(msg)
@@ -713,9 +760,13 @@ private enum class Mode { Local, Cloud, System }
                     draft = prefill.take(8000)
                 },
             ) {
-                model = prefs.getString("model", null) ?: "default"
+                val preset = CloudPreset.fromId(prefs.getString("cloud_preset", null))
+                val savedModel = prefs.getString("model", null)?.takeIf { it.isNotBlank() && it !in legacyModels }
+                val savedUrl = prefs.getString("cloud_base_url", null)?.takeIf { it.isNotBlank() }
+                cloudConfig = CloudConfig(preset, savedUrl ?: preset.defaultBaseUrl, savedModel ?: preset.defaultModel)
+                hasApiKey = CloudSecrets.hasKey(activity)
                 cue = prefs.getBoolean("cue", false)
-                session = null
+                cloudConfirmed = false
             }
             return@Column
         }
@@ -730,7 +781,7 @@ private enum class Mode { Local, Cloud, System }
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             Text(
-                if (mode == Mode.Cloud) "Claude · $model · Messages sent to cloud"
+                if (mode == Mode.Cloud) "${cloudConfig.preset.label} · ${cloudConfig.effectiveModel} · ${cloudConfig.hostLabel}"
                 else "$localModelLabel · ${inferenceConfig.persona.label} · ${inferenceConfig.sampling.label}",
                 style = MaterialTheme.typography.labelMedium,
             )
@@ -747,7 +798,7 @@ private enum class Mode { Local, Cloud, System }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (messages.isEmpty()) item {
-                Welcome(mode == Mode.Cloud, localModelLabel,
+                Welcome(mode == Mode.Cloud, localModelLabel, cloudConfig.preset.label, cloudConfig.hostLabel,
                     { openSetup() }, { switchMode(Mode.System) })
             }
             items(messages) { msg ->
@@ -793,7 +844,7 @@ private enum class Mode { Local, Cloud, System }
             val prompts = when {
                 file != null -> listOf("Summarize this attachment", "Extract the key points")
                 messages.lastOrNull()?.isError == true -> emptyList()
-                mode == Mode.Local && localContext.isNotEmpty() || mode == Mode.Cloud && session != null ->
+                mode == Mode.Local && localContext.isNotEmpty() || mode == Mode.Cloud && cloudContext.isNotEmpty() ->
                     listOf("Give an example", "Explain more simply", "Turn that into a checklist")
                 else -> listOf("Explain a concept", "Draft a message", "Help me plan my day")
             }
@@ -824,7 +875,7 @@ private enum class Mode { Local, Cloud, System }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             if (busy) Button(onClick = { task?.cancel() }) { Text("Stop") }
             else Button(enabled = active && fits && draft.isNotBlank(), onClick = {
-                if (mode == Mode.Cloud && (file != null || session == null)) confirm = true else send()
+                if (mode == Mode.Cloud && (file != null || !cloudConfirmed)) confirm = true else send()
             }) { Text(if (mode == Mode.Cloud) "Send to cloud" else "Ask locally") }
             TextButton(enabled = !busy, onClick = {
                 val types = mutableListOf("text/*", "application/json")
