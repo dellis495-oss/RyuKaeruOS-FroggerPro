@@ -15,9 +15,9 @@ TARGET_FS_CONFIG_GEN += $(DEVICE_PATH)/config.fs
 
 # Architecture
 TARGET_ARCH := arm64
-TARGET_ARCH_VARIANT := armv8-a
+TARGET_ARCH_VARIANT := armv8-2a-dotprod
 TARGET_CPU_ABI := arm64-v8a
-TARGET_CPU_VARIANT := generic
+TARGET_CPU_VARIANT := cortex-a76
 
 # Platform
 TARGET_BOARD_PLATFORM := sun
@@ -38,7 +38,7 @@ BOARD_KERNEL_PAGESIZE := 4096
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 # Kernel parameters only. androidboot.* go in BOARD_BOOTCONFIG (below), like stock: with
 # header v4 + bootconfig, init reads them from there (same ro.boot.* properties).
-BOARD_KERNEL_CMDLINE := firmware_class.path=/vendor/firmware,/vendor/firmware_mnt/image,/firmware/image log_buf_len=1M nosoftlockup sysctl.kernel.firmware_config.force_sysfs_fallback=1
+BOARD_KERNEL_CMDLINE := firmware_class.path=/vendor/firmware,/vendor/firmware_mnt/image,/firmware/image log_buf_len=1M sysctl.kernel.firmware_config.force_sysfs_fallback=1
 # Release hardening defaults on for user builds (see the AVB section below and device.mk).
 # Decided here so the diagnostics switch can't leak onto a hardened kernel cmdline:
 # device.mk forces FROGGER_INIT_DIAGNOSTICS=false on hardened builds, and this file must agree.
@@ -46,6 +46,9 @@ ifeq ($(TARGET_BUILD_VARIANT),user)
 KAERU_RELEASE_HARDEN ?= true
 else
 KAERU_RELEASE_HARDEN ?= false
+endif
+ifneq ($(KAERU_RELEASE_HARDEN),true)
+BOARD_KERNEL_CMDLINE += nosoftlockup
 endif
 FROGGER_INIT_DIAGNOSTICS ?= false
 ifeq ($(KAERU_RELEASE_HARDEN),true)

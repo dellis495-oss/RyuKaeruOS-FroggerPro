@@ -185,6 +185,15 @@ PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += device/nothing/FroggerPro/overlay-stati
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
 
+# 8GB+ Dalvik heap tuning (overrides the 6GB ?= defaults in phone-xhdpi-6144-dalvik-heap.mk).
+PRODUCT_VENDOR_PROPERTIES += \
+    dalvik.vm.heapstartsize=16m \
+    dalvik.vm.heapgrowthlimit=384m \
+    dalvik.vm.heapsize=768m \
+    dalvik.vm.heaptargetutilization=0.46 \
+    dalvik.vm.heapminfree=8m \
+    dalvik.vm.heapmaxfree=48m
+
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
 PRODUCT_VENDOR_PROPERTIES += \

@@ -16,4 +16,8 @@
          ignored the panel stays at the 120 Hz default/peak (device_config.xml); SurfaceFlinger's
          idle timer and content detection are off, so nothing else lowers it. -->
     <bool name="config_ignoreUdfpsVote">true</bool>
+
+    <!-- OLED panel Doze / Always-On Display and burn-in protection. -->
+    <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
+    <bool name="config_enableBurnInProtection">true</bool>
 </resources>
