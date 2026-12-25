@@ -310,26 +310,57 @@ fw_clear_all() {
     echo "off" > "$GUARD_FILE"
 }
 
-# Temporary outbound block (loopback stays open) held while the Dark guard is rebuilt. Without it,
-# re-arming the kill-switch let every app out on the clear network between the clear and the
-# last new rule.
+# Temporary block of everything that leaves the phone, its own traffic and routed traffic alike
+# (loopback stays open), held while the Dark or Lab guard is rebuilt. Without it, a change let
+# packets out on the clear network between the clear and the last new rule.
 FW_HOLDING=0
 fw_hold() {
+    local hold_rc=0
     for bin in iptables ip6tables; do
         command -v "$bin" >/dev/null 2>&1 || continue
         if [ "$1" = on ]; then
-            "$bin" -w -N KAERU_HOLD 2>/dev/null || true
-            "$bin" -w -F KAERU_HOLD
-            "$bin" -w -A KAERU_HOLD -o lo -j RETURN
-            "$bin" -w -A KAERU_HOLD -j DROP
-            "$bin" -w -C OUTPUT -j KAERU_HOLD 2>/dev/null || "$bin" -w -I OUTPUT 1 -j KAERU_HOLD
+            # A hold left by an interrupted change may be all that blocks now: never empty it.
+            if ! fw_hold_filled "$bin"; then
+                "$bin" -w -N KAERU_HOLD 2>/dev/null || true
+                "$bin" -w -F KAERU_HOLD
+                "$bin" -w -A KAERU_HOLD -o lo -j RETURN
+                "$bin" -w -A KAERU_HOLD -j DROP
+            fi
+            for hook in OUTPUT FORWARD; do
+                fw_hold_first "$bin" "$hook" || "$bin" -w -I "$hook" 1 -j KAERU_HOLD
+                fw_hold_filled "$bin" && fw_hold_first "$bin" "$hook" || hold_rc=1
+            done
         else
-            while "$bin" -w -D OUTPUT -j KAERU_HOLD 2>/dev/null; do :; done
+            for hook in OUTPUT FORWARD; do
+                while "$bin" -w -D "$hook" -j KAERU_HOLD 2>/dev/null; do :; done
+            done
             "$bin" -w -F KAERU_HOLD 2>/dev/null || true
             "$bin" -w -X KAERU_HOLD 2>/dev/null || true
         fi
     done
     if [ "$1" = on ]; then FW_HOLDING=1; else FW_HOLDING=0; fi
+    return "$hold_rc"
+}
+
+fw_hold_filled() {
+    [ "$("$1" -w -S KAERU_HOLD 2>/dev/null | tail -n 1)" = "-A KAERU_HOLD -j DROP" ]
+}
+
+# The per-app block only ever blocks, so it may sit in front.
+fw_hold_first() {
+    [ "$("$1" -w -S "$2" 2>/dev/null | grep '^-A ' | grep -vxF -e "-A $2 -j KAERU_APP_NET_BLOCK" | head -n 1)" = "-A $2 -j KAERU_HOLD" ]
+}
+
+# Take the hold before the old rules are cleared. If it cannot be installed, a guard that still
+# stands must not be touched: fail instead.
+fw_swap_begin() {
+    fw_hold on && return 0
+    log "ERROR: could not block traffic for the firewall change." >&2
+    if guard_rules_active dark_tor || guard_rules_active lab_airgap; then
+        log "The current firewall stays as it is." >&2
+        fw_hold off
+        return 1
+    fi
 }
 
 # Block routed traffic (hotspot and USB-tethering clients, virtual machines). It passes FORWARD,
@@ -553,7 +584,7 @@ fw_tor_guard() {
             tor_uids=$(detect_tor_uids)
             ims_out=""
             netc_on netc_dark_ims && ims_out=$(ims_ifaces)
-            fw_hold on
+            fw_swap_begin || return 1
             fw_clear_all
             fw_hardened_in_apply "$ims_out"
             fw_block_forward
@@ -637,6 +668,7 @@ fw_tor_guard() {
 fw_airgap() {
     case "$1" in
         on)
+            fw_swap_begin || return 1
             fw_clear_all
             for bin in iptables ip6tables; do
                 command -v "$bin" >/dev/null 2>&1 || continue
@@ -655,9 +687,11 @@ fw_airgap() {
             fw_block_forward
             if ! guard_rules_active lab_airgap; then
                 log "ERROR: Lab airgap did not install in both address families." >&2
+                FW_HOLDING=0   # the rule stays until the previous guard is back
                 restore_posture_guard || log "ERROR: could not restore the previous posture firewall." >&2
                 return 1
             fi
+            fw_hold off
             echo "lab_airgap" > "$GUARD_FILE" || return 1
             log "Lab Airgap ON (all non-loopback IPv4/IPv6 blocked)."
             ;;
@@ -1483,32 +1517,15 @@ duress_wipe() {
     log "DURESS: wipe complete."
 }
 
-# Duress, full wipe: make every byte of /data undecryptable, then factory reset. The keys go
-# first because that takes milliseconds: even if the phone is powered off before recovery runs,
-# /data (metadata encryption) and each user's CE/DE storage (vold user keys) can no longer be
-# decrypted. Each key file is overwritten before it is unlinked. Then recovery formats /data and
-# /metadata (--wipe_data). The external USB backup drive is only locked, never wiped.
-duress_factory_reset() {
-    log "DURESS: destroying storage keys and factory resetting."
-    for d in /metadata/vold/metadata_encryption /data/misc/vold/user_keys /data/misc_ce/0/vold \
-             /data/system/locksettings.db /data/system/gatekeeper.password.key /data/system/gatekeeper.pattern.key; do
-        [ -e "$d" ] || continue
-        find "$d" -xdev -type f 2>/dev/null | while read -r f; do
-            sz=$(stat -c %s "$f" 2>/dev/null || echo 4096)
-            dd if=/dev/urandom of="$f" bs=4096 count=$(( (sz + 4095) / 4096 )) conv=notrunc,fsync >/dev/null 2>&1 || true
-            rm -f "$f" 2>/dev/null || true
-        done
-    done
-    sync
-    close_usb_backup_drive >/dev/null 2>&1 &
-    # Writes the BCB (--wipe_data) and reboots into recovery; the broadcast is the framework's
-    # own factory reset; the last resort still reboots, and without its keys /data cannot mount.
-    cmd recovery wipe >/dev/null 2>&1
-    sleep 3
-    am broadcast -a android.intent.action.FACTORY_RESET -p android --receiver-foreground \
-        --es android.intent.extra.REASON kaeru_duress --ez android.intent.extra.FORCE_FACTORY_RESET true >/dev/null 2>&1
-    sleep 8
-    setprop sys.powerctl reboot,recovery 2>/dev/null || reboot recovery
+# Burn and the full duress wipe: kaeru-burn erases Android and the Linux system, then factory
+# resets. It calls back "burn-containers" for the containers.
+full_burn() {
+    burn_tool=/system_ext/bin/kaeru-burn
+    if [ ! -f "$burn_tool" ] && [ "$(getprop ro.kaeru.release_hardened)" != 1 ]; then
+        burn_tool=/data/local/kaeru/kaeru-burn
+    fi
+    [ -f "$burn_tool" ] || die "kaeru-burn is not installed; nothing was erased"
+    sh "$burn_tool" run "$@"
 }
 
 # Panic / Burn: destroy all ephemeral dark artifacts, stop Tor/X11, clear clipboard, lock down.
@@ -2612,12 +2629,17 @@ case "$cmd" in
         wait $!
         ;;
     burn-now)
-        # Burn wipes everything: lock USB, destroy the storage keys, factory reset.
+        # Burn wipes everything, Linux included: lock USB, then kaeru-burn.
         log "BURN: full wipe."
         setprop sys.usb.config none 2>/dev/null || true
         { [ -x /system_ext/bin/kaeru-bfu ] && /system_ext/bin/kaeru-bfu usb-lockdown on >/dev/null 2>&1; } &
         [ -x /system_ext/bin/kaeru-glyph ] && /system_ext/bin/kaeru-glyph cue burn >/dev/null 2>&1 &
-        duress_factory_reset
+        full_burn
+        ;;
+    burn-containers)
+        # A step of kaeru-burn. The USB backup drive is only locked, never erased.
+        close_usb_backup_drive
+        duress_wipe_containers
         ;;
     duress-exec)
         setprop sys.kaeru.duress_burn 0 2>/dev/null || true
@@ -2630,7 +2652,7 @@ case "$cmd" in
           svc usb setFunctions none 2>/dev/null; cmd usb enable-usb-data false 2>/dev/null; } &
         # Default: wipe everything (off only if the user turned it off in RyuHeart).
         if [ "$(cat "$STATE_DIR/duress_factory_reset" 2>/dev/null)" != "0" ]; then
-            duress_factory_reset
+            full_burn --silent
             exit 0
         fi
         duress_wipe

@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.ref.WeakReference
+import org.froggerpro.common.SuiteRoutes
 
 /** Bottom navigation. Each tab holds one or more [Page]s. */
 enum class Tab { HOME, LINUX, TOOLS, DEVICES, TERMINAL }
@@ -79,7 +80,7 @@ suspend fun burnSession(ctx: Context, root: Boolean, model: AppModel? = activeAp
     val text = if (root) {
         val r = withContext(Dispatchers.IO) { KaeruMode.burn() }
         model?.osModeStatus?.value = withContext(Dispatchers.IO) { KaeruMode.readStatus() }
-        (r.out + "\n" + r.err).trim().ifBlank { "Dark session burned." }
+        (r.out + "\n" + r.err).trim().ifBlank { "Burn finished. The phone restarts to complete the factory reset." }
     } else {
         withContext(Dispatchers.IO) {
             for (c in Chroot.values()) {
@@ -394,6 +395,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun burnDarkSession() = viewModelScope.launch {
         osModeBusy.value = true
         val text = burnSession(ctx, rootOk.value == true, this@AppModel)
+        osModeBusy.value = false
+        message.value = text
+    }
+
+    /** "Clear sessions" on a phone without root. Never the full Burn, even if root has just appeared. */
+    fun clearSession() = viewModelScope.launch {
+        osModeBusy.value = true
+        val text = burnSession(ctx, root = false, this@AppModel)
         osModeBusy.value = false
         message.value = text
     }
@@ -1277,6 +1286,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val text = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(4096)?.toString()?.trim()
                 val t = ShareParse.parse(text)
                 if (t == null) message.value = "No URL, hostname or IP address found in the shared text."
+                else if (i.getStringExtra(KaeruSuite.EXTRA_TAB) == SuiteRoutes.TAB_PORTS) {
+                    shared.value = t; reconTarget.value = text.orEmpty(); reconTab.value = RECON_PORTS; go(Page.RECON)
+                }
                 else { shared.value = t; reconTarget.value = text.orEmpty(); go(Page.WORKSPACE) }
             }
         }

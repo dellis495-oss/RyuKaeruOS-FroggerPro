@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -50,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.DevicePulse
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.bridge.StatusSnapshot
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.api.SessionWipe
@@ -447,7 +447,7 @@ private fun AddShortcutDialog(bridge: RyuBridge, onPick: (Shortcut) -> Unit, onD
         for (f in favs) add(Shortcut("★ ${f.title}", "fav:${f.id}"))
         for (app in apps) add(Shortcut(app.label, "app:${app.key}"))
     }
-    AlertDialog(
+    KaeruAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         title = { Text("Add shortcut") },

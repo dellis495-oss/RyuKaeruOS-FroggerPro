@@ -9,11 +9,13 @@ package org.froggerpro.ryuheart
 
 import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.StatusPill
 import android.content.Intent
+import android.content.Context
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -286,7 +288,7 @@ private fun IntrusionMonitorCard(
     }
 
     if (confirmReset) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset intrusion baselines?") },
             text = {
@@ -344,6 +346,7 @@ private fun IntrusionMonitorCard(
 private data class OsSecuritySnapshot(
     val rootOk: Boolean = false,
     val takeover: RootTakeoverStatus = RootTakeoverStatus(),
+    val suiteRoot: SuiteRootStatus = SuiteRootStatus(),
     val posture: OsModeStatus = OsModeStatus(),
     val bfuHours: Int = 0,
     val usbLockdown: Boolean = false,
@@ -405,11 +408,12 @@ private object OsSecurityCtl {
         // PIN on stdin, not in the command line (visible in /proc/<pid>/cmdline while it runs).
         Root.run("${findBin("kaeru-duress")}\"\$B\" set", 20, stdin = pin + "\n")
 
-    suspend fun readSnapshot(): OsSecuritySnapshot = coroutineScope {
+    suspend fun readSnapshot(ctx: Context): OsSecuritySnapshot = coroutineScope {
         val rootOk = Root.available()
         if (!rootOk) return@coroutineScope OsSecuritySnapshot(rootOk = false)
 
         val takeoverJob = async { RootTakeover.probe() }
+        val suiteRootJob = async { SuiteRootAccess.probe(ctx) }
         val postureJob = async { KaeruMode.readStatus() }
         val bfuJob = async { runTool("kaeru-bfu", "status", 15) }
         val glyphJob = async { runTool("kaeru-glyph", "status", 15) }
@@ -506,6 +510,7 @@ private object OsSecurityCtl {
         OsSecuritySnapshot(
             rootOk = true,
             takeover = takeoverJob.await(),
+            suiteRoot = suiteRootJob.await(),
             ramExpansionMib = ramMib,
             ramExpansionActiveMib = ((v("active").toLongOrNull() ?: 0L).takeIf { it > 0 }
                 ?: v("backing").toLongOrNull() ?: 0L) shr 20,
@@ -613,7 +618,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
         scope.launch {
             busy = true
             try {
-                snap = OsSecurityCtl.readSnapshot()
+                snap = OsSecurityCtl.readSnapshot(ctx)
             } finally {
                 busy = false
             }
@@ -625,7 +630,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             busy = true
             try {
                 val r = block()
-                snap = OsSecurityCtl.readSnapshot()
+                snap = OsSecurityCtl.readSnapshot(ctx)
                 val txt = (r.out + "\n" + r.err).trim()
                 if (!r.ok) note = txt.ifBlank { "Operation failed (${r.code})" }
                 else if (txt.isNotBlank()) note = txt.lines().takeLast(3).joinToString("\n")
@@ -776,6 +781,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 onSwitchSlot = { runAction { RootTakeover.switchSlotAndReboot(s.takeover.activeSlot) } },
             )
 
+            // Kaeru Suite & RyuHeart KernelSU Superuser Activation
+            SuiteRootAccessCard(
+                status = s.suiteRoot,
+                busy = busy,
+                onActivateAll = { runAction { SuiteRootAccess.activateAll(ctx) } },
+                onRevokeSuite = { runAction { SuiteRootAccess.revokeSuite(ctx) } },
+                onToggleApp = { pkg, on -> runAction { SuiteRootAccess.setAppRoot(ctx, pkg, on) } },
+            )
+
             // 2. BFU Auto-Reboot & Lock-Screen USB Lockdown
             Card(
                 Modifier.fillMaxWidth(),
@@ -841,7 +855,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     )
                     SettingSwitchRow(
                         title = "5× rapid press Hardware Panic",
-                        subtitle = "5 rapid presses, even when locked, factory reset the phone (Burn wipes everything)",
+                        subtitle = "5 rapid presses, even when locked, erase Android and Linux and factory reset the phone (Burn)",
                         checked = s.buttonRapidBurn,
                         enabled = !busy && s.buttonEnabled,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-button", "set rapid-burn ${if (on) "on" else "off"}") } },
@@ -883,7 +897,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     Text(
                         if (!s.duressConfigured) "Not configured — set a secondary PIN/password distinct from your real unlock PIN."
                         else if (s.duressFactoryReset) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen destroys the keys " +
-                            "that decrypt all data and factory resets the phone: every app, account, photo and file is gone for good."
+                            "that decrypt Android's storage, overwrites the Linux system and factory resets the phone. Linux will not start until it is flashed again."
                         else "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen silently deletes Private Space, " +
                             "every Lab and Dark compartment and any other profile, all chroot and proot containers and the Lab workspace, then runs Burn. " +
                             "Your main profile's apps and files are kept."
@@ -909,7 +923,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     }
                     SettingSwitchRow(
                         title = "Wipe everything on duress (factory reset)",
-                        subtitle = "Overwrites the storage keys first, then recovery formats /data. Off: only compartments, containers and vaults are wiped",
+                        subtitle = "Destroys the storage keys first, then overwrites Linux, then recovery erases /data. Off: only compartments, containers and vaults are wiped",
                         checked = s.duressFactoryReset,
                         enabled = !busy,
                         onCheckedChange = { on -> runAction { OsSecurityCtl.runBin("kaeru-duress", "factory-reset ${if (on) "on" else "off"}") } },
@@ -1305,7 +1319,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     }
 
     if (confirmBurn) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmBurn = false },
             title = { Text(stringResource(R.string.trigger_burn_panic_lockdown)) },
             text = { Text(stringResource(R.string.stops_tor_x11_wipes_ram_overlays_dark_co)) },
@@ -1326,7 +1340,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     }
 
     if (showDuressDialog) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = {
                 duressPin1 = ""; duressPin2 = ""; duressErr = null
                 showDuressDialog = false
@@ -1385,7 +1399,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     }
 
     confirmWipeUser?.let { u ->
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmWipeUser = null },
             title = { Text(stringResource(R.string.eject_wipe_1_s_user_2_s, u.name, u.id)) },
             text = { Text(stringResource(R.string.switches_back_to_user_0_clears_clipboard)) },

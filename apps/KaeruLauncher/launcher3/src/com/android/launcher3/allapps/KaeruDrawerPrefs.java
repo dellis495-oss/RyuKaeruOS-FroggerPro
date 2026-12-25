@@ -20,6 +20,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -45,6 +46,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * horizontal tab state, and change listener registry.
  */
 public final class KaeruDrawerPrefs {
+    private static final String TAG = "KaeruDrawerPrefs";
 
     public static final String PREF_CATEGORIZED_DRAWER = "pref_kaeru_drawer_categories";
     public static final String PREF_ACTIVE_TAB = "kaeru_active_tab";
@@ -73,15 +75,24 @@ public final class KaeruDrawerPrefs {
             {CAT_INSTALLED, "APPS", "A"},
     };
 
+    /** Standalone suite builds use the ROM package ID plus this suffix. */
+    private static final String SUITE_PREFIX = "org.froggerpro.";
+    private static final String STANDALONE_SUFFIX = ".standalone";
+
     private static final Map<String, String> DEFAULT_PKG_CATEGORY = new HashMap<>();
     static {
         // Kaeru Suite
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.ryuheart", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.assistant", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.camera", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.dolphy", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.files", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.glyph", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.keyboard", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.launcher", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.osint", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.privacyaudit", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.qr", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.recon", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("com.rifsxd.ksunext", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("com.termux.x11", CAT_KAERU);
@@ -231,7 +242,9 @@ public final class KaeruDrawerPrefs {
                     result.put(pkg, cat);
                 }
             }
-        } catch (JSONException ignored) {
+        } catch (JSONException e) {
+            // The exception quotes the stored JSON, which lists installed apps, so it is not logged.
+            Log.w(TAG, "Saved drawer categories are not valid JSON; using the defaults");
         }
         return result;
     }
@@ -243,7 +256,8 @@ public final class KaeruDrawerPrefs {
             if (entry.getKey() != null && isValidCategory(entry.getValue())) {
                 try {
                     obj.put(entry.getKey(), entry.getValue());
-                } catch (JSONException ignored) {
+                } catch (JSONException e) {
+                    Log.w(TAG, "Could not save one drawer category");
                 }
             }
         }
@@ -256,7 +270,9 @@ public final class KaeruDrawerPrefs {
     @NonNull
     public static String getDefaultCategoryForPackage(@Nullable String pkg) {
         if (pkg == null) return CAT_INSTALLED;
-        String cat = DEFAULT_PKG_CATEGORY.get(pkg);
+        String key = pkg.startsWith(SUITE_PREFIX) && pkg.endsWith(STANDALONE_SUFFIX)
+                ? pkg.substring(0, pkg.length() - STANDALONE_SUFFIX.length()) : pkg;
+        String cat = DEFAULT_PKG_CATEGORY.get(key);
         return cat != null ? cat : CAT_INSTALLED;
     }
 

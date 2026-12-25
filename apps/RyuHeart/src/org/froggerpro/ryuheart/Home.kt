@@ -257,29 +257,42 @@ private fun HealthPanel() {
     }
 }
 
-/** Bare-metal Linux in the other boot slot. */
+/** Bare-metal Linux in the other boot slot (shown only when kaeru-ota-guard confirms Linux on the inactive slot). */
 @Composable
 private fun RyuLinuxPanel(model: AppModel) {
+    var probe by remember { mutableStateOf<RootTakeoverStatus?>(null) }
+    LaunchedEffect(Unit) {
+        probe = RootTakeover.probe()
+    }
+    val status = probe ?: return
+    val targetSlot = when (status.activeSlot.trim().lowercase()) {
+        "a" -> "B"
+        "b" -> "A"
+        else -> null
+    }
+    if (!status.otherSlotIsLinux || !status.bootctlAvailable || targetSlot == null) return
+
     var confirm by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Panel {
         ActionRow(
-            "Restart into Ryu Linux", if (switching) "Switching boot slot" else "The separate Linux system in slot B",
-            Icons.Default.RestartAlt, enabled = !switching,
+            "Restart into Ryu Linux",
+            if (switching) "Switching to slot $targetSlot" else "The separate Linux system in slot $targetSlot",
+            Icons.Default.RestartAlt,
+            enabled = !switching,
         ) { confirm = true }
     }
     if (confirm) ConfirmDialog(
         title = "Restart into Ryu Linux?",
-        text = "This switches the active boot slot to B and restarts now. Unsaved work and open terminal sessions are lost. " +
-            "To come back, use Boot Android in Linux.",
+        text = "This switches the active boot slot to $targetSlot and restarts now. Open LUKS2 vaults are closed first, " +
+            "and unsaved work or open terminal sessions are lost. To come back, use Boot Android in Linux.",
         confirm = "Restart",
         onDismiss = { confirm = false },
     ) {
         switching = true
         scope.launch {
-            val slot = Root.run("getprop ro.boot.slot_suffix 2>/dev/null | tr -d '_'", 5).out.trim().ifBlank { "a" }
-            val res = RootTakeover.switchSlotAndReboot(slot)
+            val res = RootTakeover.switchSlotAndReboot(status.activeSlot)
             if (!res.ok) {
                 switching = false
                 model.message.value = "Could not switch to Ryu Linux: ${res.err.ifBlank { res.out }}"

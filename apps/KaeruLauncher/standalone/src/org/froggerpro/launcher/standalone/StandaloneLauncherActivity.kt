@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.delay
-import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.launcher.api.HomeLayoutStore
 import org.froggerpro.launcher.api.IconProvider
@@ -132,7 +131,7 @@ class StandaloneLauncherActivity : ComponentActivity() {
         })
 
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 StandaloneHomeScreen(
                     catalog = catalog,
                     pinStore = pinStore,

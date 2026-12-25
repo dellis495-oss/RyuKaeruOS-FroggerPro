@@ -20,6 +20,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -78,8 +79,8 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruShortcuts
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -118,7 +119,7 @@ class MainActivity : ComponentActivity() {
             ),
         )
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     PrivacyApp(
                         incomingTarget = incomingTarget.value,
@@ -331,6 +332,8 @@ private fun PrivacyApp(
     }
 
     tabRequest.Handle { name -> PrivacyTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+    // Back returns to the first tab before it leaves the app.
+    BackHandler(enabled = tab != PrivacyTab.APPS) { tab = PrivacyTab.APPS }
     LaunchedEffect(incomingText) {
         if (incomingText != null) {
             hygieneText = incomingText

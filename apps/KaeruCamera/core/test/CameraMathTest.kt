@@ -41,4 +41,31 @@ fun main() {
     check(CameraMath.isLevelAngle(0.8f))
     check(CameraMath.isLevelAngle(89.2f))
     check(!CameraMath.isLevelAngle(12.0f))
+
+    // 4. EXIF orientation: (x, y) of the stored image, y down, must land where EXIF says it belongs
+    val expectedPoint = mapOf<Int, (Int, Int) -> Pair<Int, Int>>(
+        1 to { x, y -> x to y },
+        2 to { x, y -> -x to y },
+        3 to { x, y -> -x to -y },
+        4 to { x, y -> x to -y },
+        5 to { x, y -> y to x },
+        6 to { x, y -> -y to x },
+        7 to { x, y -> -y to -x },
+        8 to { x, y -> y to -x },
+    )
+    for ((orientation, expect) in expectedPoint) {
+        val t = CameraMath.uprightTransform(orientation, 0)
+        var p = (if (t.mirror) -2 else 2) to 1
+        repeat(t.rotationDegrees / 90) { p = -p.second to p.first }
+        check(p == expect(2, 1)) { "orientation $orientation gave $p" }
+    }
+    check(CameraMath.uprightTransform(0, 90) == UprightTransform(90, mirror = false))
+    check(CameraMath.uprightTransform(1, -90) == UprightTransform(270, mirror = false))
+    check(CameraMath.uprightTransform(6, 90) == UprightTransform(90, mirror = false))
+
+    // 5. Decode sample size
+    check(CameraMath.sampleSizeFor(4096, 3072, 1024) == 4)
+    check(CameraMath.sampleSizeFor(3072, 4096, 320) == 16)
+    check(CameraMath.sampleSizeFor(300, 200, 320) == 1)
+    check(CameraMath.sampleSizeFor(-1, -1, 320) == 1)
 }

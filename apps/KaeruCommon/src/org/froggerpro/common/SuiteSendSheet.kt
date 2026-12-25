@@ -77,7 +77,8 @@ fun SuiteSendDialog(text: String, subject: String? = null, onDismiss: () -> Unit
     LaunchedEffect(text) {
         routes = withContext(Dispatchers.IO) {
             val installed = KaeruSuite.installedApps(ctx).toSet()
-            SuiteRoutes.routesFor(text, KaeruSuite.self(ctx)).filter { it.app in installed }
+            SuiteRoutes.routesFor(text, KaeruSuite.self(ctx), hasRecon = SuiteApp.RECON in installed)
+                .filter { it.app in installed }
         }
     }
     AlertDialog(
@@ -115,7 +116,7 @@ fun SuiteSendDialog(text: String, subject: String? = null, onDismiss: () -> Unit
                     found.isEmpty() && text.isNotBlank() -> Text("No installed Kaeru app can use this.")
                     else -> found.forEach { route ->
                         RouteRow(route) {
-                            if (KaeruSuite.sendTextToApp(ctx, route.app.pkg, route.payload, subject)) {
+                            if (KaeruSuite.sendTextToApp(ctx, route.app.pkg, route.payload, subject, tab = route.tab)) {
                                 onDismiss()
                             } else {
                                 Toast.makeText(ctx, "${route.app.label} could not open this", Toast.LENGTH_SHORT).show()

@@ -6,10 +6,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,7 +40,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTheme
+import org.froggerpro.common.KaeruWindow
+import org.froggerpro.launcher.home.ObscuredTouchGuard
 
 /**
  * The terminal from anywhere: a drop-down sheet that slides over whatever app is open. Opened by
@@ -57,6 +61,8 @@ class DropDownTerminalActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Before applySize(): this creates the decor, and a floating theme resets the window size then.
+        KaeruWindow.harden(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(0.35f)
         window.setGravity(Gravity.TOP)
@@ -64,7 +70,7 @@ class DropDownTerminalActivity : ComponentActivity() {
         applySize()
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(
                     Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)),
                     color = MaterialTheme.colorScheme.surface,
@@ -116,11 +122,22 @@ class DropDownTerminalActivity : ComponentActivity() {
         }
     }
 
+    // Runs before the window's own filter, which would drop covered touches without ending the gesture.
+    private val touchGuard = ObscuredTouchGuard { super.dispatchTouchEvent(it) }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = touchGuard.onTouch(ev)
+
     override fun onResume() {
         super.onResume()
         overlayAllowed = Settings.canDrawOverlays(this)
         edgeOn = TerminalEdgeHandle.isEnabled(this)
         TerminalEdgeHandle.ensure(this)
+    }
+
+    /** Rotation and resizing do not recreate this activity (configChanges), so size the sheet again. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySize()
     }
 
     /** Ctrl+Alt+T or a swipe while the sheet is already open: toggle it closed. */

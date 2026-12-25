@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.View
 import android.view.WindowInsets
@@ -40,8 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import org.froggerpro.common.KaeruColors
-import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.launcher.api.PanelHost
 import org.froggerpro.launcher.core.HomePanel
 import org.froggerpro.launcher.core.SwipeRouter
@@ -53,6 +53,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 /**
  * Hosts the home panels in a full-screen Compose overlay above the launcher's content view.
  * Closes everything when the screen turns off, then runs [onScreenOff] callbacks.
+ *
+ * The panels live in the launcher's own window and can erase the phone, run commands and change
+ * the security posture, so while one is open other apps' overlays are hidden and touches that
+ * arrive through a covering window are cancelled ([ObscuredTouchGuard]).
  */
 class PanelHostImpl(
     private val activity: Activity,
@@ -60,10 +64,11 @@ class PanelHostImpl(
     private val onChanged: () -> Unit = {},
 ) : PanelHost {
     private var state by mutableStateOf(HomePanel.NONE)
-    private var overlay: ComposeView? = null
+    private var overlay: View? = null
     private var background: View? = null
     private var backgroundVisibility = View.VISIBLE
-    private var terminalWindowState: TerminalWindowState? = null
+    private var overlaysHidden = false
+    private var secureAdded = false
     override val current: HomePanel get() = state
     override val onScreenOff: MutableList<() -> Unit> = mutableListOf()
 
@@ -84,7 +89,7 @@ class PanelHostImpl(
         ensureOverlay()
         val view = overlay ?: return
         view.removeCallbacks(hideOverlay)
-        if (panel == HomePanel.TERMINAL_BOTTOM) protectTerminalWindow() else restoreTerminalWindow()
+        protectWindow(secure = panel == HomePanel.TERMINAL_BOTTOM)
         blockBackground()
         view.accessibilityPaneTitle = activity.getString(title)
         view.visibility = View.VISIBLE
@@ -105,32 +110,36 @@ class PanelHostImpl(
         if (state == HomePanel.NONE) {
             overlay?.visibility = View.GONE
             restoreBackground()
-            restoreTerminalWindow()
+            restoreWindow()
         }
     }
 
-    private fun protectTerminalWindow() {
-        if (terminalWindowState != null) return
+    /** Every panel hides other apps' overlays; the terminal also blocks screenshots. */
+    private fun protectWindow(secure: Boolean) {
         val window = activity.window
-        val secure = WindowManager.LayoutParams.FLAG_SECURE
-        terminalWindowState = TerminalWindowState(
-            wasSecure = (window.attributes.flags and secure) != 0,
-            filteredObscuredTouches = window.decorView.filterTouchesWhenObscured,
-        )
-        KaeruWindow.hardenWindow(window)
-        window.addFlags(secure)
+        if (!overlaysHidden) {
+            window.setHideOverlayWindows(true)
+            overlaysHidden = true
+        }
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        if (!secure) {
+            clearSecure()
+        } else if (window.attributes.flags and flag == 0) {
+            window.addFlags(flag)
+            secureAdded = true
+        }
     }
 
-    private fun restoreTerminalWindow() {
-        val previous = terminalWindowState ?: return
-        val window = activity.window
-        if (!previous.wasSecure) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        window.decorView.filterTouchesWhenObscured = previous.filteredObscuredTouches
-        window.setHideOverlayWindows(false)
-        terminalWindowState = null
+    private fun clearSecure() {
+        if (secureAdded) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        secureAdded = false
     }
 
-    private data class TerminalWindowState(val wasSecure: Boolean, val filteredObscuredTouches: Boolean)
+    private fun restoreWindow() {
+        clearSecure()
+        if (overlaysHidden) activity.window.setHideOverlayWindows(false)
+        overlaysHidden = false
+    }
 
     private fun blockBackground() {
         if (background != null) return
@@ -153,7 +162,7 @@ class PanelHostImpl(
             (it.parent as? ViewGroup)?.removeView(it)
         }
         restoreBackground()
-        restoreTerminalWindow()
+        restoreWindow()
         overlay = null
     }
 
@@ -161,11 +170,17 @@ class PanelHostImpl(
         if (overlay != null) return
         // Keep the panel separate from the content frame so Home can be hidden from accessibility.
         val root = activity.window?.decorView as? ViewGroup ?: return
-        overlay = ComposeView(activity).apply {
+        val fill = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        overlay = GuardedFrame(activity).apply {
             isClickable = true
-            setContent { MaterialTheme(colorScheme = KaeruColors) { Panels() } }
-            root.addView(this, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(ComposeView(activity).apply { setContent { KaeruTheme { Panels() } } }, fill)
+            root.addView(this, FrameLayout.LayoutParams(fill))
         }
+    }
+
+    private class GuardedFrame(context: Context) : FrameLayout(context) {
+        private val guard = ObscuredTouchGuard { super.dispatchTouchEvent(it) }
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean = guard.onTouch(ev)
     }
 
     private val slop = android.view.ViewConfiguration.get(activity).scaledTouchSlop.toFloat()

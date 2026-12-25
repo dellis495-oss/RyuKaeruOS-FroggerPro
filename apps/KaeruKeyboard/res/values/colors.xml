@@ -56,11 +56,12 @@
     <color name="gesture_floating_preview_color_lxx_dark">#E621272B</color>
     <color name="emoji_tab_page_indicator_background_lxx_dark">#21272B</color>
     <!-- Color resources for setup wizard and tutorial -->
-    <color name="setup_background">#FFEBEBEB</color>
-    <color name="setup_text_dark">#FF707070</color>
-    <color name="setup_text_action">@android:color/holo_blue_light</color>
-    <color name="setup_step_background">@android:color/background_light</color>
-    <color name="setup_welcome_video_margin_color">#FFCCCCCC</color>
+    <color name="setup_background">@color/keyboard_background_kaeru</color>
+    <color name="setup_text_dark">@color/key_text_color_kaeru</color>
+    <color name="setup_text_inactive">@color/key_text_inactive_color_kaeru</color>
+    <color name="setup_text_action">@color/key_accent_kaeru</color>
+    <color name="setup_step_background">@color/key_background_kaeru</color>
+    <color name="setup_welcome_video_margin_color">@color/key_border_kaeru</color>
     <!-- Accent color for the notification. We need to match this to the OS build -->
     <color name="notification_accent_color">#FF3DDC84</color>
 </resources>

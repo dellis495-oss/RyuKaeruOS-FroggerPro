@@ -90,6 +90,7 @@ object KaeruSuite {
         text: String,
         subject: String? = null,
         maxChars: Int = 8000,
+        tab: String? = null,
     ): Boolean {
         val clean = text.trim().take(maxChars)
         if (clean.isEmpty()) return false
@@ -101,6 +102,7 @@ object KaeruSuite {
                 if (!subject.isNullOrBlank()) {
                     putExtra(Intent.EXTRA_SUBJECT, subject.trim().take(120))
                 }
+                if (tab != null) putExtra(EXTRA_TAB, tab)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             try {

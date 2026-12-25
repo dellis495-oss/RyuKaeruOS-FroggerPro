@@ -5,6 +5,7 @@
 // Wireless/RF, Hardware/USB Gadget, and enhanced quick-settings cards for Lab/Network/Web/Cracker.
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.ConsoleChoices
 
 import android.net.ConnectivityManager
@@ -55,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.froggerpro.common.KaeruColors
+import org.froggerpro.common.KaeruTokens
 
 /** System-wide Ryū KaeruOS security postures managed by /system_ext/bin/kaeru-mode. */
 enum class OsMode(
@@ -63,15 +66,13 @@ enum class OsMode(
     val label: String,
     val short: String,
     val blurb: String,
-    val accentHex: Long,
+    val accentColor: Color,
 ) {
-    OPS("ops", "🗡️", "Ops", "OPS", "Standard pentest posture; firewall guards off, chroots ready.", 0xFF3DDC84),
-    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Tor kill-switch, RAM workspace, and ADB, Bluetooth, NFC and Location off.", 0xFFA78BFA),
-    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, inbound firewall.", 0xFF38BDF8),
-    LAB("lab", "🧪", "Lab", "LAB", "Sandbox/reversing workspace with optional OS-wide airgap.", 0xFF8AB4F8),
-    RF("rf", "📡", "RF Silent", "RF", "Phone radios silent; USB OTG ready for external Wi-Fi & SDR.", 0xFFF59E0B);
-
-    val accentColor get() = Color(accentHex)
+    OPS("ops", "🗡️", "Ops", "OPS", "Standard pentest posture; firewall guards off, chroots ready.", KaeruTokens.Emerald),
+    DARK("dark", "🕶️", "Dark / Ghost", "DARK", "Tor kill-switch, RAM workspace, and ADB, Bluetooth, NFC and Location off.", KaeruTokens.Violet),
+    HARDENED("hardened", "🛡️", "Hardened", "LOCK", "Travel lockdown: SELinux enforcing, ADB off, inbound firewall.", KaeruTokens.Cyan),
+    LAB("lab", "🧪", "Lab", "LAB", "Sandbox/reversing workspace with optional OS-wide airgap.", KaeruColors.secondary),
+    RF("rf", "📡", "RF Silent", "RF", "Phone radios silent; USB OTG ready for external Wi-Fi & SDR.", KaeruTokens.Amber);
 
     companion object {
         fun fromId(id: String?): OsMode = values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: OPS
@@ -225,7 +226,8 @@ object KaeruMode {
     suspend fun usbGadget(profile: String, iso: String = "") =
         exec("usb-gadget ${Root.q(profile)}" + if (iso.isNotBlank()) " ${Root.q(iso)}" else "", 25)
     // kaeru-mode finishes a burn even if this times out (it runs it in its own session).
-    suspend fun burn() = exec("burn", 180)
+    // Overwriting Linux alone may take up to 16 minutes (kaeru-burn).
+    suspend fun burn() = exec("burn", 1800)
     suspend fun intrusionCheck() = exec("intrusion-check", 25)
     suspend fun intrusionAck(event: String = "all") = exec("intrusion-ack ${Root.q(event)}", 15)
     suspend fun intrusionResetBaselines() = exec("intrusion-reset-baselines", 25)
@@ -286,6 +288,9 @@ fun OsPostureCard(model: AppModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     if (model.rootOk.value == false) {
+        // Its own state: if root turns up while this dialog is open, it must close, not turn into
+        // the "Erase Android and Linux?" dialog below under the same finger.
+        var confirmClear by remember { mutableStateOf(false) }
         val shizRev = ShizukuBridge.revision.value
         var shiz by remember { mutableStateOf(ShizukuBridge.cachedStatus(ctx)) }
         LaunchedEffect(shizRev) { shiz = ShizukuBridge.statusAsync(ctx) }
@@ -342,7 +347,7 @@ fun OsPostureCard(model: AppModel) {
                     enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.weight(1f),
-                    onClick = { confirmBurn = true },
+                    onClick = { confirmClear = true },
                 ) { Text("Clear sessions") }
                 OutlinedButton(
                     enabled = !busy,
@@ -350,9 +355,9 @@ fun OsPostureCard(model: AppModel) {
                 ) { Text(stringResource(R.string.wipe_history)) }
             }
         }
-        if (confirmBurn) {
+        if (confirmClear) {
             AlertDialog(
-                onDismissRequest = { confirmBurn = false },
+                onDismissRequest = { confirmClear = false },
                 title = { Text("Clear this app's sessions and data?") },
                 text = {
                     Text(
@@ -363,10 +368,10 @@ fun OsPostureCard(model: AppModel) {
                 confirmButton = {
                     Button(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        onClick = { confirmBurn = false; model.burnDarkSession() },
+                        onClick = { confirmClear = false; model.clearSession() },
                     ) { Text("Clear now") }
                 },
-                dismissButton = { TextButton(onClick = { confirmBurn = false }) { Text(stringResource(R.string.cancel)) } },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } },
             )
         }
         return
@@ -446,14 +451,10 @@ fun OsPostureCard(model: AppModel) {
     }
 
     if (confirmBurn) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmBurn = false },
             title = { Text(stringResource(R.string.burn_dark_session)) },
-            text = {
-                Text(
-                    "Destroys the keys that decrypt all data, then factory resets the phone: every app, account, photo and file is gone for good. This cannot be undone."
-                )
-            },
+            text = { Text(stringResource(R.string.stops_tor_x11_wipes_ram_overlays_dark_co)) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

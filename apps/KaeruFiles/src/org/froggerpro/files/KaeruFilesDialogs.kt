@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -71,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
+import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.MetricTile
@@ -387,7 +387,7 @@ internal fun DuplicateFinderDialog(
 
     if (confirmDelete) {
         val allGroupCleared = scan?.groups?.any { g -> g.files.all { it.absolutePath in checkedPaths } } == true
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete ${checkedPaths.size} duplicate file(s)?") },
             text = {
@@ -644,7 +644,7 @@ internal fun ShredPolicyDialog(
     val title = if (targets.size == 1) "Securely delete ${targets[0].name}?"
     else "Securely delete ${targets.size} item(s)?"
 
-    AlertDialog(
+    KaeruAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
@@ -829,7 +829,7 @@ internal fun BatchMetadataScrubberSection(
 
     if (confirmOverwriteAll) {
         val rep = scanResult
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmOverwriteAll = false },
             title = { Text("Overwrite ${checkedPaths.size} original image(s)?") },
             text = {

@@ -27,6 +27,8 @@ import static com.android.launcher3.InvariantDeviceProfile.TYPE_TABLET;
 import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.LauncherApps;
@@ -72,6 +74,9 @@ import com.android.launcher3.util.SafeCloseable;
 import com.android.launcher3.util.SettingsCache;
 import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import com.android.settingslib.widget.SettingsThemeHelper;
+
+import org.froggerpro.common.KaeruWindow;
+import org.froggerpro.launcher.settings.PendingImport;
 
 /**
  * Settings activity for Launcher.
@@ -242,16 +247,37 @@ public class SettingsActivity extends FragmentActivity
                         uri -> {
                             if (uri == null || getContext() == null) return;
                             try {
-                                String summary = KaeruLauncherBackup.importFromUri(
-                                        getContext(), uri);
-                                Toast.makeText(getContext(), summary, Toast.LENGTH_LONG).show();
-                                tryRecreateActivity();
+                                confirmImport(
+                                        KaeruLauncherBackup.prepareImport(getContext(), uri));
                             } catch (Exception e) {
                                 Toast.makeText(getContext(),
-                                        "Import failed: " + e.getMessage(),
+                                        "Nothing was imported: " + e.getMessage(),
                                         Toast.LENGTH_LONG).show();
                             }
                         });
+
+        /** Nothing is written before the person chooses Replace; Cancel, back and outside keep all. */
+        private void confirmImport(PendingImport pending) {
+            Context context = getContext();
+            AlertDialog dialog = new AlertDialog.Builder(context)
+                    .setTitle(PendingImport.TITLE)
+                    .setMessage(pending.getMessage())
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(PendingImport.CONFIRM, (d, which) -> {
+                        try {
+                            Toast.makeText(context, pending.getApply().invoke(),
+                                    Toast.LENGTH_LONG).show();
+                            tryRecreateActivity();
+                        } catch (RuntimeException e) {
+                            Toast.makeText(context, "Import failed: " + e.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .create();
+            KaeruWindow.INSTANCE.hardenWindow(dialog.getWindow());
+            dialog.show();
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+        }
 
         @Override
         public void onCreate(@Nullable Bundle savedInstanceState) {

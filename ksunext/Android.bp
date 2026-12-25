@@ -6,7 +6,7 @@
 // so it cannot be a regular system app. The APK goes to /system_ext/etc/froggerpro/ and
 // frogger-ksunext-manager.sh installs it with `pm install` once /data is up.
 //
-// KernelSU_Next.apk: com.rifsxd.ksunext 33553 (v3.4.2-198-g7ccf6147), built from the same
+// KernelSU_Next.apk: com.rifsxd.ksunext 33767 (v3.4.2-412-g637c18ba, upstream CI run 50348807581), built from the same
 // KernelSU-Next commit as the kernel, signed v2-only with the dedicated KernelSU manager key
 // vendor/lineage-priv/keys/ksu_manager (EC P-256, kept apart from the ROM releasekey;
 // certificate SHA-256 5d578738...522170f8 = KSU_NEXT_MANAGER_HASH). prebuilt_etc copies it
@@ -14,7 +14,7 @@
 // Re-sign: apksigner sign --key .../ksu_manager.pk8 --cert .../ksu_manager.x509.pem
 //   --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false
 //   --v4-signing-enabled false --out KernelSU_Next.apk <unsigned-or-old>.apk
-// Source: https://github.com/KernelSU-Next/KernelSU-Next (GPL-3.0), commit 7ccf6147.
+// Source: https://github.com/KernelSU-Next/KernelSU-Next (GPL-3.0), commit 637c18ba.
 
 prebuilt_etc {
     name: "frogger_ksunext_manager_apk",

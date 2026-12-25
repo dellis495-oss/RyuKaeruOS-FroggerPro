@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
@@ -51,8 +52,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruShortcuts
+import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
             ),
         )
         setContent {
-            MaterialTheme(colorScheme = KaeruColors) {
+            KaeruTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     OsintApp(
                         sharedText = sharedInput.value,
@@ -246,6 +247,9 @@ private fun OsintApp(
 ) {
     var tab by rememberSaveable { mutableStateOf(OsintTab.DOMAIN) }
     tabRequest.Handle { name -> OsintTab.entries.firstOrNull { it.name == name }?.let { tab = it } }
+    // Back returns to the first tab before it leaves the app. Review is left out: closing that tab
+    // clears the draft, so a back gesture there must not discard it.
+    BackHandler(enabled = tab != OsintTab.DOMAIN && tab != OsintTab.REVIEW) { tab = OsintTab.DOMAIN }
     var reviewDraft by remember { mutableStateOf("") }
     LaunchedEffect(tab) { if (tab == OsintTab.REVIEW) reviewDraft = "" }
     val ctx = LocalContext.current
