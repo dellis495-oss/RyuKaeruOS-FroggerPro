@@ -9,8 +9,11 @@ android = "{http://schemas.android.com/apk/res/android}"
 manifest = ET.parse(app / "AndroidManifest.xml")
 application = manifest.find("application")
 assert application.get(android + "allowBackup") == "false"
-assert not any(p.get(android + "name") == "android.permission.INTERNET"
-               for p in manifest.findall("uses-permission"))
+assert application.get(android + "networkSecurityConfig") == "@xml/network_security_config"
+assert (app / "res/xml/network_security_config.xml").is_file()
+assert 'cleartextTrafficPermitted="false"' in (app / "res/xml/network_security_config.xml").read_text()
+assert any(p.get(android + "name") == "android.permission.INTERNET"
+           for p in manifest.findall("uses-permission"))
 sources = "\n".join(f.read_text() for f in (app / "src").rglob("*.kt"))
 for component in application:
     name = component.get(android + "name").lstrip(".")
@@ -31,7 +34,7 @@ manifest_text = (app / "AndroidManifest.xml").read_text()
 assert "android.permission.SYSTEM_ALERT_WINDOW" not in manifest_text
 assert "android.permission.QUERY_ALL_PACKAGES" not in manifest_text
 assert "preferredDisplayModeId" not in sources and "peak_refresh_rate" not in sources
-assert (app / "assets/kaeru-ai-setup.sh").is_file()
+assert "claude.ai" not in sources and "anthropic.com" not in sources
 print("PASS Assistant component, resource and isolation declarations")
 assert '@mipmap/ic_kaeru_assistant' in manifest_text
 assert (app / 'res/mipmap-anydpi-v26/ic_kaeru_assistant.xml').is_file()
