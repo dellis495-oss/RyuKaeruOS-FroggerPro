@@ -4,11 +4,14 @@
 // reader behaviour are decided once.
 package org.froggerpro.ryuheart
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -67,7 +70,7 @@ import org.froggerpro.common.KaeruTokens
 
 /** Smallest comfortable touch target. */
 internal val TOUCH = 48.dp
-private val PANEL_SHAPE = RoundedCornerShape(16.dp)
+private val PANEL_SHAPE = RoundedCornerShape(18.dp)
 
 enum class Tone { INFO, GOOD, WARN, BAD }
 
@@ -132,7 +135,16 @@ internal fun Panel(
             if (title != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (icon != null) {
-                        Icon(icon, null, Modifier.size(24.dp), tint = tone?.color() ?: MaterialTheme.colorScheme.primary)
+                        val tint = tone?.color() ?: MaterialTheme.colorScheme.primary
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tint.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(icon, null, Modifier.size(19.dp), tint = tint)
+                        }
                         Spacer(Modifier.width(12.dp))
                     }
                     Column(Modifier.weight(1f)) {
@@ -174,12 +186,20 @@ internal fun FoldPanel(
     ) {
         Column {
             Row(
-                Modifier.heightIn(min = 56.dp).expander(open, onToggle)
+                Modifier.heightIn(min = 58.dp).expander(open, onToggle)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (icon != null) {
-                    Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
                     Spacer(Modifier.width(12.dp))
                 }
                 Column(Modifier.weight(1f)) {
@@ -188,7 +208,7 @@ internal fun FoldPanel(
                 }
                 Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (open) {
+            AnimatedVisibility(visible = open) {
                 Column(
                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -216,14 +236,24 @@ internal fun Notice(
 ) {
     val accent = tone.color()
     Row(
-        modifier.fillMaxWidth().clip(PANEL_SHAPE).background(accent.copy(alpha = 0.10f))
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
+        modifier.fillMaxWidth().clip(PANEL_SHAPE)
+            .background(accent.copy(alpha = 0.10f))
+            .border(1.dp, accent.copy(alpha = 0.28f), PANEL_SHAPE)
+            .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(tone.icon(), null, Modifier.size(24.dp), tint = accent)
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(tone.icon(), null, Modifier.size(18.dp), tint = accent)
+        }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             if (text.isNotBlank()) Hint(text)
         }
         if (actionLabel != null) TextButton(onClick = onAction) { Text(actionLabel) }
@@ -244,18 +274,26 @@ internal fun ActionRow(
     val alpha = if (enabled) 1f else 0.5f
     val main = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = TOUCH).padding(vertical = 8.dp),
+            .heightIn(min = TOUCH).padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             val tint = if (danger) main else MaterialTheme.colorScheme.primary
-            Icon(icon, null, Modifier.size(24.dp), tint = tint.copy(alpha = alpha))
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tint.copy(alpha = if (enabled) 0.14f else 0.06f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, Modifier.size(19.dp), tint = tint.copy(alpha = alpha))
+            }
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = main.copy(alpha = alpha))
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = main.copy(alpha = alpha))
             if (subtitle.isNotBlank()) Hint(subtitle)
         }
         if (leads) Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -386,8 +424,13 @@ internal fun FactRow(label: String, value: String) {
 /** Selectable command output. */
 @Composable
 internal fun OutputBox(text: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
     SelectionContainer(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
     ) {
         Text(
             text,

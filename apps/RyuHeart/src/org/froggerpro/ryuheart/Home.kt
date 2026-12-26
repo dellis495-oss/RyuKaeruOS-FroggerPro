@@ -4,6 +4,7 @@ package org.froggerpro.ryuheart
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,11 +20,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
@@ -45,16 +51,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.DevicePulse
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 
 private const val RECENT_SHOWN = 5
 
@@ -70,13 +83,218 @@ internal fun environmentState(s: ChrootStatus?, useProot: Boolean): String = whe
 
 @Composable
 fun HomeScreen(model: AppModel) = PageColumn {
+    CommandHeroCard(model)
+    QuickLaunchGrid(model)
     EnvironmentsPanel(model)
-    ConnectionsPanel(model)
+    OsPostureCard(model)
     FavoritesPanel(model)
     RecentPanel(model)
-    OsPostureCard(model)
+    ConnectionsPanel(model)
     HealthPanel()
     if (model.rootOk.value == true) RyuLinuxPanel(model)
+}
+
+@Composable
+private fun CommandHeroCard(model: AppModel) {
+    val st = model.osModeStatus.value
+    val isRoot = model.rootOk.value == true
+    val mode = st.mode
+    val accent = if (isRoot) mode.accentColor else KaeruTokens.Emerald
+    val installed = Chroot.values().count { model.status[it]?.exists == true }
+    val running = Chroot.values().count { model.status[it]?.mounted == true }
+    val sessions = Sessions.sessions.size
+    val activeRole = model.role.value
+    val shape = RoundedCornerShape(22.dp)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.16f),
+                        MaterialTheme.colorScheme.surfaceContainer,
+                        MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                ),
+            )
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (isRoot) mode.vectorIcon() else Icons.Default.Terminal,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (isRoot) "${mode.label} Posture" else "PRoot Workspace",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (isRoot) mode.blurb else "Linux environments, Recon, and Role boards active without root.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (isRoot) {
+                StatusPill(
+                    if (st.guard != "off") st.guard.uppercase() else mode.short,
+                    accent,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeroKpiTile(
+                label = "Linux",
+                value = if (isRoot) "$running/$installed live" else "$installed ready",
+                accent = KaeruTokens.Emerald,
+                modifier = Modifier.weight(1f),
+            ) { model.go(Page.ENVIRONMENTS) }
+            HeroKpiTile(
+                label = "Sessions",
+                value = if (sessions == 0) "Idle" else "$sessions open",
+                accent = KaeruTokens.Cyan,
+                modifier = Modifier.weight(1f),
+            ) { model.go(Page.TERMINAL) }
+            HeroKpiTile(
+                label = "Role",
+                value = activeRole.label.substringBefore(' '),
+                accent = KaeruTokens.Violet,
+                modifier = Modifier.weight(1f),
+            ) { model.go(Page.WORKSPACE) }
+        }
+    }
+}
+
+@Composable
+private fun HeroKpiTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+    ) {
+        Text(label, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            value,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun QuickLaunchGrid(model: AppModel) {
+    val sessions = Sessions.sessions.size
+    val activeRole = model.role.value
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile(
+                icon = Icons.Default.Terminal,
+                title = "Terminal",
+                subtitle = if (sessions == 0) "Open a shell" else "$sessions active",
+                accent = KaeruTokens.Emerald,
+                modifier = Modifier.weight(1f),
+            ) { model.go(Page.TERMINAL) }
+            QuickTile(
+                icon = Icons.Default.Build,
+                title = "Role Board",
+                subtitle = activeRole.label,
+                accent = KaeruTokens.Violet,
+                modifier = Modifier.weight(1f),
+            ) { model.go(Page.WORKSPACE) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile(
+                icon = Icons.Default.Radar,
+                title = "Recon",
+                subtitle = "Network & host scan",
+                accent = KaeruTokens.Cyan,
+                modifier = Modifier.weight(1f),
+            ) { model.go(Page.RECON) }
+            QuickTile(
+                icon = Icons.Default.Storage,
+                title = "Environments",
+                subtitle = "Chroots & desktops",
+                accent = KaeruTokens.Amber,
+                modifier = Modifier.weight(1f),
+            ) { model.go(Page.ENVIRONMENTS) }
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @Composable
@@ -173,6 +391,7 @@ private fun FavoritesPanel(model: AppModel) {
     var adding by remember { mutableStateOf(false) }
     Panel(
         title = stringResource(R.string.sec_favorites),
+        icon = Icons.Default.Star,
         action = { TextButton(onClick = { adding = true }) { Text(stringResource(R.string.add)) } },
     ) {
         if (model.favorites.isEmpty()) Hint("Commands you save appear here and as shortcuts on the app icon.")
@@ -259,14 +478,29 @@ private fun CommandRow(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                 .clickable(role = SemanticsRole.Button, onClickLabel = "Run", onClick = onRun)
-                .heightIn(min = TOUCH).padding(vertical = 6.dp),
+                .heightIn(min = TOUCH).padding(vertical = 6.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (gui) Icon(Icons.Default.DesktopWindows, "Graphical", Modifier.padding(end = 12.dp).size(20.dp), tint = MaterialTheme.colorScheme.secondary)
-            Column {
-                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val badgeTint = if (gui) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeTint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (gui) Icons.Default.DesktopWindows else Icons.Default.PlayArrow,
+                    if (gui) "Graphical" else "Run",
+                    Modifier.size(18.dp),
+                    tint = badgeTint,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     command, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
