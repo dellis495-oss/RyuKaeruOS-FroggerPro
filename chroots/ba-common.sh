@@ -7,11 +7,24 @@
 # touches it. Override any of these from the environment.
 
 BA_DIR="${BA_DIR:-/data/local/chroots}"
+BA_SHARED_MNT="${BA_SHARED_MNT:-/data/local/ryu-shared}"
+BA_IMG_SHARED=0
+
+# True if $1 is a mount point (exact match on the mount path).
+ba_is_mounted() {
+    awk -v m="$1" '$2 == m { found = 1 } END { exit !found }' /proc/mounts
+}
 
 # CHROOT selects the profile: blackarch (default), kali, alpine or parrot. Kali's image is mounted
 # permanently at boot (chroot-image-mount.sh) at the path the NetHunter app expects, so
-# for Kali ba-umount.sh removes only the binds and leaves the image mounted.
+# for Kali ba-umount.sh removes only the binds and leaves the image mounted (unless it lives on
+# the shared encrypted volume, where locking needs a clean unmount).
 CHROOT="${CHROOT:-blackarch}"
+if [ -z "${BA_IMG:-}" ] && ba_is_mounted "$BA_SHARED_MNT" \
+    && [ -f "$BA_SHARED_MNT/chroots/$CHROOT.img" ] && [ ! -L "$BA_SHARED_MNT/chroots/$CHROOT.img" ]; then
+    BA_IMG="$BA_SHARED_MNT/chroots/$CHROOT.img"
+    BA_IMG_SHARED=1
+fi
 case "$CHROOT" in
     blackarch)
         BA_IMG="${BA_IMG:-$BA_DIR/blackarch.img}"
@@ -23,7 +36,9 @@ case "$CHROOT" in
         BA_IMG="${BA_IMG:-$BA_DIR/kali.img}"
         BA_MNT="${BA_MNT:-/data/local/nhsystem/kali-arm64}"
         BA_ROOTFS_CHECK="${BA_ROOTFS_CHECK:-/usr/bin/apt}"
-        BA_KEEP_IMAGE="${BA_KEEP_IMAGE:-1}"
+        if [ -z "${BA_KEEP_IMAGE:-}" ]; then
+            if [ "$BA_IMG_SHARED" = 1 ]; then BA_KEEP_IMAGE=0; else BA_KEEP_IMAGE=1; fi
+        fi
         ;;
     alpine)
         BA_IMG="${BA_IMG:-$BA_DIR/alpine.img}"
@@ -102,11 +117,6 @@ ba_make_private() {
 ba_is_shared() {
     awk -v m="$1" '$5 == m { for (i = 7; $i != "-"; i++) if ($i ~ /^shared:/) s = 1 } END { exit !s }' \
         /proc/self/mountinfo
-}
-
-# True if $1 is a mount point (exact match on the mount path).
-ba_is_mounted() {
-    awk -v m="$1" '$2 == m { found = 1 } END { exit !found }' /proc/mounts
 }
 
 # Phone's active DNS servers (prefer VPN/active non-empty DnsAddresses), or the fallback.

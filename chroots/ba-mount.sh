@@ -57,6 +57,15 @@ case "$BA_SDCARD" in
         mount_once /mnt/sdcard/Download -o bind "$sdcard/Download" ;;
 esac
 
+# Shared Slot A <-> Slot B encrypted vault folders (loot, wordlists, exports) when unlocked.
+if ba_is_mounted "$BA_SHARED_MNT"; then
+    for sub in loot wordlists exports; do
+        if [ -d "$BA_SHARED_MNT/$sub" ] && [ ! -L "$BA_SHARED_MNT/$sub" ]; then
+            mount_once "/mnt/shared/$sub" -o bind "$BA_SHARED_MNT/$sub"
+        fi
+    done
+fi
+
 # In-chroot helpers shipped next to these scripts: ba-resolve (which tools of a BlackArch
 # group install on aarch64) and ba-install (batch install of that list). Refreshed on every
 # mount so ROM updates reach the chroot.

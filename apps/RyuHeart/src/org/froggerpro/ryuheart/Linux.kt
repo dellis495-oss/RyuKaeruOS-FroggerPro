@@ -21,10 +21,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -32,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
@@ -92,6 +98,7 @@ fun EnvironmentsScreen(model: AppModel) = PageColumn {
         NonRootShizukuCard(model)
         LanAccessNotice("Tools that run without root need it to reach other devices on your network.")
     }
+    if (!useProot) SharedVaultPanel(model)
     for (c in Chroot.values()) EnvironmentPanel(model, c) { expand = c to it }
     Hint(
         if (useProot) "Without root, each environment is a folder in this app's storage. Uninstalling RyuHeart deletes it."
@@ -106,16 +113,180 @@ fun EnvironmentsScreen(model: AppModel) = PageColumn {
 }
 
 @Composable
+private fun SharedVaultPanel(model: AppModel) {
+    val vault = model.sharedVault.value ?: return
+    val busy = model.sharedVaultBusy.value
+    var promptMode by remember { mutableStateOf<Boolean?>(null) } // true = init, false = unlock
+    var lockConfirm by remember { mutableStateOf(false) }
+
+    val (pillLabel, pillColor, tone) = when {
+        vault.error != null -> Triple("Error", MaterialTheme.colorScheme.error, Tone.BAD)
+        vault.unlocked -> Triple("Unlocked", KaeruTokens.Emerald, Tone.GOOD)
+        vault.locked -> Triple("Locked", KaeruTokens.Amber, Tone.WARN)
+        vault.uninitialized -> Triple("Setup needed", KaeruTokens.Cyan, null)
+        else -> Triple("Not partitioned", MaterialTheme.colorScheme.onSurfaceVariant, null)
+    }
+    Panel(
+        title = "Shared Vault (Slot A ↔ B)",
+        subtitle = if (vault.unlocked && vault.chroots.isNotEmpty()) {
+            "Shared images: ${vault.chroots.sorted().joinToString(", ")}"
+        } else {
+            "LUKS2 encrypted p3 partition (ryu_shared)"
+        },
+        icon = if (vault.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+        tone = tone,
+        action = { StatusPill(pillLabel, pillColor) },
+    ) {
+        if (busy != null) {
+            Hint(busy, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.colorScheme.primary)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        when {
+            vault.error != null -> {
+                Text(vault.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = busy == null, onClick = { model.refreshSharedVault() }) { Text("Check again") }
+            }
+            vault.unlocked -> {
+                val total = (vault.usedBytes + vault.freeBytes).coerceAtLeast(1L)
+                val pct = (vault.usedBytes.toFloat() / total).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(pct)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(if (pct > 0.85f) KaeruTokens.Amber else KaeruTokens.Emerald),
+                    )
+                }
+                Hint("${bytes(vault.usedBytes)} used · ${bytes(vault.freeBytes)} free · loot & wordlists bound at /mnt/shared")
+                ButtonFlow {
+                    OutlinedButton(enabled = busy == null, onClick = { lockConfirm = true }) {
+                        Icon(Icons.Default.Lock, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Lock")
+                    }
+                    TextButton(enabled = busy == null, onClick = { model.refreshSharedVault() }) { Text("Refresh") }
+                }
+            }
+            vault.locked -> {
+                Hint("Unlock to mount live chroot images, loot, and wordlists shared with Ryu Linux (Slot B).")
+                ButtonFlow {
+                    Button(enabled = busy == null, onClick = { promptMode = false }) {
+                        Icon(Icons.Default.LockOpen, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Unlock Vault")
+                    }
+                }
+            }
+            vault.uninitialized -> {
+                Hint("p3 (ryu_shared, ~25 GB) is ready. Initialize it with a LUKS2 passphrase shared between Android and Linux.")
+                ButtonFlow {
+                    Button(enabled = busy == null, onClick = { promptMode = true }) {
+                        Icon(Icons.Default.Lock, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Initialize 25 GB Vault")
+                    }
+                }
+            }
+            else -> {
+                Hint(vault.reason ?: "Reflash Slot B with the 3-partition ryu_linux layout to enable shared encrypted storage.")
+            }
+        }
+    }
+
+    promptMode?.let { isInit ->
+        SharedVaultPassphraseDialog(
+            isInit = isInit,
+            onDismiss = { promptMode = null },
+            onSubmit = { pass ->
+                promptMode = null
+                if (isInit) model.initSharedVault(pass) else model.unlockSharedVault(pass)
+            },
+        )
+    }
+    if (lockConfirm) ConfirmDialog(
+        "Lock Shared Vault?",
+        "This unmounts any chroot running from the Shared Vault and locks p3 (ryu_shared).",
+        "Lock",
+        onDismiss = { lockConfirm = false },
+    ) { model.lockSharedVault(force = false) }
+}
+
+@Composable
+private fun SharedVaultPassphraseDialog(
+    isInit: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    var pass by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val valid = if (isInit) pass.length >= 12 && pass == confirm else pass.isNotEmpty()
+    val error = when {
+        !isInit -> null
+        pass.isNotEmpty() && pass.length < 12 -> "Use at least 12 characters."
+        confirm.isNotEmpty() && pass != confirm -> "Passphrases do not match."
+        else -> null
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isInit) "Initialize Shared Vault" else "Unlock Shared Vault") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint(
+                    if (isInit) "Encrypts p3 (ryu_shared, ~25 GB) with LUKS2. Use the same passphrase on Android and Linux."
+                    else "Enter the LUKS2 passphrase for ryu_shared.",
+                )
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text("Passphrase") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (isInit) {
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it },
+                        label = { Text("Confirm passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            Button(enabled = valid, onClick = { onSubmit(pass) }) {
+                Text(if (isInit) "Initialize" else "Unlock")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
 private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Unit) {
     val useProot = model.useProot
     val s = model.status[c]
     val busy = model.busy[c] ?: if (model.isCheckingStatus(c)) "Checking" else null
     var manage by rememberSaveable(c.id) { mutableStateOf(false) }
     val live = s?.exists == true && s.mounted
+    val isShared = s?.imagePath?.startsWith("/data/local/ryu-shared/") == true
 
     Panel(
         title = c.label,
-        subtitle = if (s?.exists == true && s.packages >= 0) "${s.packages} packages" else null,
+        subtitle = listOfNotNull(
+            if (isShared) "Shared (A ↔ B)" else null,
+            if (s?.exists == true && s.packages >= 0) "${s.packages} packages" else null,
+        ).joinToString(" · ").ifEmpty { null },
         icon = if (live) Icons.Default.Terminal else Icons.Default.Storage,
         tone = if (s?.error != null) Tone.BAD else if (live) Tone.GOOD else null,
         action = {
@@ -198,9 +369,13 @@ private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Uni
 private fun ManageEnvironment(model: AppModel, c: Chroot, s: ChrootStatus, busy: String?, onExpand: (Long) -> Unit) {
     val idle = busy == null
     var remove by remember { mutableStateOf(false) }
+    var migrateConfirm by remember { mutableStateOf(false) }
+    val isShared = s.imagePath.startsWith("/data/local/ryu-shared/")
+    val canMigrate = !model.useProot && s.exists && !isShared && model.sharedVault.value?.unlocked == true
     ThinDivider()
     if (!model.useProot) {
         FactRow("Image", "${bytes(s.imageBytes)} maximum, ${bytes(s.diskBytes)} used")
+        FactRow("Location", if (isShared) "Shared Vault (Slot A ↔ B)" else "Local (/data/local/chroots)")
         FactRow("Mounted at", if (s.mounted) s.mountPoint else "Not mounted")
     }
     ButtonFlow {
@@ -218,6 +393,11 @@ private fun ManageEnvironment(model: AppModel, c: Chroot, s: ChrootStatus, busy:
         }
         val gb = s.imageBytes / (1024L * 1024L * 1024L)
         if (!model.useProot && gb < 90L) OutlinedButton(enabled = idle, onClick = { onExpand(gb) }) { Text("Expand image") }
+        if (canMigrate) OutlinedButton(enabled = idle, onClick = { migrateConfirm = true }) {
+            Icon(Icons.Default.SwapHoriz, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Move to Shared Vault")
+        }
         if (model.useProot) OutlinedButton(enabled = idle, onClick = { remove = true }) {
             Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
         }
@@ -226,6 +406,12 @@ private fun ManageEnvironment(model: AppModel, c: Chroot, s: ChrootStatus, busy:
     if (c == Chroot.PARROT) {
         if (model.useProot) Hint(stringResource(R.string.parrot_tor_needs_root)) else ParrotPrivacyCard(model)
     }
+    if (migrateConfirm) ConfirmDialog(
+        "Move ${c.label} to Shared Vault?",
+        "Copies ${c.label}.img into the encrypted p3 partition (ryu_shared), verifies it with e2fsck, and removes the local copy so both Android and Linux share one live image.",
+        "Move",
+        onDismiss = { migrateConfirm = false },
+    ) { model.migrateToSharedVault(c) }
     if (remove) ConfirmDialog(
         "Remove ${c.label}?", "This deletes ${c.label}, its tools and any files you kept inside it.",
         "Remove", danger = true, onDismiss = { remove = false },
