@@ -14,6 +14,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,10 +31,12 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
@@ -61,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +78,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import org.froggerpro.common.KaeruReadableColors
@@ -186,7 +193,19 @@ private fun Header(model: AppModel, secureScreen: Boolean, onToggleSecure: ((Boo
                 modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
             )
             when (model.rootOk.value) {
-                true -> TextButton(onClick = { model.go(Page.HOME) }) { Text("${mode.short} mode", color = mode.accentColor) }
+                true -> Row(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(mode.accentColor.copy(alpha = 0.14f))
+                        .border(1.dp, mode.accentColor.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                        .clickable { model.go(Page.HOME) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Default.Shield, contentDescription = null, tint = mode.accentColor, modifier = Modifier.size(13.dp))
+                    Text(mode.short.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = mode.accentColor)
+                }
                 false -> TextButton(onClick = { model.go(Page.ENVIRONMENTS) }) { Text("No root") }
                 null -> Unit
             }

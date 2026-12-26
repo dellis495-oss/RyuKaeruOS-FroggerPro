@@ -1,20 +1,45 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.assistant
 
 import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import org.froggerpro.assistant.core.ChatTemplate
 import org.froggerpro.assistant.core.CloudConfig
 import org.froggerpro.assistant.core.CloudPreset
 import org.froggerpro.assistant.core.OpenAiProtocol
+import org.froggerpro.common.ActionTileRow
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.StatusPill
 
 internal class SetupState(private val scope: CoroutineScope) {
     var result by mutableStateOf("")
@@ -39,7 +64,77 @@ internal class SetupState(private val scope: CoroutineScope) {
     }
 }
 
-@Composable internal fun Setup(
+@Composable
+private fun SwitchSettingRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    accent: Color = KaeruTokens.Emerald,
+    onToggle: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(checked = checked, onCheckedChange = { onToggle() })
+    }
+}
+
+@Composable
+private fun ModelSlotRow(
+    title: String,
+    subtitle: String,
+    active: Boolean,
+    onSelect: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.Memory,
+            contentDescription = null,
+            tint = if (active) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (active) StatusPill("ACTIVE", KaeruTokens.Emerald)
+    }
+}
+
+@Composable
+internal fun Setup(
     state: SetupState, page: String, selectPage: (String) -> Unit, backup: () -> Unit, restore: () -> Unit,
     activity: MainActivity, available: Boolean, activeSlot: ModelSlot,
     chooseSlot: (ModelSlot) -> Unit, importModel: () -> Unit, remove: () -> Unit,
@@ -62,194 +157,332 @@ internal class SetupState(private val scope: CoroutineScope) {
         { removeCustomConfirm = false; removeCustom() }, { removeCustomConfirm = false })
     if (eraseHistory) ConfirmRemoval("Erase saved history?", "Removes all saved chats from this device. Open chats remain in memory until closed.",
         { eraseHistory = false; changeHistory() }, { eraseHistory = false })
+
     SectionPicker(listOf("Models", "Cloud", "Privacy", "Backup"), page) { selectPage(it) }
     if (job != null) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         TextButton(onClick = { job.cancel() }) { Text("Stop") }
     }
-    if (result.isNotEmpty()) Text(result, style = MaterialTheme.typography.bodyMedium)
+    if (result.isNotEmpty()) {
+        KaeruCard(accent = KaeruTokens.Cyan) {
+            Text(result, style = MaterialTheme.typography.bodySmall)
+        }
+    }
     key(page) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             when (page) {
                 "Privacy" -> {
-                    Text("Privacy", style = MaterialTheme.typography.titleLarge)
-                    Text("Lock uses strong biometrics or the phone credential. Returning from another app requires unlocking again.")
-                    OutlinedButton(onClick = changeLock) { Text(if (locked) "Disable conversation lock" else "Enable conversation lock") }
-                    Text("Encrypted history keeps the last 40 messages in each of six chats on this device. Turning it off clears the local copy. Provider records are separate.")
-                    OutlinedButton(onClick = { if (save) eraseHistory = true else changeHistory() }) { Text(if (save) "Disable and erase history" else "Save encrypted history") }
-                    Text("Reply notifications contain no message text. Enable the Glyph notification listener for light cues.")
-                    OutlinedButton(onClick = changeCue) { Text(if (cue) "Disable reply cues" else "Enable reply cues") }
-                    Text("Dictation uses Whisper+. Complete its model setup before first use. Read aloud requires an offline system voice.")
-                    TextButton(onClick = {
-                        val target = activity.packageManager.getLaunchIntentForPackage("org.woheller69.whisperplus")
-                        if (target != null) activity.startActivity(target) else activity.notice("Whisper+ is unavailable")
-                    }) { Text("Set up dictation") }
+                    KaeruCard {
+                        SectionHeader("Protection & history", accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(6.dp))
+                        SwitchSettingRow(
+                            icon = Icons.Filled.Lock,
+                            title = "Conversation lock",
+                            subtitle = "Require strong biometrics or screen lock when returning to Assistant",
+                            checked = locked,
+                            accent = KaeruTokens.Emerald,
+                            onToggle = changeLock,
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        SwitchSettingRow(
+                            icon = Icons.Filled.History,
+                            title = "Encrypted chat history",
+                            subtitle = "Keep the last 40 messages across 6 local chats (off erases saved history). Provider records are separate.",
+                            checked = save,
+                            accent = KaeruTokens.Cyan,
+                            onToggle = { if (save) eraseHistory = true else changeHistory() },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        SwitchSettingRow(
+                            icon = Icons.Filled.Notifications,
+                            title = "Reply notification cues",
+                            subtitle = "Silent notification with no message text; pairs with Glyph lights",
+                            checked = cue,
+                            accent = KaeruTokens.Violet,
+                            onToggle = changeCue,
+                        )
+                    }
+                    KaeruCard {
+                        SectionHeader("Offline voice", accent = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(6.dp))
+                        ActionTileRow(
+                            icon = Icons.Filled.Mic,
+                            title = "Set up offline dictation",
+                            subtitle = "Configure Whisper+ local speech model. Read aloud requires an offline system voice.",
+                            accent = KaeruTokens.Cyan,
+                            onClick = {
+                                val target = activity.packageManager.getLaunchIntentForPackage("org.woheller69.whisperplus")
+                                if (target != null) activity.startActivity(target) else activity.notice("Whisper+ is unavailable")
+                            },
+                        )
+                    }
                 }
                 "Models" -> {
-                    Text("Local models", style = MaterialTheme.typography.titleLarge)
-                    FilterChip(
-                        selected = activeSlot == ModelSlot.BUNDLED_05B,
-                        onClick = { chooseSlot(ModelSlot.BUNDLED_05B) },
-                        label = { Text("0.5B · Fast · Built in") },
-                    )
-                    if (available) {
-                        FilterChip(
-                            selected = activeSlot == ModelSlot.PINNED_15B,
-                            onClick = { chooseSlot(ModelSlot.PINNED_15B) },
-                            label = { Text("1.5B · Verified Qwen2.5") },
+                    KaeruCard {
+                        SectionHeader("On-device models", accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(8.dp))
+                        ModelSlotRow(
+                            title = "Qwen2.5 0.5B",
+                            subtitle = "Fast · Built into ROM · Zero network",
+                            active = activeSlot == ModelSlot.BUNDLED_05B,
+                            onSelect = { chooseSlot(ModelSlot.BUNDLED_05B) },
                         )
-                        TextButton(onClick = { removeModel = true }) { Text("Remove 1.5B · Free 1.12 GB") }
-                    } else {
-                        Text("Optional Qwen2.5 1.5B Instruct Q4_K_M · 1.12 GB. Only the verified release is accepted.")
-                        OutlinedButton(onClick = importModel) { Text("Import 1.5B GGUF") }
-                    }
-                    HorizontalDivider()
-                    Text("Custom GGUF slot", style = MaterialTheme.typography.titleMedium)
-                    if (customInfo != null) {
-                        val mb = customInfo.sizeBytes / (1024L * 1024L)
-                        FilterChip(
-                            selected = activeSlot == ModelSlot.CUSTOM_GGUF,
-                            onClick = { chooseSlot(ModelSlot.CUSTOM_GGUF) },
-                            label = { Text("Custom · ${customInfo.name.take(28)} (${mb} MB)") },
-                        )
-                        if (customInfo.sha256Short.isNotEmpty()) {
-                            Text("SHA-256: ${customInfo.sha256Short}…", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("Prompt chat template", style = MaterialTheme.typography.labelLarge)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ChatTemplate.entries.forEach { tpl ->
-                                FilterChip(
-                                    selected = customTemplate == tpl,
-                                    onClick = { selectCustomTemplate(tpl) },
-                                    label = { Text("${tpl.label} (${tpl.families})") },
-                                )
+                        Spacer(Modifier.height(8.dp))
+                        if (available) {
+                            ModelSlotRow(
+                                title = "Qwen2.5 1.5B",
+                                subtitle = "Verified Q4_K_M · Higher quality",
+                                active = activeSlot == ModelSlot.PINNED_15B,
+                                onSelect = { chooseSlot(ModelSlot.PINNED_15B) },
+                            )
+                            TextButton(onClick = { removeModel = true }) { Text("Remove 1.5B · Free 1.12 GB") }
+                        } else {
+                            Text(
+                                "Optional Qwen2.5 1.5B Instruct Q4_K_M (1.12 GB). Only the verified release hash is accepted.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            FilledTonalButton(onClick = importModel) {
+                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Import 1.5B GGUF")
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = importCustom) { Text("Replace custom GGUF") }
-                            TextButton(onClick = { removeCustomConfirm = true }) { Text("Remove custom") }
-                        }
-                    } else {
-                        Text("Import any local Qwen, Llama 3, or Gemma GGUF (16 MB–4 GB). Header & SHA-256 are verified offline on import.")
-                        OutlinedButton(onClick = importCustom) { Text("Import Custom GGUF") }
                     }
-                    HorizontalDivider()
-                    Text("All local models run on the phone CPU via llama.cpp. No network, root access, or sign-in is needed.")
-                    OutlinedButton(enabled = job == null, onClick = {
-                        state.runSetup { OfflineModel.check() }
-                    }) { Text("Check bundled model") }
+                    KaeruCard {
+                        SectionHeader("Custom GGUF slot", accent = KaeruTokens.Violet)
+                        Spacer(Modifier.height(8.dp))
+                        if (customInfo != null) {
+                            val mb = customInfo.sizeBytes / (1024L * 1024L)
+                            ModelSlotRow(
+                                title = customInfo.name.take(28),
+                                subtitle = "$mb MB · ${customInfo.template.label}",
+                                active = activeSlot == ModelSlot.CUSTOM_GGUF,
+                                onSelect = { chooseSlot(ModelSlot.CUSTOM_GGUF) },
+                            )
+                            if (customInfo.sha256Short.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "SHA-256: ${customInfo.sha256Short}…",
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Prompt chat template", style = MaterialTheme.typography.labelLarge)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ChatTemplate.entries.forEach { tpl ->
+                                    FilterChip(
+                                        selected = customTemplate == tpl,
+                                        onClick = { selectCustomTemplate(tpl) },
+                                        label = { Text("${tpl.label} (${tpl.families})") },
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = importCustom) { Text("Replace GGUF") }
+                                TextButton(onClick = { removeCustomConfirm = true }) { Text("Remove") }
+                            }
+                        } else {
+                            Text(
+                                "Import any local Qwen, Llama 3, or Gemma GGUF (16 MB–4 GB). Header and SHA-256 are verified offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FilledTonalButton(onClick = importCustom) {
+                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Import Custom GGUF")
+                            }
+                        }
+                    }
+                    KaeruCard {
+                        SectionHeader("Runtime verification", accent = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "All local models run on-device via llama.cpp with zero network, root, or sign-in required.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            enabled = job == null,
+                            onClick = { state.runSetup { OfflineModel.check() } },
+                        ) {
+                            Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Check bundled model")
+                        }
+                    }
                     GgufInspectorCard(availableLarge = available, availableCustom = customInfo != null)
                 }
                 "Cloud" -> {
-                    Text("OpenAI-Compatible API", style = MaterialTheme.typography.titleLarge)
-                    Text("Connect directly over HTTPS to OpenAI, OpenRouter, Gemini, Mistral, Groq, or any OpenAI-compatible server (or local Ollama). No root or chroot is needed. API keys are encrypted with Android Keystore and never backed up.")
-                    Text("Provider preset", style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CloudPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = cloudConfig.preset == preset,
-                                onClick = {
-                                    state.discoveredModels = emptyList()
-                                    updateCloudConfig(
-                                        CloudConfig(
-                                            preset = preset,
-                                            baseUrl = if (preset == CloudPreset.CUSTOM) cloudConfig.baseUrl else preset.defaultBaseUrl,
-                                            model = if (preset == CloudPreset.CUSTOM) cloudConfig.model else preset.defaultModel,
-                                        )
-                                    )
-                                },
-                                label = { Text(preset.label) },
-                            )
-                        }
-                    }
-                    val urlError = remember(cloudConfig.baseUrl, cloudConfig.preset) {
-                        OpenAiProtocol.validateEndpointUrl(cloudConfig.effectiveBaseUrl)
-                    }
-                    OutlinedTextField(
-                        value = cloudConfig.baseUrl,
-                        onValueChange = { updateCloudConfig(cloudConfig.copy(baseUrl = it.take(300))) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("API Base URL") },
-                        placeholder = { Text(cloudConfig.preset.defaultBaseUrl.ifEmpty { "https://example.com/v1" }) },
-                        isError = cloudConfig.baseUrl.isNotBlank() && urlError != null,
-                    )
-                    if (cloudConfig.baseUrl.isNotBlank() && urlError != null) {
-                        Text(urlError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                    OutlinedTextField(
-                        value = cloudConfig.model,
-                        onValueChange = { updateCloudConfig(cloudConfig.copy(model = it.take(120))) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Model ID") },
-                        placeholder = { Text(cloudConfig.preset.defaultModel.ifEmpty { "e.g. gpt-4o-mini" }) },
-                    )
-                    if (state.discoveredModels.isNotEmpty()) {
-                        Text("Available models", style = MaterialTheme.typography.labelLarge)
+                    KaeruCard {
+                        SectionHeader("OpenAI-Compatible API", accent = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Connect directly over HTTPS to OpenAI, OpenRouter, Gemini, Mistral, Groq, or any OpenAI-compatible server (or local Ollama). No root or chroot is needed. API keys are encrypted with Android Keystore and never backed up.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text("Provider preset", style = MaterialTheme.typography.labelLarge)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            state.discoveredModels.take(30).forEach { m ->
+                            CloudPreset.entries.forEach { preset ->
                                 FilterChip(
-                                    selected = cloudConfig.effectiveModel == m,
-                                    onClick = { updateCloudConfig(cloudConfig.copy(model = m)) },
-                                    label = { Text(m) },
+                                    selected = cloudConfig.preset == preset,
+                                    onClick = {
+                                        state.discoveredModels = emptyList()
+                                        updateCloudConfig(
+                                            CloudConfig(
+                                                preset = preset,
+                                                baseUrl = if (preset == CloudPreset.CUSTOM) cloudConfig.baseUrl else preset.defaultBaseUrl,
+                                                model = if (preset == CloudPreset.CUSTOM) cloudConfig.model else preset.defaultModel,
+                                            )
+                                        )
+                                    },
+                                    label = { Text(preset.label) },
                                 )
                             }
                         }
-                    }
-                    HorizontalDivider()
-                    Text(
-                        if (hasApiKey) "API key: Saved (encrypted)" else if (cloudConfig.preset.requiresApiKey) "API key: Required" else "API key: Optional",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    OutlinedTextField(
-                        value = apiKeyDraft,
-                        onValueChange = { apiKeyDraft = it.take(512) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        label = { Text(if (hasApiKey) "Replace API key" else "API key") },
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = apiKeyDraft.isNotBlank() && job == null,
-                            onClick = {
-                                if (saveApiKey(apiKeyDraft.trim())) {
-                                    apiKeyDraft = ""
-                                    state.result = "API key encrypted and saved."
-                                } else {
-                                    state.result = "Could not encrypt API key with Android Keystore."
-                                }
-                            },
-                        ) { Text("Save key") }
-                        if (hasApiKey) {
-                            TextButton(enabled = job == null, onClick = {
-                                clearApiKey()
-                                state.result = "Saved API key cleared."
-                            }) { Text("Clear key") }
+                        Spacer(Modifier.height(8.dp))
+                        val urlError = remember(cloudConfig.baseUrl, cloudConfig.preset) {
+                            OpenAiProtocol.validateEndpointUrl(cloudConfig.effectiveBaseUrl)
                         }
-                        OutlinedButton(enabled = job == null, onClick = {
-                            state.runSetup {
-                                val res = ChatEngine.testConnection(activity, cloudConfig)
-                                if (res.models.isNotEmpty()) state.discoveredModels = res.models
-                                res.message
+                        OutlinedTextField(
+                            value = cloudConfig.baseUrl,
+                            onValueChange = { updateCloudConfig(cloudConfig.copy(baseUrl = it.take(300))) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("API Base URL") },
+                            placeholder = { Text(cloudConfig.preset.defaultBaseUrl.ifEmpty { "https://example.com/v1" }) },
+                            isError = cloudConfig.baseUrl.isNotBlank() && urlError != null,
+                        )
+                        if (cloudConfig.baseUrl.isNotBlank() && urlError != null) {
+                            Text(urlError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = cloudConfig.model,
+                            onValueChange = { updateCloudConfig(cloudConfig.copy(model = it.take(120))) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Model ID") },
+                            placeholder = { Text(cloudConfig.preset.defaultModel.ifEmpty { "e.g. gpt-4o-mini" }) },
+                        )
+                        if (state.discoveredModels.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text("Available models", style = MaterialTheme.typography.labelLarge)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                state.discoveredModels.take(30).forEach { m ->
+                                    FilterChip(
+                                        selected = cloudConfig.effectiveModel == m,
+                                        onClick = { updateCloudConfig(cloudConfig.copy(model = m)) },
+                                        label = { Text(m) },
+                                    )
+                                }
                             }
-                        }) { Text("Test connection") }
+                        }
+                    }
+                    KaeruCard {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SectionHeader("API credentials", accent = KaeruTokens.Violet)
+                            StatusPill(
+                                if (hasApiKey) "SAVED" else if (cloudConfig.preset.requiresApiKey) "REQUIRED" else "OPTIONAL",
+                                if (hasApiKey) KaeruTokens.Emerald else if (cloudConfig.preset.requiresApiKey) KaeruTokens.Amber else KaeruTokens.Cyan,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = apiKeyDraft,
+                            onValueChange = { apiKeyDraft = it.take(512) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            label = { Text(if (hasApiKey) "Replace API key" else "API key") },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = apiKeyDraft.isNotBlank() && job == null,
+                                onClick = {
+                                    if (saveApiKey(apiKeyDraft.trim())) {
+                                        apiKeyDraft = ""
+                                        state.result = "API key encrypted and saved."
+                                    } else {
+                                        state.result = "Could not encrypt API key with Android Keystore."
+                                    }
+                                },
+                            ) { Text("Save key") }
+                            if (hasApiKey) {
+                                TextButton(enabled = job == null, onClick = {
+                                    clearApiKey()
+                                    state.result = "Saved API key cleared."
+                                }) { Text("Clear key") }
+                            }
+                            OutlinedButton(enabled = job == null, onClick = {
+                                state.runSetup {
+                                    val res = ChatEngine.testConnection(activity, cloudConfig)
+                                    if (res.models.isNotEmpty()) state.discoveredModels = res.models
+                                    res.message
+                                }
+                            }) {
+                                Icon(Icons.Filled.Cloud, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Test connection")
+                            }
+                        }
                     }
                 }
                 "Backup" -> {
-                    Text("Encrypted backups", style = MaterialTheme.typography.titleLarge)
-                    Text("Choose a file first. After returning, unlock Assistant if prompted and enter the backup password.")
-                    Button(onClick = backup) { Text("Create backup") }
-                    OutlinedButton(onClick = restore) { Text("Open backup") }
+                    KaeruCard {
+                        SectionHeader("Encrypted backups", accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Export or restore password-encrypted Assistant chats, model preferences, and allowlisted ROM settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        ActionTileRow(
+                            icon = Icons.Filled.Backup,
+                            title = "Create encrypted backup",
+                            subtitle = "Save chats and settings to a .kau archive",
+                            accent = KaeruTokens.Emerald,
+                            onClick = backup,
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.Restore,
+                            title = "Restore from backup",
+                            subtitle = "Decrypt and import a saved .kau archive",
+                            accent = KaeruTokens.Cyan,
+                            onClick = restore,
+                        )
+                    }
                 }
             }
             if (activity !is FloatingAssistant) {
-                TextButton(onClick = { activity.startActivity(Intent(activity, FloatingAssistant::class.java)) }) {
-                    Text("Open compact window")
+                KaeruCard {
+                    ActionTileRow(
+                        icon = Icons.Filled.OpenInNew,
+                        title = "Open compact floating window",
+                        subtitle = "Launch Assistant in a quick overlay card",
+                        accent = KaeruTokens.Violet,
+                        onClick = { activity.startActivity(Intent(activity, FloatingAssistant::class.java)) },
+                    )
                 }
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Card
@@ -69,9 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Landing panel shown before a tool has results: a tinted card over a faint dot-matrix field
- * (the Nothing-style motif from the Ryū KaeruOS branding), an eyebrow, a title and a body.
- * [content] goes underneath, typically a row of [StatusPill]s or a [FeatureTile] grid.
+ * Landing panel shown before a tool has results: a layered Obsidian card with a soft accent
+ * highlight, pill eyebrow badge, bold title, readable summary, and caller-provided actions/gauges.
  */
 @Composable
 fun HeroPanel(
@@ -82,32 +82,55 @@ fun HeroPanel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
+    val shape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(
                 Brush.linearGradient(
-                    listOf(accent.copy(alpha = 0.16f), MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.surfaceContainerLow),
-                )
+                    listOf(
+                        accent.copy(alpha = 0.14f),
+                        MaterialTheme.colorScheme.surfaceContainer,
+                        MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                ),
             )
-            .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(16.dp)),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
     ) {
-        DotMatrix(color = accent, modifier = Modifier.matchParentSize())
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                eyebrow.uppercase(),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = accent,
-                letterSpacing = 1.5.sp,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 24.sp, modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(6.dp))
-            Text(body, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
+        Column(Modifier.padding(18.dp)) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accent.copy(alpha = 0.14f))
+                    .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    eyebrow.uppercase(),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    letterSpacing = 0.9.sp,
+                )
+            }
             Spacer(Modifier.height(10.dp))
+            Text(
+                title,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 26.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                body,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
             content()
         }
     }
@@ -137,7 +160,7 @@ fun DotMatrix(color: Color = KaeruTokens.Emerald, modifier: Modifier = Modifier)
     }
 }
 
-/** Tappable capability tile for landing grids: icon badge, title, one-line hint. */
+/** Tappable capability tile for landing grids: icon badge, title, subtitle, chevron. */
 @Composable
 fun FeatureTile(
     icon: ImageVector,
@@ -147,35 +170,110 @@ fun FeatureTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val m = if (onClick != null) modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick) else modifier
+    val shape = RoundedCornerShape(16.dp)
+    val m = if (onClick != null) modifier.clip(shape).clickable(role = Role.Button, onClick = onClick) else modifier
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = shape,
         modifier = m,
     ) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
                 Text(
                     subtitle,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 16.sp,
+                )
+            }
+            if (onClick != null) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Modern list-row action item with tinted leading icon badge, title, optional subtitle, and chevron. */
+@Composable
+fun ActionTileRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    accent: Color = KaeruTokens.Emerald,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = if (enabled) 0.14f else 0.06f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.8f else 0.35f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -208,7 +306,7 @@ fun SectionHeader(
     }
 }
 
-/** Key over value, value in monospace; optional copy button for values worth pasting. */
+/** Key over value; optional copy button for values worth pasting. */
 @Composable
 fun KvRow(
     key: String,
@@ -216,10 +314,16 @@ fun KvRow(
     valueColor: Color = Color.Unspecified,
     onCopy: (() -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(key, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary)
-            Text(value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = valueColor)
+            Text(key, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(1.dp))
+            Text(
+                value,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.5.sp,
+                color = if (valueColor == Color.Unspecified) MaterialTheme.colorScheme.onSurface else valueColor,
+            )
         }
         if (onCopy != null) {
             IconButton(onClick = onCopy) {
