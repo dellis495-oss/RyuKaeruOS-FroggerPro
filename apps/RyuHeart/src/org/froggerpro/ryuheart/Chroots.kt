@@ -37,6 +37,23 @@ data class ChrootStatus(
     val error: String? = null,
 )
 
+/** Status of the Slot A <-> Slot B encrypted shared partition (nested GPT p3: ryu_shared). */
+data class SharedVaultStatus(
+    val state: String, // "absent" | "uninitialized" | "locked" | "unlocked"
+    val mountPoint: String = "/data/local/ryu-shared",
+    val sizeBytes: Long = 0,
+    val usedBytes: Long = 0,
+    val freeBytes: Long = 0,
+    val chroots: Set<String> = emptySet(),
+    val reason: String? = null,
+    val error: String? = null,
+) {
+    val unlocked get() = state == "unlocked"
+    val locked get() = state == "locked"
+    val uninitialized get() = state == "uninitialized"
+    val absent get() = state == "absent"
+}
+
 data class Tool(
     val pkg: String,
     val description: String,
@@ -132,6 +149,54 @@ object ChrootTools {
      * Fast single-shell existence and mount check for all chroots (used by StatusProvider).
      * Avoids du, df, and entering mounted chroots to count packages.
      */
+    suspend fun sharedStatus(): SharedVaultStatus {
+        val dir = dir() ?: return SharedVaultStatus(state = "absent", reason = "Chroot tools not found")
+        val r = Root.run("sh $dir/ryu-shared.sh status", 30)
+        if (!r.ok) {
+            return SharedVaultStatus(
+                state = "absent",
+                error = r.err.ifBlank { r.out }.trim().take(300).ifBlank { "Shared vault status failed (${r.code})" },
+            )
+        }
+        val kv = r.out.lines().mapNotNull { l ->
+            l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it).trim() to l.substring(it + 1).trim() }
+        }.toMap()
+        val state = kv["state"]?.takeIf { it in setOf("absent", "uninitialized", "locked", "unlocked") }
+            ?: return SharedVaultStatus(state = "absent", error = "Shared vault status response was incomplete")
+        val chroots = kv["chroots"].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        return SharedVaultStatus(
+            state = state,
+            mountPoint = kv["mount"].orEmpty().ifBlank { "/data/local/ryu-shared" },
+            sizeBytes = kv["size_bytes"]?.toLongOrNull() ?: 0L,
+            usedBytes = (kv["used_kib"]?.toLongOrNull() ?: 0L) * 1024L,
+            freeBytes = (kv["free_kib"]?.toLongOrNull() ?: 0L) * 1024L,
+            chroots = chroots,
+            reason = kv["reason"]?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    suspend fun sharedInit(passphrase: String): Root.Result {
+        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        return Root.run("sh $dir/ryu-shared.sh --stdin init", 180, stdin = passphrase + "\n")
+    }
+
+    suspend fun sharedUnlock(passphrase: String): Root.Result {
+        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        return Root.run("sh $dir/ryu-shared.sh --stdin unlock", 60, stdin = passphrase + "\n")
+    }
+
+    suspend fun sharedLock(force: Boolean = false): Root.Result {
+        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        val arg = if (force) " --force" else ""
+        return Root.run("sh $dir/ryu-shared.sh lock$arg", 60)
+    }
+
+    suspend fun sharedMigrate(c: Chroot, keepLocal: Boolean = false): Root.Result {
+        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        val arg = if (keepLocal) " --keep-local" else ""
+        return Root.run("sh $dir/ryu-shared.sh migrate ${c.id}$arg", 1200)
+    }
+
     suspend fun quickStatusAll(): Map<Chroot, ChrootStatus> {
         val dir = dir() ?: return emptyMap()
         val ids = Chroot.values().joinToString(" ") { it.id }

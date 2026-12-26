@@ -143,6 +143,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val rootOk = mutableStateOf<Boolean?>(null)
     val toolsDir = mutableStateOf<String?>(null)
     val status = mutableStateMapOf<Chroot, ChrootStatus>()
+    val sharedVault = mutableStateOf<SharedVaultStatus?>(null)
+    val sharedVaultBusy = mutableStateOf<String?>(null)
     val busy = mutableStateMapOf<Chroot, String>()
     private val statusChecks = mutableStateMapOf<Chroot, Job>()
     fun isCheckingStatus(c: Chroot): Boolean = c in statusChecks
@@ -419,10 +421,66 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             StandaloneBootstrap.ensureScriptsInstalled(ctx)
             toolsDir.value = ChrootTools.dir()
             osModeStatus.value = KaeruMode.readStatus()
+            refreshSharedVault()
         } else {
             toolsDir.value = if (ProotRuntime.hasBinary(ctx)) "PRoot (rootless)" else null
+            sharedVault.value = null
         }
         for (c in Chroot.values()) refresh(c)
+    }
+
+    fun refreshSharedVault() = viewModelScope.launch {
+        if (useProot) {
+            sharedVault.value = null
+            return@launch
+        }
+        sharedVault.value = ChrootTools.sharedStatus()
+    }
+
+    fun initSharedVault(passphrase: String) = viewModelScope.launch {
+        if (useProot) return@launch
+        sharedVaultBusy.value = "Formatting encrypted shared vault…"
+        val r = ChrootTools.sharedInit(passphrase)
+        sharedVaultBusy.value = null
+        sharedVault.value = ChrootTools.sharedStatus()
+        message.value = if (r.ok) "Shared vault (25 GB, LUKS2) initialized and unlocked."
+        else (r.err + "\n" + r.out).trim().ifBlank { "Shared vault init failed (${r.code})" }
+        for (c in Chroot.values()) refresh(c)
+    }
+
+    fun unlockSharedVault(passphrase: String) = viewModelScope.launch {
+        if (useProot) return@launch
+        sharedVaultBusy.value = "Unlocking shared vault…"
+        val r = ChrootTools.sharedUnlock(passphrase)
+        sharedVaultBusy.value = null
+        sharedVault.value = ChrootTools.sharedStatus()
+        message.value = if (r.ok) "Shared vault unlocked."
+        else (r.err + "\n" + r.out).trim().ifBlank { "Shared vault unlock failed (${r.code})" }
+        for (c in Chroot.values()) refresh(c)
+    }
+
+    fun lockSharedVault(force: Boolean = false) = viewModelScope.launch {
+        if (useProot) return@launch
+        sharedVaultBusy.value = "Locking shared vault…"
+        val r = ChrootTools.sharedLock(force)
+        sharedVaultBusy.value = null
+        sharedVault.value = ChrootTools.sharedStatus()
+        message.value = if (r.ok) "Shared vault locked."
+        else (r.err + "\n" + r.out).trim().ifBlank { "Shared vault lock failed (${r.code})" }
+        for (c in Chroot.values()) refresh(c)
+    }
+
+    fun migrateToSharedVault(c: Chroot, keepLocal: Boolean = false) = viewModelScope.launch {
+        if (useProot) return@launch
+        busy[c] = "Moving ${c.label} to Shared Vault…"
+        sharedVaultBusy.value = "Moving ${c.label}…"
+        val r = ChrootTools.sharedMigrate(c, keepLocal)
+        busy.remove(c)
+        sharedVaultBusy.value = null
+        sharedVault.value = ChrootTools.sharedStatus()
+        refresh(c)
+        message.value = if (r.ok) "${c.label} moved to Shared Vault (available on both Android and Linux)."
+        else (r.err + "\n" + r.out).trim().ifBlank { "Migration failed (${r.code})" }
     }
 
     fun bootstrapChroot(c: Chroot) = viewModelScope.launch {
