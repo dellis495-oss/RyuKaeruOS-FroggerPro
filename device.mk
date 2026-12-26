@@ -456,6 +456,31 @@ PRODUCT_PACKAGES += \
 # Generated from the stock C5.0-261021-1625 diff by frogger-build/gen-stock-props.sh.
 $(call inherit-product, device/nothing/FroggerPro/stock-props.mk)
 
+# 120 Hz smoothness, hardware window blur, and faster app cold-starts.
+# Stock vendor props disable client composition caching, disable HWC strategy prediction, enable
+# GL backpressure, and ship 60 Hz SF work durations (24.17 ms total = ~3 frames at 120 Hz).
+# Override those here cleanly without hand-editing generated stock-props.mk.
+PRODUCT_VENDOR_PROPERTIES := $(filter-out \
+    debug.sf.disable_client_composition_cache=% \
+    debug.sf.enable_gl_backpressure=% \
+    debug.sf.predict_hwc_composition_strategy=%, \
+    $(PRODUCT_VENDOR_PROPERTIES))
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.surface_flinger.supports_background_blur=1 \
+    debug.sf.disable_client_composition_cache=0 \
+    debug.sf.enable_gl_backpressure=0 \
+    debug.sf.predict_hwc_composition_strategy=1 \
+    debug.sf.late.sf.duration.120=5500000 \
+    debug.sf.late.app.duration.120=8000000 \
+    debug.sf.early.sf.duration.120=6500000 \
+    debug.sf.early.app.duration.120=9000000 \
+    debug.sf.earlyGl.sf.duration.120=7500000 \
+    debug.sf.earlyGl.app.duration.120=9500000
+
+# Pre-fork unspecialized app processes for snappier cold launches (overrides ?=false in runtime_libart.mk).
+PRODUCT_SYSTEM_PROPERTIES += \
+    dalvik.vm.usap_pool_enabled=true
+
 # IMS / VoLTE, in three parts:
 #  - FroggerTelephonyOverlay points Telephony at Qualcomm's ImsService (org.codeaurora.ims);
 #    AOSP leaves config_ims_mmtel_package empty, so no ImsService was ever bound.
