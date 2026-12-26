@@ -3,18 +3,31 @@
 // The Linux tab: environments and their graphical desktop. Packages are in Screens.kt, backups in Backup.kt.
 package org.froggerpro.ryuheart
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -59,9 +73,17 @@ fun EnvironmentsScreen(model: AppModel) = PageColumn {
     val useProot = model.useProot
 
     Row(Modifier.fillMaxWidth()) {
-        TextButton(onClick = { model.refreshAll() }) { Text("Refresh") }
+        FilledTonalButton(onClick = { model.refreshAll() }) {
+            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Refresh")
+        }
         Spacer(Modifier.weight(1f))
-        TextButton(enabled = !model.stoppingSessions.value, onClick = { stopAll = true }) { Text("Stop everything") }
+        OutlinedButton(enabled = !model.stoppingSessions.value, onClick = { stopAll = true }) {
+            Icon(Icons.Default.StopCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.width(6.dp))
+            Text("Stop all")
+        }
     }
     if (model.rootOk.value == true && model.toolsDir.value == null) Notice(
         "Linux tools not found", "RyuHeart has root, but its Linux scripts are missing from this ROM.", Tone.WARN,
@@ -94,6 +116,8 @@ private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Uni
     Panel(
         title = c.label,
         subtitle = if (s?.exists == true && s.packages >= 0) "${s.packages} packages" else null,
+        icon = if (live) Icons.Default.Terminal else Icons.Default.Storage,
+        tone = if (s?.error != null) Tone.BAD else if (live) Tone.GOOD else null,
         action = {
             StatusPill(
                 environmentState(s, useProot),
@@ -126,23 +150,35 @@ private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Uni
         val status = checkNotNull(s)
         if (!useProot && status.mounted) {
             val total = (status.fsUsedBytes + status.fsFreeBytes).coerceAtLeast(1L)
-            LinearProgressIndicator(
-                progress = { (status.fsUsedBytes.toFloat() / total).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
-            Hint("${bytes(status.fsUsedBytes)} used, ${bytes(status.fsFreeBytes)} free")
+            val pct = (status.fsUsedBytes.toFloat() / total).coerceIn(0f, 1f)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(pct)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(if (pct > 0.85f) KaeruTokens.Amber else KaeruTokens.Emerald),
+                )
+            }
+            Hint("${bytes(status.fsUsedBytes)} used · ${bytes(status.fsFreeBytes)} free (${(pct * 100).toInt()}%)")
         } else {
             Hint("${bytes(status.diskBytes)} on this phone")
         }
         ButtonFlow {
             Button(enabled = busy == null, onClick = { model.shell(c) }) {
-                Icon(Icons.Default.Terminal, null)
-                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.Terminal, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.shell))
             }
-            OutlinedButton(enabled = busy == null, onClick = { model.startGuiX11(c) }) {
-                Icon(Icons.Default.DesktopWindows, null)
-                Spacer(Modifier.width(8.dp))
+            FilledTonalButton(enabled = busy == null, onClick = { model.startGuiX11(c) }) {
+                Icon(Icons.Default.DesktopWindows, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text("Desktop")
             }
             TextButton(onClick = { manage = !manage }) {
@@ -150,7 +186,11 @@ private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Uni
                 Icon(if (manage) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
             }
         }
-        if (manage) ManageEnvironment(model, c, status, busy, onExpand)
+        AnimatedVisibility(visible = manage) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ManageEnvironment(model, c, status, busy, onExpand)
+            }
+        }
     }
 }
 

@@ -24,7 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruIntents
 import java.io.File
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -40,19 +43,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Biotech
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -78,11 +98,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 
 /** A role: a label (with an emoji tag like Athena's menu), its relevant variables, and tools. */
 enum class Role(
@@ -644,25 +671,58 @@ fun RoleChrootRow(
 
 @Composable
 fun RoleToolCard(t: Blue.Tool, trailing: (@Composable () -> Unit)? = null, onRun: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val badgeTint = if (t.gui) KaeruTokens.Cyan else KaeruTokens.Emerald
     Card(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = TOUCH).clickable(onClickLabel = "Run", role = SemanticsRole.Button) { onRun() }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = TOUCH)
+                .clickable(onClickLabel = "Run", role = SemanticsRole.Button) { onRun() }
+                .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeTint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (t.gui) Icons.Default.DesktopWindows else Icons.Default.Terminal,
+                    if (t.gui) "GUI" else "CLI",
+                    Modifier.size(17.dp),
+                    tint = badgeTint,
+                )
+            }
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (t.gui) Icon(Icons.Default.DesktopWindows, "GUI", Modifier.padding(end = 6.dp), tint = MaterialTheme.colorScheme.secondary)
-                    Text(t.title, fontWeight = FontWeight.SemiBold)
-                }
+                Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(2.dp))
-                Text(t.desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    t.desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             // The whole card is the button; a second one here would only repeat it to TalkBack.
-            Icon(Icons.Default.PlayArrow, null, Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.primary)
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
             trailing?.invoke()
         }
     }
@@ -801,6 +861,7 @@ fun RoleToolList(
             value = filterQuery,
             onValueChange = { filterQuery = it },
             singleLine = true,
+            shape = RoundedCornerShape(24.dp),
             leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
             trailingIcon = if (filterQuery.isNotEmpty()) {
                 {
@@ -810,7 +871,7 @@ fun RoleToolList(
                 }
             } else null,
             placeholder = { Text("Search ${tools.size} tools") },
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
         )
     }
     val visibleTools = remember(tools, filterQuery) { filterRoleTools(tools, filterQuery) }
@@ -856,7 +917,11 @@ fun RoleToolList(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
-            if (isOpen) for (t in list) RoleToolCard(t) { onRun(t) }
+            AnimatedVisibility(visible = isOpen) {
+                Column {
+                    for (t in list) RoleToolCard(t) { onRun(t) }
+                }
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
@@ -1409,62 +1474,145 @@ val Role.section: String
 val Role.toolCount: Int
     get() = if (this == Role.BLUE) Blue.TOOLS.size else tools.size
 
-/** The "Choose your Role" dropdown card shown at the top of the Workspace page. */
+internal fun Role.vectorIcon(): ImageVector = when (this) {
+    Role.RED -> Icons.Default.Security
+    Role.BLUE -> Icons.Default.Shield
+    Role.DARK -> Icons.Default.VpnLock
+    Role.WIRELESS -> Icons.Default.Radar
+    Role.HARDWARE -> Icons.Default.DeveloperBoard
+    Role.CLOUD_API -> Icons.Default.Cloud
+    Role.OSINT -> Icons.Default.PersonSearch
+    Role.MOBILE -> Icons.Default.PhoneAndroid
+    Role.CRACKER -> Icons.Default.Key
+    Role.NETWORK -> Icons.Default.Lan
+    Role.WEB -> Icons.Default.Language
+    Role.BUGBOUNTY -> Icons.Default.BugReport
+    Role.FORENSIC -> Icons.Default.FindInPage
+    Role.MALWARE -> Icons.Default.Biotech
+    Role.LAB -> Icons.Default.Science
+}
+
+internal fun Role.accentColor(): Color = when (this) {
+    Role.RED, Role.BUGBOUNTY, Role.MALWARE -> KaeruTokens.Crimson
+    Role.BLUE, Role.NETWORK, Role.CLOUD_API, Role.OSINT -> KaeruTokens.Cyan
+    Role.DARK, Role.MOBILE, Role.FORENSIC -> KaeruTokens.Violet
+    Role.WIRELESS, Role.HARDWARE, Role.CRACKER -> KaeruTokens.Amber
+    Role.WEB, Role.LAB -> KaeruTokens.Emerald
+}
+
+/** The "Choose your Role" banner dropdown shown at the top of the Workspace page. */
 @Composable
 fun RolePicker(model: AppModel) {
     var pickerExpanded by remember { mutableStateOf(false) }
     val role = model.role.value
+    val accent = role.accentColor()
+    val cardShape = RoundedCornerShape(18.dp)
     Box(Modifier.fillMaxWidth()) {
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            accent.copy(alpha = 0.16f),
+                            MaterialTheme.colorScheme.surfaceContainer,
+                            MaterialTheme.colorScheme.surfaceContainer,
+                        ),
+                    ),
+                )
+                .border(1.dp, accent.copy(alpha = 0.38f), cardShape)
+                .clickable(onClickLabel = "Choose role", role = SemanticsRole.DropdownList) { pickerExpanded = true }
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Choose role", role = SemanticsRole.DropdownList) { pickerExpanded = true }.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.32f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("${role.tag}  ${role.label}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(role.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(role.vectorIcon(), contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
             }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        role.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    StatusPill("${role.toolCount} tools", accent)
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    role.blurb,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.Default.ArrowDropDown, null, tint = accent)
         }
-        DropdownMenu(expanded = pickerExpanded, onDismissRequest = { pickerExpanded = false }, modifier = Modifier.fillMaxWidth(0.9f)) {
+        DropdownMenu(
+            expanded = pickerExpanded,
+            onDismissRequest = { pickerExpanded = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(0.9f),
+        ) {
             for ((i, section) in ROLE_SECTIONS.withIndex()) {
                 val members = Role.values().filter { it.section == section }
                 if (members.isEmpty()) continue
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    section,
+                    section.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
                 )
-                for (r in members) DropdownMenuItem(
-                    text = {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "${r.tag}  ${r.label}",
-                                    fontWeight = if (r == role) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (r == role) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    "${r.toolCount} tools",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                for (r in members) {
+                    val rAccent = r.accentColor()
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(rAccent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(r.vectorIcon(), contentDescription = null, tint = rAccent, modifier = Modifier.size(16.dp))
                             }
-                            Text(r.blurb, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    },
-                    onClick = { model.setRole(r); pickerExpanded = false },
-                )
+                        },
+                        text = {
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        r.label,
+                                        fontWeight = if (r == role) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (r == role) rAccent else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        "${r.toolCount}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(r.blurb, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        },
+                        onClick = { model.setRole(r); pickerExpanded = false },
+                    )
+                }
             }
         }
     }

@@ -14,7 +14,10 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +26,29 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,10 +66,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruTokens
@@ -77,6 +95,14 @@ enum class OsMode(
     companion object {
         fun fromId(id: String?): OsMode = values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: OPS
     }
+}
+
+internal fun OsMode.vectorIcon(): ImageVector = when (this) {
+    OsMode.OPS -> Icons.Default.Security
+    OsMode.DARK -> Icons.Default.VpnLock
+    OsMode.HARDENED -> Icons.Default.Shield
+    OsMode.LAB -> Icons.Default.Science
+    OsMode.RF -> Icons.Default.Sensors
 }
 
 data class OsModeStatus(
@@ -380,8 +406,13 @@ fun OsPostureCard(model: AppModel) {
     val activeMode = st.mode
 
     Panel(
-        "${activeMode.label} mode", activeMode.blurb,
-        action = { TextButton(enabled = !busy, onClick = { model.refreshOsMode() }) { Text(stringResource(R.string.refresh)) } },
+        "${activeMode.label} posture", activeMode.blurb,
+        icon = activeMode.vectorIcon(),
+        action = {
+            IconButton(enabled = !busy, onClick = { model.refreshOsMode() }) {
+                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh), tint = activeMode.accentColor)
+            }
+        },
     ) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
@@ -392,28 +423,66 @@ fun OsPostureCard(model: AppModel) {
             )
         }
 
-        // One-tap OS mode chips.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // One-tap 5-up visual OS posture tiles (vector icons instead of emojis).
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (m in OsMode.values()) {
-                FilterChip(
-                    selected = st.mode == m,
-                    enabled = !busy,
-                    onClick = {
-                        val quickRole = when (m) {
-                            OsMode.DARK -> Role.DARK
-                            OsMode.HARDENED -> Role.BLUE
-                            OsMode.RF -> Role.WIRELESS
-                            else -> null
-                        }
-                        model.switchOsMode(m, quickRole = quickRole)
-                    },
-                    label = { Text("${m.tag} ${m.short}") },
+                val selected = st.mode == m
+                val bg by animateColorAsState(
+                    if (selected) m.accentColor.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                    label = "postureBg",
                 )
+                val borderCol by animateColorAsState(
+                    if (selected) m.accentColor.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
+                    label = "postureBorder",
+                )
+                val tileShape = RoundedCornerShape(14.dp)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(tileShape)
+                        .background(bg)
+                        .border(1.dp, borderCol, tileShape)
+                        .clickable(enabled = !busy) {
+                            val quickRole = when (m) {
+                                OsMode.DARK -> Role.DARK
+                                OsMode.HARDENED -> Role.BLUE
+                                OsMode.RF -> Role.WIRELESS
+                                else -> null
+                            }
+                            model.switchOsMode(m, quickRole = quickRole)
+                        }
+                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(m.accentColor.copy(alpha = if (selected) 0.24f else 0.10f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            m.vectorIcon(),
+                            contentDescription = null,
+                            tint = if (selected) m.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        m.short,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) m.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
 
         // Live posture badges.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             StatusPill(
                 "SELinux: ${st.selinux}",
                 ok = st.selinuxEnforcing,
@@ -442,11 +511,19 @@ fun OsPostureCard(model: AppModel) {
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.weight(1f),
                 onClick = { confirmBurn = true },
-            ) { Text(stringResource(R.string.burn_panic_session)) }
+            ) {
+                Icon(Icons.Default.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.burn_panic_session), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             OutlinedButton(
                 enabled = !busy,
                 onClick = { model.wipeSessionTraces() },
-            ) { Text(stringResource(R.string.wipe_history)) }
+            ) {
+                Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.wipe_history), maxLines = 1)
+            }
         }
     }
 

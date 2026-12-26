@@ -2,20 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,17 +18,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -47,25 +50,36 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role as SemanticsRole
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 
 // ---------------------------------------------------------------- Tools
 
@@ -118,15 +132,31 @@ fun ToolsScreen(model: AppModel) {
 
     Column(Modifier.fillMaxSize()) {
         ChrootChips(chroot, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { chroot = it }
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
+                shape = RoundedCornerShape(24.dp),
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 placeholder = { Text(stringResource(R.string.search_1_s_tools, list.size)) },
                 singleLine = true, modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { model.indexTools(chroot) }) {
-                Text(stringResource(if (list.isEmpty()) R.string.tools_index else R.string.tools_reindex))
+            IconButton(
+                onClick = { model.indexTools(chroot) },
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+            ) {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = stringResource(if (list.isEmpty()) R.string.tools_index else R.string.tools_reindex),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
         }
         model.busy[chroot]?.let {
@@ -163,36 +193,89 @@ fun ToolsScreen(model: AppModel) {
             value = withContext(Dispatchers.Default) { searchTools(list, query) }
         }
 
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             for ((cat, tools) in byCat) {
                 val open = expanded[cat] ?: searching
                 item(key = "cat-$cat") {
+                    val headerShape = RoundedCornerShape(14.dp)
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = TOUCH)
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(headerShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, headerShape)
+                            .heightIn(min = TOUCH)
                             .clickable(role = SemanticsRole.Button) { expanded[cat] = !open }
                             .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(cat, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text("${tools.size}", style = MaterialTheme.typography.bodySmall)
-                        Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Build, contentDescription = null, tint = KaeruTokens.Emerald, modifier = Modifier.size(16.dp))
+                        }
+                        Text(cat, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        StatusPill("${tools.size}", KaeruTokens.Cyan)
+                        Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    HorizontalDivider()
                 }
                 if (open) {
                     items(tools, key = { "$cat/${it.pkg}" }) { t ->
-                        Column(
-                            Modifier.listAction("Open") { runTool = t }.padding(start = 28.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                        val itemShape = RoundedCornerShape(14.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(itemShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, itemShape)
+                                .clickable(role = SemanticsRole.Button, onClickLabel = "Open") { runTool = t }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(t.pkg, fontWeight = FontWeight.SemiBold)
-                            if (t.description.isNotEmpty()) {
-                                Text(t.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
                             }
-                            if (t.commands.isNotEmpty()) {
-                                Text(t.commands.take(6).joinToString("  "), style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(Modifier.weight(1f)) {
+                                Text(t.pkg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                if (t.description.isNotEmpty()) {
+                                    Text(
+                                        t.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (t.commands.isNotEmpty()) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        t.commands.take(6).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = KaeruTokens.Cyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
