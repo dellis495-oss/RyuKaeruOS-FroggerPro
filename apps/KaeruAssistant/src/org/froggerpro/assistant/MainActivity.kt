@@ -17,11 +17,35 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import org.froggerpro.assistant.core.AssistantPersona
 import org.froggerpro.assistant.core.AssistantStats
@@ -33,6 +57,7 @@ import org.froggerpro.assistant.core.InferenceConfig
 import org.froggerpro.assistant.core.ReplyLengthPreset
 import org.froggerpro.assistant.core.SamplingPreset
 import org.froggerpro.common.KaeruTheme
+import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
 
 open class MainActivity : ComponentActivity() {
@@ -675,12 +700,50 @@ private enum class Mode { Local, Cloud, System }
                 dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!gated) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(enabled = loaded && !busy, onClick = { drawer = true }) { Text("☰  Chats") }
-            org.froggerpro.common.SuiteMenu()
-            TextButton(enabled = !busy, onClick = { if (setup) setup = false else openSetup() }) { Text(if (setup) "Done" else "Setup") }
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (!gated) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(enabled = loaded && !busy, onClick = { drawer = true }) {
+                    Icon(Icons.Filled.Menu, contentDescription = "Chats")
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Kaeru Assistant",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (setup) "Settings & models"
+                        else when (mode) {
+                            Mode.Local -> "Offline · On-device AI"
+                            Mode.Cloud -> "${cloudConfig.preset.label} · ${cloudConfig.effectiveModel}"
+                            Mode.System -> "Device health & recovery"
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                org.froggerpro.common.SuiteMenu(if (mode == Mode.Cloud) KaeruTokens.Cyan else KaeruTokens.Emerald)
+                IconButton(enabled = !busy, onClick = { if (setup) setup = false else openSetup() }) {
+                    Icon(
+                        if (setup) Icons.Filled.Check else Icons.Filled.Settings,
+                        contentDescription = if (setup) "Done" else "Setup",
+                        tint = if (setup) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (!loaded) { LinearProgressIndicator(); return@Column }
         if (unsaved && save) Text("Changes unsaved. Back up these chats before closing. Another window may have updated history.",
@@ -776,22 +839,40 @@ private enum class Mode { Local, Cloud, System }
             ModelSlot.BUNDLED_05B -> "Qwen2.5 0.5B"
         }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                if (mode == Mode.Cloud) "${cloudConfig.preset.label} · ${cloudConfig.effectiveModel} · ${cloudConfig.hostLabel}"
-                else "$localModelLabel · ${inferenceConfig.persona.label} · ${inferenceConfig.sampling.label}",
-                style = MaterialTheme.typography.labelMedium,
-            )
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    if (mode == Mode.Cloud) Icons.Filled.Cloud else Icons.Filled.SmartToy,
+                    contentDescription = null,
+                    tint = if (mode == Mode.Cloud) KaeruTokens.Cyan else KaeruTokens.Emerald,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    if (mode == Mode.Cloud) "${cloudConfig.preset.label} · ${cloudConfig.effectiveModel} · ${cloudConfig.hostLabel}"
+                    else "$localModelLabel · ${inferenceConfig.persona.label} · ${inferenceConfig.sampling.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (mode == Mode.Local) {
-                TextButton(enabled = !busy, onClick = { showTuning = true }) { Text("Tuning ▾") }
+                AssistChip(
+                    enabled = !busy,
+                    onClick = { showTuning = true },
+                    label = { Text("Tune", fontSize = 11.sp) },
+                    leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                )
             }
         }
         if (mode == Mode.Local && lastLocalTelemetry.isNotEmpty()) {
             Text(
-                "Last local reply: $lastLocalTelemetry",
+                lastLocalTelemetry,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -802,41 +883,118 @@ private enum class Mode { Local, Cloud, System }
                     { openSetup() }, { switchMode(Mode.System) })
             }
             items(messages) { msg ->
-                Column(Modifier.fillMaxWidth().background(
-                    if (msg.author.startsWith("You")) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerLow,
-                    androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).padding(14.dp)) {
-                    Text(msg.author, color = MaterialTheme.colorScheme.primary)
-                    SelectionContainer {
-                        if (msg.isError) Text(msg.text, color = MaterialTheme.colorScheme.error)
-                        else if (msg.author.startsWith("You")) Text(msg.text)
-                        else RichReply(msg.text)
-                    }
-                    if (msg.isError) {
-                        TextButton(onClick = { openSetup() }, enabled = !busy) { Text("Check setup") }
-                    }
-                    if (msg.author.startsWith("You") && !msg.text.endsWith("[Attachment]")) {
-                        TextButton(enabled = !busy && draft.isBlank() &&
-                            msg.author == (if (mode == Mode.Cloud) "You · Cloud" else "You · Local"),
-                            onClick = { draft = msg.text.take(8000) }) { Text("Edit and reuse") }
-                    }
-                    if (!msg.isError && !msg.author.startsWith("You")) {
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            TextButton(onClick = { activity.readAloud(msg.text) }) { Text("Read aloud") }
-                            TextButton(onClick = { activity.stopSpeech() }) { Text("Stop reading") }
-                            TextButton(onClick = { org.froggerpro.common.copyText(activity, "Reply", msg.text) }) {
-                                Text("Copy reply")
-                            }
-                            org.froggerpro.common.SuiteSendChip(
-                                text = { msg.text },
-                                subject = "Assistant reply",
-                                modifier = Modifier.align(androidx.compose.ui.Alignment.CenterVertically),
+                val isUser = msg.author.startsWith("You")
+                val bubbleShape = if (isUser) {
+                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+                } else {
+                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth(if (isUser) 0.88f else 0.96f)
+                            .clip(bubbleShape)
+                            .background(
+                                if (isUser) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainer,
                             )
+                            .border(
+                                1.dp,
+                                if (isUser) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                bubbleShape,
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!isUser) {
+                                val isCloudReply = msg.author != "Local model" && msg.author != "Assistant"
+                                Icon(
+                                    if (isCloudReply) Icons.Filled.Cloud else Icons.Filled.SmartToy,
+                                    contentDescription = null,
+                                    tint = if (isCloudReply) KaeruTokens.Cyan else KaeruTokens.Emerald,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            Text(
+                                msg.author,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        SelectionContainer {
+                            if (msg.isError) Text(msg.text, color = MaterialTheme.colorScheme.error)
+                            else if (isUser) Text(msg.text, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            else RichReply(msg.text)
+                        }
+                        if (msg.isError) {
+                            TextButton(onClick = { openSetup() }, enabled = !busy) { Text("Check setup") }
+                        }
+                        if (isUser && !msg.text.endsWith("[Attachment]")) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                IconButton(
+                                    enabled = !busy && draft.isBlank() &&
+                                        msg.author == (if (mode == Mode.Cloud) "You · Cloud" else "You · Local"),
+                                    onClick = { draft = msg.text.take(8000) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = "Edit and reuse",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                            }
+                        }
+                        if (!msg.isError && !isUser) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                IconButton(onClick = { org.froggerpro.common.copyText(activity, "Reply", msg.text) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy reply", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(onClick = { activity.readAloud(msg.text) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Filled.VolumeUp, contentDescription = "Read aloud", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(onClick = { activity.stopSpeech() }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Filled.VolumeOff, contentDescription = "Stop reading", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                org.froggerpro.common.SuiteSendChip(
+                                    text = { msg.text },
+                                    subject = "Assistant reply",
+                                    modifier = Modifier.align(Alignment.CenterVertically),
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (partial.isNotEmpty()) item { Text(partial) }
+            if (partial.isNotEmpty()) {
+                item {
+                    val replyShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+                    Column(
+                        Modifier
+                            .fillMaxWidth(0.96f)
+                            .clip(replyShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), replyShape)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("Generating…", style = MaterialTheme.typography.labelSmall, color = KaeruTokens.Emerald)
+                        Text(partial)
+                    }
+                }
+            }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
@@ -859,41 +1017,78 @@ private enum class Mode { Local, Cloud, System }
                 editing = false
                 file = Attachment(text = it)
             }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                if (f.text.isNotEmpty()) TextButton(enabled = !busy, onClick = { editing = true }) {
-                    Text("Edit excerpt · ${f.text.length} characters")
-                }
-                TextButton(enabled = !busy, onClick = { file = null }) {
-                    Text(if (f.image != null) "Remove image" else "Remove")
-                }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (f.text.isNotEmpty()) AssistChip(enabled = !busy, onClick = { editing = true }, label = {
+                    Text("Edit excerpt · ${f.text.length} chars")
+                })
+                AssistChip(enabled = !busy, onClick = { file = null }, label = {
+                    Text(if (f.image != null) "Remove image" else "Remove attachment")
+                })
             }
         }
         if (!fits) Text("$bytes / ${OfflineModel.INPUT_LIMIT} bytes · Shorten the message or excerpt",
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
-        OutlinedTextField(draft, { if (it.length <= 8000) draft = it }, modifier = Modifier.fillMaxWidth(),
-            enabled = !busy, label = { Text("Message") }, maxLines = 4)
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            if (busy) Button(onClick = { task?.cancel() }) { Text("Stop") }
-            else Button(enabled = active && fits && draft.isNotBlank(), onClick = {
-                if (mode == Mode.Cloud && (file != null || !cloudConfirmed)) confirm = true else send()
-            }) { Text(if (mode == Mode.Cloud) "Send to cloud" else "Ask locally") }
-            TextButton(enabled = !busy, onClick = {
-                val types = mutableListOf("text/*", "application/json")
-                if (mode == Mode.Cloud) types.addAll(listOf("image/png", "image/jpeg", "image/webp"))
-                runCatching { picker.launch(types.toTypedArray()) }
-                    .onFailure { activity.notice("Document picker unavailable") }
-            }) { Text("Attach") }
-            TextButton(enabled = !busy, onClick = {
-                runCatching { voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .setPackage("org.woheller69.whisperplus")
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)) }
-                    .onFailure { activity.notice("Install Whisper+ and set up its model") }
-            }) { Text("Dictate") }
-            TextButton(enabled = !busy, onClick = { showWorkflows = true }) { Text("Workflows") }
-            TextButton(enabled = !busy, onClick = {
-                clearRequested = true
-            }) { Text("Clear chat") }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                draft,
+                { if (it.length <= 8000) draft = it },
+                modifier = Modifier.weight(1f),
+                enabled = !busy,
+                shape = RoundedCornerShape(24.dp),
+                placeholder = { Text(if (mode == Mode.Cloud) "Ask ${cloudConfig.preset.label}…" else "Message local AI…") },
+                maxLines = 4,
+            )
+            if (busy) {
+                FilledIconButton(
+                    onClick = { task?.cancel() },
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.padding(bottom = 4.dp).size(46.dp),
+                ) { Icon(Icons.Filled.Stop, contentDescription = "Stop") }
+            } else {
+                FilledIconButton(
+                    enabled = active && fits && draft.isNotBlank(),
+                    onClick = {
+                        if (mode == Mode.Cloud && (file != null || !cloudConfirmed)) confirm = true else send()
+                    },
+                    modifier = Modifier.padding(bottom = 4.dp).size(46.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = if (mode == Mode.Cloud) "Send to cloud" else "Ask locally",
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconButton(enabled = !busy, onClick = {
+                    val types = mutableListOf("text/*", "application/json")
+                    if (mode == Mode.Cloud) types.addAll(listOf("image/png", "image/jpeg", "image/webp"))
+                    runCatching { picker.launch(types.toTypedArray()) }
+                        .onFailure { activity.notice("Document picker unavailable") }
+                }) { Icon(Icons.Filled.AttachFile, contentDescription = "Attach", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(enabled = !busy, onClick = {
+                    runCatching { voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .setPackage("org.woheller69.whisperplus")
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)) }
+                        .onFailure { activity.notice("Install Whisper+ and set up its model") }
+                }) { Icon(Icons.Filled.Mic, contentDescription = "Dictate", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton(enabled = !busy, onClick = { showWorkflows = true }) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = "Workflows", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            IconButton(enabled = !busy && messages.isNotEmpty(), onClick = { clearRequested = true }) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "Clear chat", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.assistant
 
@@ -6,17 +7,72 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Shop
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
+import org.froggerpro.common.ActionTileRow
+import org.froggerpro.common.DevicePulse
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.SectionHeader
 
-@Composable internal fun Dashboard(
+@Composable
+private fun ReadoutBox(text: String) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(12.dp),
+    ) {
+        Text(
+            text.trim(),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+        )
+    }
+}
+
+@Composable
+internal fun Dashboard(
     activity: MainActivity,
     hidden: Boolean,
     onAskLocal: (String) -> Unit = {},
@@ -142,113 +198,316 @@ import kotlinx.coroutines.*
 
     SectionPicker(listOf("Health", "Apps", "Power", "Updates", "Recovery"), section) { section = it }
     key(section) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             when (section) {
                 "Health" -> {
-                    org.froggerpro.common.DevicePulse()
-                    Text("Device health", style = MaterialTheme.typography.titleLarge)
-                    Text(report)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { refresh++ }) { Text("Refresh") }
+                    DevicePulse()
+                    KaeruCard {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "System snapshot",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { refresh++ }) {
+                                Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = KaeruTokens.Emerald)
+                            }
+                        }
                         if (report.isNotBlank()) {
-                            TextButton(onClick = {
-                                val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(report).take(2200)
-                                onAskLocal("Analyze this device health and recent exits report and note anything unusual:\n\n$redacted")
-                            }) { Text("Ask Local Assistant") }
+                            Spacer(Modifier.height(6.dp))
+                            ReadoutBox(report)
+                            Spacer(Modifier.height(10.dp))
+                            FilledTonalButton(
+                                onClick = {
+                                    val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(report).take(2200)
+                                    onAskLocal("Analyze this device health and recent exits report and note anything unusual:\n\n$redacted")
+                                },
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Analyze with local AI")
+                            }
                         }
                     }
                     var wear by remember { mutableStateOf("") }
-                    TextButton(enabled = wear != "Reading…", onClick = {
-                        wear = "Reading…"
-                        scope.launch { wear = storageWear() }
-                    }) { Text("Read storage wear with root") }
-                    if (wear.isNotEmpty()) Text(wear)
-                    TextButton(enabled = trends != "Reading…", onClick = {
-                        trends = "Reading…"
-                        scope.launch { trends = backgroundTrends() }
-                    }) { Text("Read background trends & drain (root)") }
-                    if (trends.isNotEmpty()) {
-                        Text(trends)
-                        TextButton(onClick = {
-                            val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(trends).take(2200)
-                            onAskLocal("Summarize the top battery or background drain items in this report:\n\n$redacted")
-                        }) { Text("Analyze drain locally") }
+                    KaeruCard {
+                        SectionHeader("Root diagnostics", accent = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(6.dp))
+                        ActionTileRow(
+                            icon = Icons.Filled.Storage,
+                            title = "Storage wear",
+                            subtitle = if (wear.isNotEmpty()) "Last reading available below" else "Inspect UFS flash health via root",
+                            accent = KaeruTokens.Violet,
+                            enabled = wear != "Reading…",
+                            onClick = {
+                                wear = "Reading…"
+                                scope.launch { wear = storageWear() }
+                            },
+                        )
+                        if (wear.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            ReadoutBox(wear)
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.TrendingDown,
+                            title = "Background trends & drain",
+                            subtitle = if (trends.isNotEmpty()) "Last reading available below" else "Check wakelocks and background drain via root",
+                            accent = KaeruTokens.Amber,
+                            enabled = trends != "Reading…",
+                            onClick = {
+                                trends = "Reading…"
+                                scope.launch { trends = backgroundTrends() }
+                            },
+                        )
+                        if (trends.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            ReadoutBox(trends)
+                            Spacer(Modifier.height(8.dp))
+                            FilledTonalButton(
+                                onClick = {
+                                    val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(trends).take(2200)
+                                    onAskLocal("Summarize the top battery or background drain items in this report:\n\n$redacted")
+                                },
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Analyze drain locally")
+                            }
+                        }
                     }
                 }
                 "Apps" -> {
-                    Text("App diagnostics", style = MaterialTheme.typography.titleMedium)
-                    Text("Reads aggregate frame, launch, memory and exit counters using root. Stays on this phone.")
-                    Box {
-                        OutlinedButton(enabled = !checking, onClick = { expanded = true }) { Text("org.froggerpro.$selected  ▾") }
-                        DropdownMenu(expanded, { expanded = false }) {
-                            packages.forEach { name ->
-                                DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; expanded = false; sample = "" })
+                    KaeruCard {
+                        SectionHeader("App counters", accent = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Reads aggregate frame, launch, memory and exit counters using root. Stays on this phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                OutlinedButton(
+                                    enabled = !checking,
+                                    onClick = { expanded = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("org.froggerpro.$selected ▾", maxLines = 1) }
+                                DropdownMenu(expanded, { expanded = false }) {
+                                    packages.forEach { name ->
+                                        DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; expanded = false; sample = "" })
+                                    }
+                                }
+                            }
+                            Button(
+                                enabled = !checking,
+                                onClick = {
+                                    checking = true
+                                    scope.launch {
+                                        try { sample = counters(selected) } finally { checking = false }
+                                    }
+                                },
+                            ) { Text(if (checking) "Reading…" else "Inspect") }
+                        }
+                        if (sample.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            ReadoutBox(sample)
+                            Spacer(Modifier.height(8.dp))
+                            FilledTonalButton(
+                                onClick = {
+                                    val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(sample).take(2200)
+                                    onAskLocal("Interpret these diagnostics counters for org.froggerpro.$selected:\n\n$redacted")
+                                },
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Analyze counters locally")
                             }
                         }
                     }
-                    Button(enabled = !checking, onClick = {
-                        checking = true
-                        scope.launch {
-                            try { sample = counters(selected) } finally { checking = false }
-                        }
-                    }) { Text(if (checking) "Reading…" else "Read counters") }
-                    if (sample.isNotEmpty()) {
-                        Text(sample)
-                        TextButton(onClick = {
-                            val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(sample).take(2200)
-                            onAskLocal("Interpret these diagnostics counters for org.froggerpro.$selected:\n\n$redacted")
-                        }) { Text("Analyze counters locally") }
+                    KaeruCard {
+                        SectionHeader("Verification & reports", accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(6.dp))
+                        ActionTileRow(
+                            icon = Icons.Filled.BugReport,
+                            title = "Export redacted crash & health report",
+                            subtitle = crashExportStatus.ifBlank { "Save a privacy-redacted report for troubleshooting" },
+                            accent = KaeruTokens.Cyan,
+                            onClick = { exportCrashReport.launch("kaeru-redacted-report.txt") },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.Fingerprint,
+                            title = "Test strong biometric prompt",
+                            subtitle = "Verify Class 3 biometric authentication",
+                            accent = KaeruTokens.Emerald,
+                            onClick = { activity.runAuth(true) { _, msg -> biometric = msg } },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.Key,
+                            title = "Test biometric with Keystore",
+                            subtitle = biometric.ifBlank { "Verify hardware-backed Keystore cipher binding" },
+                            accent = KaeruTokens.Violet,
+                            onClick = {
+                                scope.launch {
+                                    val probe = withContext(Dispatchers.IO) { runCatching { probeCipher() } }
+                                    probe.onSuccess { cipher ->
+                                        activity.runAuth(true, cipher) { _, msg -> biometric = msg }
+                                    }.onFailure { biometric = "Keystore could not prepare the test. Check enrollment and retry." }
+                                }
+                            },
+                        )
                     }
-                    TextButton(onClick = { exportCrashReport.launch("kaeru-redacted-report.txt") }) {
-                        Text("Export redacted crash & health report")
-                    }
-                    if (crashExportStatus.isNotBlank()) Text(crashExportStatus)
-                    TextButton(onClick = { activity.runAuth(true) { _, msg -> biometric = msg } }) { Text("Test strong biometric prompt") }
-                    TextButton(onClick = {
-                        scope.launch {
-                            val probe = withContext(Dispatchers.IO) { runCatching { probeCipher() } }
-                            probe.onSuccess { cipher ->
-                                activity.runAuth(true, cipher) { _, msg -> biometric = msg }
-                            }.onFailure { biometric = "Keystore could not prepare the test. Check enrollment and retry." }
-                        }
-                    }) { Text("Test biometric with Keystore") }
-                    if (biometric.isNotBlank()) Text(biometric)
                 }
                 "Power" -> {
-                    Text("Power and display", style = MaterialTheme.typography.titleMedium)
-                    PowerProfiles()
-                    TextButton(onClick = { openSettings(ctx.getString(R.string.charging_settings_action), Settings.ACTION_BATTERY_SAVER_SETTINGS) }) { Text("Charging limit and schedule") }
-                    TextButton(onClick = { openSettings(Intent.ACTION_POWER_USAGE_SUMMARY) }) { Text("Battery usage by app") }
-                    TextButton(onClick = { openSettings(Settings.ACTION_APPLICATION_SETTINGS) }) { Text("Background app controls") }
+                    KaeruCard {
+                        SectionHeader("Performance profile", accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(8.dp))
+                        PowerProfiles()
+                    }
+                    KaeruCard {
+                        SectionHeader("Power controls", accent = KaeruTokens.Amber)
+                        Spacer(Modifier.height(6.dp))
+                        ActionTileRow(
+                            icon = Icons.Filled.BatteryChargingFull,
+                            title = "Charging limit and schedule",
+                            subtitle = "Protect OLED & battery longevity",
+                            accent = KaeruTokens.Emerald,
+                            onClick = { openSettings(ctx.getString(R.string.charging_settings_action), Settings.ACTION_BATTERY_SAVER_SETTINGS) },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.BatteryStd,
+                            title = "Battery usage by app",
+                            subtitle = "Inspect foreground and background draw",
+                            accent = KaeruTokens.Amber,
+                            onClick = { openSettings(Intent.ACTION_POWER_USAGE_SUMMARY) },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.Apps,
+                            title = "Background app controls",
+                            subtitle = "Manage restrictions and standby buckets",
+                            accent = KaeruTokens.Cyan,
+                            onClick = { openSettings(Settings.ACTION_APPLICATION_SETTINGS) },
+                        )
+                    }
                 }
                 "Updates" -> {
-                    Text("Privacy and updates", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { app("org.froggerpro.privacyaudit") }) { Text("Privacy Audit") }
-                    TextButton(onClick = { openSettings(Settings.ACTION_PRIVACY_SETTINGS) }) { Text("Permissions and privacy") }
-                    TextButton(onClick = { openSettings("com.android.settings.BACKUP_SETTINGS") }) { Text("Backup and restore") }
-                    TextButton(onClick = { openSettings("android.settings.SYSTEM_UPDATE_SETTINGS") }) { Text("System updates") }
-                    TextButton(onClick = { app("org.fdroid.fdroid") }) { Text("App updates · F-Droid") }
-                    TextButton(onClick = { pickKaeruApk.launch(arrayOf("application/vnd.android.package-archive", "*/*")) }) {
-                        Text("Install verified Kaeru APK update")
+                    KaeruCard {
+                        SectionHeader("Privacy & updates", accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(6.dp))
+                        ActionTileRow(
+                            icon = Icons.Filled.Shield,
+                            title = "Privacy Audit",
+                            subtitle = "Run offline device posture and app checks",
+                            accent = KaeruTokens.Emerald,
+                            onClick = { app("org.froggerpro.privacyaudit") },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.PrivacyTip,
+                            title = "Permissions and privacy",
+                            subtitle = "System permission manager and sensors",
+                            accent = KaeruTokens.Cyan,
+                            onClick = { openSettings(Settings.ACTION_PRIVACY_SETTINGS) },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.Backup,
+                            title = "Backup and restore",
+                            subtitle = "Device backup settings",
+                            accent = KaeruTokens.Violet,
+                            onClick = { openSettings("com.android.settings.BACKUP_SETTINGS") },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.SystemUpdate,
+                            title = "System updates",
+                            subtitle = "Check Ryū KaeruOS ROM updates",
+                            accent = KaeruTokens.Emerald,
+                            onClick = { openSettings("android.settings.SYSTEM_UPDATE_SETTINGS") },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.Shop,
+                            title = "App updates · F-Droid",
+                            subtitle = "Open bundled open-source app store",
+                            accent = KaeruTokens.Cyan,
+                            onClick = { app("org.fdroid.fdroid") },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionTileRow(
+                            icon = Icons.Filled.UploadFile,
+                            title = "Install verified Kaeru APK update",
+                            subtitle = apkStatus.ifBlank { "Checks ROM signing key and version before installing" },
+                            accent = KaeruTokens.Amber,
+                            onClick = { pickKaeruApk.launch(arrayOf("application/vnd.android.package-archive", "*/*")) },
+                        )
                     }
-                    if (apkStatus.isNotBlank()) Text(apkStatus)
                 }
                 "Recovery" -> {
-                    Text("Recovery", style = MaterialTheme.typography.titleMedium)
-                    Text(lkgSummary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                runCatching { Recovery.saveLastKnownGood(ctx) }
-                                    .onSuccess { lkgStatus = "Saved last-known-good snapshot."; refresh++ }
-                                    .onFailure { lkgStatus = "Could not save last-known-good snapshot." }
+                    KaeruCard {
+                        SectionHeader("Last-known-good baseline", accent = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(8.dp))
+                        if (lkgSummary.isNotBlank()) ReadoutBox(lkgSummary)
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        runCatching { Recovery.saveLastKnownGood(ctx) }
+                                            .onSuccess { lkgStatus = "Saved last-known-good snapshot."; refresh++ }
+                                            .onFailure { lkgStatus = "Could not save last-known-good snapshot." }
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Save baseline")
                             }
-                        }) { Text("Save baseline") }
-                        TextButton(onClick = { confirmLkgRestore = true }) { Text("Rollback to baseline") }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { confirmLkgRestore = true },
+                            ) {
+                                Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Rollback")
+                            }
+                        }
+                        if (lkgStatus.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(lkgStatus, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Emerald)
+                        }
                     }
-                    if (lkgStatus.isNotBlank()) Text(lkgStatus)
-                    Text("For a third-party app boot loop, open the power menu and touch and hold Power off to request safe mode. Restart to leave it. Verify your backup before a reset.")
-                    TextButton(onClick = { openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) }) { Text("Manage storage") }
+                    KaeruCard {
+                        SectionHeader("Safe mode & storage", accent = KaeruTokens.Amber)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "For a third-party app boot loop, open the power menu and touch and hold Power off to request safe mode. Restart to leave it. Verify your backup before a reset.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        ActionTileRow(
+                            icon = Icons.Filled.Storage,
+                            title = "Manage storage",
+                            subtitle = "Inspect device storage and cached files",
+                            accent = KaeruTokens.Violet,
+                            onClick = { openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
+                        )
+                    }
                 }
             }
         }

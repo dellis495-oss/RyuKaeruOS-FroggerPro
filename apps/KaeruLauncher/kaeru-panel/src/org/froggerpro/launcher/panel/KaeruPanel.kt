@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,13 +21,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,9 +58,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +71,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.DevicePulse
 import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruMark
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 import org.froggerpro.common.bridge.StatusSnapshot
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.api.SessionWipe
@@ -61,33 +84,42 @@ import org.froggerpro.launcher.core.Shortcut
 import org.froggerpro.launcher.settings.NotesStore
 import org.froggerpro.launcher.settings.Prefs
 
-private data class SuiteApp(val label: String, val pkg: String, val action: String? = null)
+private data class SuiteApp(val label: String, val pkg: String, val mark: String, val action: String? = null)
 
 private val SUITE = listOf(
-    SuiteApp("Assistant", "org.froggerpro.assistant"),
-    SuiteApp("RyuHeart", "org.froggerpro.ryuheart"),
-    SuiteApp("OSINT", "org.froggerpro.osint"),
-    SuiteApp("Recon", "org.froggerpro.recon"),
-    SuiteApp("Dolphy", "org.froggerpro.dolphy"),
-    SuiteApp("Files", "org.froggerpro.files"),
-    SuiteApp("Privacy", "org.froggerpro.privacyaudit"),
-    SuiteApp("Glyph", "org.froggerpro.glyph"),
-    SuiteApp("Camera", "org.froggerpro.camera"),
-    SuiteApp("QR", "org.froggerpro.qr"),
-    SuiteApp("Keyboard", "org.froggerpro.keyboard"),
-    SuiteApp("Security", "org.froggerpro.ryuheart", "org.froggerpro.ryuheart.action.SECURITY_SETTINGS"),
+    SuiteApp("Assistant", "org.froggerpro.assistant", "assistant"),
+    SuiteApp("RyuHeart", "org.froggerpro.ryuheart", "frog"),
+    SuiteApp("OSINT", "org.froggerpro.osint", "osint"),
+    SuiteApp("Recon", "org.froggerpro.recon", "recon"),
+    SuiteApp("Dolphy", "org.froggerpro.dolphy", "dolphy"),
+    SuiteApp("Files", "org.froggerpro.files", "files"),
+    SuiteApp("Privacy", "org.froggerpro.privacyaudit", "privacyaudit"),
+    SuiteApp("Glyph", "org.froggerpro.glyph", "glyph"),
+    SuiteApp("Camera", "org.froggerpro.camera", "camera"),
+    SuiteApp("QR", "org.froggerpro.qr", "qr"),
+    SuiteApp("Keyboard", "org.froggerpro.keyboard", "keyboard"),
+    SuiteApp("Security", "org.froggerpro.ryuheart", "privacyaudit", "org.froggerpro.ryuheart.action.SECURITY_SETTINGS"),
 )
 
-/** Label → RyuHeart Role name. */
-private val ROLES = listOf("Red" to "RED", "Blue" to "BLUE", "DarkTor" to "DARK", "RF" to "WIRELESS", "Lab" to "LAB")
+private data class RoleTileSpec(val label: String, val role: String, val icon: ImageVector, val accent: Color)
+
+private val ROLES = listOf(
+    RoleTileSpec("Red", "RED", Icons.Filled.BugReport, KaeruTokens.Crimson),
+    RoleTileSpec("Blue", "BLUE", Icons.Filled.Shield, KaeruTokens.Cyan),
+    RoleTileSpec("DarkTor", "DARK", Icons.Filled.VpnLock, KaeruTokens.Violet),
+    RoleTileSpec("RF", "WIRELESS", Icons.Filled.Radar, KaeruTokens.Amber),
+    RoleTileSpec("Lab", "LAB", Icons.Filled.Science, KaeruTokens.Emerald),
+)
 
 private val POSTURES = listOf("ops", "dark", "hardened", "lab", "rf")
 
+private data class GlyphControlSpec(val label: String, val cue: String, val icon: ImageVector, val accent: Color)
+
 private val GLYPH_CONTROLS = listOf(
-    "Frog" to "frog",
-    "Shield" to "shield",
-    "Torch" to "torch",
-    "Off" to "off",
+    GlyphControlSpec("Frog", "frog", Icons.Filled.AutoAwesome, KaeruTokens.Emerald),
+    GlyphControlSpec("Shield", "shield", Icons.Filled.Security, KaeruTokens.Cyan),
+    GlyphControlSpec("Torch", "torch", Icons.Filled.FlashlightOn, KaeruTokens.Amber),
+    GlyphControlSpec("Off", "off", Icons.Filled.FlashlightOff, KaeruTokens.SlateMuted),
 )
 
 private val PANEL_WIDGETS = listOf(
@@ -193,11 +225,19 @@ fun KaeruPanel(close: () -> Unit) {
                     Button(onClick = {
                         if (launchSuite(ctx, SUITE.first { it.pkg == "org.froggerpro.assistant" })) close()
                         else Toast.makeText(ctx, "Assistant unavailable", Toast.LENGTH_SHORT).show()
-                    }) { Text("Ask Kaeru") }
+                    }) {
+                        Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ask Kaeru")
+                    }
                 } else {
                     Spacer(Modifier.height(1.dp))
                 }
-                TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Customize") }
+                TextButton(onClick = { editing = !editing }) {
+                    Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (editing) "Done" else "Customize")
+                }
             }
             if (editing) {
                 Chips(PANEL_WIDGETS.map { name ->
@@ -223,15 +263,23 @@ fun KaeruPanel(close: () -> Unit) {
 
         if ("Glyph" !in hidden) {
             Card("Glyph Quick Controls") {
-                Chips(GLYPH_CONTROLS.map { (label, cue) ->
-                    label to {
-                        if (GlyphBridge.send(ctx, cue)) {
-                            Toast.makeText(ctx, "Glyph → $label", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(ctx, "KaeruGlyph unavailable", Toast.LENGTH_SHORT).show()
-                        }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (g in GLYPH_CONTROLS) {
+                        VisualActionTile(
+                            label = g.label,
+                            icon = g.icon,
+                            accent = g.accent,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (GlyphBridge.send(ctx, g.cue)) {
+                                    Toast.makeText(ctx, "Glyph → ${g.label}", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(ctx, "KaeruGlyph unavailable", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
                     }
-                })
+                }
             }
         }
 
@@ -255,13 +303,54 @@ fun KaeruPanel(close: () -> Unit) {
 
         if ("Suite" !in hidden) {
             Card("Kaeru suite") {
-                Chips(suiteApps.map { it.label to { if (launchSuite(ctx, it)) close() } })
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    suiteApps.chunked(3).forEach { rowApps ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (app in rowApps) {
+                                val tileShape = RoundedCornerShape(14.dp)
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(tileShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, tileShape)
+                                        .clickable { if (launchSuite(ctx, app)) close() }
+                                        .padding(vertical = 10.dp, horizontal = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    KaeruMark(symbol = app.mark)
+                                    Text(
+                                        app.label,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                            repeat(3 - rowApps.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
             }
         }
 
         if ("Roles" !in hidden) {
             Card("Role boards") {
-                Chips(ROLES.map { (label, role) -> label to { run("role:$role") } })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (r in ROLES) {
+                        VisualActionTile(
+                            label = r.label,
+                            icon = r.icon,
+                            accent = r.accent,
+                            modifier = Modifier.weight(1f),
+                            onClick = { run("role:${r.role}") },
+                        )
+                    }
+                }
             }
         }
 
@@ -410,19 +499,73 @@ private fun ScratchpadWidget(
 }
 
 @Composable
-private fun StatusLines(s: StatusSnapshot?) {
-    val mono = FontFamily.Monospace
-    val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    if (s == null) { Text("reading…", fontFamily = mono, color = dim, fontSize = 12.sp); return }
-    val chroots = if (s.chroots.isEmpty()) "chroots unknown" else s.chroots.entries.joinToString(" · ") { (id, st) -> "$id ${dot(st)} $st" }
-    Text(chroots, fontFamily = mono, color = dim, fontSize = 12.sp)
-    Text(
-        "posture ${s.posture.uppercase()} · tor ${when (s.tor) { true -> "on"; false -> "off"; null -> "unknown" }}",
-        fontFamily = mono, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp,
-    )
+private fun VisualActionTile(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+        }
+        Text(
+            label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
-private fun dot(state: String) = if (state == "up") "●" else "○"
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StatusLines(s: StatusSnapshot?) {
+    if (s == null) {
+        Text("Reading status…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatusPill("POSTURE ${s.posture.uppercase()}", KaeruTokens.Emerald)
+        val torText = when (s.tor) { true -> "TOR ON"; false -> "TOR OFF"; null -> "TOR ?" }
+        StatusPill(torText, if (s.tor == true) KaeruTokens.Violet else KaeruTokens.SlateMuted)
+        for ((id, st) in s.chroots) {
+            val up = st == "up"
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (up) KaeruTokens.Emerald else KaeruTokens.SlateMuted))
+                Text(id, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
