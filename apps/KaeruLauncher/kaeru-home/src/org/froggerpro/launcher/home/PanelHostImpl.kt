@@ -14,6 +14,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -100,6 +103,9 @@ class PanelHostImpl(
     override fun close() {
         if (state == HomePanel.NONE) return
         overlay?.windowInsetsController?.hide(WindowInsets.Type.ime())
+        // Reveal home underneath before the slide-out begins so closing glides over the wallpaper
+        // instead of flashing black.
+        restoreBackground()
         state = HomePanel.NONE
         onChanged()
         // After the exit animation, take the overlay out of touch dispatch so home gets every touch again.
@@ -210,19 +216,23 @@ class PanelHostImpl(
 
     @androidx.compose.runtime.Composable
     private fun Panels() {
+        val enterAnim = tween<androidx.compose.ui.unit.IntOffset>(ENTER_MS, easing = FastOutSlowInEasing)
+        val exitAnim = tween<androidx.compose.ui.unit.IntOffset>(EXIT_MS, easing = FastOutSlowInEasing)
+        val enterFade = tween<Float>(ENTER_MS, easing = FastOutSlowInEasing)
+        val exitFade = tween<Float>(EXIT_MS, easing = FastOutSlowInEasing)
         Box(Modifier.fillMaxSize().swipeToClose()) {
             for ((slot, body) in KaeruPanels.content) {
                 AnimatedVisibility(
                     visible = state == slot,
-                    enter = fadeIn() + when (slot) {
-                        HomePanel.DRAWER_LEFT -> slideInHorizontally { -it }
-                        HomePanel.KAERU_RIGHT -> slideInHorizontally { it }
-                        else -> slideInVertically { it }
+                    enter = fadeIn(enterFade) + when (slot) {
+                        HomePanel.DRAWER_LEFT -> slideInHorizontally(enterAnim) { -it }
+                        HomePanel.KAERU_RIGHT -> slideInHorizontally(enterAnim) { it }
+                        else -> slideInVertically(enterAnim) { it }
                     },
-                    exit = fadeOut() + when (slot) {
-                        HomePanel.DRAWER_LEFT -> slideOutHorizontally { -it }
-                        HomePanel.KAERU_RIGHT -> slideOutHorizontally { it }
-                        else -> slideOutVertically { it }
+                    exit = fadeOut(exitFade) + when (slot) {
+                        HomePanel.DRAWER_LEFT -> slideOutHorizontally(exitAnim) { -it }
+                        HomePanel.KAERU_RIGHT -> slideOutHorizontally(exitAnim) { it }
+                        else -> slideOutVertically(exitAnim) { it }
                     },
                 ) {
                     val title = panelTitle(slot) ?: return@AnimatedVisibility
@@ -231,7 +241,7 @@ class PanelHostImpl(
                             .statusBarsPadding().navigationBarsPadding(),
                     ) {
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -242,6 +252,7 @@ class PanelHostImpl(
                             )
                             TextButton(onClick = ::close) { Text(stringResource(R.string.kaeru_panel_close)) }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         body(::close)
                     }
                 }
@@ -257,6 +268,8 @@ class PanelHostImpl(
     }
 
     private companion object {
-        const val HIDE_AFTER_MS = 400L
+        const val ENTER_MS = 220
+        const val EXIT_MS = 180
+        const val HIDE_AFTER_MS = 220L
     }
 }

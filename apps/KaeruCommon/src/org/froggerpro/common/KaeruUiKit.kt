@@ -83,7 +83,7 @@ object KaeruTokens {
     val Violet = Color(0xFFA78BFA)
     val SlateMuted = Color(0xFF8C9BAE)
     val SurfaceElevated = Color(0xFF161F2A)
-    val BorderSubtle = Color(0xFF243242)
+    val BorderSubtle = Color(0xFF1F2D3E)
 }
 
 /** Polished Obsidian+Emerald top bar with tinted icon badge and optional FLAG_SECURE toggle. */
@@ -100,15 +100,15 @@ fun KaeruTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -222,14 +222,17 @@ fun MetricTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val clickableMod = if (onClick != null) modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick) else modifier
+    val clickableMod = if (onClick != null) modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick) else modifier
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            if (accent == KaeruTokens.Emerald) KaeruTokens.BorderSubtle else accent.copy(alpha = 0.30f),
+        ),
+        shape = RoundedCornerShape(14.dp),
         modifier = clickableMod,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
                     Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
@@ -257,7 +260,7 @@ fun MetricTile(
     }
 }
 
-/** Elevated card with optional colored border accent. */
+/** Elevated card with subtle slate border (or soft colored border when accent is specified). */
 @Composable
 fun KaeruCard(
     modifier: Modifier = Modifier,
@@ -265,17 +268,17 @@ fun KaeruCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val cardMod = if (onClick != null) modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick) else modifier.fillMaxWidth()
+    val cardMod = if (onClick != null) modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick) else modifier.fillMaxWidth()
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
             1.dp,
-            (accent ?: KaeruTokens.Emerald).copy(alpha = 0.45f),
+            accent?.copy(alpha = 0.32f) ?: KaeruTokens.BorderSubtle,
         ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = cardMod,
     ) {
-        Column(Modifier.padding(12.dp), content = content)
+        Column(Modifier.padding(14.dp), content = content)
     }
 }
 
