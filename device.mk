@@ -459,12 +459,8 @@ $(call inherit-product, device/nothing/FroggerPro/stock-props.mk)
 # 120 Hz smoothness, hardware window blur, and faster app cold-starts.
 # Stock vendor props disable client composition caching, disable HWC strategy prediction, enable
 # GL backpressure, and ship 60 Hz SF work durations (24.17 ms total = ~3 frames at 120 Hz).
-# Override those here cleanly without hand-editing generated stock-props.mk.
-PRODUCT_VENDOR_PROPERTIES := $(filter-out \
-    debug.sf.disable_client_composition_cache=% \
-    debug.sf.enable_gl_backpressure=% \
-    debug.sf.predict_hwc_composition_strategy=%, \
-    $(PRODUCT_VENDOR_PROPERTIES))
+# Those three stock keys are dropped in gen-stock-props.sh and stock-props.mk (AOSP merges
+# inherited PRODUCT_VENDOR_PROPERTIES after this file, so filter-out here cannot remove them).
 PRODUCT_VENDOR_PROPERTIES += \
     ro.surface_flinger.supports_background_blur=1 \
     debug.sf.disable_client_composition_cache=0 \
