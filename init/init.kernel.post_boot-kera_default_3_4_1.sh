@@ -45,9 +45,9 @@ if [ -d /proc/sys/walt ]; then
 
 	# Core control parameters for gold+
 	echo 0 > /sys/devices/system/cpu/cpu7/core_ctl/min_cpus
-	echo 60 > /sys/devices/system/cpu/cpu7/core_ctl/busy_up_thres
-	echo 30 > /sys/devices/system/cpu/cpu7/core_ctl/busy_down_thres
-	echo 100 > /sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms
+	echo 50 > /sys/devices/system/cpu/cpu7/core_ctl/busy_up_thres
+	echo 25 > /sys/devices/system/cpu/cpu7/core_ctl/busy_down_thres
+	echo 200 > /sys/devices/system/cpu/cpu7/core_ctl/offline_delay_ms
 	echo 1 > /sys/devices/system/cpu/cpu7/core_ctl/task_thres
 	echo 1 > /sys/devices/system/cpu/cpu7/core_ctl/not_preferred
 	echo 0x80 > /sys/devices/system/cpu/cpu7/core_ctl/nrrun_cpu_mask
@@ -59,9 +59,9 @@ if [ -d /proc/sys/walt ]; then
 	echo 1 > /sys/devices/system/cpu/cpu3/core_ctl/enable
 	echo 1 > /sys/devices/system/cpu/cpu7/core_ctl/enable
 
-	# Setting b.L scheduler parameters
-	echo 71 95 > /proc/sys/walt/sched_upmigrate
-	echo 65 85 > /proc/sys/walt/sched_downmigrate
+	# Setting b.L scheduler parameters (tuned for responsive 120 Hz UI without QTI BoostFramework)
+	echo 60 85 > /proc/sys/walt/sched_upmigrate
+	echo 50 75 > /proc/sys/walt/sched_downmigrate
 	echo 85 > /proc/sys/walt/sched_group_downmigrate
 	echo 100 > /proc/sys/walt/sched_group_upmigrate
 	echo 1 > /proc/sys/walt/sched_walt_rotate_big_tasks
@@ -88,8 +88,8 @@ if [ -d /proc/sys/walt ]; then
 	# Turn off scheduler boost at the end
 	echo 0 > /proc/sys/walt/sched_boost
 
-	# configure input boost settings
-	echo 1113600 0 0 0 0 0 0 0 > /proc/sys/walt/input_boost/input_boost_freq
+	# configure input boost settings (wake Silver + Gold hispeed on touch for 120 Hz gestures)
+	echo 1113600 0 0 1190400 0 0 0 0 > /proc/sys/walt/input_boost/input_boost_freq
 	echo 120 > /proc/sys/walt/input_boost/input_boost_ms
 
 	echo "walt" > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
@@ -119,9 +119,9 @@ if [ -d /proc/sys/walt ]; then
 	echo 85 > /sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_load
 	echo 85 > /sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_load
 
-	# configure walt boost for gold and gold+
-	echo -6 > /sys/devices/system/cpu/cpufreq/policy3/walt/boost
-	echo -6 > /sys/devices/system/cpu/cpufreq/policy7/walt/boost
+	# configure walt boost for gold and gold+ (avoid negative underclocking on UI bursts)
+	echo 0 > /sys/devices/system/cpu/cpufreq/policy3/walt/boost
+	echo 0 > /sys/devices/system/cpu/cpufreq/policy7/walt/boost
 
 	# Make Gold and Prime sibling clusters
 	echo -1 2 1 -1 > /proc/sys/walt/sched_sibling_cluster
