@@ -7,6 +7,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -159,9 +160,9 @@ fun KaeruPanel(close: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Card("Ryū KaeruOS") {
             if ("Clock" !in hidden) {
@@ -176,16 +177,28 @@ fun KaeruPanel(close: () -> Unit) {
                     android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(now)),
                     style = MaterialTheme.typography.headlineLarge,
                 )
-                Text(java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL).format(java.util.Date(now)))
+                Text(
+                    java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL).format(java.util.Date(now)),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
             if ("Health" !in hidden) DevicePulse(compact = true)
-            if ("Assistant" !in hidden) {
-                Button(onClick = {
-                    if (launchSuite(ctx, SUITE.first { it.pkg == "org.froggerpro.assistant" })) close()
-                    else Toast.makeText(ctx, "Assistant unavailable", Toast.LENGTH_SHORT).show()
-                }) { Text("Ask Kaeru") }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if ("Assistant" !in hidden) {
+                    Button(onClick = {
+                        if (launchSuite(ctx, SUITE.first { it.pkg == "org.froggerpro.assistant" })) close()
+                        else Toast.makeText(ctx, "Assistant unavailable", Toast.LENGTH_SHORT).show()
+                    }) { Text("Ask Kaeru") }
+                } else {
+                    Spacer(Modifier.height(1.dp))
+                }
+                TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Customize") }
             }
-            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Customize panel") }
             if (editing) {
                 Chips(PANEL_WIDGETS.map { name ->
                     (if (name in hidden) "+ $name" else "✓ $name") to {
@@ -295,11 +308,23 @@ private fun loadHiddenWidgets(ctx: Context): Set<String> {
 
 @Composable
 private fun Card(title: String, body: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer, shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text(
+            title.uppercase(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            letterSpacing = 0.8.sp,
+        )
         body()
     }
 }
@@ -410,19 +435,23 @@ private fun Chips(items: List<Pair<String, () -> Unit>>) {
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutChips(list: List<Shortcut>, onRun: (Shortcut) -> Unit, onRemove: (Shortcut) -> Unit, onAdd: () -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val chipShape = RoundedCornerShape(10.dp)
         for (s in list) {
             Text(
                 s.label,
                 fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp))
+                    .clip(chipShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer, chipShape)
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), chipShape)
                     .combinedClickable(onClick = { onRun(s) }, onLongClick = { onRemove(s) })
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
             )
         }
-        AssistChip(onClick = onAdd, label = { Text("+ add") })
+        AssistChip(onClick = onAdd, label = { Text("+ Add") })
     }
     Text("Long-press a shortcut to remove it.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
 }

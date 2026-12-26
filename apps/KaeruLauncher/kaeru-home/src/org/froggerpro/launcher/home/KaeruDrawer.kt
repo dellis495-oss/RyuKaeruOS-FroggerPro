@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.Settings
+import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -19,6 +20,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -76,6 +77,8 @@ import org.froggerpro.launcher.core.AppEntry
 import org.froggerpro.launcher.core.FuzzyMatcher
 import org.froggerpro.launcher.settings.IconPacks
 import org.froggerpro.launcher.settings.Prefs
+
+private val drawerIconCache = LruCache<String, ImageBitmap>(256)
 
 private enum class DrawerFilter(val label: String) {
     ALL("All"),
@@ -163,18 +166,19 @@ fun KaeruDrawer(close: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().padding(12.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
+            shape = RoundedCornerShape(24.dp),
             placeholder = { Text("Search apps (${apps.size})") },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (f in DrawerFilter.entries) {
@@ -210,12 +214,14 @@ fun KaeruDrawer(close: () -> Unit) {
             )
         }
 
-        Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
+        Row(Modifier.fillMaxSize().padding(top = 8.dp)) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(4),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 if (open != null) {
                     item(key = "folder:back") {
@@ -224,11 +230,12 @@ fun KaeruDrawer(close: () -> Unit) {
                 }
                 items(folderNames, key = { "folder:$it" }) { name ->
                     val keys = settings.drawerFolders[name].orEmpty()
-                    FolderCell(name = name, appKeys = keys, onClick = { folder = name })
+                    FolderCell(name = name, appKeys = keys, iconPack = settings.iconPack, onClick = { folder = name })
                 }
                 items(shown, key = { it.entry.key }) { app ->
                     AppCell(
                         app = app.entry,
+                        iconPack = settings.iconPack,
                         onClick = {
                             if (catalog.launch(app.entry.key)) {
                                 Prefs.recordLaunch(ctx, app.entry.key)
@@ -376,45 +383,53 @@ private fun AzIndexRail(letters: List<Char>, onJump: (Char) -> Unit) {
 
 @Composable
 private fun FolderBackCell(name: String, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
-            Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)),
+            Modifier.size(52.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
         }
-        Text(name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+        Spacer(Modifier.height(6.dp))
+        Text(name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
     }
 }
 
 @Composable
-private fun FolderCell(name: String, appKeys: List<String>, onClick: () -> Unit) {
+private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val previewKeys = remember(appKeys) { appKeys.take(4) }
-    val previewIcons by produceState<List<ImageBitmap?>>(emptyList(), previewKeys) {
+    val previewIcons by produceState<List<ImageBitmap?>>(emptyList(), previewKeys, iconPack) {
         value = withContext(Dispatchers.IO) {
-            previewKeys.map { key ->
-                val d = ComponentName.unflattenFromString(key)
-                    ?.let { IconPacks.iconFor(ctx, it, ctx.resources.displayMetrics.densityDpi) }
-                    ?: KaeruLauncherHost.apps.icon(key)
-                d?.toBitmap(72, 72)?.asImageBitmap()
-            }
+            previewKeys.map { key -> loadCachedIcon(ctx, key, iconPack, 72) }
         }
     }
-    Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
-                    .size(48.dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp))
-                    .padding(4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    .size(52.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
+                    .padding(5.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     MiniFolderSlot(previewIcons.getOrNull(0), Modifier.weight(1f).fillMaxHeight())
                     MiniFolderSlot(previewIcons.getOrNull(1), Modifier.weight(1f).fillMaxHeight())
                 }
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     MiniFolderSlot(previewIcons.getOrNull(2), Modifier.weight(1f).fillMaxHeight())
                     MiniFolderSlot(previewIcons.getOrNull(3), Modifier.weight(1f).fillMaxHeight())
                 }
@@ -436,7 +451,8 @@ private fun FolderCell(name: String, appKeys: List<String>, onClick: () -> Unit)
                 }
             }
         }
-        Text(name, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+        Spacer(Modifier.height(6.dp))
+        Text(name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
     }
 }
 
@@ -449,29 +465,49 @@ private fun MiniFolderSlot(bmp: ImageBitmap?, modifier: Modifier) {
     }
 }
 
+private fun loadCachedIcon(ctx: Context, key: String, iconPack: String?, sizePx: Int): ImageBitmap? {
+    val cacheKey = "$key|${iconPack.orEmpty()}|$sizePx"
+    drawerIconCache.get(cacheKey)?.let { return it }
+    val d = ComponentName.unflattenFromString(key)
+        ?.let { IconPacks.iconFor(ctx, it, ctx.resources.displayMetrics.densityDpi) }
+        ?: KaeruLauncherHost.apps.icon(key)
+    val bmp = d?.toBitmap(sizePx, sizePx)?.asImageBitmap() ?: return null
+    drawerIconCache.put(cacheKey, bmp)
+    return bmp
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppCell(app: AppEntry, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun AppCell(app: AppEntry, iconPack: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val ctx = LocalContext.current
-    val icon by produceState<ImageBitmap?>(null, app.key) {
-        value = withContext(Dispatchers.IO) {
-            val d = ComponentName.unflattenFromString(app.key)
-                ?.let { IconPacks.iconFor(ctx, it, ctx.resources.displayMetrics.densityDpi) }
-                ?: KaeruLauncherHost.apps.icon(app.key)
-            d?.toBitmap(144, 144)?.asImageBitmap()
+    val cacheKey = remember(app.key, iconPack) { "${app.key}|${iconPack.orEmpty()}|144" }
+    val initial = remember(cacheKey) { drawerIconCache.get(cacheKey) }
+    val icon by produceState(initial, app.key, iconPack) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { loadCachedIcon(ctx, app.key, iconPack, 144) }
         }
     }
     Column(
-        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val bmp = icon
         if (bmp != null) {
-            Image(bmp, contentDescription = null, modifier = Modifier.size(48.dp))
+            Image(bmp, contentDescription = null, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)))
         } else {
-            Column(Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))) {}
+            Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp)))
         }
-        Text(app.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            app.label,
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+        )
     }
 }
 

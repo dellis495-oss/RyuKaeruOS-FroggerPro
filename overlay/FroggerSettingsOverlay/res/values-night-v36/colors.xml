@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Unify Android Settings surfaces with Ryū KaeruOS Obsidian + Slate + Emerald palette
+     (matching Linux GTK4 ryukaeru-gtk4.css and KaeruCommon KaeruColors). -->
+<resources>
+    <color name="settingslib_materialColorBackground">#FF0A0F14</color>
+    <color name="settingslib_materialColorOnBackground">#FFF1F5F9</color>
+    <color name="settingslib_materialColorSurface">#FF0A0F14</color>
+    <color name="settingslib_materialColorOnSurface">#FFF1F5F9</color>
+    <color name="settingslib_materialColorSurfaceDim">#FF070B0F</color>
+    <color name="settingslib_materialColorSurfaceBright">#FF121A24</color>
+    <color name="settingslib_materialColorSurfaceVariant">#FF161F2A</color>
+    <color name="settingslib_materialColorOnSurfaceVariant">#FF8C9BAE</color>
+    <color name="settingslib_materialColorSurfaceContainerLowest">#FF070B0F</color>
+    <color name="settingslib_materialColorSurfaceContainerLow">#FF0E141C</color>
+    <color name="settingslib_materialColorSurfaceContainer">#FF121A24</color>
+    <color name="settingslib_materialColorSurfaceContainerHigh">#FF161F2A</color>
+    <color name="settingslib_materialColorSurfaceContainerHighest">#FF1D2836</color>
+    <color name="settingslib_materialColorOutline">#FF3B4D61</color>
+    <color name="settingslib_materialColorOutlineVariant">#FF1F2D3E</color>
+
+    <color name="settingslib_materialColorPrimary">#FF3DDC84</color>
+    <color name="settingslib_materialColorOnPrimary">#FF041D10</color>
+    <color name="settingslib_materialColorPrimaryContainer">#FF143524</color>
+    <color name="settingslib_materialColorOnPrimaryContainer">#FFA7F7C8</color>
+    <color name="settingslib_materialColorSecondary">#FF8AB4F8</color>
+    <color name="settingslib_materialColorOnSecondary">#FF081B33</color>
+    <color name="settingslib_materialColorSecondaryContainer">#FF182A42</color>
+    <color name="settingslib_materialColorOnSecondaryContainer">#FFD0E4FF</color>
+
+    <!-- Legacy / SettingsLib v31 fallback tokens used by dialogs and headers -->
+    <color name="settingslib_surface_dark">#FF0A0F14</color>
+    <color name="settingslib_colorSurface">#FF0A0F14</color>
+    <color name="settingslib_colorSurfaceHeader">#FF121A24</color>
+    <color name="settingslib_dialog_background">#FF121A24</color>
+    <color name="settingslib_list_divider_color">#FF1F2D3E</color>
+</resources>

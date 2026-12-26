@@ -26,7 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Obsidian + Emerald + Dragon Crimson dark scheme shared across all Ryū KaeruOS apps.
+ * Obsidian + Slate + Emerald + Dragon Crimson dark scheme shared across all Ryū KaeruOS apps,
+ * aligned with the Linux GTK4 stylesheet (`ryukaeru-gtk4.css`) and Android Settings/SystemUI overlays.
  * The apps are dark-only by design; use this scheme in every app, including RyuHeart.
  */
 val KaeruColors = darkColorScheme(
@@ -42,19 +43,19 @@ val KaeruColors = darkColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFF3A1416),
     onTertiaryContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF070B0F),
-    onBackground = Color(0xFFEAEFF4),
-    surface = Color(0xFF070B0F),
-    onSurface = Color(0xFFEAEFF4),
+    background = Color(0xFF0A0F14),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF0A0F14),
+    onSurface = Color(0xFFF1F5F9),
     surfaceVariant = Color(0xFF161F2A),
     onSurfaceVariant = Color(0xFF8C9BAE),
-    surfaceContainerLowest = Color(0xFF05080B),
-    surfaceContainerLow = Color(0xFF0C1219),
-    surfaceContainer = Color(0xFF0F151D),
+    surfaceContainerLowest = Color(0xFF070B0F),
+    surfaceContainerLow = Color(0xFF0E141C),
+    surfaceContainer = Color(0xFF121A24),
     surfaceContainerHigh = Color(0xFF161F2A),
     surfaceContainerHighest = Color(0xFF1D2836),
     outline = Color(0xFF3B4D61),
-    outlineVariant = Color(0xFF243242),
+    outlineVariant = Color(0xFF1F2D3E),
     error = Color(0xFFE83B30),
     onError = Color.White,
     errorContainer = Color(0xFF3A1416),
@@ -103,12 +104,18 @@ fun KaeruTheme(colorScheme: ColorScheme = KaeruColors, content: @Composable () -
 fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(6.dp))
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                title,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(8.dp))
             content()
         }
     }

@@ -54,7 +54,7 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(16.dp))
             // Sees each event before the gesture below does, and consumes nothing.
             .motionEventSpy { ev ->
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN) covered = false

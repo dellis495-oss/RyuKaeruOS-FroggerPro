@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Unify SystemUI dark surfaces & dialog backgrounds with Ryū KaeruOS Obsidian + Slate palette
+     so notifications, shade scrim, power menu, volume, and media dialogs match Linux and Kaeru apps. -->
+<resources>
+    <color name="shade_scrim_background_dark">#FF0A0F14</color>
+    <color name="notification_legacy_background_color">#FF121A24</color>
+    <color name="notification_divider_color">#FF1F2D3E</color>
+
+    <color name="global_actions_separated_background">#FF0E141C</color>
+    <color name="global_actions_grid_background">#FF121A24</color>
+    <color name="global_actions_grid_background_blur_fallback">#E6121A24</color>
+    <color name="global_actions_text">#FFF1F5F9</color>
+
+    <color name="volume_dialog_view_background_blur_fallback">#E6121A24</color>
+
+    <color name="media_dialog_surface_container">#FF121A24</color>
+    <color name="media_dialog_surface_container_high">#FF161F2A</color>
+    <color name="media_dialog_on_surface">#FFF1F5F9</color>
+    <color name="media_dialog_on_surface_variant">#FF8C9BAE</color>
+    <color name="media_dialog_outline">#FF3B4D61</color>
+    <color name="media_dialog_outline_variant">#FF1F2D3E</color>
+</resources>
