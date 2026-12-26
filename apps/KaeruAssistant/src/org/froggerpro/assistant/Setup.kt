@@ -391,17 +391,16 @@ internal fun Setup(
                         }
                     }
                     KaeruCard {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SectionHeader("API credentials", accent = KaeruTokens.Violet)
-                            StatusPill(
-                                if (hasApiKey) "SAVED" else if (cloudConfig.preset.requiresApiKey) "REQUIRED" else "OPTIONAL",
-                                if (hasApiKey) KaeruTokens.Emerald else if (cloudConfig.preset.requiresApiKey) KaeruTokens.Amber else KaeruTokens.Cyan,
-                            )
-                        }
+                        SectionHeader(
+                            title = "API credentials",
+                            accent = KaeruTokens.Violet,
+                            trailing = {
+                                StatusPill(
+                                    if (hasApiKey) "SAVED" else if (cloudConfig.preset.requiresApiKey) "REQUIRED" else "OPTIONAL",
+                                    if (hasApiKey) KaeruTokens.Emerald else if (cloudConfig.preset.requiresApiKey) KaeruTokens.Amber else KaeruTokens.Cyan,
+                                )
+                            },
+                        )
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = apiKeyDraft,
