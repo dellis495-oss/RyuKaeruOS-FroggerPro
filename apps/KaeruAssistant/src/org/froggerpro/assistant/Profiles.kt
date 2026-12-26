@@ -10,16 +10,33 @@ import android.os.*
 import android.provider.Settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import org.froggerpro.assistant.core.PerformancePolicy
+import org.froggerpro.common.ActionTileRow
 import org.froggerpro.common.KaeruRoot
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.StatusPill
 import java.util.concurrent.TimeUnit
 
 private const val JOB = 28621
@@ -191,78 +208,166 @@ class HealthJob : JobService() {
         samples.registerOnSharedPreferenceChangeListener(listener)
         onDispose { samples.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    Text("System & local inference profile", style = MaterialTheme.typography.titleSmall)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (listOf("Auto") + Profile.entries.map { it.name }).forEach { name ->
-            FilterChip(selected == name, {
-                selected = name
-                scope.launch { syncStatus = applySystemProfile(ctx, name) }
-            }, { Text(name) })
-        }
-    }
+
     val budget = profile(ctx)
-    Text(
-        "${budget.name} · ${budget.threads} CPU threads · ${budget.output} tokens. " +
-            "Heat or battery saver takes priority. Auto detects foreground games when root is granted. " +
-            "Physical display stays at 120 Hz for optical fingerprint timing.",
-    )
-    if (syncStatus.isNotBlank()) Text(syncStatus, style = MaterialTheme.typography.bodySmall)
-    Text("Per-app soft frame-rate hints", style = MaterialTheme.typography.titleSmall)
-    Box {
-        OutlinedButton(onClick = { hintMenu = true }) { Text("org.froggerpro.$hintPkg  ▾") }
-        DropdownMenu(hintMenu, { hintMenu = false }) {
-            packages.forEach { name ->
-                DropdownMenuItem(text = { Text("org.froggerpro.$name") }, onClick = { hintPkg = name; hintMenu = false })
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile("Active", budget.name, KaeruTokens.Emerald, Icons.Filled.Bolt, modifier = Modifier.weight(1f))
+            MetricTile("Threads", "${budget.threads} CPU", KaeruTokens.Cyan, Icons.Filled.Memory, modifier = Modifier.weight(1f))
+            MetricTile("Budget", "${budget.output} tok", KaeruTokens.Violet, Icons.Filled.Speed, modifier = Modifier.weight(1f))
+        }
+
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (listOf("Auto") + Profile.entries.map { it.name }).forEach { name ->
+                FilterChip(
+                    selected = selected == name,
+                    onClick = {
+                        selected = name
+                        scope.launch { syncStatus = applySystemProfile(ctx, name) }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        selectedContainerColor = KaeruTokens.Emerald.copy(alpha = 0.18f),
+                        selectedLabelColor = KaeruTokens.Emerald,
+                    ),
+                    label = { Text(name, fontSize = 12.sp) },
+                )
             }
         }
-    }
-    val fullPkg = "org.froggerpro.$hintPkg"
-    val currentHint = overrides[fullPkg] ?: PerformancePolicy.RefreshHint.AUTO
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PerformancePolicy.RefreshHint.entries.forEach { hint ->
-            FilterChip(currentHint == hint, {
-                val updated = overrides.toMutableMap()
-                if (hint == PerformancePolicy.RefreshHint.AUTO) updated.remove(fullPkg) else updated[fullPkg] = hint
-                overrides = updated
-                scope.launch { syncStatus = syncPerAppRefreshOverrides(ctx, updated) }
-            }, { Text(hint.label) })
+
+        Text(
+            "Heat or battery saver takes priority. Auto detects foreground games when root is granted. Physical display stays at 120 Hz for optical fingerprint timing.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (syncStatus.isNotBlank()) {
+            StatusPill(syncStatus, KaeruTokens.Emerald)
         }
-    }
-    if (overrides.isNotEmpty()) {
-        TextButton(onClick = {
-            overrides = emptyMap()
-            scope.launch { syncStatus = syncPerAppRefreshOverrides(ctx, emptyMap()) }
-        }) { Text("Reset all per-app refresh hints") }
-    }
-    TextButton(onClick = {
-        runCatching { ctx.startActivity(Intent(ctx.getString(R.string.profile_settings_action))) }
-            .onFailure { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-    }) { Text("Device profiles and triggers") }
-    TextButton(onClick = {
-        val scheduler = ctx.getSystemService(JobScheduler::class.java) ?: return@TextButton
+
+        HorizontalDivider(color = KaeruTokens.BorderSubtle)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Per-app soft frame-rate hints",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            if (overrides.isNotEmpty()) StatusPill("${overrides.size} SET", KaeruTokens.Cyan)
+        }
+        Box {
+            OutlinedButton(onClick = { hintMenu = true }, shape = RoundedCornerShape(12.dp)) {
+                Text("org.froggerpro.$hintPkg  ▾", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
+            DropdownMenu(hintMenu, { hintMenu = false }) {
+                packages.forEach { name ->
+                    DropdownMenuItem(text = { Text("org.froggerpro.$name") }, onClick = { hintPkg = name; hintMenu = false })
+                }
+            }
+        }
+        val fullPkg = "org.froggerpro.$hintPkg"
+        val currentHint = overrides[fullPkg] ?: PerformancePolicy.RefreshHint.AUTO
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PerformancePolicy.RefreshHint.entries.forEach { hint ->
+                FilterChip(
+                    selected = currentHint == hint,
+                    onClick = {
+                        val updated = overrides.toMutableMap()
+                        if (hint == PerformancePolicy.RefreshHint.AUTO) updated.remove(fullPkg) else updated[fullPkg] = hint
+                        overrides = updated
+                        scope.launch { syncStatus = syncPerAppRefreshOverrides(ctx, updated) }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        selectedContainerColor = KaeruTokens.Cyan.copy(alpha = 0.18f),
+                        selectedLabelColor = KaeruTokens.Cyan,
+                    ),
+                    label = { Text(hint.label, fontSize = 12.sp) },
+                )
+            }
+        }
+        if (overrides.isNotEmpty()) {
+            TextButton(onClick = {
+                overrides = emptyMap()
+                scope.launch { syncStatus = syncPerAppRefreshOverrides(ctx, emptyMap()) }
+            }) { Text("Reset all per-app refresh hints", fontSize = 12.sp) }
+        }
+
+        HorizontalDivider(color = KaeruTokens.BorderSubtle)
+        ActionTileRow(
+            icon = Icons.Filled.Tune,
+            title = "Device profiles and triggers",
+            subtitle = "System-level profile automation settings",
+            accent = KaeruTokens.Cyan,
+            onClick = {
+                runCatching { ctx.startActivity(Intent(ctx.getString(R.string.profile_settings_action))) }
+                    .onFailure { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            },
+        )
+        ActionTileRow(
+            icon = if (enabled) Icons.Filled.MonitorHeart else Icons.Filled.BatteryChargingFull,
+            title = if (enabled) "Stop monitoring and delete samples" else "Monitor battery and RAM every 30 minutes",
+            subtitle = if (enabled) "Sampling active (up to 96 local entries)" else "Opportunistic JobScheduler telemetry · zero wake locks",
+            accent = if (enabled) KaeruTokens.Amber else KaeruTokens.Emerald,
+            onClick = {
+                val scheduler = ctx.getSystemService(JobScheduler::class.java) ?: return@ActionTileRow
+                if (enabled) {
+                    scheduler.cancel(JOB)
+                    enabled = false
+                    prefs.edit().putBoolean("monitor", false).apply()
+                    samples.edit().clear().apply()
+                    rows = ""
+                } else {
+                    val job = JobInfo.Builder(JOB, ComponentName(ctx, HealthJob::class.java))
+                        .setPeriodic(TimeUnit.MINUTES.toMillis(30)).setPersisted(true).build()
+                    enabled = scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS
+                    prefs.edit().putBoolean("monitor", enabled).apply()
+                }
+            },
+        )
         if (enabled) {
-            scheduler.cancel(JOB)
-            enabled = false
-            prefs.edit().putBoolean("monitor", false).apply()
-            samples.edit().clear().apply()
-            rows = ""
-        } else {
-            val job = JobInfo.Builder(JOB, ComponentName(ctx, HealthJob::class.java))
-                .setPeriodic(TimeUnit.MINUTES.toMillis(30)).setPersisted(true).build()
-            enabled = scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS
-            prefs.edit().putBoolean("monitor", enabled).apply()
-        }
-    }) { Text(if (enabled) "Stop monitoring and delete samples" else "Monitor battery and RAM every 30 minutes") }
-    if (enabled) {
-        val summary = remember(rows) { org.froggerpro.assistant.core.AssistantStats.summarizeHealthSamples(rows) }
-        Text(summary?.headline() ?: "Up to 96 local samples. Android may defer sampling while idle.",
-            style = MaterialTheme.typography.bodySmall)
-        rows.lines().takeLast(6).forEach { row ->
-            val f = row.split(',')
-            val ts = f.getOrNull(0)?.toLongOrNull()
-            if (f.size == 6 && ts != null) {
-                val at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ts))
-                Text("$at · ${f[1]}% · ${f[2]} MiB free · ${if (f[3] == "0") "screen off" else "active"}${if (f[4] == "1") " · charging" else ""} · thermal ${f[5]}")
+            val summary = remember(rows) { org.froggerpro.assistant.core.AssistantStats.summarizeHealthSamples(rows) }
+            Text(
+                summary?.headline() ?: "Up to 96 local samples. Android may defer sampling while idle.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                rows.lines().takeLast(6).forEach { row ->
+                    val f = row.split(',')
+                    val ts = f.getOrNull(0)?.toLongOrNull()
+                    if (f.size == 6 && ts != null) {
+                        val at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ts))
+                        val thermalInt = f[5].toIntOrNull() ?: 0
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(at, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                            StatusPill("${f[1]}%", if (f[4] == "1") KaeruTokens.Emerald else KaeruTokens.Cyan)
+                            Text(
+                                "${f[2]} MiB · ${if (f[3] == "0") "idle" else "active"}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatusPill(
+                                "T${f[5]}",
+                                when {
+                                    thermalInt >= 3 -> KaeruTokens.Crimson
+                                    thermalInt >= 2 -> KaeruTokens.Amber
+                                    else -> KaeruTokens.SlateMuted
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

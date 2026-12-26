@@ -4,11 +4,14 @@ package org.froggerpro.osint
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,10 +25,18 @@ import org.froggerpro.common.KaeruTokens
 ) {
     var visible by remember { mutableStateOf(false) }
     val buttonText = if (summary.isNullOrBlank()) "$title sources & options  ▾" else "$title · $summary  ▾"
-    TextButton(onClick = { visible = true }) { Text(buttonText) }
+    OutlinedButton(
+        onClick = { visible = true },
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, KaeruTokens.BorderSubtle),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF121A24)),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+    ) { Text(buttonText, fontSize = 12.sp, color = KaeruTokens.Cyan) }
     if (visible) AlertDialog(
         onDismissRequest = { visible = false },
-        title = { Text("$title · Sources & Options") },
+        containerColor = Color(0xFF121A24),
+        shape = RoundedCornerShape(20.dp),
+        title = { Text("$title · Sources & Options", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -33,13 +44,13 @@ import org.froggerpro.common.KaeruTokens
                 content = body,
             )
         },
-        confirmButton = { TextButton(onClick = { visible = false }) { Text("Done") } },
+        confirmButton = { TextButton(onClick = { visible = false }) { Text("Done", color = KaeruTokens.Emerald) } },
     )
 }
 
 @Composable internal fun OptionSection(title: String, subtitle: String? = null) {
     Spacer(Modifier.height(4.dp))
-    HorizontalDivider()
+    HorizontalDivider(color = KaeruTokens.BorderSubtle)
     Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = KaeruTokens.Cyan)
     if (!subtitle.isNullOrBlank()) {
         Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

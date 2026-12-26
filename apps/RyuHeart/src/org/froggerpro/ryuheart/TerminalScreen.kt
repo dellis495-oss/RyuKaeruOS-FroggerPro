@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,9 +33,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -92,6 +95,9 @@ import com.termux.view.TerminalViewClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 
 /** Selectable extra-key bar profiles for different terminal workflows. */
 enum class KeyBarProfile(val label: String, val keys: List<Pair<String, String>>) {
@@ -276,12 +282,12 @@ fun TerminalScreen(model: AppModel) {
     }
 
     if (confirmStopAll) {
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { confirmStopAll = false },
-            title = { Text("Stop all sessions?") },
+            title = { Text("Stop all sessions?", fontWeight = FontWeight.SemiBold) },
             text = { Text("Closes RyuHeart terminal tabs and stops its Linux displays. Running commands will be interrupted.") },
             confirmButton = {
-                TextButton(onClick = { confirmStopAll = false; model.stopAllSessions() }) { Text("Stop all") }
+                TextButton(onClick = { confirmStopAll = false; model.stopAllSessions() }) { Text("Stop all", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmStopAll = false }) { Text(stringResource(R.string.cancel)) }
@@ -308,32 +314,60 @@ fun TerminalScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
         // Session tabs + search / session actions / "+" new shell menu.
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 6.dp, vertical = 2.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 for (t in Sessions.sessions) {
-                    val label = t.title + when {
-                        !t.finished.value -> ""
-                        else -> " [${t.exitCode.value ?: "done"}]"
+                    val active = t === current
+                    val done = t.finished.value
+                    val ok = t.exitCode.value == 0
+                    val pillColor = when {
+                        !done -> KaeruTokens.Emerald
+                        ok -> KaeruTokens.Cyan
+                        else -> KaeruTokens.Crimson
                     }
-                    FilterChip(
-                        selected = t === current,
-                        onClick = {
-                            if (t === current) renamingSession = t
-                            else Sessions.current.value = t
-                        },
-                        label = { Text(label, maxLines = 1, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
-                        trailingIcon = {
-                            IconButton(onClick = { Sessions.close(t) }, modifier = Modifier.size(TOUCH)) {
-                                Icon(Icons.Default.Close, contentDescription = "Close ${t.title}", modifier = Modifier.size(18.dp))
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                            .border(
+                                1.dp,
+                                if (active) KaeruTokens.Emerald.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable {
+                                if (active) renamingSession = t
+                                else Sessions.current.value = t
                             }
-                        },
-                        modifier = Modifier.padding(end = 6.dp),
-                    )
+                            .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(pillColor))
+                        Text(
+                            t.title,
+                            maxLines = 1,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (done) {
+                            StatusPill("${t.exitCode.value ?: "done"}", pillColor)
+                        }
+                        IconButton(onClick = { Sessions.close(t) }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Close ${t.title}", modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             if (current != null) {
@@ -461,21 +495,31 @@ fun TerminalScreen(model: AppModel) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Card(
                     Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Terminal, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(10.dp))
-                        Text(stringResource(R.string.no_terminal_session_open), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
+                                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Terminal, null, Modifier.size(28.dp), tint = KaeruTokens.Emerald)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(stringResource(R.string.no_terminal_session_open), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             stringResource(R.string.launch_a_root_shell_directly_or_run_any),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(16.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        Spacer(Modifier.height(18.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (c in Chroot.values()) Button(onClick = { model.shell(c) }) { Text(c.label) }
                             OutlinedButton(onClick = {
                                 if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
@@ -557,7 +601,9 @@ private fun RenameSessionDialog(
     var name by remember(currentTitle) { mutableStateOf(currentTitle) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename Session") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        title = { Text("Rename Session", fontWeight = FontWeight.SemiBold) },
         text = {
             OutlinedTextField(
                 value = name,
@@ -715,22 +761,24 @@ private fun ExtraKeys(
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                TextButton(
-                    onClick = { profileMenu = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                        .clickable { profileMenu = true }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "${profile.label} ▾",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -756,51 +804,88 @@ private fun ExtraKeys(
             if (profile != KeyBarProfile.VIM_NAV) {
                 ModKey("CTRL", mods.ctrl) { mods.ctrl = !mods.ctrl }
                 ModKey("ALT", mods.alt) { mods.alt = !mods.alt }
-                TextButton(
-                    onClick = { mods.ctrl = false; mods.alt = false; send("\u0003") },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KaeruTokens.Crimson.copy(alpha = 0.14f))
+                        .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .clickable { mods.ctrl = false; mods.alt = false; send("\u0003") }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(stringResource(R.string.c), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                    Text(stringResource(R.string.c), fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                 }
             }
-            IconButton(onClick = onPaste, modifier = Modifier.size(TOUCH)) {
-                Icon(Icons.Default.ContentPaste, "Paste", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                    .clickable(onClick = onPaste)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.ContentPaste, "Paste", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             for ((label, seq) in profile.keys) {
-                TextButton(
-                    onClick = {
-                        val out = when {
-                            mods.alt -> "\u001b$seq"
-                            mods.ctrl && seq.length == 1 && seq[0].isLetter() -> (seq[0].uppercaseChar().code - 64).toChar().toString()
-                            else -> seq
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .clickable {
+                            val out = when {
+                                mods.alt -> "\u001b$seq"
+                                mods.ctrl && seq.length == 1 && seq[0].isLetter() -> (seq[0].uppercaseChar().code - 64).toChar().toString()
+                                else -> seq
+                            }
+                            mods.ctrl = false; mods.alt = false
+                            send(out)
                         }
-                        mods.ctrl = false; mods.alt = false
-                        send(out)
-                    },
-                    modifier = Modifier.semantics { keyName(label)?.let { contentDescription = it } },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) { Text(label, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        .semantics { keyName(label)?.let { contentDescription = it } }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) }
             }
-            TextButton(onClick = { onFontDelta(-3) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                Text(stringResource(R.string.a), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { onFontDelta(3) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                Text(stringResource(R.string.a_2), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                    .clickable { onFontDelta(-3) }
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+            ) { Text(stringResource(R.string.a), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                    .clickable { onFontDelta(3) }
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+            ) { Text(stringResource(R.string.a_2), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
 
 @Composable
 private fun ModKey(label: String, active: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-        modifier = if (active) Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primaryContainer) else Modifier,
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                1.dp,
+                if (active) KaeruTokens.Emerald.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -15,18 +15,24 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,15 +46,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.widget.doAfterTextChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 import org.froggerpro.common.bridge.StatusSnapshot
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.bridge.RyuBridge
@@ -145,12 +156,44 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
         Modifier.fillMaxSize().background(colors.background).imePadding().padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Obsidian terminal header bar with live dot, posture pill, and copy action.
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(KaeruTokens.NavBarSurface)
+                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(statusLine(status), fontFamily = mono, fontSize = 12.sp, color = colors.secondary, modifier = Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (status != null) KaeruTokens.Emerald else KaeruTokens.SlateMuted),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "KAERU CLI",
+                    fontFamily = mono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    color = colors.onSurface,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    statusLine(status),
+                    fontFamily = mono,
+                    fontSize = 10.5.sp,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (status != null) {
+                StatusPill(status!!.posture.uppercase(), KaeruTokens.Emerald)
+            }
             if (TerminalSession.lastOutput.isNotEmpty()) {
                 AssistChip(
                     onClick = {
@@ -164,12 +207,32 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                             Toast.makeText(ctx, "Copied last output", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    label = { Text("Copy Last", fontFamily = mono, fontSize = 11.sp) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = KaeruTokens.ActivePill,
+                        labelColor = KaeruTokens.Emerald,
+                    ),
+                    border = AssistChipDefaults.assistChipBorder(
+                        enabled = true,
+                        borderColor = KaeruTokens.Emerald.copy(alpha = 0.40f),
+                    ),
+                    label = { Text("Copy", fontFamily = mono, fontSize = 11.sp) },
                 )
             }
         }
 
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+        // Scrollback output surface (#070B0F).
+        LazyColumn(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(KaeruTokens.CodeSurface)
+                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             items(TerminalSession.log) { line ->
                 if (line.kind == LineKind.BURN) {
                     BurnTile(onBurn = runner::burn, modifier = Modifier.padding(vertical = 6.dp))
@@ -177,9 +240,10 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                     Text(
                         line.text,
                         fontFamily = mono,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
                         color = when (line.kind) {
-                            LineKind.INPUT -> colors.primary
+                            LineKind.INPUT -> KaeruTokens.Emerald
                             LineKind.ERROR -> colors.error
                             else -> colors.onSurfaceVariant
                         },
@@ -188,12 +252,29 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
             }
         }
 
+        val chipColors = AssistChipDefaults.assistChipColors(
+            containerColor = colors.surfaceContainer,
+            labelColor = colors.onSurface,
+        )
+        val chipBorder = AssistChipDefaults.assistChipBorder(
+            enabled = true,
+            borderColor = KaeruTokens.BorderSubtle,
+        )
         if (suggestions.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(suggestions) { s ->
                     AssistChip(
                         onClick = { setPromptText(s) },
-                        label = { Text(s, fontFamily = mono) },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = KaeruTokens.ActivePill,
+                            labelColor = KaeruTokens.Emerald,
+                        ),
+                        border = AssistChipDefaults.assistChipBorder(
+                            enabled = true,
+                            borderColor = KaeruTokens.Emerald.copy(alpha = 0.40f),
+                        ),
+                        label = { Text(s, fontFamily = mono, fontSize = 11.5.sp) },
                     )
                 }
             }
@@ -205,14 +286,26 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                             if (preset.executeNow) submitLine(preset.command)
                             else setPromptText(preset.command)
                         },
-                        label = { Text(preset.label, fontFamily = mono, fontSize = 12.sp) },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        border = chipBorder,
+                        label = { Text(preset.label, fontFamily = mono, fontSize = 11.5.sp) },
                     )
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("$ ", fontFamily = mono, fontSize = 15.sp, color = colors.primary)
+        // Elevated prompt bar.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.surfaceContainer)
+                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("$ ", fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = KaeruTokens.Emerald)
             AndroidView(
                 modifier = Modifier.weight(1f),
                 factory = { c ->
@@ -256,7 +349,7 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                     }
                     setPromptText(hist[historyIndex])
                 },
-            ) { Text("↑", fontFamily = mono) }
+            ) { Text("↑", fontFamily = mono, fontWeight = FontWeight.Bold) }
             TextButton(
                 enabled = historyIndex >= 0,
                 onClick = {
@@ -270,7 +363,7 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                         setPromptText(savedDraft)
                     }
                 },
-            ) { Text("↓", fontFamily = mono) }
+            ) { Text("↓", fontFamily = mono, fontWeight = FontWeight.Bold) }
         }
     }
 }

@@ -34,13 +34,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -76,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.froggerpro.common.KaeruColors
 import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.MetricTile
 
 /** System-wide Ryū KaeruOS security postures managed by /system_ext/bin/kaeru-mode. */
 enum class OsMode(
@@ -481,6 +490,56 @@ fun OsPostureCard(model: AppModel) {
             }
         }
 
+        // Live 4-tile guard status strip (Firewall / Tor / SELinux / Radios)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile(
+                "Firewall",
+                when (st.guard) {
+                    "dark_tor" -> "TOR"
+                    "lab_airgap" -> "GAP"
+                    "hardened" -> "LOCK"
+                    else -> "OFF"
+                },
+                when (st.guard) {
+                    "dark_tor" -> OsMode.DARK.accentColor
+                    "lab_airgap" -> KaeruTokens.Cyan
+                    "hardened" -> OsMode.HARDENED.accentColor
+                    else -> KaeruTokens.SlateMuted
+                },
+                Icons.Default.Shield,
+                Modifier.weight(1f),
+            )
+            MetricTile(
+                "Tor",
+                if (st.torRunning) "ON" else "OFF",
+                if (st.torRunning) OsMode.DARK.accentColor else KaeruTokens.SlateMuted,
+                Icons.Default.VpnLock,
+                Modifier.weight(1f),
+            )
+            MetricTile(
+                "SELinux",
+                if (st.selinuxEnforcing) "ENF" else if (st.selinux == "?") "…" else "PERM",
+                if (st.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                Icons.Default.Lock,
+                Modifier.weight(1f),
+            )
+            MetricTile(
+                "Radios",
+                when {
+                    st.airplaneOn -> "OFF"
+                    st.bluetoothOn -> "BT"
+                    else -> "NORM"
+                },
+                when {
+                    st.airplaneOn -> KaeruTokens.Amber
+                    st.bluetoothOn -> KaeruTokens.Cyan
+                    else -> KaeruTokens.Emerald
+                },
+                Icons.Default.Sensors,
+                Modifier.weight(1f),
+            )
+        }
+
         // Live posture badges.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             StatusPill(
@@ -574,18 +633,19 @@ private fun StatusPill(
     accent: Color? = null,
 ) {
     val fg = when {
-        warn -> MaterialTheme.colorScheme.error
+        warn -> KaeruTokens.Crimson
         accent != null -> accent
-        ok -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        ok -> KaeruTokens.Emerald
+        else -> KaeruTokens.SlateMuted
     }
     Box(
         Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(999.dp))
             .background(fg.copy(alpha = 0.14f))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .border(1.dp, fg.copy(alpha = 0.42f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = fg, fontWeight = FontWeight.Medium)
+        Text(text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = fg, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -622,19 +682,25 @@ fun DarkQuick(model: AppModel) {
         if (model.rootOk.value == true) model.refreshOsMode()
     }
 
-    Panel() {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.dark_anonymity_opsec),
-                style = MaterialTheme.typography.labelLarge,
-                color = OsMode.DARK.accentColor,
-                modifier = Modifier.weight(1f),
-            )
+    Panel(
+        stringResource(R.string.dark_anonymity_opsec),
+        icon = Icons.Default.VpnLock,
+        tone = if (st.torGuardActive || st.mode == OsMode.DARK) Tone.GOOD else Tone.INFO,
+        action = {
             if (st.mode != OsMode.DARK) {
                 Button(
                     enabled = !busy,
                     onClick = { model.switchOsMode(OsMode.DARK) },
                 ) { Text(stringResource(R.string.arm_dark_os)) }
+            } else {
+                StatusPill("DARK ARMED", ok = true, accent = OsMode.DARK.accentColor)
             }
+        },
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            StatusPill(if (st.torRunning) "Tor ON" else "Tor OFF", ok = st.torRunning, accent = if (st.torRunning) OsMode.DARK.accentColor else null)
+            StatusPill(if (st.torGuardActive) "Kill-Switch ON" else "Kill-Switch OFF", ok = st.torGuardActive, accent = if (st.torGuardActive) KaeruTokens.Emerald else null)
+            StatusPill(if (st.darkTmpMounted) "RAM tmpfs" else "Disk", ok = st.darkTmpMounted, accent = if (st.darkTmpMounted) KaeruTokens.Cyan else null)
         }
         Text(stringResource(R.string.isolates_deep_web_analysis_disables_adb),
             style = MaterialTheme.typography.bodySmall,
@@ -738,19 +804,22 @@ fun WirelessQuick(model: AppModel) {
         if (model.rootOk.value == true) model.refreshOsMode()
     }
 
-    Panel() {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.wireless_rf_control), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
+    Panel(
+        stringResource(R.string.wireless_rf_control),
+        icon = Icons.Default.Wifi,
+        tone = if (st.mode == OsMode.RF) Tone.WARN else Tone.INFO,
+        action = {
             if (st.mode != OsMode.RF) {
                 OutlinedButton(enabled = !busy, onClick = { model.switchOsMode(OsMode.RF) }) { Text(stringResource(R.string.rf_silent)) }
+            } else {
+                StatusPill("RF SILENT", ok = true, accent = OsMode.RF.accentColor)
             }
+        },
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (st.ifaces.isEmpty()) StatusPill("No interfaces", ok = false)
+            else st.ifaces.forEach { i -> StatusPill(i, ok = i.startsWith("wlan") && i != "wlan0", accent = if (i.startsWith("wlan")) KaeruTokens.Cyan else null) }
         }
-        Text(
-            "Interfaces: " + if (st.ifaces.isEmpty()) "none detected" else st.ifaces.joinToString(", "),
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Text(
             "USB adapter auto-load: ${st.usbAutoload} (${if (st.usbAutoloadActive) "active" else "inactive in ${st.mode.label}"})" +
                 if (st.usbAutoloadLast.isNotBlank()) "\nLast: ${st.usbAutoloadLast}" else "",
@@ -823,24 +892,20 @@ fun HardwareQuick(model: AppModel) {
         if (model.rootOk.value == true) model.refreshOsMode()
     }
 
-    Panel() {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.usb_configfs_gadget_otg), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
-            TextButton(enabled = !busy, onClick = { model.refreshOsMode() }) { Text(stringResource(R.string.refresh)) }
-        }
-        Text(
-            "UDC: ${st.usbUdc.ifBlank { "?" }} · Config: ${st.usbSysConfig.ifBlank { st.usbFuncs.ifBlank { "default" } }}",
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (st.usbSerials.isNotEmpty()) {
-            Text(
-                "USB Serial devices: ${st.usbSerials.joinToString(", ")}",
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    Panel(
+        stringResource(R.string.usb_configfs_gadget_otg),
+        icon = Icons.Default.Usb,
+        tone = Tone.INFO,
+        action = {
+            IconButton(enabled = !busy, onClick = { model.refreshOsMode() }) {
+                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.refresh), tint = KaeruTokens.Cyan)
+            }
+        },
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            StatusPill("UDC: ${st.usbUdc.ifBlank { "?" }}", accent = KaeruTokens.Cyan)
+            StatusPill("Profile: ${st.usbSysConfig.ifBlank { st.usbFuncs.ifBlank { "default" } }}", ok = true)
+            st.usbSerials.forEach { s -> StatusPill(s, ok = true, accent = KaeruTokens.Violet) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(
@@ -902,8 +967,18 @@ fun AirgapQuickCard(model: AppModel, chroot: Chroot) {
     val busy = model.osModeBusy.value
     val perCmdAirgap = model.labAirgap.value
 
-    Panel() {
-        Text(stringResource(R.string.sandbox_isolation), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
+    Panel(
+        stringResource(R.string.sandbox_isolation),
+        icon = Icons.Default.Science,
+        tone = if (st.airgapActive || perCmdAirgap) Tone.INFO else null,
+        action = {
+            StatusPill(
+                if (st.airgapActive) "OS AIRGAP" else if (perCmdAirgap) "CMD ISOLATED" else "ONLINE",
+                ok = st.airgapActive || perCmdAirgap,
+                accent = if (st.airgapActive) KaeruTokens.Cyan else if (perCmdAirgap) KaeruTokens.Emerald else null,
+            )
+        },
+    ) {
         SettingSwitchRow(
             title = "Isolate commands offline (unshare -n)",
             subtitle = if (perCmdAirgap) "Tools run in an empty network namespace (no outbound sockets)" else "Normal chroot network",
@@ -1008,8 +1083,14 @@ fun NetworkQuickCard(model: AppModel) {
         }
     }
 
-    Panel() {
-        Text(stringResource(R.string.local_network_context), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
+    Panel(
+        stringResource(R.string.local_network_context),
+        icon = Icons.Default.Lan,
+        tone = Tone.INFO,
+        action = {
+            if (subnet.isNotBlank()) StatusPill(iface, ok = true, accent = KaeruTokens.Cyan)
+        },
+    ) {
         Text(
             if (subnet.isNotBlank()) "Detected local subnet: $subnet on $iface"
             else "Interfaces: ${(allIfaces.ifEmpty { st.ifaces }).joinToString(", ").ifBlank { "none" }}",
@@ -1049,8 +1130,11 @@ fun NetworkQuickCard(model: AppModel) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrackerQuickCard(model: AppModel) {
-    Panel() {
-        Text(stringResource(R.string.quick_wordlists), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
+    Panel(
+        stringResource(R.string.quick_wordlists),
+        icon = Icons.Default.Key,
+        tone = Tone.WARN,
+    ) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((label, path) in listOf(
                 "rockyou.txt" to "/usr/share/wordlists/rockyou.txt",
@@ -1073,8 +1157,14 @@ fun CrackerQuickCard(model: AppModel) {
 fun WebRoutingQuickCard(model: AppModel) {
     val useTor = model.webTor.value
     val saveOut = model.webSaveOutput.value
-    Panel() {
-        Text(stringResource(R.string.engagement_routing_output), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading())
+    Panel(
+        stringResource(R.string.engagement_routing_output),
+        icon = Icons.Default.Router,
+        tone = if (useTor) Tone.GOOD else Tone.INFO,
+        action = {
+            if (useTor) StatusPill("TOR PROXY", ok = true, accent = OsMode.DARK.accentColor)
+        },
+    ) {
         SettingSwitchRow(
             title = "Route via Tor (proxychains4)",
             subtitle = if (useTor) "Commands run through proxychains4 -q" else "Direct connection",
@@ -1101,11 +1191,11 @@ fun LabContainerCard(model: AppModel) {
     LaunchedEffect(model.rootOk.value) {
         if (model.rootOk.value == true) model.refreshOsMode()
     }
-    Panel() {
-        Text(stringResource(R.string.lab_container_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = OsMode.LAB.accentColor,
-        )
+    Panel(
+        stringResource(R.string.lab_container_title),
+        icon = Icons.Default.Layers,
+        tone = Tone.INFO,
+    ) {
         Text(stringResource(R.string.lab_container_blurb),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

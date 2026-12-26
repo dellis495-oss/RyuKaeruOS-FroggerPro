@@ -5,9 +5,12 @@
 package org.froggerpro.recon
 
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,11 +21,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -41,6 +50,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,11 +62,13 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.LanAccessCard
+import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SavedTargetChip
 import org.froggerpro.common.ScanPipeline
 import org.froggerpro.common.ScanStep
@@ -156,6 +169,7 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
         value = targetIp,
         onValueChange = { targetIp = it },
         label = { Text(stringResource(R.string.target_ip_host_for_tcp_port_banner_grab)) },
+        shape = RoundedCornerShape(14.dp),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -288,6 +302,14 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
         )
     }
 
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        MetricTile("Hosts", "${hosts.size}", KaeruTokens.Cyan, Icons.Filled.Devices, modifier = Modifier.weight(1f))
+        MetricTile("ARP", "${arp.size}", if (arpAudit.alerts.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Violet, Icons.Filled.Router, modifier = Modifier.weight(1f))
+        MetricTile("Ports", "${banners.size}", KaeruTokens.Emerald, Icons.Filled.Security, modifier = Modifier.weight(1f))
+        MetricTile("Services", "${lanServices.size}", KaeruTokens.Amber, Icons.Filled.Lan, modifier = Modifier.weight(1f))
+    }
+
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
@@ -295,6 +317,16 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
             if (arpAudit.alerts.isNotEmpty()) {
                 item(key = "arp_spoof_alerts") {
                     LanArpAlertCard(alerts = arpAudit.alerts)
+                }
+            }
+
+            if (hosts.isEmpty() && banners.isEmpty() && lanServices.isEmpty() && !busy) {
+                item(key = "lan_empty_idle") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.Lan,
+                        title = "LAN Reconnaissance Ready",
+                        subtitle = "Run Port/Banner probe against a target host, discover live /24 neighbors, or listen for passive mDNS & SSDP advertisements on your active interface.",
+                    )
                 }
             }
 
@@ -306,12 +338,35 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
                         Spacer(Modifier.height(6.dp))
                         banners.forEach { b ->
                             val line = "${b.port}/tcp (${b.service})${if (b.banner.isNotBlank()) " — ${b.banner}" else ""}"
-                            KvRow(
-                                key = "${b.port}/tcp · ${b.service}",
-                                value = b.banner.ifBlank { "open" },
-                                valueColor = if (b.tlsInfo != null) KaeruTokens.Cyan else KaeruTokens.Emerald,
-                                onCopy = { copyText(ctx, "Service Probe", "$targetIp $line") },
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF161F2A))
+                                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        StatusPill("${b.port}/tcp", KaeruTokens.Emerald)
+                                        StatusPill(b.service, KaeruTokens.Cyan)
+                                        if (b.tlsInfo != null) StatusPill("TLS", KaeruTokens.Violet)
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        b.banner.ifBlank { "open" },
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.5.sp,
+                                        color = if (b.tlsInfo != null) KaeruTokens.Cyan else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                AssistChip(
+                                    onClick = { copyText(ctx, "Service Probe", "$targetIp $line") },
+                                    label = { Text("Copy", fontSize = 11.sp) },
+                                )
+                            }
                         }
                     }
                 }

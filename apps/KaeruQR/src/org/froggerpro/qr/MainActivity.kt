@@ -29,9 +29,16 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,22 +61,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CurrencyBitcoin
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -79,6 +99,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -100,9 +121,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -310,25 +333,38 @@ private fun KaeruQrApp(
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                NavigationBarItem(
-                    selected = tab == QrTab.SCAN,
-                    onClick = { tab = QrTab.SCAN },
-                    icon = { Icon(Icons.Filled.QrCodeScanner, null) },
-                    label = { Text(stringResource(R.string.tab_scan)) },
-                )
-                NavigationBarItem(
-                    selected = tab == QrTab.GENERATE,
-                    onClick = { tab = QrTab.GENERATE },
-                    icon = { Icon(Icons.Filled.QrCode2, null) },
-                    label = { Text(stringResource(R.string.tab_generate)) },
-                )
-                NavigationBarItem(
-                    selected = tab == QrTab.HISTORY,
-                    onClick = { tab = QrTab.HISTORY },
-                    icon = { Icon(Icons.Filled.History, null) },
-                    label = { Text("${stringResource(R.string.tab_history)} (${history.size})") },
-                )
+            val navColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = KaeruTokens.Emerald,
+                selectedTextColor = KaeruTokens.Emerald,
+                indicatorColor = Color(0xFF143524),
+                unselectedIconColor = KaeruTokens.SlateMuted,
+                unselectedTextColor = KaeruTokens.SlateMuted,
+            )
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                NavigationBar(containerColor = Color(0xFF0E141C), tonalElevation = 0.dp) {
+                    NavigationBarItem(
+                        selected = tab == QrTab.SCAN,
+                        onClick = { tab = QrTab.SCAN },
+                        colors = navColors,
+                        icon = { Icon(Icons.Filled.QrCodeScanner, null) },
+                        label = { Text(stringResource(R.string.tab_scan)) },
+                    )
+                    NavigationBarItem(
+                        selected = tab == QrTab.GENERATE,
+                        onClick = { tab = QrTab.GENERATE },
+                        colors = navColors,
+                        icon = { Icon(Icons.Filled.QrCode2, null) },
+                        label = { Text(stringResource(R.string.tab_generate)) },
+                    )
+                    NavigationBarItem(
+                        selected = tab == QrTab.HISTORY,
+                        onClick = { tab = QrTab.HISTORY },
+                        colors = navColors,
+                        icon = { Icon(Icons.Filled.History, null) },
+                        label = { Text("${stringResource(R.string.tab_history)} (${history.size})") },
+                    )
+                }
             }
         },
     ) { pad ->
@@ -442,12 +478,26 @@ private fun ScanTab(
                 onAction = { permLauncher.launch(Manifest.permission.CAMERA) },
             )
         } else {
+            val isScanningLive = !paused && activeDecoded == null
+            val scanAnim = rememberInfiniteTransition(label = "qrScan")
+            val scanFrac by scanAnim.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Reverse),
+                label = "scanLineY",
+            )
+            val reticleShape = RoundedCornerShape(18.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (activeDecoded == null) 340.dp else 190.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black),
+                    .height(if (activeDecoded == null) 348.dp else 196.dp)
+                    .clip(reticleShape)
+                    .background(Color.Black)
+                    .border(
+                        1.dp,
+                        if (isScanningLive) KaeruTokens.Emerald.copy(alpha = 0.45f) else KaeruTokens.BorderSubtle,
+                        reticleShape,
+                    ),
             ) {
                 LiveQrCameraPreview(
                     paused = paused || activeDecoded != null,
@@ -458,28 +508,78 @@ private fun ScanTab(
                         onDecoded(decoded)
                     },
                 )
-                // Emerald targeting reticle
+                // Glowing emerald targeting reticle & subtle scan line accent
                 Canvas(Modifier.fillMaxSize()) {
                     val side = minOf(size.width, size.height) * 0.58f
                     val left = (size.width - side) / 2f
                     val top = (size.height - side) / 2f
                     val right = left + side
                     val bottom = top + side
-                    val arm = side * 0.16f
-                    val color = if (activeDecoded != null) KaeruTokens.Cyan else KaeruTokens.Emerald
-                    val stroke = 4.dp.toPx()
-                    // Top-left
+                    val arm = side * 0.17f
+                    val color = if (activeDecoded != null) KaeruTokens.Cyan else if (paused) KaeruTokens.Amber else KaeruTokens.Emerald
+                    val glowStroke = 10.dp.toPx()
+                    val stroke = 3.5.dp.toPx()
+
+                    // Soft corner glow
+                    drawLine(color.copy(alpha = 0.24f), Offset(left, top), Offset(left + arm, top), glowStroke, StrokeCap.Round)
+                    drawLine(color.copy(alpha = 0.24f), Offset(left, top), Offset(left, top + arm), glowStroke, StrokeCap.Round)
+                    drawLine(color.copy(alpha = 0.24f), Offset(right, top), Offset(right - arm, top), glowStroke, StrokeCap.Round)
+                    drawLine(color.copy(alpha = 0.24f), Offset(right, top), Offset(right, top + arm), glowStroke, StrokeCap.Round)
+                    drawLine(color.copy(alpha = 0.24f), Offset(left, bottom), Offset(left + arm, bottom), glowStroke, StrokeCap.Round)
+                    drawLine(color.copy(alpha = 0.24f), Offset(left, bottom), Offset(left, bottom - arm), glowStroke, StrokeCap.Round)
+                    drawLine(color.copy(alpha = 0.24f), Offset(right, bottom), Offset(right - arm, bottom), glowStroke, StrokeCap.Round)
+                    drawLine(color.copy(alpha = 0.24f), Offset(right, bottom), Offset(right, bottom - arm), glowStroke, StrokeCap.Round)
+
+                    // Crisp inner corner brackets
                     drawLine(color, Offset(left, top), Offset(left + arm, top), stroke, StrokeCap.Round)
                     drawLine(color, Offset(left, top), Offset(left, top + arm), stroke, StrokeCap.Round)
-                    // Top-right
                     drawLine(color, Offset(right, top), Offset(right - arm, top), stroke, StrokeCap.Round)
                     drawLine(color, Offset(right, top), Offset(right, top + arm), stroke, StrokeCap.Round)
-                    // Bottom-left
                     drawLine(color, Offset(left, bottom), Offset(left + arm, bottom), stroke, StrokeCap.Round)
                     drawLine(color, Offset(left, bottom), Offset(left, bottom - arm), stroke, StrokeCap.Round)
-                    // Bottom-right
                     drawLine(color, Offset(right, bottom), Offset(right - arm, bottom), stroke, StrokeCap.Round)
                     drawLine(color, Offset(right, bottom), Offset(right, bottom - arm), stroke, StrokeCap.Round)
+
+                    if (isScanningLive) {
+                        val lineY = top + side * (0.08f + 0.84f * scanFrac)
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                listOf(Color.Transparent, KaeruTokens.Emerald, Color.Transparent),
+                                startX = left + 8.dp.toPx(),
+                                endX = right - 8.dp.toPx(),
+                            ),
+                            start = Offset(left + 8.dp.toPx(), lineY),
+                            end = Offset(right - 8.dp.toPx(), lineY),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+                // Top corner live status pill
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xCC0A0F14))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        when {
+                            activeDecoded != null -> "DECODED"
+                            paused -> "PAUSED"
+                            else -> "SCANNING"
+                        },
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        color = when {
+                            activeDecoded != null -> KaeruTokens.Cyan
+                            paused -> KaeruTokens.Amber
+                            else -> KaeruTokens.Emerald
+                        },
+                    )
                 }
                 // Floating viewfinder action pills
                 Row(
@@ -487,8 +587,9 @@ private fun ScanTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xCC0A0F14),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, KaeruTokens.BorderSubtle),
+                        shape = RoundedCornerShape(999.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
                             IconButton(onClick = { torchOn = !torchOn }) {
@@ -499,7 +600,12 @@ private fun ScanTab(
                                 )
                             }
                             TextButton(onClick = { zoom2x = !zoom2x }) {
-                                Text(if (zoom2x) "2.0×" else "1.0×", color = if (zoom2x) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (zoom2x) "2.0×" else "1.0×",
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (zoom2x) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                             IconButton(onClick = {
                                 if (activeDecoded != null) {
@@ -602,6 +708,24 @@ private fun LiveQrCameraPreview(
     AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
 }
 
+private fun payloadStyle(kind: QrPayloadKind): Pair<ImageVector, Color> = when (kind) {
+    QrPayloadKind.WIFI -> Icons.Filled.Wifi to KaeruTokens.Cyan
+    QrPayloadKind.URL -> Icons.Filled.Language to KaeruTokens.Emerald
+    QrPayloadKind.OTP -> Icons.Filled.Key to KaeruTokens.Amber
+    QrPayloadKind.CONTACT -> Icons.Filled.Person to KaeruTokens.Violet
+    QrPayloadKind.CRYPTO -> Icons.Filled.CurrencyBitcoin to KaeruTokens.Amber
+    QrPayloadKind.EMAIL -> Icons.Filled.Email to KaeruTokens.Cyan
+    QrPayloadKind.PHONE -> Icons.Filled.Phone to KaeruTokens.Emerald
+    QrPayloadKind.SMS -> Icons.Filled.Sms to KaeruTokens.Emerald
+    QrPayloadKind.GEO -> Icons.Filled.LocationOn to KaeruTokens.Crimson
+    QrPayloadKind.EVENT -> Icons.Filled.CalendarMonth to KaeruTokens.Violet
+    QrPayloadKind.PRODUCT -> Icons.Filled.ShoppingBag to KaeruTokens.Cyan
+    QrPayloadKind.TEXT -> Icons.Filled.TextFields to KaeruTokens.SlateMuted
+}
+
+private fun payloadStyleByLabel(label: String): Pair<ImageVector, Color> =
+    payloadStyle(QrPayloadKind.entries.firstOrNull { it.label == label } ?: QrPayloadKind.TEXT)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DecodedPayloadInspector(
@@ -613,6 +737,7 @@ private fun DecodedPayloadInspector(
     var revealSecrets by remember(parsed.raw) { mutableStateOf(false) }
     var showRawHex by remember(parsed.raw) { mutableStateOf(false) }
 
+    val (kindIcon, kindAccent) = payloadStyle(parsed.kind)
     val accent = when (parsed.risk) {
         QrRiskLevel.SAFE -> KaeruTokens.Emerald
         QrRiskLevel.CAUTION -> KaeruTokens.Amber
@@ -622,21 +747,31 @@ private fun DecodedPayloadInspector(
     KaeruCard(accent = accent) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(kindAccent.copy(alpha = 0.14f))
+                    .border(1.dp, kindAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(kindIcon, contentDescription = null, tint = kindAccent, modifier = Modifier.size(22.dp))
+            }
             Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(parsed.kind.label, KaeruTokens.Cyan)
-                    StatusPill(parsed.risk.label, accent)
-                    StatusPill(barcode.formatLabel, KaeruTokens.SlateMuted)
-                    barcode.ecLevel?.let { StatusPill("ECC $it", KaeruTokens.Violet) }
-                }
-                Spacer(Modifier.height(6.dp))
                 Text(parsed.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(parsed.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            OutlinedButton(onClick = onScanNext) { Text("Scan Next", fontSize = 11.sp) }
+            OutlinedButton(onClick = onScanNext) { Text("Next", fontSize = 11.sp) }
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            StatusPill(parsed.kind.label, kindAccent)
+            StatusPill(parsed.risk.label, accent)
+            StatusPill(barcode.formatLabel, KaeruTokens.SlateMuted)
+            barcode.ecLevel?.let { StatusPill("ECC $it", KaeruTokens.Violet) }
         }
 
         if (parsed.warnings.isNotEmpty()) {
@@ -659,25 +794,33 @@ private fun DecodedPayloadInspector(
         }
 
         if (parsed.fields.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    parsed.fields.forEach { f ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    parsed.fields.forEachIndexed { idx, f ->
                         val shown = if (f.sensitive && !revealSecrets) "••••••••••••" else f.value
                         Row(
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(f.label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(shown, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                Text(f.label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(shown, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace)
                             }
                             if (f.sensitive) {
                                 IconButton(onClick = { revealSecrets = !revealSecrets }) {
                                     Icon(
                                         if (revealSecrets) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                         "Reveal secret",
+                                        tint = KaeruTokens.Amber,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -686,8 +829,11 @@ private fun DecodedPayloadInspector(
                                 copyText(ctx, f.label, f.value)
                                 Toast.makeText(ctx, "Copied ${f.label}", Toast.LENGTH_SHORT).show()
                             }) {
-                                Icon(Icons.Filled.ContentCopy, "Copy field", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.ContentCopy, "Copy field", tint = KaeruTokens.SlateMuted, modifier = Modifier.size(16.dp))
                             }
+                        }
+                        if (idx < parsed.fields.lastIndex) {
+                            HorizontalDivider(color = KaeruTokens.BorderSubtle)
                         }
                     }
                 }
@@ -891,34 +1037,60 @@ private fun GenerateTab(initialText: String) {
 
         qrBitmap?.let { bmp ->
             KaeruCard(accent = KaeruTokens.Emerald) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(kind.label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusPill("ECC ${ecc.label}", KaeruTokens.Cyan)
+                        StatusPill("${payload.length} B", KaeruTokens.Emerald)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = "Generated QR code",
                         modifier = Modifier
-                            .size(240.dp)
+                            .size(232.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White)
-                            .padding(8.dp),
+                            .padding(10.dp),
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(onClick = {
-                        scope.launch {
-                            QrCodec.saveQrPng(ctx, bmp, kind.name)
-                                .onSuccess { Toast.makeText(ctx, "Saved to Pictures/KaeruQR", Toast.LENGTH_SHORT).show() }
-                                .onFailure { Toast.makeText(ctx, "Save failed: ${it.message}", Toast.LENGTH_SHORT).show() }
-                        }
-                    }) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                QrCodec.saveQrPng(ctx, bmp, kind.name)
+                                    .onSuccess { Toast.makeText(ctx, "Saved to Pictures/KaeruQR", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { Toast.makeText(ctx, "Save failed: ${it.message}", Toast.LENGTH_SHORT).show() }
+                            }
+                        },
+                    ) {
                         Icon(Icons.Filled.Save, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Save PNG", fontSize = 12.sp)
                     }
-                    OutlinedButton(onClick = {
-                        copyText(ctx, "QR Payload", payload)
-                        Toast.makeText(ctx, "Payload copied", Toast.LENGTH_SHORT).show()
-                    }) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            copyText(ctx, "QR Payload", payload)
+                            Toast.makeText(ctx, "Payload copied", Toast.LENGTH_SHORT).show()
+                        },
+                    ) {
                         Icon(Icons.Filled.ContentCopy, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Copy Payload", fontSize = 12.sp)
@@ -951,10 +1123,21 @@ private fun HistoryTab(
         KaeruCard(accent = if (ephemeralMode) KaeruTokens.Amber else KaeruTokens.Emerald) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                val shieldAccent = if (ephemeralMode) KaeruTokens.Amber else KaeruTokens.Emerald
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(shieldAccent.copy(alpha = 0.14f))
+                        .border(1.dp, shieldAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Shield, null, tint = shieldAccent, modifier = Modifier.size(19.dp))
+                }
+                Column(Modifier.weight(1f)) {
                     Text("Ephemeral scan mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
                         "When enabled, new scans are never written to local history.",
@@ -973,6 +1156,7 @@ private fun HistoryTab(
                     onValueChange = { query = it },
                     label = { Text("Filter history") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = onWipeAll) { Text("Wipe All", fontSize = 11.sp, color = KaeruTokens.Crimson) }
@@ -988,21 +1172,31 @@ private fun HistoryTab(
         } else {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(filtered, key = { it.id }) { entry ->
-                    KaeruCard(accent = KaeruTokens.Emerald) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val (entryIcon, entryAccent) = payloadStyleByLabel(entry.kindName)
+                    KaeruCard(onClick = { onOpenEntry(entry) }) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(entryAccent.copy(alpha = 0.14f))
+                                    .border(1.dp, entryAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(entryIcon, null, tint = entryAccent, modifier = Modifier.size(19.dp))
+                            }
                             Column(Modifier.weight(1f)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    StatusPill(entry.kindName, KaeruTokens.Cyan)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    StatusPill(entry.kindName, entryAccent)
                                     StatusPill(entry.formatLabel, KaeruTokens.SlateMuted)
-                                    Text(fmt.format(Date(entry.timestampMs)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(entry.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(entry.raw, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(entry.raw, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(fmt.format(Date(entry.timestampMs)), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = KaeruTokens.SlateMuted)
                             }
-                            TextButton(onClick = { onOpenEntry(entry) }) { Text("Inspect", fontSize = 11.sp) }
                             IconButton(onClick = { onDeleteEntry(entry.id) }) {
-                                Icon(Icons.Filled.Delete, "Delete", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Delete, "Delete", tint = KaeruTokens.SlateMuted, modifier = Modifier.size(18.dp))
                             }
                         }
                     }

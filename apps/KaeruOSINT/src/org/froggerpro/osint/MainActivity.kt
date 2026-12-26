@@ -23,6 +23,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -32,10 +33,13 @@ import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -283,7 +288,16 @@ private fun OsintApp(
         }
     }
 
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = KaeruTokens.Emerald,
+        selectedTextColor = KaeruTokens.Emerald,
+        indicatorColor = Color(0xFF143524),
+        unselectedIconColor = KaeruTokens.SlateMuted,
+        unselectedTextColor = KaeruTokens.SlateMuted,
+    )
+
     Scaffold(
+        containerColor = Color(0xFF0A0F14),
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_osint),
@@ -310,43 +324,58 @@ private fun OsintApp(
                             useTor = !useTor
                             prefs.edit().putBoolean("use_tor", useTor).apply()
                         },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF143524),
+                            selectedLabelColor = KaeruTokens.Emerald,
+                        ),
                         label = { Text(stringResource(R.string.tor), fontSize = 11.sp) },
                     )
                 },
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                NavigationBarItem(
-                    selected = tab == OsintTab.DOMAIN,
-                    onClick = { tab = OsintTab.DOMAIN },
-                    icon = { Icon(Icons.Filled.Language, null) },
-                    label = { Text(stringResource(R.string.infra)) },
-                )
-                NavigationBarItem(
-                    selected = tab == OsintTab.IDENTITY,
-                    onClick = { tab = OsintTab.IDENTITY },
-                    icon = { Icon(Icons.Filled.PersonSearch, null) },
-                    label = { Text(stringResource(R.string.identity)) },
-                )
-                NavigationBarItem(
-                    selected = tab == OsintTab.URL_CODEC,
-                    onClick = { tab = OsintTab.URL_CODEC },
-                    icon = { Icon(Icons.Filled.Link, null) },
-                    label = { Text(stringResource(R.string.url_codec)) },
-                )
-                NavigationBarItem(
-                    selected = tab == OsintTab.DORKS,
-                    onClick = { tab = OsintTab.DORKS },
-                    icon = { Icon(Icons.Filled.Bookmark, null) },
-                    label = { Text("Notes") },
-                )
-                NavigationBarItem(
-                    selected = tab == OsintTab.REVIEW,
-                    onClick = { tab = OsintTab.REVIEW },
-                    icon = { Icon(Icons.Filled.VerifiedUser, null) },
-                    label = { Text("Review") },
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = Color(0xFF1F2D3E), thickness = 1.dp)
+                NavigationBar(
+                    containerColor = Color(0xFF0E141C),
+                    tonalElevation = 0.dp,
+                ) {
+                    NavigationBarItem(
+                        selected = tab == OsintTab.DOMAIN,
+                        onClick = { tab = OsintTab.DOMAIN },
+                        icon = { Icon(Icons.Filled.Language, null) },
+                        label = { Text(stringResource(R.string.infra)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == OsintTab.IDENTITY,
+                        onClick = { tab = OsintTab.IDENTITY },
+                        icon = { Icon(Icons.Filled.PersonSearch, null) },
+                        label = { Text(stringResource(R.string.identity)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == OsintTab.URL_CODEC,
+                        onClick = { tab = OsintTab.URL_CODEC },
+                        icon = { Icon(Icons.Filled.Link, null) },
+                        label = { Text(stringResource(R.string.url_codec)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == OsintTab.DORKS,
+                        onClick = { tab = OsintTab.DORKS },
+                        icon = { Icon(Icons.Filled.Bookmark, null) },
+                        label = { Text("Notes") },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == OsintTab.REVIEW,
+                        onClick = { tab = OsintTab.REVIEW },
+                        icon = { Icon(Icons.Filled.VerifiedUser, null) },
+                        label = { Text("Review") },
+                        colors = navColors,
+                    )
+                }
             }
         },
     ) { pad ->

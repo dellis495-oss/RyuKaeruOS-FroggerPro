@@ -43,12 +43,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Extension
@@ -56,8 +58,11 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Nfc
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -68,6 +73,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -383,7 +389,8 @@ private fun KaeruDolphyApp(
         val p = pendingPlugin!!
         AlertDialog(
             onDismissRequest = { pendingPlugin = null },
-            title = { Text("Review Plugin: ${p.name}") },
+            containerColor = Color(0xFF121A24),
+            title = { Text("Review Plugin: ${p.name}", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("ID: ${p.id}  |  v${p.version}  |  ${p.format}", fontSize = 12.sp)
@@ -471,29 +478,56 @@ private fun KaeruDolphyApp(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                val icons = mapOf(
-                    DolphyTab.HOME to Icons.Filled.Home,
-                    DolphyTab.FLIPPER to Icons.Filled.Usb,
-                    DolphyTab.NFC to Icons.Filled.Nfc,
-                    DolphyTab.IR to Icons.Filled.SettingsRemote,
-                    DolphyTab.HID to Icons.Filled.Keyboard,
-                    DolphyTab.BLE to Icons.Filled.Bluetooth,
+            val navColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = KaeruTokens.Emerald,
+                selectedTextColor = KaeruTokens.Emerald,
+                indicatorColor = Color(0xFF143524),
+                unselectedIconColor = KaeruTokens.SlateMuted,
+                unselectedTextColor = KaeruTokens.SlateMuted,
+            )
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(KaeruTokens.BorderSubtle),
                 )
-                listOf(
-                    DolphyTab.HOME,
-                    DolphyTab.FLIPPER,
-                    DolphyTab.NFC,
-                    DolphyTab.IR,
-                    DolphyTab.HID,
-                    DolphyTab.BLE,
-                ).forEach { item ->
-                    NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { tab = item },
-                        icon = { Icon(icons[item]!!, contentDescription = null) },
-                        label = { Text(item.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                NavigationBar(
+                    containerColor = Color(0xFF0E141C),
+                    tonalElevation = 0.dp,
+                ) {
+                    val icons = mapOf(
+                        DolphyTab.HOME to Icons.Filled.Home,
+                        DolphyTab.FLIPPER to Icons.Filled.Usb,
+                        DolphyTab.NFC to Icons.Filled.Nfc,
+                        DolphyTab.IR to Icons.Filled.SettingsRemote,
+                        DolphyTab.HID to Icons.Filled.Keyboard,
+                        DolphyTab.BLE to Icons.Filled.Bluetooth,
                     )
+                    listOf(
+                        DolphyTab.HOME,
+                        DolphyTab.FLIPPER,
+                        DolphyTab.NFC,
+                        DolphyTab.IR,
+                        DolphyTab.HID,
+                        DolphyTab.BLE,
+                    ).forEach { item ->
+                        NavigationBarItem(
+                            selected = tab == item,
+                            onClick = { tab = item },
+                            icon = { Icon(icons[item]!!, contentDescription = null) },
+                            label = {
+                                Text(
+                                    item.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (tab == item) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = navColors,
+                        )
+                    }
                 }
             }
         },
@@ -837,16 +871,16 @@ private fun BleTabScreen() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                                        .padding(8.dp),
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF070B0F))
+                                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
                                 ) {
                                     SelectionContainer {
                                         val logText = gattEvents.take(15).joinToString("\n") { ev ->
                                             "[${ev.direction}] ${ev.label}: ${ev.hex.ifEmpty { "(empty)" }} |${ev.ascii}|"
                                         }
-                                        Text(logText, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+                                        Text(logText, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp, color = Color(0xFFD1FADF))
                                     }
                                 }
                             }
@@ -869,15 +903,28 @@ private fun BleTabScreen() {
                     }
                 }
                 items(shownDevices, key = { it.address }) { d ->
+                    val btAccent = if (d.connectable) KaeruTokens.Cyan else KaeruTokens.SlateMuted
                     KaeruCard(accent = if (d.connectable) KaeruTokens.Cyan else null) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(btAccent.copy(alpha = 0.14f))
+                                    .border(1.dp, btAccent.copy(alpha = 0.30f), RoundedCornerShape(11.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Bluetooth, null, tint = btAccent, modifier = Modifier.size(19.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(d.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(d.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(d.address, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            SignalBars(d.rssi)
-                            Spacer(Modifier.width(6.dp))
-                            Text("${d.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Emerald)
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                SignalBars(d.rssi)
+                                Text("${d.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = KaeruTokens.Emerald)
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -961,7 +1008,11 @@ private fun BleTabScreen() {
                         }
                     }
 
-                    SectionCard("Lab Beacon Synthesizer") {
+                    KaeruCard(accent = if (beaconActive) KaeruTokens.Emerald else KaeruTokens.Cyan) {
+                        SectionHeader("Lab Beacon Synthesizer", accent = if (beaconActive) KaeruTokens.Emerald else KaeruTokens.Cyan) {
+                            StatusPill(if (beaconActive) "TX LIVE" else "IDLE", if (beaconActive) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Beacon Frame Preset", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1072,7 +1123,11 @@ private fun BleTabScreen() {
 
             "CHAT" -> {
                 item {
-                    SectionCard("Offline Nearby BLE Chat") {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        SectionHeader("Offline Nearby BLE Chat", accent = KaeruTokens.Cyan) {
+                            StatusPill(if (scanning) "LISTENING" else "LOCAL RF", if (scanning) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Broadcasts short UTF-8 frames over local BLE service data (no internet).", fontSize = 12.sp)
                             OutlinedTextField(
@@ -1140,8 +1195,12 @@ private fun BleTabScreen() {
                     }
                 }
                 items(chatMessages.asReversed(), key = { it.id }) { m ->
-                    SectionCard(if (m.outgoing) "You (${m.sender})" else "Peer: ${m.sender}") {
-                        Text(m.text, fontSize = 14.sp)
+                    KaeruCard(accent = if (m.outgoing) KaeruTokens.Emerald else KaeruTokens.Cyan) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            StatusPill(if (m.outgoing) "YOU · ${m.sender}" else "PEER · ${m.sender}", if (m.outgoing) KaeruTokens.Emerald else KaeruTokens.Cyan)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(m.text, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -1674,7 +1733,11 @@ private fun NfcTabScreen(
 
             "WRITE" -> {
                 item {
-                    SectionCard("Write or Erase NDEF Tag") {
+                    KaeruCard(accent = if (eraseArmed) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+                        SectionHeader("Write or Erase NDEF Tag", accent = if (eraseArmed) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+                            StatusPill(if (eraseArmed) "ERASE ARMED" else writeKind, if (eraseArmed) KaeruTokens.Crimson else KaeruTokens.Cyan)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf("URI", "TEXT", "MIME", "WIFI", "VCARD").forEach { k ->
@@ -1714,7 +1777,25 @@ private fun NfcTabScreen(
 
             "HCE" -> {
                 item {
-                    SectionCard("Host Card Emulation (Type 4 NDEF Tag)") {
+                    KaeruCard(accent = if (hceActive) KaeruTokens.Emerald else KaeruTokens.Cyan) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background((if (hceActive) KaeruTokens.Emerald else KaeruTokens.Cyan).copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Contactless, null, tint = if (hceActive) KaeruTokens.Emerald else KaeruTokens.Cyan, modifier = Modifier.size(19.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Host Card Emulation", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("Type 4 NDEF Tag · AID D2760000850101", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                            }
+                            StatusPill(if (hceActive) "ACTIVE" else "IDLE", if (hceActive) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Emulates an NFC Forum Type 4 NDEF tag (AID D2760000850101) so other devices can tap to read your URL, text, Wi-Fi config, or vCard.", fontSize = 12.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1810,7 +1891,11 @@ private fun HidTabScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            SectionCard("Transport, Layout & Cadence") {
+            KaeruCard(accent = if (useUsb) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+                SectionHeader("Transport, Layout & Cadence", accent = if (useUsb) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+                    StatusPill(if (useUsb) "USB HID" else "BT HID", if (useUsb) KaeruTokens.Crimson else KaeruTokens.Cyan)
+                }
+                Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Use USB Gadget (/dev/hidg0) [present=${HidEngine.hasUsbHidGadget()}]", modifier = Modifier.weight(1f), fontSize = 13.sp)
@@ -1859,7 +1944,11 @@ private fun HidTabScreen(
             }
         }
         item {
-            SectionCard("Live Keyboard, Media & Mouse Controls") {
+            KaeruCard(accent = KaeruTokens.Emerald) {
+                SectionHeader("Live Keyboard, Media & Mouse", accent = KaeruTokens.Emerald) {
+                    StatusPill(keyLayout.label, KaeruTokens.Cyan)
+                }
+                Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = liveText,
@@ -1898,7 +1987,11 @@ private fun HidTabScreen(
             }
         }
         item {
-            SectionCard("Automation Macro Runner (BadUSB / DuckyScript)") {
+            KaeruCard(accent = if (running) KaeruTokens.Crimson else KaeruTokens.Violet) {
+                SectionHeader("BadUSB / DuckyScript Runner", count = savedScripts.size, accent = if (running) KaeruTokens.Crimson else KaeruTokens.Violet) {
+                    StatusPill(if (running) "RUNNING" else "READY", if (running) KaeruTokens.Crimson else KaeruTokens.Emerald)
+                }
+                Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HidEngine.SAMPLE_MACROS.forEach { (title, body) ->
@@ -2057,7 +2150,11 @@ private fun NetQrTabScreen(
         when (sub) {
             "LAN" -> {
                 item {
-                    SectionCard("LAN Host & RTSP Camera Discovery") {
+                    KaeruCard(accent = KaeruTokens.Amber) {
+                        SectionHeader("LAN Host & RTSP Camera Discovery", count = hosts.size, accent = KaeruTokens.Amber) {
+                            StatusPill(portProfile.label, KaeruTokens.Cyan)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Port Scan Profile", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2087,12 +2184,33 @@ private fun NetQrTabScreen(
                     }
                 }
                 items(hosts, key = { it.ip }) { h ->
-                    SectionCard(h.ip) {
-                        Text("MAC: ${h.mac.ifBlank { "unknown" }}  |  Ports: ${h.openPorts.joinToString()}", fontSize = 12.sp)
-                        if (h.rtspBanner.isNotBlank()) {
-                            Text("Camera / RTSP: ${h.rtspBanner}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    KaeruCard(accent = if (h.rtspBanner.isNotBlank()) KaeruTokens.Amber else KaeruTokens.Cyan) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Lan, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(h.ip, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("MAC ${h.mac.ifBlank { "unknown" }}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                            }
+                            StatusPill("${h.openPorts.size} PORTS", KaeruTokens.Emerald)
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            h.openPorts.forEach { port -> StatusPill("$port", KaeruTokens.Cyan) }
+                        }
+                        if (h.rtspBanner.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            KvRow("Camera / RTSP", h.rtspBanner, valueColor = KaeruTokens.Amber)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         SuiteSendChip(text = { h.ip }, subject = "LAN host")
                     }
                 }
@@ -2100,7 +2218,11 @@ private fun NetQrTabScreen(
 
             "PRINT" -> {
                 item {
-                    SectionCard("IPP Network Printers & SSDP Discovery") {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        SectionHeader("IPP Printers & SSDP Discovery", accent = KaeruTokens.Cyan) {
+                            StatusPill("${printers.size} IPP · ${renderers.size} SSDP", KaeruTokens.Amber)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("SSDP Discovery Target (ST)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2156,28 +2278,46 @@ private fun NetQrTabScreen(
                     }
                 }
                 items(printers, key = { it.uri }) { p ->
-                    SectionCard(p.name) {
-                        Text(p.uri, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Button(onClick = { scope.launch { status = NetToolsEngine.sendIppTextJob(p, printText).second } }) {
-                            Text("Print Test Page")
+                    KaeruCard(accent = KaeruTokens.Emerald) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Print, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                Text(p.uri, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                            }
+                            Button(onClick = { scope.launch { status = NetToolsEngine.sendIppTextJob(p, printText).second } }) {
+                                Text("Print", fontSize = 11.5.sp)
+                            }
                         }
                     }
                 }
                 items(renderers, key = { it.location }) { r ->
-                    SectionCard("SSDP: ${r.host}") {
-                        Text(r.server, fontSize = 12.sp)
-                        if (r.st.isNotBlank()) {
-                            Text("ST: ${r.st}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Cyan)
-                        }
-                        Text(r.location, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        Text("SSDP · ${r.host}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Cyan)
+                        Spacer(Modifier.height(4.dp))
+                        KvRow("Server", r.server)
+                        if (r.st.isNotBlank()) KvRow("ST", r.st, valueColor = KaeruTokens.Amber)
+                        KvRow("Location", r.location)
                     }
                 }
             }
 
             "QR" -> {
                 item {
-                    SectionCard("Local HTTP Page Server (8080–8110)") {
+                    KaeruCard(accent = if (serverUp) KaeruTokens.Emerald else KaeruTokens.Cyan) {
+                        SectionHeader("Local HTTP Page Server (8080–8110)", accent = if (serverUp) KaeruTokens.Emerald else KaeruTokens.Cyan) {
+                            StatusPill(if (serverUp) "LIVE" else "STOPPED", if (serverUp) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Anyone on the selected local network can read this page over HTTP.")
                             OutlinedTextField(value = pageTitle, onValueChange = { pageTitle = it }, label = { Text("Page title") }, modifier = Modifier.fillMaxWidth())
@@ -2231,7 +2371,22 @@ private fun NetQrTabScreen(
                     val maxBytes = QrEncoder.maxBytesFor(qrEcLevel)
                     val qr = remember(effectivePayload, qrEcLevel) { QrEncoder.encode(effectivePayload, qrEcLevel) }
 
-                    SectionCard("Native QR Studio") {
+                    KaeruCard(accent = KaeruTokens.Emerald) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.QrCode2, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Text("Native QR Studio", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            StatusPill("EC ${qrEcLevel.name}", KaeruTokens.Amber)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             QrStructuredPayloadEditor(
                                 mode = qrMode,
@@ -2277,20 +2432,29 @@ private fun NetQrTabScreen(
                             if (qr != null) {
                                 Box(
                                     modifier = Modifier
-                                        .size(224.dp)
-                                        .background(Color.White)
-                                        .padding(12.dp),
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(Color(0xFF070B0F))
+                                        .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                                        .padding(10.dp),
                                 ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val cell = size.width / qr.size
-                                        for (y in 0 until qr.size) {
-                                            for (x in 0 until qr.size) {
-                                                if (qr.get(x, y)) {
-                                                    drawRect(
-                                                        color = Color.Black,
-                                                        topLeft = Offset(x * cell, y * cell),
-                                                        size = Size(cell + 0.5f, cell + 0.5f),
-                                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(216.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White)
+                                            .padding(12.dp),
+                                    ) {
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            val cell = size.width / qr.size
+                                            for (y in 0 until qr.size) {
+                                                for (x in 0 until qr.size) {
+                                                    if (qr.get(x, y)) {
+                                                        drawRect(
+                                                            color = Color.Black,
+                                                            topLeft = Offset(x * cell, y * cell),
+                                                            size = Size(cell + 0.5f, cell + 0.5f),
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -2323,7 +2487,8 @@ private fun PluginsTabScreen(onPreviewPlugin: (InstalledPlugin) -> Unit) {
     rootAsk?.let { (rp, ra) ->
         AlertDialog(
             onDismissRequest = { rootAsk = null },
-            title = { Text("Run '${rp.name}' as root?") },
+            containerColor = Color(0xFF121A24),
+            title = { Text("Run '${rp.name}' as root?", fontWeight = FontWeight.Bold, color = KaeruTokens.Crimson) },
             text = {
                 Text(
                     "This plugin by ${rp.author} asks for root. Root code can read and change anything " +
@@ -2362,7 +2527,11 @@ private fun PluginsTabScreen(onPreviewPlugin: (InstalledPlugin) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            SectionCard("Plugin Manager (.kaeruplugin / .dolphyplugin)") {
+            KaeruCard(accent = if (safeMode) KaeruTokens.Amber else KaeruTokens.Violet) {
+                SectionHeader("Plugin Manager", count = plugins.size, accent = if (safeMode) KaeruTokens.Amber else KaeruTokens.Violet) {
+                    StatusPill(if (safeMode) "SAFE MODE" else "ACTIVE", if (safeMode) KaeruTokens.Amber else KaeruTokens.Emerald)
+                }
+                Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Safe Mode (pause user plugins)", modifier = Modifier.weight(1f), fontSize = 13.sp)
@@ -2379,28 +2548,69 @@ private fun PluginsTabScreen(onPreviewPlugin: (InstalledPlugin) -> Unit) {
             }
         }
         item {
-            SectionCard("Plugin Output") {
-                SelectionContainer {
-                    Text(output, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF070B0F))
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0E141C))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(KaeruTokens.Crimson.copy(alpha = 0.85f)))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(KaeruTokens.Amber.copy(alpha = 0.85f)))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(KaeruTokens.Emerald.copy(alpha = 0.85f)))
+                    Spacer(Modifier.width(4.dp))
+                    Text("PLUGIN OUTPUT", fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
+                    Icon(Icons.Filled.Terminal, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(13.dp))
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                Box(Modifier.fillMaxWidth().padding(12.dp)) {
+                    SelectionContainer {
+                        Text(output, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 16.sp, color = Color(0xFFD1FADF))
+                    }
                 }
             }
         }
         items(plugins, key = { it.id }) { p ->
-            SectionCard("${p.name}  v${p.version}") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "${p.format}  |  ${p.author}  |  perms: ${if (p.permissions.isEmpty()) "none" else p.permissions.joinToString()}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(p.description, fontSize = 13.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Enabled", modifier = Modifier.weight(1f), fontSize = 12.sp)
+            KaeruCard(accent = if (p.enabled) KaeruTokens.Violet else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background((if (p.enabled) KaeruTokens.Violet else KaeruTokens.SlateMuted).copy(alpha = 0.14f))
+                                .border(1.dp, (if (p.enabled) KaeruTokens.Violet else KaeruTokens.SlateMuted).copy(alpha = 0.30f), RoundedCornerShape(11.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Extension, null, tint = if (p.enabled) KaeruTokens.Violet else KaeruTokens.SlateMuted, modifier = Modifier.size(19.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("${p.name} v${p.version}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                            Text("by ${p.author}", fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                        }
                         Switch(checked = p.enabled, onCheckedChange = { en ->
                             PluginEngine.setPluginEnabled(ctx, p.id, en)
                             reloadTick++
                         })
                     }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StatusPill(p.format, KaeruTokens.Violet)
+                        StatusPill(
+                            if (p.permissions.isEmpty()) "NO PERMS" else "${p.permissions.size} PERMS",
+                            if (p.permissions.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber,
+                        )
+                        if (p.builtIn) StatusPill("BUILT-IN", KaeruTokens.Cyan)
+                    }
+                    Text(p.description, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (p.enabled) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             p.actions.forEach { act ->

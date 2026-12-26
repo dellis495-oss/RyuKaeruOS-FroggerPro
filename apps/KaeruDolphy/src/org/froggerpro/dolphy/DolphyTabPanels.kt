@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,14 +63,15 @@ internal fun GattWriteCharacteristicDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color(0xFF121A24),
         title = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Write ${characteristic.name}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(
                     "${BleEngine.shortUuidLabel(service.uuid)} → ${BleEngine.shortUuidLabel(characteristic.uuid)}",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = KaeruTokens.Cyan,
                 )
             }
         },
@@ -234,16 +236,16 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                    .padding(8.dp),
+                    .background(Color(0xFF070B0F))
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(10.dp),
             ) {
                 SelectionContainer {
                     val text = dump.pages.joinToString("\n") { p ->
                         val note = if (p.note.isNotEmpty()) "  ${p.note}" else ""
                         "P%02d: %s |%s|%s".format(p.page, p.hex, p.ascii, note)
                     }
-                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp, color = Color(0xFFD1FADF))
                 }
             }
         }
@@ -253,9 +255,9 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                    .padding(8.dp),
+                    .background(Color(0xFF070B0F))
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(10.dp),
             ) {
                 SelectionContainer {
                     val text = dump.sectors.joinToString("\n") { s ->
@@ -264,7 +266,7 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
                         val blk = if (s.firstBlockHex.isNotEmpty()) "\n     B0: ${s.firstBlockHex}" else ""
                         "S%02d (%db): A=%s B=%s%s".format(s.sector, s.blockCount, ka, kb, blk)
                     }
-                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp, color = Color(0xFFD1FADF))
                 }
             }
         }

@@ -5,11 +5,19 @@ package org.froggerpro.ryuheart
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,10 +31,12 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiFind
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,11 +57,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -60,6 +72,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.AdbPicker
 import org.froggerpro.common.ConsoleChoices
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.StatusPill
 import org.froggerpro.common.copyText
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -126,7 +141,19 @@ fun ThisPhoneScreen(model: AppModel) = PageColumn {
         actionLabel = if (isRoot) "Close" else null,
         onAction = { apply { Blue.setAdbListener(null) } },
     )
-    Panel("Ways in", "How other devices can debug this phone", icon = Icons.Default.PhoneAndroid) {
+    Panel(
+        "Ways in",
+        "How other devices can debug this phone",
+        icon = Icons.Default.PhoneAndroid,
+        action = {
+            val active = st.adbUsb || st.adbWifi || listener != null
+            StatusPill(
+                if (active) "Active" else "Off",
+                if (listener != null && !listener.loopbackOnly) KaeruTokens.Amber
+                else if (active) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+            )
+        },
+    ) {
         SettingSwitchRow(
             "USB debugging", if (st.adbUsb) "On. Computers you approve can connect by cable" else "Off",
             st.adbUsb, enabled = canChange && !busy,
@@ -164,7 +191,7 @@ fun ThisPhoneScreen(model: AppModel) = PageColumn {
         if (listener != null && !st.adbUsb && !st.adbWifi) Hint("It starts listening once USB or wireless debugging is on.")
     }
     AuthorizedPanel(model, canChange, st) { ms -> apply { Blue.setAdbTimeout(ms) } }
-    Panel("While debugging") {
+    Panel("While debugging", icon = Icons.Default.Security) {
         SettingSwitchRow(
             "Verify apps installed over ADB", if (st.verifyAdb) "Android checks them for harmful behaviour" else "Installed without a check",
             st.verifyAdb, enabled = canChange && !busy,
@@ -196,7 +223,21 @@ private fun ListenerDialog(address: String?, debuggingOn: Boolean, onDismiss: ()
     val port = AdbCore.port(portText)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Start ADB over TCP") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Terminal, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
+            }
+        },
+        title = { Text("Start ADB over TCP", fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
                 ChoiceRow("This phone only", "Only apps and Linux on this phone can reach it", local) { local = true }
@@ -255,10 +296,29 @@ private fun AuthorizedPanel(model: AppModel, canChange: Boolean, st: Blue.Device
             list == null -> Hint(keys?.exceptionOrNull()?.message.orEmpty())
             list.isEmpty() -> Hint("None. A computer appears here after you approve it.")
         }
-        for (key in list.orEmpty()) Row(Modifier.fillMaxWidth().heightIn(min = TOUCH), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(key.name, style = MaterialTheme.typography.bodyLarge)
-                Hint(if (key.connected) "Connected now" else "Not connected")
+        for (key in list.orEmpty()) Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, if (key.connected) KaeruTokens.Emerald.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                .heightIn(min = TOUCH)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background((if (key.connected) KaeruTokens.Emerald else KaeruTokens.SlateMuted).copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Computer, null, tint = if (key.connected) KaeruTokens.Emerald else KaeruTokens.SlateMuted, modifier = Modifier.size(16.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(key.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                StatusPill(if (key.connected) "Connected" else "Saved", if (key.connected) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
             }
             TextButton(enabled = !busy, onClick = { revoke = key }) { Text("Revoke") }
         }
@@ -358,17 +418,45 @@ private fun DeviceListPanel(model: AppModel) {
             else "None yet. Attach a phone by USB with debugging on, or add one over Wi-Fi below.",
         )
         for (d in devices.orEmpty()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val linkColor = when (d.link) {
+                AdbCore.Link.READY -> KaeruTokens.Emerald
+                AdbCore.Link.RECOVERY, AdbCore.Link.SIDELOAD -> KaeruTokens.Cyan
+                else -> KaeruTokens.Amber
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(
+                        1.dp,
+                        if (d.serial == adb.target) linkColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(linkColor.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (d.isNetwork) Icons.Default.Wifi else Icons.Default.Usb, null, tint = linkColor, modifier = Modifier.size(16.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     ChoiceRow(
                         d.title,
-                        listOf(d.link.label, if (d.isNetwork) "Wi-Fi" else "USB", d.serial.takeIf { it != d.title }).filterNotNull().joinToString(", "),
+                        d.serial.takeIf { it != d.title }.orEmpty(),
                         selected = d.serial == adb.target,
                     ) { adb.select(d.serial) }
                 }
+                StatusPill(d.link.label, linkColor)
                 if (d.isNetwork) TextButton(enabled = busy == null, onClick = { adb.disconnect(d.serial) }) { Text("Disconnect") }
             }
-            if (d.link.hint.isNotEmpty()) Hint(d.link.hint, Modifier.padding(start = 36.dp))
+            if (d.link.hint.isNotEmpty()) Hint(d.link.hint, Modifier.padding(start = 42.dp))
         }
         if (devices != null && adb.target.isNotEmpty() && devices.none { it.serial == adb.target }) {
             Hint("The selected target, ${adb.target}, is not connected.")
@@ -524,7 +612,21 @@ private fun RestartDialog(device: String, onDismiss: () -> Unit, onRestart: (Res
     var choice by remember { mutableStateOf(Restart.SYSTEM) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Restart $device into") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KaeruTokens.Amber.copy(alpha = 0.14f))
+                    .border(1.dp, KaeruTokens.Amber.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.RestartAlt, null, tint = KaeruTokens.Amber, modifier = Modifier.size(20.dp))
+            }
+        },
+        title = { Text("Restart $device into", fontWeight = FontWeight.SemiBold) },
         text = {
             Column {
                 for (r in Restart.values()) ChoiceRow(r.label, r.detail, r == choice) { choice = r }
@@ -563,9 +665,9 @@ fun UsbScreen(model: AppModel) = PageColumn {
         "Seen by the kernel", icon = Icons.Default.Usb,
         action = { TextButton(onClick = { tick++ }) { Text(stringResource(R.string.refresh)) } },
     ) {
-        FactRow("Wi-Fi", facts["wifi"] ?: "None")
-        FactRow("Serial", facts["serial"] ?: "None attached")
-        FactRow("Phone acts as", facts["gadget"] ?: "Nothing")
-        FactRow("Keyboard mode", if (facts["hid"] != null) "On" else "Off")
+        KvRow("Wi-Fi", facts["wifi"] ?: "None", if (facts["wifi"] != null) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+        KvRow("Serial", facts["serial"] ?: "None attached", if (facts["serial"] != null) KaeruTokens.Cyan else KaeruTokens.SlateMuted)
+        KvRow("Phone acts as", facts["gadget"] ?: "Nothing")
+        KvRow("Keyboard mode", if (facts["hid"] != null) "On" else "Off", if (facts["hid"] != null) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
     }
 }

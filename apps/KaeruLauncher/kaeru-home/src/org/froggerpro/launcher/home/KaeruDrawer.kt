@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -38,10 +39,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +74,8 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruTokens
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.core.AppEntry
 import org.froggerpro.launcher.core.FuzzyMatcher
@@ -172,8 +176,37 @@ fun KaeruDrawer(close: () -> Unit) {
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            shape = RoundedCornerShape(24.dp),
-            placeholder = { Text("Search apps (${apps.size})") },
+            shape = RoundedCornerShape(16.dp),
+            placeholder = {
+                Text(
+                    "Search ${apps.size} apps…",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                )
+            },
+            leadingIcon = {
+                Text(
+                    "/",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = KaeruTokens.Emerald,
+                )
+            },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    TextButton(onClick = { query = "" }) {
+                        Text("×", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else null,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.72f),
+                unfocusedBorderColor = KaeruTokens.BorderSubtle,
+                cursorColor = KaeruTokens.Emerald,
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
         Row(
@@ -181,11 +214,25 @@ fun KaeruDrawer(close: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val chipColors = FilterChipDefaults.filterChipColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedContainerColor = KaeruTokens.ActivePill,
+                selectedLabelColor = KaeruTokens.Emerald,
+            )
             for (f in DrawerFilter.entries) {
                 FilterChip(
                     selected = filter == f,
                     onClick = { filter = f; folder = null },
-                    label = { Text(f.label, fontSize = 12.sp) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = chipColors,
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = filter == f,
+                        borderColor = KaeruTokens.BorderSubtle,
+                        selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.50f),
+                    ),
+                    label = { Text(f.label, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
                 )
             }
             val nextSort = if (settings.drawerSort == "az") "usage" else "az"
@@ -196,22 +243,52 @@ fun KaeruDrawer(close: () -> Unit) {
                     Prefs.update(ctx) { it.copy(drawerSort = nextSort) }
                     reload++
                 },
-                label = { Text(sortLabel, fontSize = 12.sp) },
+                shape = RoundedCornerShape(999.dp),
+                colors = chipColors,
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = settings.drawerSort == "usage",
+                    borderColor = KaeruTokens.BorderSubtle,
+                    selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.50f),
+                ),
+                label = { Text(sortLabel, fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
             )
         }
 
         if (query.isNotBlank() && shown.isEmpty()) {
-            Text(
-                stringResource(R.string.kaeru_drawer_empty_search),
-                modifier = Modifier.padding(top = 16.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(R.string.kaeru_drawer_empty_search),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
         } else if (shown.isEmpty() && folderNames.isEmpty() && open == null) {
-            Text(
-                "No apps in ${filter.label}",
-                modifier = Modifier.padding(top = 16.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "No apps in ${filter.label}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+            }
         }
 
         Row(Modifier.fillMaxSize().padding(top = 8.dp)) {
@@ -422,6 +499,7 @@ private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, o
                 Modifier
                     .size(52.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
                     .padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
@@ -498,7 +576,12 @@ private fun AppCell(app: AppEntry, iconPack: String?, onClick: () -> Unit, onLon
         if (bmp != null) {
             Image(bmp, contentDescription = null, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)))
         } else {
-            Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp)))
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp)),
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -522,12 +605,12 @@ private fun AppActionMenuDialog(
     onCopyPackage: () -> Unit,
     onUninstall: () -> Unit,
 ) {
-    AlertDialog(
+    KaeruAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         title = {
             Column {
-                Text(app.entry.label)
+                Text(app.entry.label, fontWeight = FontWeight.SemiBold)
                 Text(
                     app.pkg,
                     fontFamily = FontFamily.Monospace,
@@ -570,10 +653,10 @@ private fun AddToFolderDialog(
     onPick: (String) -> Unit,
 ) {
     var newName by remember { mutableStateOf("") }
-    AlertDialog(
+    KaeruAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Add ${app.entry.label} to folder") },
+        title = { Text("Add ${app.entry.label} to folder", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (name in folders.keys.sorted()) {

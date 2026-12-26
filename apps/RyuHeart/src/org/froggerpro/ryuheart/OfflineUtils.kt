@@ -7,8 +7,10 @@ package org.froggerpro.ryuheart
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,11 +20,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -41,10 +45,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.StatusPill
+import org.froggerpro.common.StrengthMeter
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -294,11 +303,25 @@ fun OfflineUtilityDialog(model: AppModel, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Build, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
+            }
+        },
         title = {
-            Column {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Offline Utilities", fontWeight = FontWeight.Bold)
                 Text(
-                    "Runs locally on Android — zero chroot required.",
+                    "Local Android crypto, subnet & codec tools",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -386,7 +409,21 @@ private fun CidrUtilityTab(seed: String, onCopy: (String, String) -> Unit) {
             appendLine("Hosts:      ${info.usableHosts} usable (${info.totalAddresses} total)")
             append("Scope:      ${info.scope}")
         }
-        UtilityOutputCard("Subnet Details", summary) { onCopy("CIDR summary", summary) }
+        Panel("Subnet details", action = { StatusPill(info.scope.substringBefore(' '), KaeruTokens.Cyan) }) {
+            KvRow("CIDR", info.cidr, KaeruTokens.Emerald) { onCopy("CIDR", info.cidr) }
+            KvRow("Network", info.network) { onCopy("Network", info.network) }
+            KvRow("Broadcast", info.broadcast) { onCopy("Broadcast", info.broadcast) }
+            KvRow("Netmask", info.netmask) { onCopy("Netmask", info.netmask) }
+            KvRow("Wildcard", info.wildcard) { onCopy("Wildcard", info.wildcard) }
+            KvRow("Usable range", "${info.firstHost} – ${info.lastHost}") { onCopy("Range", "${info.firstHost} - ${info.lastHost}") }
+            KvRow("Host capacity", "${info.usableHosts} usable (${info.totalAddresses} total)", KaeruTokens.Cyan)
+            KvRow("Scope", info.scope)
+            TextButton(onClick = { onCopy("CIDR summary", summary) }) {
+                Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Copy full summary")
+            }
+        }
     }
 }
 
@@ -447,15 +484,35 @@ private fun HashUtilityTab(seed: String, onCopy: (String, String) -> Unit) {
         Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
     }
     Spacer(Modifier.height(8.dp))
-    val rows = listOf(
-        "MD5" to hs.md5,
-        "SHA-1" to hs.sha1,
-        "SHA-256" to hs.sha256,
-        "SHA-512" to hs.sha512,
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((alg, digest) in rows) {
-            UtilityOutputCard("$alg (${hs.byteLength} B)", digest) { onCopy(alg, digest) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val strengthSpecs = listOf(
+            Triple("MD5", hs.md5, 32.0 to "Legacy · 128-bit (weak)"),
+            Triple("SHA-1", hs.sha1, 50.0 to "Deprecated · 160-bit"),
+            Triple("SHA-256", hs.sha256, 128.0 to "Strong · 256-bit"),
+            Triple("SHA-512", hs.sha512, 128.0 to "Strong · 512-bit"),
+        )
+        for ((alg, digest, meter) in strengthSpecs) {
+            Panel(title = "$alg (${hs.byteLength} B)") {
+                StrengthMeter(bits = meter.first, label = meter.second)
+                SelectionContainer {
+                    Text(
+                        digest,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                    )
+                }
+                TextButton(onClick = { onCopy(alg, digest) }) {
+                    Icon(Icons.Default.ContentCopy, null, Modifier.size(14.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Copy $alg")
+                }
+            }
         }
     }
 }
@@ -492,9 +549,9 @@ private fun DefangUtilityTab(seed: String, onCopy: (String, String) -> Unit) {
 private fun UtilityOutputCard(title: String, value: String, onCopy: () -> Unit) {
     Panel() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.labelMedium, color = KaeruTokens.Emerald, modifier = Modifier.weight(1f))
             IconButton(onClick = onCopy) {
-                Icon(Icons.Default.ContentCopy, "Copy $title", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.ContentCopy, "Copy $title", tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
             }
         }
         SelectionContainer {
@@ -504,8 +561,10 @@ private fun UtilityOutputCard(title: String, value: String, onCopy: () -> Unit) 
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(6.dp))
-                    .padding(8.dp),
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                    .padding(10.dp),
             )
         }
     }

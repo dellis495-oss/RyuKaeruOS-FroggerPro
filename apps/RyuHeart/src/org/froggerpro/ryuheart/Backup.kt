@@ -18,7 +18,10 @@
 // [safeName] before they reach a command line.
 package org.froggerpro.ryuheart
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,12 +31,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,10 +63,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 
 object UsbBackup {
     /** A mounted USB volume: [mount] is its raw mount point, e.g. /mnt/media_rw/1234-ABCD. */
@@ -860,11 +878,19 @@ fun UsbBackupCard(model: AppModel) {
 
     LaunchedEffect(model.rootOk.value) { if (model.rootOk.value == true) detect() }
 
-    Panel() {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Backup to USB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
-            TextButton(enabled = isRoot && !busy, onClick = { detect() }) { Text("Find USB drive") }
-        }
+    Panel(
+        title = "Backup to USB",
+        subtitle = "Encrypted LUKS2 or plain OTG backup",
+        icon = Icons.Default.Usb,
+        tone = if (encMounted) Tone.GOOD else if (encKnown) Tone.WARN else null,
+        action = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (encMounted) StatusPill("LUKS2 Open", KaeruTokens.Emerald)
+                else if (encKnown) StatusPill("Locked", KaeruTokens.Amber)
+                TextButton(enabled = isRoot && !busy, onClick = { detect() }) { Text("Find") }
+            }
+        },
+    ) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (!isRoot) {
             Text(
@@ -1024,9 +1050,21 @@ fun UsbBackupCard(model: AppModel) {
     }
 
     setupDisk?.let { d ->
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { setupDisk = null },
-            title = { Text("Erase ${d.name} and encrypt it?") },
+            icon = {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KaeruTokens.Crimson.copy(alpha = 0.14f))
+                        .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Warning, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(20.dp))
+                }
+            },
+            title = { Text("Erase ${d.name} and encrypt it?", fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
                     "This erases EVERYTHING on ${d.model} (${bytes(d.bytes)}) and turns it into an encrypted backup drive (LUKS2). " +
@@ -1048,23 +1086,45 @@ fun UsbBackupCard(model: AppModel) {
     if (dialog == "chroot" && f != null) {
         AlertDialog(
             onDismissRequest = { dialog = "" },
-            title = { Text("Restore a chroot") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            icon = {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                        .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Restore, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
+                }
+            },
+            title = { Text("Restore a chroot", fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (f.chroots.isEmpty()) Text("No chroot backups on this drive.")
                     for (b in f.chroots) {
                         Column(
-                            Modifier.listAction("Restore this backup") {
-                                dialog = ""
-                                withVolume { v -> withTools { d ->
-                                    openTerminal("Restore ${b.chroot}", UsbBackup.chrootRestoreScript(v, b, d, lockAfter))
-                                } }
-                            }.padding(vertical = 8.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                .listAction("Restore this backup") {
+                                    dialog = ""
+                                    withVolume { v -> withTools { d ->
+                                        openTerminal("Restore ${b.chroot}", UsbBackup.chrootRestoreScript(v, b, d, lockAfter))
+                                    } }
+                                }.padding(horizontal = 12.dp, vertical = 10.dp),
                         ) {
-                            Text(b.name, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                            Text("${b.chroot} · ${b.stamp} · ${bytes(b.bytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(b.name, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(3.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                StatusPill(b.chroot, KaeruTokens.Cyan)
+                                Text("${b.stamp} · ${bytes(b.bytes)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             },
@@ -1074,36 +1134,55 @@ fun UsbBackupCard(model: AppModel) {
     if (dialog == "phone" && f != null) {
         AlertDialog(
             onDismissRequest = { dialog = "" },
-            title = { Text("Restore the phone") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            icon = {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
+                        .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Restore, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(20.dp))
+                }
+            },
+            title = { Text("Restore the phone", fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CheckRow("Files", rFiles) { rFiles = it }
                     CheckRow("Apps and app data (reinstalls missing apps)", rApps) { rApps = it }
                     Text("Tap a backup to start. You get a final y/N question in the terminal.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     if (f.phones.isEmpty()) Text("No phone backups on this drive.")
                     for (b in f.phones) {
                         val canFiles = UsbBackup.FILES in b.components
                         val canApps = UsbBackup.APPS in b.components
                         Column(
-                            Modifier.listAction("Restore this backup") {
-                                val doFiles = rFiles && canFiles
-                                val doApps = rApps && canApps
-                                if (!doFiles && !doApps) {
-                                    model.message.value = "Nothing to restore: this backup has " + b.components.joinToString(", ").ifBlank { "nothing" } + "."
-                                } else {
-                                    dialog = ""
-                                    withVolume { v -> openTerminal("Restore phone", UsbBackup.phoneRestoreScript(v, b, doFiles, doApps, lockAfter)) }
-                                }
-                            }.padding(vertical = 8.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                .listAction("Restore this backup") {
+                                    val doFiles = rFiles && canFiles
+                                    val doApps = rApps && canApps
+                                    if (!doFiles && !doApps) {
+                                        model.message.value = "Nothing to restore: this backup has " + b.components.joinToString(", ").ifBlank { "nothing" } + "."
+                                    } else {
+                                        dialog = ""
+                                        withVolume { v -> openTerminal("Restore phone", UsbBackup.phoneRestoreScript(v, b, doFiles, doApps, lockAfter)) }
+                                    }
+                                }.padding(horizontal = 12.dp, vertical = 10.dp),
                         ) {
-                            Text(b.dir, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                            Text(b.dir, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(3.dp))
                             Text(
                                 "${b.stamp} · has: " + b.components.joinToString(", ").ifBlank { "?" },
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             },

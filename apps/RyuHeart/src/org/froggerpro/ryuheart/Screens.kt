@@ -29,13 +29,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -333,7 +336,21 @@ private fun RunDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(t.pkg) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
+                    .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Terminal, contentDescription = null, tint = KaeruTokens.Emerald, modifier = Modifier.size(20.dp))
+            }
+        },
+        title = { Text(t.pkg, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
                 if (t.description.isNotEmpty()) Text(t.description, style = MaterialTheme.typography.bodyMedium)
@@ -394,8 +411,12 @@ private fun RunDialog(
                         Text(stringResource(R.string.s_1_s_help, sel), style = MaterialTheme.typography.labelMedium)
                         Text(
                             h, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, softWrap = false,
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                                .background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .horizontalScroll(rememberScrollState())
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
                         )
                     }
                 }
@@ -443,9 +464,14 @@ private fun ExampleRow(ex: TldrExample, onPick: () -> Unit) {
     }
     Column(Modifier.listAction("Use this example", onPick).padding(vertical = 6.dp)) {
         if (ex.description.isNotEmpty()) Text(ex.description, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(3.dp))
         Text(
             shown, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(6.dp),
+            modifier = Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
 }
@@ -478,7 +504,7 @@ fun PackagesScreen(model: AppModel) = PageColumn {
         return@PageColumn
     }
     Hint(stringResource(R.string.everything_runs_as_root_inside_1_s_in_a, chroot.label))
-    Panel(stringResource(R.string.update)) {
+    Panel(stringResource(R.string.update), icon = Icons.Default.SystemUpdate) {
         ButtonFlow {
             Button(enabled = installed, onClick = { model.terminal(chroot, "${chroot.label} update", Pkg.update(chroot)) }) {
                 Text("Update everything")
@@ -497,7 +523,7 @@ fun PackagesScreen(model: AppModel) = PageColumn {
             },
         )
     }
-    Panel(stringResource(R.string.install_or_remove_by_name)) {
+    Panel(stringResource(R.string.install_or_remove_by_name), icon = Icons.Default.Terminal) {
         OutlinedTextField(
             value = names, onValueChange = { names = it }, singleLine = true,
             label = { Text(stringResource(R.string.package_names_space_separated)) },
@@ -521,12 +547,13 @@ fun PackagesScreen(model: AppModel) = PageColumn {
             Chroot.PARROT -> "Parrot's own tool collections."
             Chroot.KALI -> "Kali's own tool collections."
         },
+        icon = Icons.Default.Category,
     ) {
         OutlinedButton(enabled = installed, onClick = { pickCategory = true; model.loadCategories(chroot) }) {
             Text(stringResource(R.string.choose_category))
         }
     }
-    Panel(stringResource(R.string.problems)) {
+    Panel(stringResource(R.string.problems), icon = Icons.Default.Healing) {
         ButtonFlow {
             OutlinedButton(enabled = installed, onClick = { model.terminal(chroot, "repair", Pkg.repair(chroot)) }) {
                 Text(if (chroot.usesPacman) "Remove stale lock" else "Repair packages")
@@ -549,19 +576,45 @@ fun PackagesScreen(model: AppModel) = PageColumn {
         val cats = model.categories[chroot]
         AlertDialog(
             onDismissRequest = { pickCategory = false },
-            title = { Text(stringResource(R.string.s_1_s_categories, chroot.label)) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            icon = {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                        .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Category, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
+                }
+            },
+            title = { Text(stringResource(R.string.s_1_s_categories, chroot.label), fontWeight = FontWeight.SemiBold) },
             text = {
                 if (cats == null || model.busy[chroot] != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (cats.isEmpty()) {
                     Text(stringResource(R.string.none_found_run_an_update_first))
                 } else {
-                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(cats) { cat ->
-                            Text(cat, Modifier.listAction("Install") {
-                                pickCategory = false
-                                model.terminal(chroot, cat, Pkg.installCategory(chroot, cat))
-                            }.padding(vertical = 10.dp), fontFamily = FontFamily.Monospace)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                    .clickable(role = SemanticsRole.Button, onClickLabel = "Install") {
+                                        pickCategory = false
+                                        model.terminal(chroot, cat, Pkg.installCategory(chroot, cat))
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(cat, fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Icon(Icons.Default.PlayArrow, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }

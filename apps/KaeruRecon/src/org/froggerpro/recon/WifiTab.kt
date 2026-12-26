@@ -11,9 +11,12 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,17 +31,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,6 +65,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -69,11 +81,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import org.froggerpro.common.BarSegment
+import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
+import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.SignalBars
 import org.froggerpro.common.SparklineChart
 import org.froggerpro.common.SpectrumChart
@@ -285,12 +301,27 @@ internal fun WifiTab(
 
     val openCount = aps.count { it.security == "OPEN" || it.security == "WEP" }
     val dfsCount = channelAdvice.dfsApCount
+    val count24 = aps.count { it.band == "2.4 GHz" }
+    val count5 = aps.count { it.band == "5 GHz" }
+    val count6 = channelAdvice.sixGhzApCount
     if (aps.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            MetricTile("APs", "${aps.size}", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
-            MetricTile("Open/WEP", "$openCount", if (openCount > 0) KaeruTokens.Crimson else KaeruTokens.Cyan, modifier = Modifier.weight(1f))
-            MetricTile("Evil-Twin", "${evilTwinAlerts.size}", if (evilTwinAlerts.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
-            MetricTile("DFS / 6G", "$dfsCount/${channelAdvice.sixGhzApCount}", KaeruTokens.Violet, modifier = Modifier.weight(1f))
+            MetricTile("APs", "${aps.size}", KaeruTokens.Emerald, Icons.Filled.Router, modifier = Modifier.weight(1f))
+            MetricTile("Open/WEP", "$openCount", if (openCount > 0) KaeruTokens.Crimson else KaeruTokens.Cyan, Icons.Filled.LockOpen, modifier = Modifier.weight(1f))
+            MetricTile("Evil-Twin", "${evilTwinAlerts.size}", if (evilTwinAlerts.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.Warning, modifier = Modifier.weight(1f))
+            MetricTile("DFS / 6G", "$dfsCount/$count6", KaeruTokens.Violet, Icons.Filled.Wifi, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(6.dp))
+        KaeruCard {
+            Text("Band Distribution", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            SegmentedBar(
+                segments = listOf(
+                    BarSegment("2.4 GHz", count24.toFloat(), KaeruTokens.Emerald, "$count24"),
+                    BarSegment("5 GHz", count5.toFloat(), KaeruTokens.Cyan, "$count5"),
+                    BarSegment("6 GHz", count6.toFloat(), KaeruTokens.Violet, "$count6"),
+                ),
+            )
         }
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
@@ -305,6 +336,7 @@ internal fun WifiTab(
                     }
                 }
             },
+            shape = RoundedCornerShape(14.dp),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -357,6 +389,13 @@ internal fun WifiTab(
                         body = "Scan nearby 2.4 / 5 / 6 GHz access points to detect Evil-Twin & security-downgrade conflicts, inspect Wi-Fi 6/6E/7 standards, DFS channels, Passpoint/802.11mc RTT capabilities, and get multi-band channel recommendations.",
                         accent = KaeruTokens.Emerald,
                     ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill("2.4 / 5 / 6 GHz", KaeruTokens.Cyan)
+                            StatusPill("Evil-Twin Detector", KaeruTokens.Crimson)
+                            StatusPill("Channel Advisor", KaeruTokens.Emerald)
+                            StatusPill("Spectrum Plot", KaeruTokens.Violet)
+                        }
+                        Spacer(Modifier.height(10.dp))
                         Button(onClick = { scan() }, enabled = !scanning) { Text(stringResource(R.string.scan_wi_fi)) }
                     }
                 }
@@ -374,6 +413,21 @@ internal fun WifiTab(
             if (spectrumAps.isNotEmpty()) {
                 item(key = "spectrum_$spectrumBand") {
                     WifiSpectrumCard(spectrumBand = spectrumBand, spectrumAps = spectrumAps, advice = channelAdvice)
+                }
+            }
+            if (aps.isNotEmpty() && visibleAps.isEmpty()) {
+                item(key = "wifi_filter_empty") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.Search,
+                        title = "No APs match current filters",
+                        subtitle = "Clear your search query or switch band/preset filters to inspect all ${aps.size} access points.",
+                        actionLabel = "Reset filters",
+                        onAction = {
+                            query = ""
+                            bandFilter = "All"
+                            filterPreset = ReconAnalyzers.WifiFilterPreset.ALL
+                        },
+                    )
                 }
             }
             items(visibleAps, key = { "${it.bssid}|${it.freqMhz}|${it.ssid}" }) { ap ->
@@ -522,45 +576,78 @@ private fun WifiApCard(
     rssiHistory: List<Float>,
     onToggleExpand: () -> Unit,
 ) {
-    val borderColor = when {
+    val accentColor = when {
         isEvilTwin -> KaeruTokens.Crimson
-        ap.riskFlag != null -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.outlineVariant
+        ap.riskFlag != null -> KaeruTokens.Amber
+        ap.security == "OPEN" || ap.security == "WEP" -> KaeruTokens.Crimson
+        else -> KaeruTokens.Emerald
+    }
+    val borderColor = when {
+        isEvilTwin -> KaeruTokens.Crimson.copy(alpha = 0.6f)
+        ap.riskFlag != null -> KaeruTokens.Amber.copy(alpha = 0.5f)
+        else -> KaeruTokens.BorderSubtle
     }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().clickable(
             onClickLabel = if (expanded) "Hide details" else "Show details",
             role = Role.Button,
             onClick = onToggleExpand,
         ).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
     ) {
-        Column(Modifier.padding(10.dp)) {
+        Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    ap.ssid,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = if (ap.hidden) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                SignalBars(rssiDbm = ap.rssi)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentColor.copy(alpha = 0.14f))
+                        .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (isEvilTwin) Icons.Filled.Warning else Icons.Filled.Wifi,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        ap.ssid,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = if (ap.hidden) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "${ap.bssid} · ${ap.vendor}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    "${ap.rssi} dBm",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = if (ap.rssi > -60) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(horizontalAlignment = Alignment.End) {
+                    SignalBars(rssiDbm = ap.rssi)
+                    Text(
+                        "${ap.rssi} dBm",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = if (ap.rssi > -60) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Text(
-                "${ap.bssid}  (${ap.vendor})  ·  ${ap.freqMhz} MHz",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -584,23 +671,41 @@ private fun WifiApCard(
                 }
             }
             ap.riskFlag?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.alert_1_s, it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KaeruTokens.Crimson.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Filled.Warning, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(13.dp))
+                    Text(stringResource(R.string.alert_1_s, it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Crimson)
+                }
             }
             if (expanded) {
-                Spacer(Modifier.height(6.dp))
-                if (ap.rawCapabilities.isNotBlank()) {
-                    Text(
-                        "Capabilities: ${ap.rawCapabilities}",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF161F2A))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                ) {
+                    KvRow("Frequency", "${ap.freqMhz} MHz (Ch ${ap.channel}, ${ap.widthMhz} MHz wide)", KaeruTokens.Cyan)
+                    if (ap.rawCapabilities.isNotBlank()) {
+                        KvRow("Raw Capabilities", ap.rawCapabilities)
+                    }
                     Spacer(Modifier.height(4.dp))
+                    Text("RSSI Signal History (${rssiHistory.size} samples — re-scan to track)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(4.dp))
+                    SparklineChart(values = rssiHistory, color = if (ap.riskFlag != null || isEvilTwin) KaeruTokens.Crimson else KaeruTokens.Emerald)
                 }
-                Text("RSSI Signal History (${rssiHistory.size} samples — re-scan to track)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                SparklineChart(values = rssiHistory, color = if (ap.riskFlag != null || isEvilTwin) KaeruTokens.Crimson else KaeruTokens.Emerald)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AssistChip(

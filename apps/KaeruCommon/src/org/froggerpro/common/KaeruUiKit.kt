@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -42,6 +45,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +82,11 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 object KaeruTokens {
+    val Obsidian = Color(0xFF0A0F14)
+    val NavBarSurface = Color(0xFF0E141C)
+    val Surface = Color(0xFF121A24)
+    val CodeSurface = Color(0xFF070B0F)
+    val ActivePill = Color(0xFF143524)
     val Emerald = Color(0xFF3DDC84)
     val Cyan = Color(0xFF38BDF8)
     val Amber = Color(0xFFF59E0B)
@@ -696,6 +707,185 @@ fun PolarRadarPlot(
             val dotR = if (blip.emphasized) 5.5.dp.toPx() else 3.8.dp.toPx()
             drawCircle(blip.color.copy(alpha = 0.28f), radius = dotR * 2.1f, center = Offset(px, py))
             drawCircle(blip.color, radius = dotR, center = Offset(px, py))
+        }
+    }
+}
+
+/** Item specification for [KaeruNavBar]. */
+data class KaeruNavItem(
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector = icon,
+    val badgeCount: Int = 0,
+)
+
+/**
+ * Obsidian bottom navigation bar with a top `#1F2D3E` hairline divider and `#143524` emerald
+ * active indicator pill aligned across all Ryū KaeruOS apps.
+ */
+@Composable
+fun KaeruNavBar(
+    items: List<KaeruNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    accent: Color = KaeruTokens.Emerald,
+    indicatorColor: Color = KaeruTokens.ActivePill,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth().background(KaeruTokens.NavBarSurface)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(KaeruTokens.BorderSubtle),
+        )
+        NavigationBar(
+            containerColor = KaeruTokens.NavBarSurface,
+            tonalElevation = 0.dp,
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelect(index) },
+                    icon = {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                if (selected) item.selectedIcon else item.icon,
+                                contentDescription = item.label,
+                            )
+                            if (item.badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(accent),
+                                )
+                            }
+                        }
+                    },
+                    label = {
+                        Text(
+                            item.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = accent,
+                        selectedTextColor = accent,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        indicatorColor = indicatorColor,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Structured console/output card with an Obsidian header bar, optional status pill,
+ * copy/clear icon actions, and a dark `#070B0F` code surface.
+ */
+@Composable
+fun OutputConsoleCard(
+    title: String,
+    output: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Filled.Terminal,
+    accent: Color = KaeruTokens.Emerald,
+    statusLabel: String? = null,
+    statusColor: Color = accent,
+    placeholder: String = "No output yet.",
+    onCopy: (() -> Unit)? = null,
+    onClear: (() -> Unit)? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, KaeruTokens.BorderSubtle),
+        shape = shape,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(KaeruTokens.SurfaceElevated)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!statusLabel.isNullOrBlank()) {
+                    StatusPill(statusLabel, statusColor)
+                    Spacer(Modifier.width(4.dp))
+                }
+                if (onCopy != null) {
+                    IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            contentDescription = "Copy output",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (onClear != null) {
+                    IconButton(onClick = onClear, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Filled.DeleteSweep,
+                            contentDescription = "Clear output",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(KaeruTokens.CodeSurface)
+                    .padding(12.dp),
+            ) {
+                if (content != null) {
+                    content()
+                } else {
+                    Text(
+                        text = output.ifBlank { placeholder },
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = if (output.isBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+            }
         }
     }
 }

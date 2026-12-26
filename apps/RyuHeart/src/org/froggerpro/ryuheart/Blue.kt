@@ -11,24 +11,53 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,10 +73,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.ScoreRing
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.StatusPill
 
 object Blue {
     /** A defensive or role tool run inside a chroot terminal. [exe] is checked first; [pkg] per chroot. */
@@ -481,6 +520,39 @@ object Blue {
     }
 }
 
+private fun computeDefenseScore(st: Blue.DeviceState?, report: List<Blue.Finding>?): Int {
+    if (st == null) return 0
+    var score = 40
+    if (st.selinuxEnforcing) score += 25 else if (st.selinux != "?") score -= 15
+    if (!st.adbAnyOn) score += 15 else score -= 10
+    if (st.privateDnsMode == "hostname") score += 10 else if (st.privateDnsMode == "opportunistic") score += 5
+    if (!st.proxyActive) score += 5
+    if (st.vpnApp.isNotBlank()) score += 5
+    if (report != null) {
+        val warns = report.count { it.warn }
+        score = (score - warns * 8).coerceIn(10, 100)
+    }
+    return score.coerceIn(0, 100)
+}
+
+private fun monitorIcon(title: String): ImageVector = when {
+    title.contains("Security", true) -> Icons.Default.Security
+    title.contains("connection", true) -> Icons.Default.Lan
+    title.contains("socket", true) -> Icons.Default.Radar
+    title.contains("AVC", true) -> Icons.Default.BugReport
+    title.contains("KSU", true) || title.contains("Root", true) -> Icons.Default.AdminPanelSettings
+    else -> Icons.Default.Speed
+}
+
+private fun monitorAccent(title: String): Color = when {
+    title.contains("Security", true) -> KaeruTokens.Emerald
+    title.contains("connection", true) -> KaeruTokens.Cyan
+    title.contains("socket", true) -> KaeruTokens.Violet
+    title.contains("AVC", true) -> KaeruTokens.Crimson
+    title.contains("KSU", true) || title.contains("Root", true) -> KaeruTokens.Amber
+    else -> KaeruTokens.Emerald
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BlueQuick(model: AppModel) {
@@ -519,167 +591,384 @@ fun BlueQuick(model: AppModel) {
         refreshState()
     }
 
-    // ---------------------------------------------------------------- quick settings
-    Panel() {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.quick_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.asHeading().weight(1f))
-            TextButton(enabled = !busySetting, onClick = { refreshState() }) { Text(stringResource(R.string.refresh)) }
-        }
-        if (busySetting && state == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val st = state
-        if (st != null) {
-            // SELinux status + one-tap Enforce
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.selinux), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    val st = state
+    val defenseScore = computeDefenseScore(st, report)
+    val scoreColor = when {
+        defenseScore >= 80 -> KaeruTokens.Emerald
+        defenseScore >= 55 -> KaeruTokens.Amber
+        else -> KaeruTokens.Crimson
+    }
+    val warnCount = report?.count { it.warn } ?: 0
+
+    // ---------------------------------------------------------------- Defense Dashboard Hero
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        KaeruCard(accent = scoreColor) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ScoreRing(
+                    score = defenseScore,
+                    label = "DEFENSE",
+                    subtitle = if (st == null) "Loading" else if (warnCount > 0) "$warnCount warn" else "Hardened",
+                    color = scoreColor,
+                    size = 98.dp,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("BLUE TEAM DEFENSE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                        TextButton(enabled = !busySetting, onClick = { refreshState() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(stringResource(R.string.refresh), fontSize = 11.sp)
+                        }
+                    }
                     Text(
-                        st.selinux + if (!st.selinuxEnforcing) " (weakened — tap Enforce)" else "",
+                        when {
+                            st == null -> "Reading live posture…"
+                            defenseScore >= 80 -> "Strong host hardening posture."
+                            defenseScore >= 55 -> "Moderate posture — review warnings below."
+                            else -> "Weakened controls detected — enforce hardening."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (st.selinuxEnforcing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StatusPill(
+                            if (isRoot) "ROOT" else if (shizukuReady) "SHIZUKU" else "READ-ONLY",
+                            if (isRoot) KaeruTokens.Emerald else if (shizukuReady) KaeruTokens.Cyan else KaeruTokens.SlateMuted,
+                        )
+                        if (st?.vpnApp?.isNotBlank() == true) StatusPill("VPN LOCK", KaeruTokens.Violet)
+                        if (report != null) StatusPill(if (warnCount == 0) "AUDIT CLEAN" else "$warnCount WARN", if (warnCount == 0) KaeruTokens.Emerald else KaeruTokens.Amber)
+                    }
+                }
+            }
+        }
+
+        // KPI Row
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile(
+                "SELinux",
+                when {
+                    st == null -> "…"
+                    st.selinuxEnforcing -> "ENF"
+                    else -> "PERM"
+                },
+                if (st?.selinuxEnforcing == true) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                Icons.Default.Shield,
+                Modifier.weight(1f),
+            )
+            MetricTile(
+                "ADB",
+                if (st == null) "…" else if (st.adbAnyOn) "ON" else "OFF",
+                if (st?.adbAnyOn == true) KaeruTokens.Amber else KaeruTokens.Emerald,
+                Icons.Default.Usb,
+                Modifier.weight(1f),
+            )
+            MetricTile(
+                "DNS",
+                when (st?.privateDnsMode) {
+                    "hostname" -> "DoT"
+                    "opportunistic", "" -> "AUTO"
+                    "off" -> "OFF"
+                    else -> "—"
+                },
+                when (st?.privateDnsMode) {
+                    "hostname" -> KaeruTokens.Emerald
+                    "opportunistic", "" -> KaeruTokens.Cyan
+                    else -> KaeruTokens.Amber
+                },
+                Icons.Default.Dns,
+                Modifier.weight(1f),
+            )
+            MetricTile(
+                "Proxy",
+                if (st == null) "…" else if (st.proxyActive) "SET" else "CLR",
+                if (st?.proxyActive == true) KaeruTokens.Amber else KaeruTokens.Emerald,
+                Icons.Default.VpnLock,
+                Modifier.weight(1f),
+            )
+        }
+
+        // ---------------------------------------------------------------- quick settings
+        Panel(
+            stringResource(R.string.quick_settings),
+            icon = Icons.Default.Tune,
+            tone = Tone.INFO,
+            action = {
+                st?.let {
+                    StatusPill(
+                        if (it.selinuxEnforcing && !it.adbAnyOn) "LOCKED" else "REVIEW",
+                        if (it.selinuxEnforcing && !it.adbAnyOn) KaeruTokens.Emerald else KaeruTokens.Amber,
                     )
                 }
-                if (!st.selinuxEnforcing && isRoot) {
-                    Button(enabled = !busySetting, onClick = { applySetting({ Blue.setSelinuxEnforcing() }) }) {
-                        Text(stringResource(R.string.enforce))
+            },
+        ) {
+            if (busySetting && st == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (st != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(
+                            1.dp,
+                            (if (st.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson).copy(alpha = 0.30f),
+                            RoundedCornerShape(12.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background((if (st.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson).copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (st.selinuxEnforcing) Icons.Default.Lock else Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = if (st.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.selinux), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            st.selinux + if (!st.selinuxEnforcing) " (weakened — tap Enforce)" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (st.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                        )
+                    }
+                    if (!st.selinuxEnforcing && isRoot) {
+                        Button(enabled = !busySetting, onClick = { applySetting({ Blue.setSelinuxEnforcing() }) }) {
+                            Text(stringResource(R.string.enforce))
+                        }
+                    } else {
+                        StatusPill(if (st.selinuxEnforcing) "ENFORCING" else st.selinux.uppercase(), if (st.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                    }
+                }
+                if (!isRoot) {
+                    Text(
+                        if (shizukuReady) "Shizuku active (uid=2000): settings toggles, phone check and snapshots enabled."
+                        else "Read-only without root. Authorize Shizuku under Linux to toggle settings & inspect sockets.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (shizukuReady) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                ActionRow(
+                    title = "Debugging (ADB)",
+                    subtitle = when {
+                        !st.adbAnyOn -> "Off"
+                        st.osMode == "hardened" -> "On, although Hardened mode turns it off"
+                        else -> "On. Turn it off when you are not using it"
+                    },
+                    leads = true,
+                ) { model.go(Page.PHONE) }
+                ThinDivider()
+                val dnsSummary = when (st.privateDnsMode) {
+                    "off" -> "Off"
+                    "hostname" -> st.privateDnsHost.ifBlank { "Custom hostname" }
+                    "opportunistic", "" -> "Auto (opportunistic)"
+                    else -> st.privateDnsMode
+                }
+                Text(stringResource(R.string.private_dns_1_s, dnsSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(
+                        selected = st.privateDnsMode == "off",
+                        onClick = { applySetting({ Blue.setPrivateDns("off") }) },
+                        label = { Text(stringResource(R.string.off)) },
+                    )
+                    FilterChip(
+                        selected = st.privateDnsMode == "opportunistic" || st.privateDnsMode.isBlank(),
+                        onClick = { applySetting({ Blue.setPrivateDns("opportunistic") }) },
+                        label = { Text(stringResource(R.string.auto)) },
+                    )
+                    FilterChip(
+                        selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "dns.quad9.net",
+                        onClick = { applySetting({ Blue.setPrivateDns("hostname", "dns.quad9.net") }) },
+                        label = { Text(stringResource(R.string.quad9)) },
+                    )
+                    FilterChip(
+                        selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "1dot1dot1dot1.cloudflare-dns.com",
+                        onClick = { applySetting({ Blue.setPrivateDns("hostname", "1dot1dot1dot1.cloudflare-dns.com") }) },
+                        label = { Text(stringResource(R.string.cloudflare)) },
+                    )
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AssistChip(
+                        onClick = { applySetting({ Blue.setHttpProxy(null) }, "HTTP proxy cleared.") },
+                        label = { Text(if (st.proxyActive) "Clear proxy (${st.httpProxy})" else "Clear HTTP proxy") },
+                    )
+                    AssistChip(
+                        onClick = { applySetting({ Blue.flushArp() }, "ARP / neighbor cache flushed.") },
+                        label = { Text(stringResource(R.string.flush_arp)) },
+                    )
+                    AssistChip(
+                        onClick = { model.reconTab.value = 5; model.go(Page.RECON) },
+                        label = { Text(stringResource(R.string.device_audit)) },
+                    )
+                    AssistChip(
+                        onClick = { model.reconTab.value = 3; model.go(Page.RECON) },
+                        label = { Text(stringResource(R.string.sockets)) },
+                    )
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- phone check
+        SectionHeader(stringResource(R.string.phone_check), count = report?.size, accent = KaeruTokens.Cyan)
+        KaeruCard(accent = if (report != null && warnCount > 0) KaeruTokens.Amber else null) {
+            Text(
+                stringResource(R.string.who_has_root_accessibility_or_admin_acce),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(enabled = !checking, modifier = Modifier.fillMaxWidth(), onClick = {
+                checking = true
+                scope.launch { report = Blue.phoneCheck(ctx); checking = false }
+            }) {
+                Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (checking) "Checking…" else if (report == null) "Run phone check" else "Run again")
+            }
+            if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        }
+        report?.let { list ->
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (f in list) {
+                        val accent = when {
+                            f.warn -> KaeruTokens.Amber
+                            f.lines.isEmpty() -> KaeruTokens.Emerald
+                            else -> KaeruTokens.Cyan
+                        }
+                        KaeruCard(accent = accent) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(accent.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        if (f.warn) Icons.Default.Warning else Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                                StatusPill(if (f.lines.isEmpty()) "CLEAN" else "${f.lines.size}", accent)
+                            }
+                            if (f.lines.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF070B0F))
+                                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    for (l in f.lines.take(40)) {
+                                        Text(l, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    if (f.lines.size > 40) {
+                                        Text(stringResource(R.string.s_1_s_more, f.lines.size - 40), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if (f.note.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(f.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
-            if (!isRoot) {
-                Text(
-                    if (shizukuReady) "Shizuku active (uid=2000): settings toggles, phone check and snapshots enabled."
-                    else "Read-only without root. Authorize Shizuku under Linux to toggle settings & inspect sockets.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (shizukuReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ActionRow(
-                title = "Debugging (ADB)",
-                subtitle = when {
-                    !st.adbAnyOn -> "Off"
-                    st.osMode == "hardened" -> "On, although Hardened mode turns it off"
-                    else -> "On. Turn it off when you are not using it"
-                },
-                leads = true,
-            ) { model.go(Page.PHONE) }
-            ThinDivider()
-            val dnsSummary = when (st.privateDnsMode) {
-                "off" -> "Off"
-                "hostname" -> st.privateDnsHost.ifBlank { "Custom hostname" }
-                "opportunistic", "" -> "Auto (opportunistic)"
-                else -> st.privateDnsMode
-            }
-            Text(stringResource(R.string.private_dns_1_s, dnsSummary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(
-                    selected = st.privateDnsMode == "off",
-                    onClick = { applySetting({ Blue.setPrivateDns("off") }) },
-                    label = { Text(stringResource(R.string.off)) },
-                )
-                FilterChip(
-                    selected = st.privateDnsMode == "opportunistic" || st.privateDnsMode.isBlank(),
-                    onClick = { applySetting({ Blue.setPrivateDns("opportunistic") }) },
-                    label = { Text(stringResource(R.string.auto)) },
-                )
-                FilterChip(
-                    selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "dns.quad9.net",
-                    onClick = { applySetting({ Blue.setPrivateDns("hostname", "dns.quad9.net") }) },
-                    label = { Text(stringResource(R.string.quad9)) },
-                )
-                FilterChip(
-                    selected = st.privateDnsMode == "hostname" && st.privateDnsHost == "1dot1dot1dot1.cloudflare-dns.com",
-                    onClick = { applySetting({ Blue.setPrivateDns("hostname", "1dot1dot1dot1.cloudflare-dns.com") }) },
-                    label = { Text(stringResource(R.string.cloudflare)) },
-                )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = { applySetting({ Blue.setHttpProxy(null) }, "HTTP proxy cleared.") },
-                    label = { Text(if (st.proxyActive) "Clear proxy (${st.httpProxy})" else "Clear HTTP proxy") },
-                )
-                AssistChip(
-                    onClick = { applySetting({ Blue.flushArp() }, "ARP / neighbor cache flushed.") },
-                    label = { Text(stringResource(R.string.flush_arp)) },
-                )
-                AssistChip(
-                    onClick = { model.reconTab.value = 5; model.go(Page.RECON) },
-                    label = { Text(stringResource(R.string.device_audit)) },
-                )
-                AssistChip(
-                    onClick = { model.reconTab.value = 3; model.go(Page.RECON) },
-                    label = { Text(stringResource(R.string.sockets)) },
-                )
-            }
         }
-    }
 
-    // ---------------------------------------------------------------- phone check
-    Text(stringResource(R.string.phone_check), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().padding(top = 16.dp, bottom = 4.dp))
-    Text(stringResource(R.string.who_has_root_accessibility_or_admin_acce),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Button(enabled = !checking, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), onClick = {
-        checking = true
-        scope.launch { report = Blue.phoneCheck(ctx); checking = false }
-    }) { Text(if (checking) "Checking…" else if (report == null) "Run phone check" else "Run again") }
-    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
-    report?.let { list ->
-        SelectionContainer {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
-                for (f in list) {
-                    Panel(tone = if (f.warn) Tone.WARN else null) {
-                        Text(f.title + if (f.lines.isEmpty()) ": none" else " (${f.lines.size})", fontWeight = FontWeight.SemiBold)
-                        for (l in f.lines.take(40)) Text(l, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                        if (f.lines.size > 40) Text(stringResource(R.string.s_1_s_more, f.lines.size - 40), style = MaterialTheme.typography.bodySmall)
-                        if (f.note.isNotEmpty()) Text(f.note, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // ---------------------------------------------------------------- live monitors
+        val monitors = if (isRoot) Blue.MONITORS else Blue.SHIZUKU_MONITORS
+        SectionHeader(stringResource(R.string.live_monitors), count = monitors.size, accent = KaeruTokens.Emerald)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            monitors.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { (title, cmd) ->
+                        val mAccent = monitorAccent(title)
+                        Card(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = isRoot || !busySetting) {
+                                    if (isRoot) {
+                                        Sessions.open(title, cmd); model.go(Page.TERMINAL)
+                                    } else if (!shizukuReady) {
+                                        model.message.value = "Authorize Shizuku under Linux to run $title without root."
+                                    } else {
+                                        scope.launch {
+                                            busySetting = true
+                                            val r = ShizukuBridge.run(cmd, 30)
+                                            busySetting = false
+                                            val txt = (r.out.ifBlank { r.err }).trim().ifBlank { "(no output)" }
+                                            monitorOutput = title to txt
+                                        }
+                                    }
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            border = BorderStroke(1.dp, mAccent.copy(alpha = 0.28f)),
+                        ) {
+                            Row(
+                                Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(mAccent.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(monitorIcon(title), contentDescription = null, tint = mAccent, modifier = Modifier.size(16.dp))
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                    Text(if (isRoot) "Live stream" else "Snapshot", fontSize = 10.sp, color = mAccent)
+                                }
+                            }
+                        }
                     }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-    }
 
-    // ---------------------------------------------------------------- live monitors
-    Text(stringResource(R.string.live_monitors), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().padding(top = 16.dp, bottom = 4.dp))
-    if (isRoot) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((title, cmd) in Blue.MONITORS) OutlinedButton(onClick = {
-                Sessions.open(title, cmd); model.go(Page.TERMINAL)
-            }) { Text(title) }
+        // ---------------------------------------------------------------- inline variables + defensive tools
+        RoleVarsCard(model, Blue.ROLE_VARS)
+
+        SectionHeader(stringResource(R.string.defensive_tools), count = Blue.TOOLS.size, accent = KaeruTokens.Cyan)
+        RoleChrootRow(chroot) { chroot = it }
+        RoleToolList(model, "blue", Blue.TOOLS) { t ->
+            if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t))
         }
-    } else {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((title, cmd) in Blue.SHIZUKU_MONITORS) OutlinedButton(
-                enabled = !busySetting,
-                onClick = {
-                    if (!shizukuReady) {
-                        model.message.value = "Authorize Shizuku under Linux to run $title without root."
-                        return@OutlinedButton
-                    }
-                    scope.launch {
-                        busySetting = true
-                        val r = ShizukuBridge.run(cmd, 30)
-                        busySetting = false
-                        val txt = (r.out.ifBlank { r.err }).trim().ifBlank { "(no output)" }
-                        monitorOutput = title to txt
-                    }
-                },
-            ) { Text(title) }
-        }
-    }
-
-    // ---------------------------------------------------------------- inline variables + defensive tools
-    RoleVarsCard(model, Blue.ROLE_VARS)
-
-    Text(stringResource(R.string.defensive_tools), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().padding(top = 14.dp))
-    RoleChrootRow(chroot) { chroot = it }
-    RoleToolList(model, "blue", Blue.TOOLS) { t ->
-        if (t.gui) model.launchGui(chroot, t.title, t.cmd) else model.run(chroot, t.title, Blue.wrapped(chroot, t))
     }
 
     monitorOutput?.let { (title, txt) ->
         AlertDialog(
             onDismissRequest = { monitorOutput = null },
-            title = { Text(title) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(monitorIcon(title), contentDescription = null, tint = monitorAccent(title), modifier = Modifier.size(20.dp))
+                    Text(title)
+                }
+            },
             text = {
                 SelectionContainer {
                     Text(
@@ -689,10 +978,18 @@ fun BlueQuick(model: AppModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp, max = 420.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(8.dp))
+                            .background(Color(0xFF070B0F), RoundedCornerShape(10.dp))
+                            .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                             .verticalScroll(rememberScrollState())
-                            .padding(8.dp),
+                            .padding(10.dp),
                     )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { org.froggerpro.common.copyText(ctx, title, txt) }) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Copy")
                 }
             },
             confirmButton = { TextButton(onClick = { monitorOutput = null }) { Text(stringResource(R.string.close)) } },

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -43,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -116,7 +118,9 @@ internal fun DorksCasebookTab(
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
-            title = { Text("Erase private notes?") },
+            containerColor = Color(0xFF121A24),
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Erase private notes?", fontWeight = FontWeight.Bold) },
             text = { Text("This permanently removes the local Casebook and its encryption key.") },
             dismissButton = {
                 TextButton(onClick = { confirmWipe = false }) { Text("Cancel") }
@@ -193,6 +197,7 @@ internal fun DorksCasebookTab(
         value = target,
         onValueChange = onTargetChange,
         label = { Text(stringResource(R.string.target_domain_or_keyword_for_osint_dorks)) },
+        shape = RoundedCornerShape(14.dp),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -284,6 +289,7 @@ internal fun DorksCasebookTab(
                         editSeq = Casebook.nextSeq()
                     },
                     enabled = loaded && !wiping,
+                    shape = RoundedCornerShape(14.dp),
                     label = { Text(stringResource(R.string.investigation_notes_auto_saved_keystore)) },
                     minLines = if (focusNotes) 9 else 3,
                     maxLines = if (focusNotes) 20 else 8,

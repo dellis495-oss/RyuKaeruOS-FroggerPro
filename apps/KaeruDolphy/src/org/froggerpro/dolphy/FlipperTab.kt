@@ -33,7 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -397,18 +399,19 @@ internal fun FlipperTabScreen(
     if (previewTitle != null) {
         AlertDialog(
             onDismissRequest = { previewTitle = null },
+            containerColor = Color(0xFF121A24),
             title = { Text(previewTitle!!, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
             text = {
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .background(Color(0xFF070B0F))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                         .padding(10.dp),
                 ) {
                     SelectionContainer {
-                        Text(previewContent.take(6000), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        Text(previewContent.take(6000), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFE2E8F0))
                     }
                 }
             },
@@ -688,12 +691,28 @@ internal fun FlipperTabScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                if (entry.isDir) Icons.Filled.Folder else Icons.Filled.Description,
-                                null,
-                                tint = if (entry.isDir) KaeruTokens.Emerald else KaeruTokens.Cyan,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            val fileAccent = when {
+                                entry.isDir -> KaeruTokens.Emerald
+                                entry.name.endsWith(".ir", true) -> KaeruTokens.Amber
+                                entry.name.endsWith(".sub", true) -> KaeruTokens.Violet
+                                entry.name.endsWith(".nfc", true) -> KaeruTokens.Cyan
+                                else -> KaeruTokens.SlateMuted
+                            }
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(fileAccent.copy(alpha = 0.14f))
+                                    .border(1.dp, fileAccent.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (entry.isDir) Icons.Filled.Folder else Icons.Filled.Description,
+                                    null,
+                                    tint = fileAccent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(entry.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -705,8 +724,14 @@ internal fun FlipperTabScreen(
                                 )
                             }
                             StatusPill(
-                                if (entry.isDir) "OPEN" else if (entry.name.endsWith(".ir", true)) "IR" else "READ",
-                                if (entry.isDir) KaeruTokens.Emerald else KaeruTokens.Cyan,
+                                when {
+                                    entry.isDir -> "OPEN"
+                                    entry.name.endsWith(".ir", true) -> "IR"
+                                    entry.name.endsWith(".sub", true) -> "SUB"
+                                    entry.name.endsWith(".nfc", true) -> "NFC"
+                                    else -> "READ"
+                                },
+                                fileAccent,
                             )
                         }
                     }
@@ -1208,22 +1233,48 @@ internal fun FlipperTabScreen(
 
 @Composable
 private fun ConsoleFrame(text: String) {
-    Box(
+    val lineCount = remember(text) { if (text.isBlank()) 0 else text.lines().size }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-            .padding(10.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF070B0F))
+            .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp)),
     ) {
-        SelectionContainer {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0E141C))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(KaeruTokens.Crimson.copy(alpha = 0.85f)))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(KaeruTokens.Amber.copy(alpha = 0.85f)))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(KaeruTokens.Emerald.copy(alpha = 0.85f)))
+            Spacer(Modifier.width(4.dp))
             Text(
-                text.ifBlank { "—" },
+                "TERMINAL",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                lineHeight = 16.sp,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = KaeruTokens.SlateMuted,
+                modifier = Modifier.weight(1f),
             )
+            StatusPill("$lineCount L", KaeruTokens.Emerald)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+        Box(Modifier.fillMaxWidth().padding(10.dp)) {
+            SelectionContainer {
+                Text(
+                    text.ifBlank { "—" },
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = Color(0xFFD1FADF),
+                    lineHeight = 16.sp,
+                )
+            }
         }
     }
 }
