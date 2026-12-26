@@ -8,7 +8,10 @@
 package org.froggerpro.osint
 
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -47,6 +51,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -192,6 +198,7 @@ internal fun IdentityTab(
         onValueChange = onTargetChange,
         visualTransformation = if (maskEntry) PasswordVisualTransformation() else VisualTransformation.None,
         label = { Text("Username, email, CVE, IP/CIDR, ASN, BTC, MAC, UUID, hash, or JWT") },
+        shape = RoundedCornerShape(14.dp),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -499,9 +506,12 @@ internal fun IdentityTab(
             }
             emailIntel?.let { e ->
                 item(key = "email_intel") {
-                    SectionCard("Email Intelligence (${e.email})") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    KaeruCard(accent = if (e.validSyntax) KaeruTokens.Emerald else KaeruTokens.Crimson) {
+                        SectionHeader("Email Intelligence", accent = KaeruTokens.Emerald) {
                             StatusPill(if (e.validSyntax) "SYNTAX OK" else "BAD SYNTAX", if (e.validSyntax) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             StatusPill(if (e.disposableHint) "DISPOSABLE" else "NOT DISPOSABLE", if (e.disposableHint) KaeruTokens.Amber else KaeruTokens.Emerald)
                             if (e.isRoleAccount) StatusPill("ROLE ACCOUNT", KaeruTokens.Amber)
                             e.plusTag?.let { StatusPill("+$it TAG", KaeruTokens.Cyan) }
@@ -589,7 +599,13 @@ internal fun IdentityTab(
                         p.unknown -> KaeruTokens.Amber
                         else -> KaeruTokens.SlateMuted
                     }
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF121A24))
+                            .border(1.dp, if (p.found) KaeruTokens.Violet.copy(alpha = 0.45f) else KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             StatusPill(
                                 when {
@@ -638,7 +654,14 @@ internal fun IdentityTab(
                             }
                         }
                         if (p.found && p.details.isNotEmpty()) {
-                            Column(Modifier.padding(start = 12.dp, top = 2.dp)) {
+                            Spacer(Modifier.height(6.dp))
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF161F2A))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
                                 p.details.forEach { (k, v) ->
                                     Text("$k: $v", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

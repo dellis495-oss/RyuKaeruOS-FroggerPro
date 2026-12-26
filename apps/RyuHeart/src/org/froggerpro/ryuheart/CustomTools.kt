@@ -3,18 +3,29 @@
 // Tools the user adds to a role. They run exactly like that role's built-in ones.
 package org.froggerpro.ryuheart
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,10 +38,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.SectionHeader
 
 /** A tool saved by the user. [role] is a [Role] name; [pkg] may be empty when nothing needs installing. */
 data class CustomTool(
@@ -79,10 +96,22 @@ internal fun CustomToolsSection(model: AppModel, query: String, allowGui: Boolea
     val shown = remember(mine, query) { filterRoleTools(mine.map { it.asTool() }, query) }
     if (query.isNotBlank() && shown.isEmpty()) return
 
-    SectionTitle("Your tools") {
-        TextButton(onClick = { editingId = "" }) { Text(stringResource(R.string.add)) }
+    SectionHeader("Your tools", count = mine.size, accent = KaeruTokens.Cyan) {
+        FilledTonalButton(onClick = { editingId = "" }) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.add))
+        }
     }
-    if (mine.isEmpty() && hiddenGui == 0) Hint("Add a command you use often. It runs like the tools above.")
+    if (mine.isEmpty() && hiddenGui == 0) {
+        EmptyStateCard(
+            icon = Icons.Default.Build,
+            title = "No custom tools yet",
+            subtitle = "Save a command you run often so it launches with one tap.",
+            actionLabel = stringResource(R.string.add),
+            onAction = { editingId = "" },
+        )
+    }
     if (hiddenGui > 0) Hint("Graphical tools you added ($hiddenGui) are hidden while the airgap is on.")
     for (tool in shown) {
         val source = mine.first { it.id == tool.customId }
@@ -91,8 +120,16 @@ internal fun CustomToolsSection(model: AppModel, query: String, allowGui: Boolea
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Options for ${tool.title}") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; editingId = source.id })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.remove)) }, onClick = { menu = false; removing = source })
+                    DropdownMenuItem(
+                        text = { Text("Edit") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null, modifier = Modifier.size(18.dp)) },
+                        onClick = { menu = false; editingId = source.id },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.remove)) },
+                        leadingIcon = { Icon(Icons.Default.DeleteOutline, null, modifier = Modifier.size(18.dp)) },
+                        onClick = { menu = false; removing = source },
+                    )
                 }
             }
         }) { onRun(tool) }
@@ -122,7 +159,21 @@ internal fun CustomToolDialog(tool: CustomTool, role: String, onDismiss: () -> U
     val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (tool.id.isEmpty()) "Add to $role" else "Edit tool") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Build, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
+            }
+        },
+        title = { Text(if (tool.id.isEmpty()) "Add to $role" else "Edit tool", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

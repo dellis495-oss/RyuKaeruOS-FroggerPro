@@ -18,11 +18,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Input
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +53,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.froggerpro.common.FeatureTile
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
@@ -110,84 +121,164 @@ internal fun IrRemoteKeypad(
             }
         }
         Spacer(Modifier.height(10.dp))
-        // Top row: Power + Mute + Input + Menu
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+        // Tactile Obsidian remote housing
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF0A0F14))
+                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(18.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Button(
-                enabled = pwr != null,
-                onClick = { pwr?.let(onSend) },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Crimson),
-                modifier = Modifier.size(56.dp),
-            ) {
-                Icon(Icons.Default.PowerSettingsNew, contentDescription = "Power", modifier = Modifier.size(22.dp))
+            // Top 2-column primary pad: Power & Mute
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IrPadButton(
+                    label = "POWER",
+                    subtitle = pwr?.protocol ?: "N/A",
+                    icon = Icons.Default.PowerSettingsNew,
+                    accent = KaeruTokens.Crimson,
+                    enabled = pwr != null,
+                    modifier = Modifier.weight(1f),
+                    onClick = { pwr?.let(onSend) },
+                )
+                IrPadButton(
+                    label = "MUTE",
+                    subtitle = mute?.protocol ?: "N/A",
+                    icon = Icons.Default.VolumeOff,
+                    accent = KaeruTokens.Amber,
+                    enabled = mute != null,
+                    modifier = Modifier.weight(1f),
+                    onClick = { mute?.let(onSend) },
+                )
             }
-            OutlinedButton(
-                enabled = mute != null,
-                onClick = { mute?.let(onSend) },
-                shape = CircleShape,
-                modifier = Modifier.size(52.dp),
-            ) {
-                Icon(Icons.Default.VolumeOff, contentDescription = "Mute", modifier = Modifier.size(18.dp))
+            // Source & Menu 2-column pad
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IrPadButton(
+                    label = "SOURCE",
+                    subtitle = input?.name ?: "HDMI / AV",
+                    icon = Icons.Default.Input,
+                    accent = KaeruTokens.Cyan,
+                    enabled = input != null,
+                    modifier = Modifier.weight(1f),
+                    onClick = { input?.let(onSend) },
+                )
+                IrPadButton(
+                    label = "MENU",
+                    subtitle = menu?.name ?: "Home / Menu",
+                    icon = Icons.Default.Menu,
+                    accent = KaeruTokens.Violet,
+                    enabled = menu != null,
+                    modifier = Modifier.weight(1f),
+                    onClick = { menu?.let(onSend) },
+                )
             }
-            OutlinedButton(
-                enabled = input != null,
-                onClick = { input?.let(onSend) },
-                shape = RoundedCornerShape(14.dp),
+            // Rockers: VOL +/- and CH +/-
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("SOURCE", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                enabled = menu != null,
-                onClick = { menu?.let(onSend) },
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text("MENU", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF121A24))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("VOLUME", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
+                    OutlinedButton(enabled = volUp != null, onClick = { volUp?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.VolumeUp, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("VOL +", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    OutlinedButton(enabled = volDn != null, onClick = { volDn?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.VolumeDown, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("VOL −", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF121A24))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("CHANNEL", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
+                    OutlinedButton(enabled = chUp != null, onClick = { chUp?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.KeyboardArrowUp, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text("CH +", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    OutlinedButton(enabled = chDn != null, onClick = { chDn?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text("CH −", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        // Rockers: VOL +/- and CH +/-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                    .padding(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                OutlinedButton(enabled = volUp != null, onClick = { volUp?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("VOL +", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        val extraKeys = profileSignals.filter { s ->
+            s !== pwr && s !== mute && s !== volUp && s !== volDn && s !== chUp && s !== chDn && s !== input && s !== menu
+        }
+        if (extraKeys.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("MORE KEYS (${extraKeys.size})", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
+            Spacer(Modifier.height(6.dp))
+            extraKeys.take(12).chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { sig ->
+                        FeatureTile(
+                            icon = Icons.Default.SettingsRemote,
+                            title = sig.name,
+                            subtitle = "${sig.protocol} · ${sig.frequencyHz / 1000} kHz",
+                            accent = KaeruTokens.Amber,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSend(sig) },
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
-                OutlinedButton(enabled = volDn != null, onClick = { volDn?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("VOL −", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                Spacer(Modifier.height(6.dp))
             }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                    .padding(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                OutlinedButton(enabled = chUp != null, onClick = { chUp?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("CH +", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                OutlinedButton(enabled = chDn != null, onClick = { chDn?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("CH −", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
+        }
+    }
+}
+
+@Composable
+private fun IrPadButton(
+    label: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val bg = if (enabled) accent.copy(alpha = 0.14f) else Color(0xFF121A24)
+    val brd = if (enabled) accent.copy(alpha = 0.42f) else KaeruTokens.BorderSubtle
+    OutlinedButton(
+        enabled = enabled,
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = bg,
+            contentColor = if (enabled) accent else KaeruTokens.SlateMuted,
+        ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, brd),
+        modifier = modifier.height(58.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.Start) {
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+            Text(subtitle, fontSize = 10.sp, color = KaeruTokens.SlateMuted, maxLines = 1)
         }
     }
 }
@@ -203,10 +294,10 @@ internal fun HidTrackpadSurface(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(116.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .height(124.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF070B0F))
+                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.40f), RoundedCornerShape(16.dp))
                 .semantics { contentDescription = "Bluetooth touchpad. Drag to move the pointer on the connected host." }
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
@@ -218,9 +309,9 @@ internal fun HidTrackpadSurface(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("BT HID TOUCHPAD", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Emerald)
-                Text("Drag to move host cursor", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                StatusPill("BT HID TOUCHPAD", KaeruTokens.Emerald)
+                Text("Drag anywhere to move host cursor", fontSize = 11.sp, color = KaeruTokens.SlateMuted)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

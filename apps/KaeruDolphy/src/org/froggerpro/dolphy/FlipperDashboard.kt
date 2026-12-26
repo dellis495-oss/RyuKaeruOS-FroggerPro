@@ -238,6 +238,7 @@ internal fun FlipperDashboardScreen(
 
         AlertDialog(
             onDismissRequest = { inspectItem = null },
+            containerColor = Color(0xFF121A24),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusPill(item.category.label, accent)
@@ -269,12 +270,12 @@ internal fun FlipperDashboardScreen(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                            .background(Color(0xFF070B0F))
+                            .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                             .padding(10.dp),
                     ) {
                         SelectionContainer {
-                            Text(inspectContent.take(5000), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            Text(inspectContent.take(5000), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFE2E8F0))
                         }
                     }
                 }
@@ -334,10 +335,12 @@ internal fun FlipperDashboardScreen(
                 accent = if (flipUsb) KaeruTokens.Emerald else KaeruTokens.Cyan,
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(if (flipUsb) "FLIPPER OTG" else "USB OFFLINE", if (flipUsb) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                    StatusPill("BLE READY", KaeruTokens.Cyan)
                     StatusPill(if (hceActive) "HCE ACTIVE" else if (hasNfc) "NFC READY" else "NO NFC", if (hceActive) KaeruTokens.Crimson else if (hasNfc) KaeruTokens.Cyan else KaeruTokens.SlateMuted)
-                    StatusPill(if (hasHid) "HID ARMED" else "HID IDLE", if (hasHid) KaeruTokens.Crimson else KaeruTokens.SlateMuted)
-                    StatusPill("UART ${uartDevs.size}", if (uartDevs.isNotEmpty()) KaeruTokens.Amber else KaeruTokens.SlateMuted)
+                    StatusPill(if (hasIr || flipUsb) "IR READY" else "IR SIM", if (hasIr || flipUsb) KaeruTokens.Amber else KaeruTokens.SlateMuted)
+                    StatusPill(if (hasHid) "HID ARMED" else "USB IDLE", if (hasHid) KaeruTokens.Crimson else KaeruTokens.SlateMuted)
+                    StatusPill(if (flipUsb) "FLIPPER OTG" else "FLIPPER OFF", if (flipUsb) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                    if (uartDevs.isNotEmpty()) StatusPill("UART ${uartDevs.size}", KaeruTokens.Amber)
                 }
             }
         }
@@ -471,12 +474,13 @@ internal fun FlipperDashboardScreen(
                     ) {
                         Box(
                             Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(accent.copy(alpha = 0.14f)),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(accent.copy(alpha = 0.14f))
+                                .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(11.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(categoryIcon(item.category), null, tint = accent, modifier = Modifier.size(18.dp))
+                            Icon(categoryIcon(item.category), null, tint = accent, modifier = Modifier.size(19.dp))
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {

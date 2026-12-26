@@ -10,8 +10,10 @@ package org.froggerpro.ryuheart
 import androidx.compose.ui.res.stringResource
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.StatusPill
 import android.content.Intent
@@ -23,8 +25,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,12 +43,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CellTower
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockReset
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -61,7 +84,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,6 +162,40 @@ private val INTRUSION_CATALOG: List<IntrusionMeta> = listOf(
     IntrusionMeta("boot_integrity", R.string.intrusion_boot_integrity, "INFO", "Boot integrity"),
 )
 
+@Composable
+private fun SecurityCardHeader(
+    icon: ImageVector,
+    title: String,
+    accent: Color = KaeruTokens.Emerald,
+    badge: String? = null,
+    badgeAccent: Color = accent,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.14f))
+                .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).asHeading(),
+        )
+        if (badge != null) StatusPill(badge, badgeAccent)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IntrusionMonitorCard(
@@ -160,11 +221,27 @@ private fun IntrusionMonitorCard(
 
     Card(
         Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.55f)),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(borderAccent.copy(alpha = 0.14f))
+                        .border(1.dp, borderAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (activeMetas.isNotEmpty()) Icons.Default.Warning else Icons.Default.Radar,
+                        contentDescription = null,
+                        tint = borderAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 Text(
                     stringResource(R.string.intrusion_monitor),
                     style = MaterialTheme.typography.titleSmall,
@@ -645,6 +722,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
+            val headerAccent = snap?.posture?.mode?.accentColor ?: KaeruTokens.Emerald
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).statusBarsPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -653,19 +731,35 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(headerAccent.copy(alpha = 0.14f))
+                            .border(1.dp, headerAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            snap?.posture?.mode?.vectorIcon() ?: Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = headerAccent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             "RY\u016a KAERUOS",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary,
+                            color = headerAccent,
+                            letterSpacing = 0.9.sp,
                         )
                         Text(stringResource(R.string.security_center),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    val headerAccent = snap?.posture?.mode?.accentColor ?: KaeruTokens.Emerald
                     snap?.let { st ->
                         StatusPill(st.posture.mode.short, headerAccent)
                     }
@@ -678,7 +772,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    (snap?.posture?.mode?.accentColor ?: KaeruTokens.Emerald).copy(alpha = 0.55f),
+                                    headerAccent.copy(alpha = 0.55f),
                                     KaeruTokens.BorderSubtle,
                                     Color.Transparent,
                                 )
@@ -719,7 +813,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
 
             IntrusionMonitorCard(s.posture, busy = busy, onRunAction = ::runAction)
 
-            // 1. OS Security Posture Hero + KPI Telemetry
+            // 1. OS Security Posture Hero + Interactive Mode Cards + KPI Telemetry
             val mode = s.posture.mode
             HeroPanel(
                 eyebrow = "RYŪ KAERUOS SECURITY CONTROL PLANE",
@@ -727,30 +821,89 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 body = mode.blurb,
                 accent = mode.accentColor,
             ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(
-                        if (s.posture.selinuxEnforcing) "SELINUX ENFORCING" else "SELINUX ${s.posture.selinux.uppercase()}",
-                        if (s.posture.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson,
-                    )
-                    StatusPill(
-                        if (s.usbLockdown) "USB LOCKDOWN" else "USB OPEN",
-                        if (s.usbLockdown) KaeruTokens.Cyan else KaeruTokens.Amber,
-                    )
-                    if (s.duressConfigured) StatusPill("DURESS ARMED", KaeruTokens.Crimson)
-                    if (s.buttonRunning) StatusPill("SIDE BTN LIVE", KaeruTokens.Violet)
-                }
-                Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (m in OsMode.values()) {
-                        FilterChip(
-                            selected = mode == m,
-                            enabled = !busy,
-                            onClick = { runAction { KaeruMode.setMode(m) } },
-                            label = { Text("${m.tag} ${m.short}") },
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(mode.accentColor.copy(alpha = 0.16f))
+                            .border(1.dp, mode.accentColor.copy(alpha = 0.42f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(mode.vectorIcon(), contentDescription = null, tint = mode.accentColor, modifier = Modifier.size(22.dp))
+                    }
+                    FlowRow(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusPill(
+                            if (s.posture.selinuxEnforcing) "SELINUX ENFORCING" else "SELINUX ${s.posture.selinux.uppercase()}",
+                            if (s.posture.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson,
                         )
+                        StatusPill(
+                            if (s.usbLockdown) "USB LOCKDOWN" else "USB OPEN",
+                            if (s.usbLockdown) KaeruTokens.Cyan else KaeruTokens.Amber,
+                        )
+                        if (s.duressConfigured) StatusPill("DURESS ARMED", KaeruTokens.Crimson)
+                        if (s.buttonRunning) StatusPill("SIDE BTN LIVE", KaeruTokens.Violet)
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
+                // 5-up interactive posture mode cards
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (m in OsMode.values()) {
+                        val selected = mode == m
+                        val bg by animateColorAsState(
+                            if (selected) m.accentColor.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                            label = "secPostureBg",
+                        )
+                        val borderCol by animateColorAsState(
+                            if (selected) m.accentColor.copy(alpha = 0.65f) else KaeruTokens.BorderSubtle,
+                            label = "secPostureBorder",
+                        )
+                        val tileShape = RoundedCornerShape(14.dp)
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(tileShape)
+                                .background(bg)
+                                .border(1.dp, borderCol, tileShape)
+                                .clickable(enabled = !busy) { runAction { KaeruMode.setMode(m) } }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(m.accentColor.copy(alpha = if (selected) 0.24f else 0.10f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    m.vectorIcon(),
+                                    contentDescription = null,
+                                    tint = if (selected) m.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                m.short,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) m.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!s.posture.selinuxEnforcing) {
                         Button(enabled = !busy, onClick = { runAction { Blue.setSelinuxEnforcing() } }) {
@@ -760,16 +913,58 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                     OutlinedButton(
                         enabled = !busy,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = KaeruTokens.Crimson),
+                        border = BorderStroke(1.dp, KaeruTokens.Crimson.copy(alpha = 0.5f)),
                         onClick = { confirmBurn = true },
                     ) { Text(stringResource(R.string.burn_panic_lockdown)) }
                 }
             }
 
+            // Guard Status MetricTiles (Firewall / Tor / Radios / SELinux)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MetricTile("SELinux", if (s.posture.selinuxEnforcing) "ENF" else "WARN", if (s.posture.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson, modifier = Modifier.weight(1f))
-                MetricTile("BFU", if (s.bfuHours == 0) "OFF" else "${s.bfuHours}h", if (s.bfuHours > 0) KaeruTokens.Cyan else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
-                MetricTile("Vaults", "${s.vaults.size}", KaeruTokens.Violet, modifier = Modifier.weight(1f))
-                MetricTile("Button", if (s.buttonRunning) "LIVE" else "OFF", if (s.buttonRunning) KaeruTokens.Amber else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
+                MetricTile(
+                    "Firewall",
+                    when (s.posture.guard) {
+                        "dark_tor" -> "TOR"
+                        "lab_airgap" -> "GAP"
+                        "hardened" -> "LOCK"
+                        else -> "OFF"
+                    },
+                    when (s.posture.guard) {
+                        "dark_tor" -> OsMode.DARK.accentColor
+                        "lab_airgap" -> KaeruTokens.Cyan
+                        "hardened" -> OsMode.HARDENED.accentColor
+                        else -> KaeruTokens.SlateMuted
+                    },
+                    Icons.Default.Shield,
+                    modifier = Modifier.weight(1f),
+                )
+                MetricTile(
+                    "Tor",
+                    if (s.posture.torRunning) "ON" else "OFF",
+                    if (s.posture.torRunning) OsMode.DARK.accentColor else KaeruTokens.SlateMuted,
+                    Icons.Default.VpnLock,
+                    modifier = Modifier.weight(1f),
+                )
+                MetricTile(
+                    "Radios",
+                    if (s.posture.airplaneOn) "OFF" else if (s.posture.bluetoothOn) "BT" else "ON",
+                    if (s.posture.airplaneOn) KaeruTokens.Amber else KaeruTokens.Cyan,
+                    Icons.Default.Sensors,
+                    modifier = Modifier.weight(1f),
+                )
+                MetricTile(
+                    "SELinux",
+                    if (s.posture.selinuxEnforcing) "ENF" else "WARN",
+                    if (s.posture.selinuxEnforcing) KaeruTokens.Emerald else KaeruTokens.Crimson,
+                    Icons.Default.Lock,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetricTile("BFU", if (s.bfuHours == 0) "OFF" else "${s.bfuHours}h", if (s.bfuHours > 0) KaeruTokens.Cyan else KaeruTokens.SlateMuted, Icons.Default.Timer, modifier = Modifier.weight(1f))
+                MetricTile("Vaults", "${s.vaults.size}", KaeruTokens.Violet, Icons.Default.VpnKey, modifier = Modifier.weight(1f))
+                MetricTile("Button", if (s.buttonRunning) "LIVE" else "OFF", if (s.buttonRunning) KaeruTokens.Amber else KaeruTokens.SlateMuted, Icons.Default.TouchApp, modifier = Modifier.weight(1f))
+                MetricTile("Duress", if (s.duressConfigured) "ARMED" else "OFF", if (s.duressConfigured) KaeruTokens.Crimson else KaeruTokens.SlateMuted, Icons.Default.LockReset, modifier = Modifier.weight(1f))
             }
 
             // Root Takeover Mode & Dual-Boot Slot Switcher (Ryu Linux)
@@ -791,13 +986,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             )
 
             // 2. BFU Auto-Reboot & Lock-Screen USB Lockdown
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.physical_idle_defense_kaeru_bfu), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard(accent = if (s.usbLockdown || s.bfuHours > 0) KaeruTokens.Cyan else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.Timer,
+                        stringResource(R.string.physical_idle_defense_kaeru_bfu),
+                        KaeruTokens.Cyan,
+                        badge = if (s.bfuHours > 0) "${s.bfuHours}H" else if (s.usbLockdown) "USB LOCK" else "OFF",
+                        badgeAccent = if (s.usbLockdown || s.bfuHours > 0) KaeruTokens.Cyan else KaeruTokens.SlateMuted,
+                    )
                     SettingSwitchRow(
                         title = "Lock-screen USB data lockdown",
                         subtitle = if (s.usbLockdown) "Active — forces charging-only USB while locked" else "Off — USB data stays allowed while locked",
@@ -826,13 +1023,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 2b. Hardware Security Side Button (kaeru-button)
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Hardware Security Button (kaeru-button)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard(accent = if (s.buttonRunning) KaeruTokens.Violet else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.TouchApp,
+                        "Hardware Security Button (kaeru-button)",
+                        KaeruTokens.Violet,
+                        badge = if (s.buttonRunning) "LIVE" else "OFF",
+                        badgeAccent = if (s.buttonRunning) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                    )
                     Text(
                         if (s.buttonRunning) "Active on ${s.buttonDevice.ifBlank { "gpio-keys" }} • Short: cycle mode • Double: Dark+Tor+Lock • Hold/5×: Panic Burn"
                         else "Daemon not running (${s.buttonDevice.ifBlank { "no keycode 250 device" }})",
@@ -887,13 +1086,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 2c. Lock-Screen Duress PIN & Cryptographic Vault Shred (kaeru-duress)
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Lock-Screen Duress PIN (kaeru-duress)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard(accent = if (s.duressConfigured) KaeruTokens.Crimson else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.LockReset,
+                        "Lock-Screen Duress PIN (kaeru-duress)",
+                        KaeruTokens.Crimson,
+                        badge = if (s.duressConfigured) "ARMED" else "NOT SET",
+                        badgeAccent = if (s.duressConfigured) KaeruTokens.Crimson else KaeruTokens.SlateMuted,
+                    )
                     Text(
                         if (!s.duressConfigured) "Not configured — set a secondary PIN/password distinct from your real unlock PIN."
                         else if (s.duressFactoryReset) "Armed (salted PBKDF2-SHA256). Entering the duress PIN on the lock screen destroys the keys " +
@@ -946,13 +1147,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 2d. Exploit Protections (Tier 2 / 3)
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Exploit protections", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard(accent = if (s.jitDisabled || s.dclRestricted || s.heapZeroInit || !s.nativeDebugEnabled) KaeruTokens.Amber else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.BugReport,
+                        "Exploit protections",
+                        KaeruTokens.Amber,
+                        badge = "${listOf(s.jitDisabled, s.dclRestricted, s.heapZeroInit, !s.nativeDebugEnabled).count { it }}/4",
+                        badgeAccent = KaeruTokens.Amber,
+                    )
                     Text(
                         "For apps started from now on. These switches set flags that Ryū KaeruOS reads; on another ROM they do nothing. Per-app overrides are in Kaeru Privacy.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1011,13 +1214,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 2d-bis. Network compatibility for OS mode switches (kaeru-mode net-compat)
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Mode Switch Network Compatibility", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.CellTower,
+                        "Mode Switch Network Compatibility",
+                        KaeruTokens.Cyan,
+                        badge = if (s.imsIfaces.isNotBlank()) "IMS UP" else "IDLE",
+                        badgeAccent = if (s.imsIfaces.isNotBlank()) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                    )
                     Text(
                         "OS modes keep your Private DNS settings. The carrier exceptions below apply immediately when a firewall guard is active.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1051,13 +1256,16 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 2e. Privacy & Network Telemetry (folded from FroggerProPrivacy)
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Privacy & Network Telemetry", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard(accent = KaeruTokens.Emerald) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val privCount = listOf(!s.assistedGpsEnabled, !s.wifiScanAlwaysEnabled, !s.bleScanAlwaysEnabled, !s.captivePortalEnabled, !s.autoTimeEnabled).count { it }
+                    SecurityCardHeader(
+                        Icons.Default.PrivacyTip,
+                        "Privacy & Network Telemetry",
+                        KaeruTokens.Emerald,
+                        badge = "$privCount/5 ON",
+                        badgeAccent = if (privCount >= 3) KaeruTokens.Emerald else KaeruTokens.Amber,
+                    )
                     Text(
                         "Direct system privacy toggles for radio scanning, GNSS assistance, captive-portal probing, time sync, and DNS-over-TLS.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1145,13 +1353,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // RAM expansion (zram writeback, like stock Nothing OS's RAM Booster)
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.ram_expansion_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.Memory,
+                        stringResource(R.string.ram_expansion_title),
+                        KaeruTokens.Violet,
+                        badge = if (s.ramExpansionActiveMib > 0) "${(s.ramExpansionActiveMib + 512) / 1024}GB" else "OFF",
+                        badgeAccent = if (s.ramExpansionActiveMib > 0) KaeruTokens.Violet else KaeruTokens.SlateMuted,
+                    )
                     Text(stringResource(R.string.ram_expansion_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val chosenGib = s.ramExpansionMib?.let { (it + 512) / 1024 }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1177,14 +1387,16 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 3. Qubes-Style Android Compartments
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KaeruCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val myUserId = remember { android.os.Process.myUid() / 100000 }
-                    Text(stringResource(R.string.android_compartments_qubes_style), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+                    SecurityCardHeader(
+                        Icons.Default.Layers,
+                        stringResource(R.string.android_compartments_qubes_style),
+                        KaeruTokens.Cyan,
+                        badge = "${s.compartments.size} USERS",
+                        badgeAccent = KaeruTokens.Cyan,
+                    )
                     Text(stringResource(R.string.minimal_base_necessity_secondary_users_w),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1246,13 +1458,15 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 4. LUKS2 Encrypted Vaults & Nothing Glyph Hardware Cues
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.encrypted_vaults_hardware_cues), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard(accent = if (s.vaults.isNotEmpty()) KaeruTokens.Violet else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.VpnKey,
+                        stringResource(R.string.encrypted_vaults_hardware_cues),
+                        KaeruTokens.Violet,
+                        badge = "${s.vaults.size} VAULTS",
+                        badgeAccent = if (s.vaults.isNotEmpty()) KaeruTokens.Violet else KaeruTokens.SlateMuted,
+                    )
                     SettingSwitchRow(
                         title = "Nothing Glyph hardware security cues",
                         subtitle = if (s.glyphHw) (if (s.glyphEnabled) "Matrix LEDs pulse on mode changes & burn" else "Disabled") else "Matrix LED sysfs not present",
@@ -1284,25 +1498,25 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             }
 
             // 5. Kernel & OS Hardening Audit
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.kernel_runtime_hardening), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.asHeading())
+            KaeruCard(accent = KaeruTokens.Emerald) {
+                val failCount = s.kernelFlags.count { (k, v) -> v.startsWith("Failed:") || (k.startsWith("SELinux guard") && !v.startsWith("0")) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SecurityCardHeader(
+                        Icons.Default.VerifiedUser,
+                        stringResource(R.string.kernel_runtime_hardening),
+                        if (failCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald,
+                        badge = if (failCount > 0) "$failCount ALERT" else "VERIFIED",
+                        badgeAccent = if (failCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald,
+                    )
+                    Spacer(Modifier.height(4.dp))
                     for ((k, v) in s.kernelFlags) {
                         val isAlert = v.startsWith("Failed:") || (k.startsWith("SELinux guard") && !v.startsWith("0"))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(k, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                v,
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isAlert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        KvRow(
+                            key = k,
+                            value = v,
+                            valueColor = if (isAlert) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurface,
+                        )
+                        HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     }
                 }
             }

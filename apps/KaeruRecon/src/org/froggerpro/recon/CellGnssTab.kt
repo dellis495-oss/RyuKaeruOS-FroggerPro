@@ -11,8 +11,11 @@ import android.location.GnssStatus
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -27,10 +30,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -47,6 +53,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -54,13 +62,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import org.froggerpro.common.BarSegment
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.PolarRadarPlot
 import org.froggerpro.common.RadarBlip
+import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.SignalBars
 import org.froggerpro.common.StatusPill
 import java.util.Locale
@@ -271,10 +282,10 @@ internal fun CellGnssTab(
     cellErr?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricTile("Serving", serving?.tech ?: "—", if (hasCellHigh) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
-        MetricTile("Signal", serving?.let { "${it.dbm}" } ?: "—", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
-        MetricTile("Cell Flags", "${cellAnomalies.size}", if (cellAnomalies.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
-        MetricTile("GNSS", gnssReport.status, gnssAccent, modifier = Modifier.weight(1f))
+        MetricTile("Serving", serving?.tech ?: "—", if (hasCellHigh) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.CellTower, modifier = Modifier.weight(1f))
+        MetricTile("Signal", serving?.let { "${it.dbm}" } ?: "—", KaeruTokens.Cyan, Icons.Filled.SignalCellularAlt, modifier = Modifier.weight(1f))
+        MetricTile("Cell Flags", "${cellAnomalies.size}", if (cellAnomalies.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.Warning, modifier = Modifier.weight(1f))
+        MetricTile("GNSS", gnssReport.status, gnssAccent, Icons.Filled.GpsFixed, modifier = Modifier.weight(1f))
     }
     Spacer(Modifier.height(8.dp))
 
@@ -330,29 +341,71 @@ internal fun CellGnssTab(
                         onAction = { if (!canRead) onRequestPerms() else refreshCells() },
                     )
                 }
+            } else if (filteredCells.isEmpty()) {
+                item(key = "cell_filter_empty") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.CellTower,
+                        title = "No towers match ${cellFilter.label}",
+                        subtitle = "Switch back to All to inspect all ${cells.size} detected cell towers.",
+                        actionLabel = "Show all",
+                        onAction = { cellFilter = ReconAnalyzers.CellFilter.ALL },
+                    )
+                }
             }
 
             items(filteredCells) { c ->
+                val towerAccent = when {
+                    c.warning != null -> KaeruTokens.Crimson
+                    c.registered -> KaeruTokens.Emerald
+                    else -> KaeruTokens.Cyan
+                }
                 KaeruCard(accent = if (c.warning != null) KaeruTokens.Crimson else if (c.registered) KaeruTokens.Emerald else null) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(towerAccent.copy(alpha = 0.14f))
+                                .border(1.dp, towerAccent.copy(alpha = 0.30f), RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.CellTower, null, tint = towerAccent, modifier = Modifier.size(17.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
                         StatusPill(c.tech, if (c.warning != null) KaeruTokens.Crimson else KaeruTokens.Cyan)
                         Spacer(Modifier.width(6.dp))
                         StatusPill(if (c.registered) "SERVING" else "NEIGHBOR", if (c.registered) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
                         Spacer(Modifier.weight(1f))
                         SignalBars(rssiDbm = c.dbm)
                         Spacer(Modifier.width(6.dp))
-                        Text("${c.dbm} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        Text("${c.dbm} dBm", fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(R.string.plmn_1_s_cellid_2_s_tac_lac_3_s_pci_4_s, c.plmn, c.cellId, c.tacLac, c.pciPsc, c.arfcn),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(Modifier.height(6.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF161F2A))
+                            .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        KvRow("PLMN / Cell ID", "${c.plmn} · ${c.cellId}", KaeruTokens.Cyan)
+                        KvRow("TAC/LAC · PCI/PSC · ARFCN", "${c.tacLac} · ${c.pciPsc} · ${c.arfcn}")
+                    }
                     c.warning?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(it, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KaeruTokens.Crimson)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(KaeruTokens.Crimson.copy(alpha = 0.12f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.Warning, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(13.dp))
+                            Text(it, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KaeruTokens.Crimson)
+                        }
                     }
                 }
             }
@@ -512,6 +565,19 @@ private fun GnssIntegrityCard(
                 }
                 Text("GPS=Green · GLO=Cyan · GAL=Violet · BDS=Amber", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        if (allSats.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            val byConst = allSats.groupingBy { it.constellation }.eachCount()
+            SegmentedBar(
+                segments = listOf(
+                    BarSegment("GPS", (byConst["GPS"] ?: 0).toFloat(), KaeruTokens.Emerald, "${byConst["GPS"] ?: 0}"),
+                    BarSegment("GLO", (byConst["GLONASS"] ?: 0).toFloat(), KaeruTokens.Cyan, "${byConst["GLONASS"] ?: 0}"),
+                    BarSegment("GAL", (byConst["Galileo"] ?: 0).toFloat(), KaeruTokens.Violet, "${byConst["Galileo"] ?: 0}"),
+                    BarSegment("BDS", (byConst["BeiDou"] ?: 0).toFloat(), KaeruTokens.Amber, "${byConst["BeiDou"] ?: 0}"),
+                    BarSegment("Other", allSats.count { it.constellation !in setOf("GPS", "GLONASS", "Galileo", "BeiDou") }.toFloat(), KaeruTokens.SlateMuted),
+                ),
+            )
         }
         if (report.anomalies.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))

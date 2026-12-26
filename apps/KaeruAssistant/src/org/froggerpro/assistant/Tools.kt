@@ -6,14 +6,22 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Base64
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.StatusPill
 import java.io.ByteArrayOutputStream
 
 internal data class Attachment(val text: String = "", val image: String? = null)
@@ -64,17 +72,37 @@ internal fun loadAttachment(ctx: Context, uri: Uri): Attachment {
                 val first = block.substringBefore('\n')
                 val tagged = first.matches(Regex("[A-Za-z0-9+#.-]{0,18}")) && '\n' in block
                 val code = if (tagged) block.substringAfter('\n') else block
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (tagged && first.isNotBlank()) first else "Code")
-                            TextButton(onClick = { org.froggerpro.common.copyText(context, "Code", code) }) {
-                                Text("Copy code")
-                            }
+                val codeShape = RoundedCornerShape(14.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(codeShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                        .border(1.dp, KaeruTokens.BorderSubtle, codeShape),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusPill(
+                            if (tagged && first.isNotBlank()) first.uppercase() else "CODE",
+                            KaeruTokens.Cyan,
+                        )
+                        TextButton(
+                            onClick = { org.froggerpro.common.copyText(context, "Code", code) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = KaeruTokens.Emerald)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy", fontSize = 11.5.sp, color = KaeruTokens.Emerald)
                         }
-                        Box(Modifier.horizontalScroll(rememberScrollState())) {
-                            RenderBlock("```\n" + code)
-                        }
+                    }
+                    Box(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)) {
+                        RenderBlock("```\n" + code)
                     }
                 }
             }
@@ -94,24 +122,29 @@ internal fun loadAttachment(ctx: Context, uri: Uri): Attachment {
                     continue
                 }
                 when {
-                    code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = colors.surfaceVariant)) {
+                    code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = colors.onSurface)) {
                         var pos = 0
                         for (match in tokens.findAll(line)) {
                             append(line.substring(pos, match.range.first))
-                            withStyle(SpanStyle(color = if (match.value.startsWith('"')) colors.tertiary else colors.primary)) {
+                            val tokColor = when {
+                                match.value.startsWith('"') -> KaeruTokens.Amber
+                                match.value.first().isDigit() -> KaeruTokens.Violet
+                                else -> KaeruTokens.Emerald
+                            }
+                            withStyle(SpanStyle(color = tokColor)) {
                                 append(match.value)
                             }
                             pos = match.range.last + 1
                         }
                         append(line.substring(pos))
                     }
-                    line.startsWith("#") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = colors.primary)) {
+                    line.startsWith("#") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = KaeruTokens.Emerald)) {
                         append(line.trimStart('#', ' '))
                     }
                     else -> line.replaceFirst(Regex("^[-*] "), "• ").split("**").forEachIndexed { i, token ->
                         withStyle(SpanStyle(fontWeight = if (i % 2 == 1) FontWeight.Bold else FontWeight.Normal)) {
                             token.split('`').forEachIndexed { j, part ->
-                                if (j % 2 == 1) withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = colors.secondary)) { append(part) }
+                                if (j % 2 == 1) withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = KaeruTokens.Cyan, background = colors.surfaceContainerHigh)) { append(part) }
                                 else append(part)
                             }
                         }

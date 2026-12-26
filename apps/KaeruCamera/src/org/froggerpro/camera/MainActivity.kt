@@ -95,6 +95,8 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -151,6 +153,7 @@ import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruWindow
+import org.froggerpro.common.KvRow
 import org.froggerpro.common.StatusPill
 import java.io.ByteArrayInputStream
 import java.util.Locale
@@ -846,15 +849,15 @@ private fun KaeruCameraApp(
             }
         }
 
-        // Top HUD bar
+        // Top HUD bar (translucent Ryu Obsidian overlay)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
+                .background(Color(0xCC0A0F14))
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -862,9 +865,11 @@ private fun KaeruCameraApp(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // EXIF privacy badge toggle
+                val exifAccent = if (stripExif) KaeruTokens.Emerald else KaeruTokens.Amber
                 Surface(
-                    color = if (stripExif) KaeruTokens.Emerald.copy(alpha = 0.22f) else KaeruTokens.Amber.copy(alpha = 0.22f),
-                    shape = RoundedCornerShape(16.dp),
+                    color = exifAccent.copy(alpha = 0.16f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, exifAccent.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.minimumInteractiveComponentSize().toggleable(
                         value = stripExif,
                         role = Role.Switch,
@@ -874,21 +879,22 @@ private fun KaeruCameraApp(
                     },
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
                             Icons.Filled.Shield,
                             null,
-                            tint = if (stripExif) KaeruTokens.Emerald else KaeruTokens.Amber,
+                            tint = exifAccent,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            if (stripExif) "EXIF SCRUB ON" else "EXIF KEPT",
+                            if (stripExif) "EXIF SCRUB" else "EXIF KEPT",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (stripExif) KaeruTokens.Emerald else KaeruTokens.Amber,
+                            fontFamily = FontFamily.Monospace,
+                            color = exifAccent,
                         )
                     }
                 }
@@ -897,7 +903,15 @@ private fun KaeruCameraApp(
                     StatusPill("REC ${CameraMath.formatDurationSec(recordingSeconds)}", KaeruTokens.Crimson)
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Grouped circular HUD controls
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0x99121A24))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     IconButton(onClick = {
                         val all = FlashOption.entries
                         flash = all[(flash.ordinal + 1) % all.size]
@@ -910,6 +924,7 @@ private fun KaeruCameraApp(
                             },
                             "Flash",
                             tint = if (flash == FlashOption.OFF) MaterialTheme.colorScheme.onSurface else KaeruTokens.Amber,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     if (mode == CaptureMode.PHOTO) {
@@ -921,6 +936,7 @@ private fun KaeruCameraApp(
                                 Icons.Filled.Timer,
                                 "Timer",
                                 tint = if (timer == TimerOption.OFF) MaterialTheme.colorScheme.onSurface else KaeruTokens.Cyan,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -929,25 +945,40 @@ private fun KaeruCameraApp(
                             Icons.Filled.Exposure,
                             "Exposure",
                             tint = if (showEvBar || evIndex != 0) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Settings, "Camera Settings", tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(Icons.Filled.Settings, "Camera Settings", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                     }
                 }
             }
 
             // Extensions / Video Quality strip
+            val camChipColors = FilterChipDefaults.filterChipColors(
+                containerColor = Color(0x99121A24),
+                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedContainerColor = Color(0xFF143524),
+                selectedLabelColor = KaeruTokens.Emerald,
+            )
             if (mode == CaptureMode.PHOTO && (activeLens?.supportedExtensions?.size ?: 0) > 1) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     activeLens?.supportedExtensions?.forEach { m ->
+                        val isSel = extMode == m
                         FilterChip(
-                            selected = extMode == m,
+                            selected = isSel,
                             onClick = { extMode = m },
-                            label = { Text(m.label, fontSize = 11.sp) },
+                            colors = camChipColors,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSel,
+                                borderColor = KaeruTokens.BorderSubtle,
+                                selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
+                            ),
+                            label = { Text(m.label, fontSize = 11.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
                         )
                     }
                 }
@@ -957,17 +988,26 @@ private fun KaeruCameraApp(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     VideoQualityOption.entries.forEach { q ->
+                        val isSel = videoQuality == q
                         FilterChip(
-                            selected = videoQuality == q,
+                            selected = isSel,
                             onClick = {
                                 videoQuality = q
                                 prefs.edit().putString("vid_q", q.name).apply()
                             },
-                            label = { Text(q.label, fontSize = 11.sp) },
+                            colors = camChipColors,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSel,
+                                borderColor = KaeruTokens.BorderSubtle,
+                                selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
+                            ),
+                            label = { Text(q.label, fontSize = 11.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
                         )
                     }
+                    val micOn = recordAudio && hasAudioPerm
                     FilterChip(
-                        selected = recordAudio && hasAudioPerm,
+                        selected = micOn,
                         onClick = {
                             if (!hasAudioPerm) {
                                 permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
@@ -976,7 +1016,14 @@ private fun KaeruCameraApp(
                                 prefs.edit().putBoolean("record_audio", recordAudio).apply()
                             }
                         },
-                        label = { Text(if (recordAudio && hasAudioPerm) "Mic ON" else "Mic OFF", fontSize = 11.sp) },
+                        colors = camChipColors,
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = micOn,
+                            borderColor = KaeruTokens.BorderSubtle,
+                            selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
+                        ),
+                        label = { Text(if (micOn) "Mic ON" else "Mic OFF", fontSize = 11.sp) },
                     )
                 }
             }
@@ -984,7 +1031,12 @@ private fun KaeruCameraApp(
             // Optional Pro EV exposure slider
             if (showEvBar) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xCC121A24))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1001,26 +1053,35 @@ private fun KaeruCameraApp(
                         valueRange = evMin.toFloat()..evMax.toFloat(),
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { evIndex = 0 }) { Text("Reset", fontSize = 11.sp) }
+                    TextButton(onClick = { evIndex = 0 }) { Text("Reset", fontSize = 11.sp, color = KaeruTokens.Cyan) }
                 }
             }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle.copy(alpha = 0.8f)))
         }
 
-        // Bottom control deck
+        // Bottom control deck (translucent Ryu Obsidian overlay)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
+                .background(Color(0xCC0A0F14))
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Multi-lens selector pills (0.6x / 1x / 3.5x on FroggerPro) + live zoom readout
+            Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle.copy(alpha = 0.8f)))
+
+            // Multi-lens selector pill dock (0.6x / 1x / 3.5x on FroggerPro) + live zoom readout
             if (activeLens?.spec?.facing == LensFacing.BACK && backLenses.isNotEmpty()) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xCC121A24))
+                        .border(1.dp, KaeruTokens.BorderSubtle, CircleShape)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     backLenses.forEach { lens ->
@@ -1031,7 +1092,7 @@ private fun KaeruCameraApp(
                             lens.spec.label
                         }
                         Surface(
-                            color = if (selected) KaeruTokens.Emerald else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.67f),
+                            color = if (selected) KaeruTokens.Emerald else Color.Transparent,
                             shape = CircleShape,
                             modifier = Modifier.minimumInteractiveComponentSize()
                                 .selectable(selected = selected, role = Role.RadioButton) { activeLensId = lens.spec.cameraId }
@@ -1039,73 +1100,92 @@ private fun KaeruCameraApp(
                         ) {
                             Text(
                                 label,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                color = if (selected) Color(0xFF041D10) else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
                 }
             }
 
-            // Mode switcher: PHOTO | VIDEO | QR (opens dedicated KaeruQR)
+            // Mode switcher pill bar: PHOTO | VIDEO | QR
             if (!isExternalImageCapture && externalVideo == null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "PHOTO",
-                        fontSize = 12.sp,
-                        fontWeight = if (mode == CaptureMode.PHOTO) FontWeight.Bold else FontWeight.Medium,
-                        color = if (mode == CaptureMode.PHOTO) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                        modifier = Modifier.minimumInteractiveComponentSize().selectable(
-                            selected = mode == CaptureMode.PHOTO,
-                            enabled = activeRecording == null,
-                            role = Role.Tab,
-                        ) { mode = CaptureMode.PHOTO }.padding(4.dp),
-                    )
-                    Text(
-                        "VIDEO",
-                        fontSize = 12.sp,
-                        fontWeight = if (mode == CaptureMode.VIDEO) FontWeight.Bold else FontWeight.Medium,
-                        color = if (mode == CaptureMode.VIDEO) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                        modifier = Modifier.minimumInteractiveComponentSize().selectable(
-                            selected = mode == CaptureMode.VIDEO,
-                            enabled = activeRecording == null,
-                            role = Role.Tab,
-                        ) { mode = CaptureMode.VIDEO }.padding(4.dp),
-                    )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xCC121A24))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(CaptureMode.PHOTO to "PHOTO", CaptureMode.VIDEO to "VIDEO").forEach { (m, label) ->
+                        val isSel = mode == m
+                        val modeAccent = if (m == CaptureMode.VIDEO && isSel) KaeruTokens.Crimson else KaeruTokens.Emerald
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isSel) modeAccent.copy(alpha = 0.20f) else Color.Transparent)
+                                .border(
+                                    1.dp,
+                                    if (isSel) modeAccent.copy(alpha = 0.50f) else Color.Transparent,
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .selectable(
+                                    selected = isSel,
+                                    enabled = activeRecording == null,
+                                    role = Role.Tab,
+                                ) { mode = m }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                letterSpacing = 0.6.sp,
+                                color = if (isSel) modeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                            )
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier.minimumInteractiveComponentSize().clickable(
-                            enabled = activeRecording == null,
-                            onClickLabel = "Open Kaeru QR",
-                            role = Role.Button,
-                        ) {
-                            if (!KaeruSuite.launch(ctx, SuiteApp.QR)) {
-                                Toast.makeText(ctx, "Kaeru QR not installed", Toast.LENGTH_SHORT).show()
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(
+                                enabled = activeRecording == null,
+                                onClickLabel = "Open Kaeru QR",
+                                role = Role.Button,
+                            ) {
+                                if (!KaeruSuite.launch(ctx, SuiteApp.QR)) {
+                                    Toast.makeText(ctx, "Kaeru QR not installed", Toast.LENGTH_SHORT).show()
+                                }
                             }
-                        }.padding(4.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                     ) {
                         Icon(Icons.Filled.QrCodeScanner, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(14.dp))
-                        Text("QR", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                        Text("QR", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = KaeruTokens.Cyan)
                     }
                 }
             }
 
             // Capture row: Thumbnail | Shutter | Flip
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Last capture preview button
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
-                        .background(KaeruTokens.SurfaceElevated)
-                        .border(1.5.dp, if (lastCapture != null) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)
+                        .background(Color(0xCC161F2A))
+                        .border(1.5.dp, if (lastCapture != null) KaeruTokens.Emerald.copy(alpha = 0.8f) else KaeruTokens.BorderSubtle, CircleShape)
                         .clickable(
                             enabled = lastCapture != null,
                             onClickLabel = "Review the last capture",
@@ -1120,27 +1200,31 @@ private fun KaeruCameraApp(
                         Icon(
                             if (lastCapture?.isVideo == true) Icons.Filled.Videocam else Icons.Filled.PhotoCamera,
                             if (lastCapture == null) "No capture yet" else "Last capture",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                             modifier = Modifier.size(22.dp),
                         )
                     }
                 }
 
-                // Main Shutter / Record button
+                // Main Shutter / Record button with crisp multi-ring bezel
                 val isRec = activeRecording != null
+                val shutterAccent = when {
+                    isRec || mode == CaptureMode.VIDEO -> KaeruTokens.Crimson
+                    else -> KaeruTokens.Emerald
+                }
                 Box(
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(82.dp)
                         .clip(CircleShape)
-                        .border(4.dp, if (isRec) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurface, CircleShape)
-                        .padding(6.dp)
-                        .clip(if (isRec) RoundedCornerShape(12.dp) else CircleShape)
-                        .background(
-                            when {
-                                isRec -> KaeruTokens.Crimson
-                                mode == CaptureMode.VIDEO -> KaeruTokens.Crimson
-                                else -> KaeruTokens.Emerald
-                            },
+                        .background(Color(0xAA0A0F14))
+                        .border(3.5.dp, if (isRec) KaeruTokens.Crimson else Color.White.copy(alpha = 0.92f), CircleShape)
+                        .padding(7.dp)
+                        .clip(if (isRec) RoundedCornerShape(14.dp) else CircleShape)
+                        .background(shutterAccent)
+                        .border(
+                            1.5.dp,
+                            Color.White.copy(alpha = 0.25f),
+                            if (isRec) RoundedCornerShape(14.dp) else CircleShape,
                         )
                         .clickable(enabled = !capturing, role = Role.Button) { triggerShutter() }
                         .semantics {
@@ -1155,10 +1239,10 @@ private fun KaeruCameraApp(
                 // Front / Back camera switch
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
-                        .background(KaeruTokens.SurfaceElevated)
-                        .border(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)
+                        .background(Color(0xCC161F2A))
+                        .border(1.5.dp, KaeruTokens.BorderSubtle, CircleShape)
                         .clickable(
                             enabled = activeRecording == null && frontLens != null && backLenses.isNotEmpty(),
                             role = Role.Button,
@@ -1177,15 +1261,31 @@ private fun KaeruCameraApp(
         }
     }
 
-    // Settings dialog
+    // Settings dialog (Obsidian styled)
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
-            title = { Text("Kaeru Camera Settings") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
+                            .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Settings, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
+                    }
+                    Text("Kaeru Camera Settings", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Lossless EXIF/GPS scrub", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text("Strips GPS, device model, timestamps & comments before saving.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -1194,8 +1294,9 @@ private fun KaeruCameraApp(
                             prefs.edit().putBoolean("strip_exif", it).apply()
                         })
                     }
+                    HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Glyph shutter & timer cue", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text("Pulse Nothing Glyph Matrix on capture & countdown.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -1204,8 +1305,9 @@ private fun KaeruCameraApp(
                             prefs.edit().putBoolean("glyph_cue", it).apply()
                         })
                     }
+                    HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Horizon spirit level", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text("Turns emerald when phone is level within ±1.5°.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -1214,40 +1316,52 @@ private fun KaeruCameraApp(
                             prefs.edit().putBoolean("show_level", it).apply()
                         })
                     }
-                    Text("Composition grid", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                    Text("Composition grid", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Emerald)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         GridOverlay.entries.forEach { g ->
+                            val isSel = gridOverlay == g
                             FilterChip(
-                                selected = gridOverlay == g,
+                                selected = isSel,
                                 onClick = {
                                     gridOverlay = g
                                     prefs.edit().putString("grid", g.name).apply()
                                 },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    selectedContainerColor = Color(0xFF143524),
+                                    selectedLabelColor = KaeruTokens.Emerald,
+                                ),
                                 label = { Text(g.label, fontSize = 11.sp) },
                             )
                         }
                     }
-                    Text(
-                        "Detected lenses: ${lenses.joinToString(" · ") { "${it.spec.label} (id ${it.spec.cameraId})" }}",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    KvRow(
+                        "Detected lenses",
+                        lenses.joinToString(" · ") { "${it.spec.label} (id ${it.spec.cameraId})" }.ifBlank { "Scanning…" },
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done", color = KaeruTokens.Emerald) } },
         )
     }
 
-    // Quick capture review dialog
+    // Quick capture review dialog (Obsidian styled)
     reviewCapture?.let { cap ->
         Dialog(
             onDismissRequest = { reviewCapture = null },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(14.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0E141C))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             StatusPill(if (cap.isVideo) "VIDEO" else "PHOTO", KaeruTokens.Cyan)
                             if (!cap.isVideo) {
@@ -1256,7 +1370,8 @@ private fun KaeruCameraApp(
                         }
                         IconButton(onClick = { reviewCapture = null }) { Icon(Icons.Filled.Close, "Close") }
                     }
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                         val bmp = lastThumb
                         if (!cap.isVideo && bmp != null) {
                             Image(bmp.asImageBitmap(), "Captured photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -1264,7 +1379,14 @@ private fun KaeruCameraApp(
                             Text("Saved to gallery (${cap.uri})", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0E141C))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 val i = Intent(Intent.ACTION_VIEW).setDataAndType(cap.uri, if (cap.isVideo) "video/*" else "image/*")

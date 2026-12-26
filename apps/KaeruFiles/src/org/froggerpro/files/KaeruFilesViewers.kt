@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -103,6 +104,7 @@ import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KvRow
+import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.StatusPill
 import java.io.File
@@ -342,12 +344,13 @@ internal fun ImagePreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.fillMaxSize()) {
+        Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .background(Color(0xFF0E141C))
+                        .statusBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -367,6 +370,7 @@ internal fun ImagePreviewDialog(
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
                 }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -539,11 +543,19 @@ internal fun HexAndTextViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0E141C))
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(file.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(3.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             StatusPill(FileOps.formatBytes(fileSize), KaeruTokens.Cyan)
                             if (activeTab == ViewerTab.TEXT && textTruncated) StatusPill("FIRST 256 KB", KaeruTokens.Amber)
@@ -553,6 +565,8 @@ internal fun HexAndTextViewerDialog(
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
                 }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                Column(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
                 if (loadingTab) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
                 Spacer(Modifier.height(4.dp))
 
@@ -917,6 +931,7 @@ internal fun HexAndTextViewerDialog(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -942,10 +957,22 @@ private fun ForensicsReportPane(
         return
     }
 
+    val entropyColor = when (report.entropy.classification) {
+        FileForensics.EntropyClass.ENCRYPTED -> KaeruTokens.Amber
+        FileForensics.EntropyClass.COMPRESSED -> KaeruTokens.Violet
+        FileForensics.EntropyClass.STRUCTURED -> KaeruTokens.Cyan
+        FileForensics.EntropyClass.PLAINTEXT -> KaeruTokens.Emerald
+        FileForensics.EntropyClass.EMPTY -> KaeruTokens.SlateMuted
+    }
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MetricTile("Magic", report.magic.id, if (report.magic.extensionMismatch) KaeruTokens.Crimson else KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+            MetricTile("Entropy", String.format(Locale.US, "%.2f", report.entropy.bitsPerByte), entropyColor, modifier = Modifier.weight(1f))
+            MetricTile("Size", FileOps.formatBytes(report.file.length()), KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+        }
         if (report.magic.extensionMismatch) {
             KaeruCard(accent = KaeruTokens.Crimson) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -985,13 +1012,6 @@ private fun ForensicsReportPane(
         }
 
         // Shannon Entropy Card
-        val entropyColor = when (report.entropy.classification) {
-            FileForensics.EntropyClass.ENCRYPTED -> KaeruTokens.Amber
-            FileForensics.EntropyClass.COMPRESSED -> KaeruTokens.Violet
-            FileForensics.EntropyClass.STRUCTURED -> KaeruTokens.Cyan
-            FileForensics.EntropyClass.PLAINTEXT -> KaeruTokens.Emerald
-            FileForensics.EntropyClass.EMPTY -> KaeruTokens.SlateMuted
-        }
         KaeruCard(accent = entropyColor) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

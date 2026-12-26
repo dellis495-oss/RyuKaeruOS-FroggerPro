@@ -10,12 +10,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.StatusPill
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import kotlinx.coroutines.*
@@ -176,24 +187,47 @@ private suspend fun importPackage(ctx: Context, uri: Uri, kind: Transfer, progre
     }
     AlertDialog(
         onDismissRequest = { if (job == null) close() },
-        title = { Text(if (review) "Confirm package transfer" else "ADB package transfer") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
+            }
+        },
+        title = { Text(if (review) "Confirm package transfer" else "ADB package transfer", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(transferScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Target · " + target.ifBlank { "Single USB device (-d)" })
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Target", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    StatusPill(target.ifBlank { "Single USB (-d)" }, KaeruTokens.Cyan)
+                }
                 if (!review) {
-                    for (choice in Transfer.values()) {
-                        FilterChip(kind == choice, {
-                            if (kind.suffix != choice.suffix) {
-                                path = ""; picked = null; expected = ""
-                            }
-                            kind = choice
-                            status = ""
-                        }, { Text(choice.label) }, enabled = job == null)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (choice in Transfer.values()) {
+                            FilterChip(kind == choice, {
+                                if (kind.suffix != choice.suffix) {
+                                    path = ""; picked = null; expected = ""
+                                }
+                                kind = choice
+                                status = ""
+                            }, { Text(choice.label) }, enabled = job == null)
+                        }
                     }
                     OutlinedButton(enabled = job == null, onClick = {
                         runCatching { picker.launch(arrayOf("*/*")) }.onFailure { status = "No document picker available" }
-                    }) { Text("Choose ${kind.suffix} file") }
-                    Text("The picker saves a copy in Download/KaeruTransfers. Typed paths use the original. Default chroots can access Download only.")
+                    }) {
+                        Icon(Icons.Default.FileUpload, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Choose ${kind.suffix} file")
+                    }
+                    Text("The picker saves a copy in Download/KaeruTransfers. Typed paths use the original. Default chroots can access Download only.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(path, { path = it }, enabled = job == null, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Path · /sdcard/Download/…") }, maxLines = 4)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -203,19 +237,35 @@ private suspend fun importPackage(ctx: Context, uri: Uri, kind: Transfer, progre
                     }
                     OutlinedTextField(expected, { expected = it.trim() }, enabled = job == null, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Publisher SHA-256 (optional)") }, maxLines = 4)
-                    if (status.isNotEmpty()) Text(status)
-                    if (job != null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (!matches) Text("SHA-256 mismatch", color = MaterialTheme.colorScheme.error)
-                    if (command == null && path.isNotBlank()) Text("Check the device serial, shared path, extension and digest.")
+                    if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Cyan)
+                    if (job != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = KaeruTokens.Cyan)
+                    if (!matches) Notice("Digest mismatch", "The SHA-256 does not match the picked file.", Tone.BAD)
+                    if (command == null && path.isNotBlank()) Text("Check the device serial, shared path, extension and digest.", style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Amber)
                     TextButton(enabled = job == null, onClick = { cleanup = true }) { Text("Clean up staged files") }
                 }
-                if (item != null) SelectionContainer { Text("${item.name} · ${item.bytes} bytes\nSHA-256\n${item.hash}") }
+                if (item != null) Panel(title = item.name, action = { StatusPill(if (matches) "SHA OK" else "Mismatch", if (matches) KaeruTokens.Emerald else KaeruTokens.Crimson) }) {
+                    KvRow("Size", "${item.bytes} bytes")
+                    SelectionContainer { KvRow("SHA-256", item.hash, if (matches) KaeruTokens.Emerald else KaeruTokens.Crimson) }
+                }
                 Text(if (kind == Transfer.OTA)
                     "Use a trusted OTA for this device. Select Apply update from ADB in recovery first. Recovery decides whether to accept the package."
-                    else "Android must authorize this ADB connection. Installation changes the selected device.")
+                    else "Android must authorize this ADB connection. Installation changes the selected device.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (review && command != null) {
-                    Text(if (expected.isBlank()) "No publisher digest supplied." else "The digest will be checked before transfer.")
-                    SelectionContainer { Text(command, fontFamily = FontFamily.Monospace) }
+                    Text(if (expected.isBlank()) "No publisher digest supplied." else "The digest will be checked before transfer.", style = MaterialTheme.typography.bodySmall)
+                    SelectionContainer {
+                        Text(
+                            command,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                        )
+                    }
                 }
             }
         },
@@ -234,7 +284,7 @@ private suspend fun importPackage(ctx: Context, uri: Uri, kind: Transfer, progre
             }
         },
     )
-    if (cleanup) AlertDialog(
+    if (cleanup) KaeruAlertDialog(
         onDismissRequest = { cleanup = false }, title = { Text("Remove staged packages?") },
         text = { Text("Wait for transfers to finish first. Original files are preserved.") },
         confirmButton = { TextButton(onClick = {

@@ -42,10 +42,12 @@ import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -402,18 +405,36 @@ private fun Card(title: String, body: @Composable () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer, shape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        KaeruTokens.Emerald.copy(alpha = 0.05f),
+                        MaterialTheme.colorScheme.surfaceContainer,
+                        MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                ),
+                shape,
+            )
+            .border(1.dp, KaeruTokens.BorderSubtle, shape)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            title.uppercase(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            letterSpacing = 0.8.sp,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(width = 3.dp, height = 12.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(KaeruTokens.Emerald),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                title.uppercase(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                letterSpacing = 0.9.sp,
+            )
+        }
         body()
     }
 }
@@ -421,13 +442,27 @@ private fun Card(title: String, body: @Composable () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PostureSwitcher(active: String?, onPick: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        selectedContainerColor = KaeruTokens.ActivePill,
+        selectedLabelColor = KaeruTokens.Emerald,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (p in POSTURES) {
             val selected = active != null && active.equals(p, ignoreCase = true)
             FilterChip(
                 selected = selected,
                 onClick = { onPick(p) },
-                label = { Text(p.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                shape = RoundedCornerShape(999.dp),
+                colors = chipColors,
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = KaeruTokens.BorderSubtle,
+                    selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
+                ),
+                label = { Text(p.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
             )
         }
     }
@@ -447,7 +482,15 @@ private fun ScratchpadWidget(
             value = draft,
             onValueChange = { draft = it },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             placeholder = { Text("Quick note (synced with `note` CLI)", fontSize = 12.sp) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                focusedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.65f),
+                unfocusedBorderColor = KaeruTokens.BorderSubtle,
+                cursorColor = KaeruTokens.Emerald,
+            ),
             modifier = Modifier.weight(1f),
         )
         TextButton(
@@ -470,9 +513,11 @@ private fun ScratchpadWidget(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                         .clickable { onCopy(line) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -511,7 +556,7 @@ private fun VisualActionTile(
         modifier = modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .border(1.dp, accent.copy(alpha = 0.24f), shape)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -519,9 +564,10 @@ private fun VisualActionTile(
     ) {
         Box(
             Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(accent.copy(alpha = 0.14f)),
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.14f))
+                .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))

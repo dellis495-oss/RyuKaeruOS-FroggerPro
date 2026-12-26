@@ -7,7 +7,10 @@ package org.froggerpro.osint
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,7 +19,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
@@ -51,6 +56,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -270,6 +277,7 @@ internal fun DomainTab(
         value = target,
         onValueChange = onTargetChange,
         label = { Text("Domain, host, IP, or ASN (e.g. AS13335)") },
+        shape = RoundedCornerShape(14.dp),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -524,7 +532,11 @@ internal fun DomainTab(
             }
             ipIntel?.let { ip ->
                 item(key = "ip_intel") {
-                    SectionCard("BGP / ASN & IP Intelligence (${ip.target})") {
+                    KaeruCard(accent = if (ip.error != null) KaeruTokens.Crimson else if (ip.vulns.isNotEmpty()) KaeruTokens.Amber else KaeruTokens.Cyan) {
+                        SectionHeader("BGP / ASN & IP Intelligence", accent = KaeruTokens.Cyan) {
+                            StatusPill(ip.target, KaeruTokens.Cyan)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         if (ip.error != null) Text(ip.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             ip.asn?.let { StatusPill(it, KaeruTokens.Cyan) }
@@ -570,7 +582,11 @@ internal fun DomainTab(
             }
             dns?.let { d ->
                 item(key = "dns") {
-                    SectionCard("DNS over HTTPS (${d.domain} · ${d.provider} / ${d.profile})") {
+                    KaeruCard(accent = if (d.error != null) KaeruTokens.Crimson else KaeruTokens.Emerald) {
+                        SectionHeader("DNS over HTTPS", count = d.records.values.sumOf { it.size }, accent = KaeruTokens.Emerald) {
+                            StatusPill("${d.provider} · ${d.profile}", KaeruTokens.Emerald)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         if (d.error != null) Text(d.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if (d.services.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -592,7 +608,11 @@ internal fun DomainTab(
             }
             rdap?.let { r ->
                 item(key = "rdap") {
-                    SectionCard("RDAP / WHOIS (${r.target} · ${r.server})") {
+                    KaeruCard(accent = if (r.error != null) KaeruTokens.Crimson else KaeruTokens.Violet) {
+                        SectionHeader("RDAP / WHOIS", accent = KaeruTokens.Violet) {
+                            StatusPill(r.server, KaeruTokens.Violet)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         if (r.error != null) Text(r.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         r.fields.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                     }
@@ -600,7 +620,16 @@ internal fun DomainTab(
             }
             http?.let { h ->
                 item(key = "http") {
-                    SectionCard("HTTP & TLS Audit (${h.statusCode} ${h.statusMsg})") {
+                    val httpAccent = when {
+                        h.error != null -> KaeruTokens.Crimson
+                        h.statusCode in 200..299 -> KaeruTokens.Emerald
+                        else -> KaeruTokens.Amber
+                    }
+                    KaeruCard(accent = httpAccent) {
+                        SectionHeader("HTTP & TLS Audit", accent = httpAccent) {
+                            StatusPill("${h.statusCode} ${h.statusMsg}".trim(), httpAccent)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         if (h.error != null) Text(h.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         KvRow("Final URL", h.finalUrl, onCopy = { copyText(ctx, "final URL", h.finalUrl) })
                         if (h.techHints.isNotEmpty()) {
@@ -634,7 +663,11 @@ internal fun DomainTab(
             }
             footprint?.let { f ->
                 item(key = "footprint") {
-                    SectionCard("Web Surface & Well-Known (${f.origin})") {
+                    KaeruCard(accent = if (f.error != null) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+                        SectionHeader("Web Surface & Well-Known", accent = KaeruTokens.Cyan) {
+                            StatusPill(f.origin.removePrefix("https://").removePrefix("http://"), KaeruTokens.Cyan)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         if (f.error != null) Text(f.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if (f.probeStatuses.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -671,7 +704,9 @@ internal fun DomainTab(
             }
             crt?.let { c ->
                 item(key = "subdomains") {
-                    SectionCard("Subdomain Discovery (${c.subdomains.size} hosts)") {
+                    KaeruCard(accent = if (c.error != null) KaeruTokens.Crimson else KaeruTokens.Violet) {
+                        SectionHeader("Subdomain Discovery", count = c.subdomains.size, accent = KaeruTokens.Violet)
+                        Spacer(Modifier.height(6.dp))
                         if (c.error != null) Text(c.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if (c.bySource.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -689,6 +724,7 @@ internal fun DomainTab(
                                 value = subFilter,
                                 onValueChange = { subFilter = it },
                                 label = { Text("Filter ${c.subdomains.size} subdomains (${filtered.size} shown)") },
+                                shape = RoundedCornerShape(14.dp),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -699,21 +735,32 @@ internal fun DomainTab(
                                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                             )
                             Spacer(Modifier.height(4.dp))
-                            Text(
-                                filtered.take(200).joinToString("\n") { sub ->
-                                    val tags = c.hostSources[sub]?.joinToString("+").orEmpty()
-                                    if (tags.isNotBlank() && c.bySource.size > 1) "$sub  [$tags]" else sub
-                                },
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF161F2A))
+                                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                            ) {
+                                Text(
+                                    filtered.take(200).joinToString("\n") { sub ->
+                                        val tags = c.hostSources[sub]?.joinToString("+").orEmpty()
+                                        if (tags.isNotBlank() && c.bySource.size > 1) "$sub  [$tags]" else sub
+                                    },
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                )
+                            }
                         }
                     }
                 }
             }
             wayback?.let { w ->
                 item(key = "wayback") {
-                    SectionCard("Wayback Archive Timeline (${w.snapshots.size} snapshots)") {
+                    KaeruCard(accent = if (w.error != null) KaeruTokens.Crimson else KaeruTokens.Emerald) {
+                        SectionHeader("Wayback Archive Timeline", count = w.snapshots.size, accent = KaeruTokens.Emerald)
+                        Spacer(Modifier.height(6.dp))
                         if (w.error != null) Text(w.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         if (w.snapshots.isEmpty() && w.error == null) {
                             Text("No archived snapshots returned by Wayback CDX.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

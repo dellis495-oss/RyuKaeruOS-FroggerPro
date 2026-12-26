@@ -9,9 +9,12 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,12 +29,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
@@ -58,6 +64,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -162,6 +170,7 @@ internal fun AppsAuditTab(
         value = query,
         onValueChange = { query = it },
         label = { Text(stringResource(R.string.filter_apps_packages_or_trackers)) },
+        shape = RoundedCornerShape(14.dp),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -380,7 +389,9 @@ internal fun AppsAuditTab(
     if (confirmBatchHarden) {
         AlertDialog(
             onDismissRequest = { confirmBatchHarden = false },
-            title = { Text("Batch Lock Sensors (${highRiskApps.size} apps)") },
+            containerColor = Color(0xFF121A24),
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Batch Lock Sensors (${highRiskApps.size} apps)", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "Deny camera, mic, location, body sensors & clipboard access via appops for all ${highRiskApps.size} high-risk apps (score >= 40 under ${activePolicy.title})? Requires root.",
@@ -438,77 +449,132 @@ internal fun AppsAuditTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppAuditRowCard(
     app: PrivacyAuditEngine.AppAudit,
     score: Int,
     onClick: () -> Unit,
 ) {
+    var expanded by remember(app.pkg) { mutableStateOf(false) }
     val riskColor = when {
         score >= 40 -> KaeruTokens.Crimson
         score >= 18 -> KaeruTokens.Amber
         else -> KaeruTokens.Emerald
     }
+    val trackerTotal = app.trackers.size + app.nativeTrackers.size
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
             1.dp,
-            if (app.trackers.isNotEmpty() || app.nativeTrackers.isNotEmpty()) riskColor.copy(alpha = 0.55f)
-            else MaterialTheme.colorScheme.outlineVariant,
+            if (trackerTotal > 0) riskColor.copy(alpha = 0.50f)
+            else KaeruTokens.BorderSubtle,
         ),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClickLabel = "Open the audit", role = Role.Button, onClick = onClick),
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIconView(app.pkg)
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(Color(0xFF161F2A))
+                        .border(1.dp, riskColor.copy(alpha = 0.30f), RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIconView(app.pkg)
+                }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(app.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(app.label, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Spacer(Modifier.width(6.dp))
                 StatusPill("RISK $score", riskColor)
-            }
-            Text(
-                "${if (app.hasInternet) "INTERNET" else "OFFLINE"} · SDK ${app.targetSdk} · Exp ${app.unprotectedExported} · .so ${app.nativeLibCount} · ${app.installerSource}",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (app.trackers.isNotEmpty()) {
-                Text(
-                    "Trackers (${app.trackers.size}): ${app.trackers.joinToString(", ")}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            if (app.nativeTrackers.isNotEmpty()) {
-                Text(
-                    "Native Tracker .so (${app.nativeTrackers.size}): ${app.nativeTrackers.joinToString(", ")}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = KaeruTokens.Amber,
-                )
-            }
-            if (app.grantedSensitivePerms.isNotEmpty()) {
-                Text(
-                    "Granted: ${app.grantedSensitivePerms.joinToString(", ")}",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-            }
-            if (app.flags.isNotEmpty() || app.isSideloaded) {
-                val badges = buildList {
-                    if (app.isSideloaded) add("sideloaded")
-                    addAll(app.flags)
+                if (trackerTotal > 0 || app.grantedSensitivePerms.isNotEmpty() || app.flags.isNotEmpty()) {
+                    Icon(
+                        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "Hide details" else "Show details",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { expanded = !expanded }
+                            .padding(4.dp),
+                    )
                 }
-                Text(
-                    "Flags: ${badges.joinToString(", ")}",
-                    fontSize = 11.sp,
-                    color = KaeruTokens.Amber,
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                StatusPill(if (app.hasInternet) "INTERNET" else "OFFLINE", if (app.hasInternet) KaeruTokens.Cyan else KaeruTokens.Emerald)
+                StatusPill(
+                    if (trackerTotal == 0) "0 TRACKERS" else "$trackerTotal TRACKER${if (trackerTotal == 1) "" else "S"}",
+                    if (trackerTotal == 0) KaeruTokens.Emerald else KaeruTokens.Crimson,
                 )
+                StatusPill(
+                    "${app.grantedSensitivePerms.size} PERMS",
+                    if (app.grantedSensitivePerms.isEmpty()) KaeruTokens.SlateMuted else KaeruTokens.Violet,
+                )
+                StatusPill("SDK ${app.targetSdk}", KaeruTokens.SlateMuted)
+                if (app.unprotectedExported > 0) {
+                    StatusPill("${app.unprotectedExported} EXP", KaeruTokens.Amber)
+                }
+                if (app.isSideloaded) {
+                    StatusPill("SIDELOADED", KaeruTokens.Amber)
+                }
+            }
+            if (expanded || trackerTotal > 0) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF161F2A))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        "Installer: ${app.installerSource} · .so libs: ${app.nativeLibCount}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (app.trackers.isNotEmpty()) {
+                        Text(
+                            "Trackers (${app.trackers.size}): ${app.trackers.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KaeruTokens.Crimson,
+                        )
+                    }
+                    if (app.nativeTrackers.isNotEmpty()) {
+                        Text(
+                            "Native Tracker .so (${app.nativeTrackers.size}): ${app.nativeTrackers.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KaeruTokens.Amber,
+                        )
+                    }
+                    if (app.grantedSensitivePerms.isNotEmpty()) {
+                        Text(
+                            "Granted: ${app.grantedSensitivePerms.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    if (app.flags.isNotEmpty()) {
+                        Text(
+                            "Flags: ${app.flags.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            color = KaeruTokens.Amber,
+                        )
+                    }
+                }
             }
         }
     }
@@ -545,6 +611,8 @@ private fun AppInspectorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color(0xFF121A24),
+        shape = RoundedCornerShape(20.dp),
         title = {
             Column {
                 Text(app.label, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -1194,6 +1262,8 @@ private fun BaselineDiffDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color(0xFF121A24),
+        shape = RoundedCornerShape(20.dp),
         title = {
             Column {
                 Text("Audit Baseline Diff", fontWeight = FontWeight.Bold, fontSize = 16.sp)

@@ -7,17 +7,25 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.StatusPill
 
 enum class Mask(val label: String, val pattern: Regex, val replacement: String) {
     LINKS("Links (HTTP/S)", Regex("""(?i)https?://[^\s]+"""), "[link]"),
@@ -122,18 +130,23 @@ fun formatReviewOutput(
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (page) {
                     "Draft" -> item {
-                        KaeruCard {
-                            Text("Private OSINT Review & Sanitizer", style = MaterialTheme.typography.titleLarge)
-                            Text("Paste text or start from Casebook. Redact identifiers, extract IOCs, or defang indicators offline before sharing. Leaving Review discards this draft.")
+                        HeroPanel(
+                            eyebrow = "PRIVATE REVIEW & SANITIZER",
+                            title = "Redact Before Sharing",
+                            body = "Paste text or start from Casebook. Redact identifiers, extract IOCs, or defang indicators offline before sharing. Leaving Review discards this draft.",
+                            accent = KaeruTokens.Emerald,
+                        ) {
                             OutlinedTextField(
                                 source,
                                 ::update,
                                 Modifier.fillMaxWidth(),
                                 minLines = 5,
                                 maxLines = 10,
+                                shape = RoundedCornerShape(14.dp),
                                 textStyle = style,
                                 label = { Text("Local draft") },
                             )
+                            Spacer(Modifier.height(6.dp))
                             Choices {
                                 TextButton(onClick = { update(""); literal = ""; masks = defaults }) { Text("Clear draft") }
                                 Button(enabled = source.isNotBlank(), onClick = { page = "Select" }) { Text("Select lines") }
@@ -147,6 +160,7 @@ fun formatReviewOutput(
                                 { find = it.take(128) },
                                 Modifier.fillMaxWidth(),
                                 singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
                                 label = { Text("Filter lines · ${matching.size} matches") },
                             )
                             Choices {
@@ -158,46 +172,60 @@ fun formatReviewOutput(
                                 }) { Text("Invert all") }
                                 TextButton(onClick = { chosen = emptySet() }) { Text("None") }
                             }
-                            Text("Filtering keeps other selected lines. Preview includes every selection.")
-                            if (matching.isEmpty()) Text("No matching lines. Check your draft or filter.")
+                            Text("Filtering keeps other selected lines. Preview includes every selection.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (matching.isEmpty()) Text("No matching lines. Check your draft or filter.", fontSize = 12.sp, color = KaeruTokens.Amber)
                         }
                         items(matching, key = { it }) { i ->
+                            val selected = i in chosen
                             Row(
-                                Modifier.fillMaxWidth().toggleable(i in chosen, role = Role.Checkbox) {
-                                    chosen = if (i in chosen) chosen - i else chosen + i
-                                }.padding(vertical = 6.dp),
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) Color(0xFF143524).copy(alpha = 0.55f) else Color(0xFF121A24))
+                                    .border(1.dp, if (selected) KaeruTokens.Emerald.copy(alpha = 0.45f) else KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                                    .toggleable(selected, role = Role.Checkbox) {
+                                        chosen = if (selected) chosen - i else chosen + i
+                                    }.padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Checkbox(i in chosen, onCheckedChange = null)
-                                Text("  ${i + 1}  ", style = MaterialTheme.typography.labelSmall)
-                                Text(lines[i], style = style)
+                                Checkbox(selected, onCheckedChange = null)
+                                StatusPill("${i + 1}", if (selected) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                                Spacer(Modifier.width(8.dp))
+                                Text(lines[i], style = style, modifier = Modifier.weight(1f))
                             }
                         }
                     }
                     "Mask" -> item {
-                        KaeruCard {
-                            Text("Redact in output", style = MaterialTheme.typography.titleMedium)
-                            Text("Select OSINT redaction rules. Automatic masks are heuristic — always inspect Preview before sharing.")
+                        KaeruCard(accent = KaeruTokens.Cyan) {
+                            SectionHeader("Redact in Output", count = masks.size, accent = KaeruTokens.Cyan)
+                            Spacer(Modifier.height(4.dp))
+                            Text("Select OSINT redaction rules. Automatic masks are heuristic — always inspect Preview before sharing.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Choices {
                                 TextButton(onClick = { masks = defaults }) { Text("Standard") }
                                 TextButton(onClick = { masks = Mask.values().toSet() }) { Text("All masks") }
                                 TextButton(onClick = { masks = emptySet() }) { Text("None (keep IOCs)") }
                             }
                             for (mask in Mask.values()) {
+                                val on = mask in masks
                                 Row(
-                                    Modifier.fillMaxWidth().toggleable(mask in masks, role = Role.Checkbox) {
-                                        masks = if (mask in masks) masks - mask else masks + mask
-                                    }.padding(vertical = 8.dp),
+                                    Modifier.fillMaxWidth()
+                                        .padding(vertical = 2.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (on) Color(0xFF161F2A) else Color.Transparent)
+                                        .toggleable(on, role = Role.Checkbox) {
+                                            masks = if (on) masks - mask else masks + mask
+                                        }.padding(horizontal = 6.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Checkbox(mask in masks, onCheckedChange = null)
-                                    Text("   " + mask.label)
+                                    Checkbox(on, onCheckedChange = null)
+                                    Text("   " + mask.label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
                             OutlinedTextField(
                                 literal,
                                 { literal = it.take(128) },
                                 Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
                                 label = { Text("Also hide this literal phrase") },
                                 singleLine = true,
                             )
@@ -205,24 +233,41 @@ fun formatReviewOutput(
                         }
                     }
                     else -> item {
-                        Choices {
-                            for (option in listOf("Plain", "Bullets", "Numbered", "Defanged", "Quote", "IOCs only")) {
-                                FilterChip(format == option, { format = option }, { Text(option) })
+                        KaeruCard(accent = KaeruTokens.Emerald) {
+                            SectionHeader("Sanitized Preview", accent = KaeruTokens.Emerald) {
+                                StatusPill(format.uppercase(), KaeruTokens.Cyan)
                             }
-                        }
-                        Choices {
-                            FilterChip(defangOutput || format == "Defanged", { defangOutput = !defangOutput }, { Text("Defang IOCs") })
-                            FilterChip(larger, { larger = !larger }, { Text("Large text") })
-                            FilterChip(mono, { mono = !mono }, { Text("Monospace") })
-                            FilterChip(compact, { compact = !compact }, { Text("Hide preview") })
-                        }
-                        if (chosen.isEmpty()) Text("Choose lines in Select before copying.")
-                        else if (!compact) {
-                            SelectionContainer { Text(output, style = style) }
-                            Button(onClick = {
-                                org.froggerpro.common.copyText(ctx, "Reviewed text", output)
-                                Toast.makeText(ctx, "Preview copied", Toast.LENGTH_SHORT).show()
-                            }) { Text("Copy reviewed text") }
+                            Spacer(Modifier.height(6.dp))
+                            Choices {
+                                for (option in listOf("Plain", "Bullets", "Numbered", "Defanged", "Quote", "IOCs only")) {
+                                    FilterChip(format == option, { format = option }, { Text(option) })
+                                }
+                            }
+                            Choices {
+                                FilterChip(defangOutput || format == "Defanged", { defangOutput = !defangOutput }, { Text("Defang IOCs") })
+                                FilterChip(larger, { larger = !larger }, { Text("Large text") })
+                                FilterChip(mono, { mono = !mono }, { Text("Monospace") })
+                                FilterChip(compact, { compact = !compact }, { Text("Hide preview") })
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            if (chosen.isEmpty()) Text("Choose lines in Select before copying.", fontSize = 12.sp, color = KaeruTokens.Amber)
+                            else if (!compact) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF161F2A))
+                                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                                        .padding(12.dp),
+                                ) {
+                                    SelectionContainer { Text(output, style = style) }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Button(onClick = {
+                                    org.froggerpro.common.copyText(ctx, "Reviewed text", output)
+                                    Toast.makeText(ctx, "Preview copied", Toast.LENGTH_SHORT).show()
+                                }) { Text("Copy reviewed text") }
+                            }
                         }
                     }
                 }

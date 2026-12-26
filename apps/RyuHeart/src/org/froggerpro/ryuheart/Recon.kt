@@ -20,8 +20,11 @@ import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,25 +32,43 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Http
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,7 +76,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role as SemanticsRole
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,11 +90,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -84,9 +107,17 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.FeatureTile
 import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruIntents
 import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KvRow
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.ScanPipeline
+import org.froggerpro.common.ScanStep
+import org.froggerpro.common.ScoreRing
+import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.StepState
 import org.froggerpro.ryuheart.Root.q
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -1127,16 +1158,40 @@ fun ReconScreen(model: AppModel) {
 private fun WirelessSuiteTab() {
     val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        InfoCard("Wireless, RF, cellular, GNSS and LAN recon") {
-            Text(
-                "Wi-Fi spectrum and security survey, BLE tracker radar (AirTag, Tile, SmartTag, Flipper), " +
-                    "cell tower and 2G downgrade inspector, GNSS constellation monitor and LAN banner recon.",
-                style = MaterialTheme.typography.bodySmall,
+        HeroPanel(
+            eyebrow = "WIRELESS & RF RECON SUITE",
+            title = "Spectrum, BLE Radar & Cell Intel",
+            body = "Wi-Fi spectrum and security survey, BLE tracker radar (AirTag, Tile, SmartTag, Flipper), " +
+                "cell tower and 2G downgrade inspector, GNSS constellation monitor and LAN banner recon.",
+            accent = KaeruTokens.Amber,
+        ) {
+            FeatureTile(
+                icon = Icons.Default.Radar,
+                title = "Open Wireless & RF suite",
+                subtitle = "Launch KaeruRecon with live radar plots, spectrum charts and signal bars",
+                accent = KaeruTokens.Amber,
+                onClick = {
+                    ctx.startActivity(Intent().setClassName(ctx, "org.froggerpro.recon.MainActivity"))
+                },
             )
         }
-        Button(onClick = {
-            ctx.startActivity(Intent().setClassName(ctx, "org.froggerpro.recon.MainActivity"))
-        }, modifier = Modifier.fillMaxWidth()) { Text("Open Wireless & RF suite") }
+    }
+}
+
+@Composable
+private fun ReconCardHeader(icon: ImageVector, title: String, accent: Color = KaeruTokens.Emerald, badge: String? = null, badgeColor: Color = accent) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+        }
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        if (badge != null) StatusPill(badge, badgeColor)
     }
 }
 
@@ -1155,6 +1210,15 @@ private fun Mono(text: String, color: Color = Color.Unspecified) =
 private fun TargetField(model: AppModel, label: String) = OutlinedTextField(
     value = model.reconTarget.value, onValueChange = { model.reconTarget.value = it },
     label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(14.dp),
+    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp)) },
+    trailingIcon = if (model.reconTarget.value.isNotEmpty()) {
+        {
+            IconButton(onClick = { model.reconTarget.value = "" }) {
+                Icon(Icons.Default.Close, contentDescription = "Clear target", modifier = Modifier.size(18.dp))
+            }
+        }
+    } else null,
 )
 
 private fun copyReconText(ctx: Context, label: String, text: String) {
@@ -1178,7 +1242,33 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
     var followRedirects by remember { mutableStateOf(true) }
 
     val target = model.reconTarget.value.trim()
+    val savedTarget = model.vars["TARGET"].orEmpty().trim()
+    val presets = remember(savedTarget) {
+        buildList {
+            if (savedTarget.isNotBlank()) add(savedTarget)
+            add("example.com")
+            add("1.1.1.1")
+            add("github.com")
+        }.distinct()
+    }
+    var started by remember { mutableStateOf(false) }
+
     TargetField(model, "Domain, IP or URL")
+
+    // Quick-preset chips
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Presets:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (preset in presets) {
+            AssistChip(
+                onClick = { model.reconTarget.value = preset },
+                label = { Text(preset, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+            )
+        }
+    }
 
     // DoH resolver + HTTP method quick selectors.
     Row(
@@ -1237,6 +1327,7 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(enabled = !busy && target.isNotEmpty(), modifier = Modifier.weight(1f), onClick = {
             busy = true
+            started = true
             dns = null; doh = null; http = null
             scope.launch {
                 try {
@@ -1258,7 +1349,51 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
             model.run(Chroot.KALI, "nmap ${Recon.host(target)}", "nmap -sV -T4 " + q(Recon.host(target)))
         }) { Text(stringResource(R.string.nmap)) }
     }
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+    if (started || busy || dns != null || doh != null || http != null) {
+        Spacer(Modifier.height(8.dp))
+        ScanPipeline(
+            steps = listOf(
+                ScanStep(
+                    "System DNS",
+                    when {
+                        dns?.error != null -> StepState.FAILED
+                        dns != null -> StepState.DONE
+                        busy -> StepState.RUNNING
+                        else -> StepState.PENDING
+                    },
+                ),
+                ScanStep(
+                    "DoH (${resolver.label})",
+                    when {
+                        doh != null && doh!!.records.isEmpty() && doh!!.errors.isNotEmpty() -> StepState.FAILED
+                        doh != null -> StepState.DONE
+                        busy -> StepState.RUNNING
+                        else -> StepState.PENDING
+                    },
+                ),
+                ScanStep(
+                    "HTTP ($httpMethod)",
+                    when {
+                        http?.error != null -> StepState.FAILED
+                        http != null -> StepState.DONE
+                        busy -> StepState.RUNNING
+                        else -> StepState.PENDING
+                    },
+                ),
+                ScanStep(
+                    "TLS Cert",
+                    when {
+                        http?.tls?.isNotEmpty() == true -> StepState.DONE
+                        http != null && http!!.error != null -> StepState.FAILED
+                        http != null -> StepState.PENDING
+                        busy -> StepState.RUNNING
+                        else -> StepState.PENDING
+                    },
+                ),
+            ),
+        )
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1325,77 +1460,168 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
             }
             doh?.let { report ->
                 item(key = "doh") {
-                    InfoCard("DoH Records · ${report.resolver.label}") {
+                    KaeruCard(accent = KaeruTokens.Cyan) {
+                        val totalRecs = report.records.values.sumOf { it.size }
+                        ReconCardHeader(Icons.Default.Dns, "DoH Records · ${report.resolver.label}", KaeruTokens.Cyan, "$totalRecs REC")
+                        Spacer(Modifier.height(8.dp))
                         if (report.records.isEmpty() && report.errors.isEmpty()) {
-                            Text("No records returned for selected types.", style = MaterialTheme.typography.bodySmall)
+                            Text("No records returned for selected types.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         for ((typeLabel, recs) in report.records) {
-                            Text(typeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                            Spacer(Modifier.height(6.dp))
+                            StatusPill(typeLabel, KaeruTokens.Cyan)
+                            Spacer(Modifier.height(4.dp))
                             for (r in recs) {
-                                Mono("• ${r.data}  (TTL ${r.ttl}s)")
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF070B0F))
+                                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(r.data, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                                    StatusPill("${r.ttl}s", KaeruTokens.SlateMuted)
+                                }
                             }
                         }
                         for (err in report.errors) {
-                            Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            Text(err, color = KaeruTokens.Crimson, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                 }
             }
             dns?.let { d ->
                 item(key = "sysdns") {
-                    InfoCard("System DNS") {
-                        Text(stringResource(R.string.host_1_s, d.host))
-                        d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: run {
+                    KaeruCard(accent = if (d.error != null) KaeruTokens.Crimson else KaeruTokens.Emerald) {
+                        ReconCardHeader(
+                            Icons.Default.Hub,
+                            "System DNS",
+                            if (d.error != null) KaeruTokens.Crimson else KaeruTokens.Emerald,
+                            if (d.error != null) "ERR" else "${d.addresses.size} IP",
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        KvRow("Host", d.host)
+                        d.error?.let {
+                            Text(it, color = KaeruTokens.Crimson, style = MaterialTheme.typography.bodySmall)
+                        } ?: run {
                             if (d.canonical.isNotEmpty() && d.canonical != d.host && d.canonical !in d.addresses) {
-                                Text(stringResource(R.string.canonical_1_s, d.canonical))
+                                KvRow("Canonical", d.canonical)
                             }
-                            d.addresses.forEach { ip -> Mono("• $ip" + (d.reverse[ip]?.let { "  ($it)" } ?: "")) }
+                            d.addresses.forEach { ip ->
+                                KvRow(
+                                    d.reverse[ip] ?: "Address",
+                                    ip,
+                                    KaeruTokens.Emerald,
+                                    onCopy = { copyReconText(ctx, "IP Address", ip) },
+                                )
+                            }
                         }
                     }
                 }
             }
             http?.grade?.let { g ->
+                val gradeColor = when (g.grade) {
+                    "A+", "A" -> KaeruTokens.Emerald
+                    "B", "C" -> KaeruTokens.Amber
+                    else -> KaeruTokens.Crimson
+                }
                 item(key = "grade") {
-                    InfoCard("Security Header Audit · Grade ${g.grade} (${g.score}/100)") {
-                        for (chk in g.checks) {
-                            val prefix = when (chk.status) {
-                                Recon.HeaderStatus.PASS -> "[PASS]"
-                                Recon.HeaderStatus.WARN -> "[WARN]"
-                                Recon.HeaderStatus.FAIL -> "[FAIL]"
+                    KaeruCard(accent = gradeColor) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ScoreRing(
+                                score = g.score,
+                                label = "GRADE ${g.grade}",
+                                color = gradeColor,
+                                size = 86.dp,
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Security Header Audit", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(
+                                    "${g.checks.count { it.status == Recon.HeaderStatus.PASS }} pass · " +
+                                        "${g.checks.count { it.status == Recon.HeaderStatus.WARN }} warn · " +
+                                        "${g.checks.count { it.status == Recon.HeaderStatus.FAIL }} fail",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        for (chk in g.checks) {
                             val col = when (chk.status) {
                                 Recon.HeaderStatus.PASS -> KaeruTokens.Emerald
                                 Recon.HeaderStatus.WARN -> KaeruTokens.Amber
-                                Recon.HeaderStatus.FAIL -> MaterialTheme.colorScheme.error
+                                Recon.HeaderStatus.FAIL -> KaeruTokens.Crimson
                             }
-                            Mono("$prefix ${chk.name}: ${chk.detail}", col)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(col.copy(alpha = 0.08f))
+                                    .border(1.dp, col.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                StatusPill(chk.status.name, col)
+                                Column(Modifier.weight(1f)) {
+                                    Text(chk.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text(chk.detail, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                         if (g.leaks.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text("Server / Stack Disclosure", style = MaterialTheme.typography.labelMedium, color = KaeruTokens.Amber)
-                            g.leaks.forEach { (k, v) -> Mono("• $k: $v", KaeruTokens.Amber) }
+                            Spacer(Modifier.height(8.dp))
+                            StatusPill("STACK DISCLOSURE", KaeruTokens.Amber)
+                            g.leaks.forEach { (k, v) -> KvRow(k, v, KaeruTokens.Amber) }
                         }
                     }
                 }
             }
             http?.let { h ->
                 item(key = "http") {
-                    InfoCard("HTTP (${h.method})") {
-                        Text(h.url)
+                    val codeColor = when {
+                        h.error != null -> KaeruTokens.Crimson
+                        h.code in 200..299 -> KaeruTokens.Emerald
+                        h.code in 300..399 -> KaeruTokens.Cyan
+                        else -> KaeruTokens.Amber
+                    }
+                    KaeruCard(accent = codeColor) {
+                        ReconCardHeader(
+                            Icons.Default.Http,
+                            "HTTP (${h.method})",
+                            codeColor,
+                            if (h.error != null) "ERR" else "${h.code}",
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        KvRow("URL", h.url)
                         if (h.redirects.isNotEmpty()) {
-                            Text("Redirect chain (${h.redirects.size} hop${if (h.redirects.size == 1) "" else "s"}):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            h.redirects.forEach { hop -> Mono("↳ $hop") }
+                            Text("Redirect chain (${h.redirects.size} hop${if (h.redirects.size == 1) "" else "s"})", style = MaterialTheme.typography.labelSmall, color = KaeruTokens.Cyan)
+                            h.redirects.forEach { hop -> Mono("↳ $hop", KaeruTokens.Cyan) }
                         }
-                        h.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                            ?: Text("${h.code} ${h.message}", fontWeight = FontWeight.SemiBold)
-                        h.headers.forEach { (k, v) -> Mono("$k: $v") }
+                        h.error?.let { Text(it, color = KaeruTokens.Crimson, style = MaterialTheme.typography.bodySmall) }
+                            ?: Text("${h.code} ${h.message}", fontWeight = FontWeight.SemiBold, color = codeColor)
+                        Spacer(Modifier.height(4.dp))
+                        h.headers.forEach { (k, v) ->
+                            KvRow(k, v)
+                            HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                        }
                     }
                 }
             }
             http?.tls?.takeIf { it.isNotEmpty() }?.let { tls ->
                 item(key = "tls") {
-                    InfoCard("TLS") {
-                        tls.forEach { (k, v) -> Mono("$k: $v") }
+                    KaeruCard(accent = KaeruTokens.Violet) {
+                        ReconCardHeader(Icons.Default.Lock, "TLS Certificate", KaeruTokens.Violet, "HTTPS")
+                        Spacer(Modifier.height(6.dp))
+                        tls.forEach { (k, v) ->
+                            KvRow(k, v)
+                            HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                        }
                     }
                 }
             }
@@ -1505,8 +1731,11 @@ private fun ExifTab(model: AppModel) {
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (r.lat != null && r.lon != null) item {
-                InfoCard("Location found", highlight = true) {
-                    Mono("%.6f, %.6f".format(r.lat, r.lon))
+                KaeruCard(accent = KaeruTokens.Amber) {
+                    ReconCardHeader(Icons.Default.LocationOn, "Location found", KaeruTokens.Amber, "GPS")
+                    Spacer(Modifier.height(6.dp))
+                    KvRow("Coordinates", "%.6f, %.6f".format(r.lat, r.lon), KaeruTokens.Amber)
+                    Spacer(Modifier.height(6.dp))
                     OutlinedButton({
                         try {
                             ctx.startActivity(
@@ -1520,10 +1749,15 @@ private fun ExifTab(model: AppModel) {
                 }
             }
             item {
-                InfoCard(r.name) {
-                    r.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    if (r.tags.isEmpty() && r.error == null) Text(stringResource(R.string.no_exif_metadata_stripped_or_not_a_camer))
-                    r.tags.forEach { (k, v) -> Mono("$k = $v") }
+                KaeruCard {
+                    ReconCardHeader(Icons.Default.Image, r.name, KaeruTokens.Cyan, "${r.tags.size} TAGS")
+                    Spacer(Modifier.height(6.dp))
+                    r.error?.let { Text(it, color = KaeruTokens.Crimson, style = MaterialTheme.typography.bodySmall) }
+                    if (r.tags.isEmpty() && r.error == null) Text(stringResource(R.string.no_exif_metadata_stripped_or_not_a_camer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    r.tags.forEach { (k, v) ->
+                        KvRow(k, v)
+                        HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                    }
                 }
             }
         }
@@ -1584,13 +1818,16 @@ private fun PhoneTab(model: AppModel) {
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                InfoCard("Offline E.164 Analysis") {
+                KaeruCard(accent = if (intel.validLength) KaeruTokens.Emerald else KaeruTokens.Amber) {
+                    ReconCardHeader(
+                        Icons.Default.Phone,
+                        "Offline E.164 Analysis",
+                        if (intel.validLength) KaeruTokens.Emerald else KaeruTokens.Amber,
+                        if (intel.validLength) "VALID E.164" else "CHECK",
+                    )
+                    Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        StatusPill(
-                            if (intel.validLength) "VALID E.164" else "CHECK LENGTH",
-                            if (intel.validLength) KaeruTokens.Emerald else KaeruTokens.Amber,
-                        )
-                        StatusPill(intel.countryName, MaterialTheme.colorScheme.primary)
+                        StatusPill(intel.countryName, KaeruTokens.Cyan)
                         AssistChip(
                             onClick = {
                                 copyReconText(ctx, "E.164 Phone", intel.e164)
@@ -1608,13 +1845,13 @@ private fun PhoneTab(model: AppModel) {
                         )
                     }
                     Spacer(Modifier.height(6.dp))
-                    Mono("E.164:         ${intel.e164.ifEmpty { "—" }}")
-                    Mono("International: ${intel.internationalFormat.ifEmpty { "—" }}")
-                    Mono("RFC 3966 URI:  ${intel.rfc3966.ifEmpty { "—" }}")
-                    Mono("Country / CC:  ${intel.countryName} (${intel.countryCode?.let { "+$it" } ?: "none"})")
-                    Mono("Region hint:   ${intel.regionHint}")
-                    Mono("Category:      ${intel.category}")
-                    Mono("Validation:    ${intel.lengthNote}", if (intel.validLength) KaeruTokens.Emerald else KaeruTokens.Amber)
+                    KvRow("E.164", intel.e164.ifEmpty { "—" }, onCopy = if (intel.e164.isNotBlank()) { { copyReconText(ctx, "E.164", intel.e164) } } else null)
+                    KvRow("International", intel.internationalFormat.ifEmpty { "—" })
+                    KvRow("RFC 3966 URI", intel.rfc3966.ifEmpty { "—" })
+                    KvRow("Country / CC", "${intel.countryName} (${intel.countryCode?.let { "+$it" } ?: "none"})")
+                    KvRow("Region hint", intel.regionHint)
+                    KvRow("Category", intel.category)
+                    KvRow("Validation", intel.lengthNote, if (intel.validLength) KaeruTokens.Emerald else KaeruTokens.Amber)
                 }
             }
         }
@@ -1646,13 +1883,13 @@ private fun SocketsTab() {
     val filtered = remember(socks, filter, query) { Recon.filterSockets(socks, filter, query) }
 
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+        Modifier.fillMaxWidth().padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        StatusPill("Total ${socks.size}", MaterialTheme.colorScheme.primary)
-        StatusPill("LISTEN $listenCount", KaeruTokens.Amber)
-        StatusPill("ESTAB $estCount", KaeruTokens.Emerald)
-        StatusPill("UDP $udpCount", KaeruTokens.Violet)
+        MetricTile("Total", "${socks.size}", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+        MetricTile("LISTEN", "$listenCount", KaeruTokens.Amber, modifier = Modifier.weight(1f))
+        MetricTile("ESTAB", "$estCount", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+        MetricTile("UDP", "$udpCount", KaeruTokens.Violet, modifier = Modifier.weight(1f))
     }
 
     Row(
@@ -1687,15 +1924,34 @@ private fun SocketsTab() {
         modifier = Modifier.padding(vertical = 6.dp),
     )
     SelectionContainer {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered) { s ->
-                Panel() {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(s.proto.uppercase(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Text(s.state.ifEmpty { "—" }, style = MaterialTheme.typography.bodySmall)
+                val stateColor = when {
+                    s.state.equals("LISTEN", true) -> KaeruTokens.Amber
+                    s.state.equals("ESTABLISHED", true) -> KaeruTokens.Emerald
+                    s.proto.startsWith("udp", true) -> KaeruTokens.Violet
+                    else -> KaeruTokens.SlateMuted
+                }
+                KaeruCard(accent = stateColor) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        StatusPill(s.proto.uppercase(), if (s.proto.startsWith("udp", true)) KaeruTokens.Violet else KaeruTokens.Cyan)
+                        StatusPill(s.state.ifEmpty { "UDP" }, stateColor)
                     }
-                    Mono("${s.local}  →  ${s.remote}")
-                    if (s.program.isNotBlank() && s.program != "-") Mono(s.program, MaterialTheme.colorScheme.outline)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF070B0F))
+                            .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text("${s.local}  →  ${s.remote}", fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
+                    }
+                    if (s.program.isNotBlank() && s.program != "-") {
+                        Spacer(Modifier.height(4.dp))
+                        Text(s.program, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                    }
                 }
             }
         }
@@ -1717,8 +1973,30 @@ private fun PortsTab(model: AppModel) {
 
     val target = model.reconTarget.value.trim()
     val ports = if (profile == Recon.PortProfile.CUSTOM) Recon.parsePorts(spec) else profile.ports
+    val savedTarget = model.vars["TARGET"].orEmpty().trim()
+    val portPresets = remember(savedTarget) {
+        buildList {
+            if (savedTarget.isNotBlank()) add(savedTarget)
+            add("127.0.0.1")
+            add("example.com")
+        }.distinct()
+    }
 
     TargetField(model, "Target IP or host")
+
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Presets:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (preset in portPresets) {
+            AssistChip(
+                onClick = { model.reconTarget.value = preset },
+                label = { Text(preset, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+            )
+        }
+    }
 
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
@@ -1775,15 +2053,42 @@ private fun PortsTab(model: AppModel) {
         ) { Text(if (busy) "Scanning ${ports?.size ?: 0} ports…" else "Scan ${ports?.size ?: 0} ports") }
         OutlinedButton({ showClosed = !showClosed }) { Text(if (showClosed) "Open only" else "Show all") }
     }
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+    if (busy || results != null) {
+        Spacer(Modifier.height(8.dp))
+        ScanPipeline(
+            steps = listOf(
+                ScanStep("Resolve", if (busy || results != null) StepState.DONE else StepState.PENDING),
+                ScanStep("TCP Scan", if (busy) StepState.RUNNING else if (results != null) StepState.DONE else StepState.PENDING),
+                ScanStep(
+                    "Banners",
+                    when {
+                        !grabBanner -> StepState.PENDING
+                        busy -> StepState.RUNNING
+                        results != null -> StepState.DONE
+                        else -> StepState.PENDING
+                    },
+                ),
+            ),
+        )
+    }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
     val r = results ?: return
     val openCount = r.count { it.open }
+    val closedCount = r.size - openCount
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        MetricTile("Open", "$openCount", if (openCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
+        MetricTile("Closed", "$closedCount", KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
+        MetricTile("Total", "${r.size}", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+        MetricTile("Timeout", "${timeoutMs}ms", KaeruTokens.Amber, modifier = Modifier.weight(1f))
+    }
     FlowRow(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        StatusPill("$openCount open / ${r.size}", if (openCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
         AssistChip(
             onClick = {
                 val report = Recon.formatPortReport(target, r)
@@ -1802,19 +2107,38 @@ private fun PortsTab(model: AppModel) {
         )
     }
     SelectionContainer {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(r.filter { showClosed || it.open }) { p ->
-                Panel() {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Mono("${p.port}/tcp  ${p.service}")
-                        Text(
-                            if (p.open) "OPEN" else "closed",
-                            fontWeight = FontWeight.Bold,
-                            color = if (p.open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        )
+                val accent = if (p.open) KaeruTokens.Emerald else KaeruTokens.SlateMuted
+                KaeruCard(accent = if (p.open) KaeruTokens.Emerald else null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Lan, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("${p.port}/tcp", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                            if (p.service.isNotBlank()) Text(p.service, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        StatusPill(if (p.open) "OPEN" else "CLOSED", accent)
                     }
                     if (p.banner.isNotBlank()) {
-                        Mono(p.banner, MaterialTheme.colorScheme.tertiary)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF070B0F))
+                                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(p.banner, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Cyan)
+                        }
                     }
                 }
             }
@@ -1829,19 +2153,37 @@ private fun AuditTab(model: AppModel) {
     var items by remember { mutableStateOf<List<Recon.AuditItem>?>(null) }
     fun refresh() { scope.launch { items = null; items = Recon.audit(ctx, model) } }
     LaunchedEffect(Unit) { refresh() }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(stringResource(R.string.device_audit), style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        SectionHeader(stringResource(R.string.device_audit), count = items?.size, accent = KaeruTokens.Emerald, modifier = Modifier.weight(1f))
         OutlinedButton({ model.refreshAll(); refresh() }) { Text(stringResource(R.string.refresh)) }
     }
     val list = items
     if (list == null) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)); return }
+    val warnCount = list.count { it.warn }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MetricTile("Checks", "${list.size}", KaeruTokens.Cyan, Icons.Default.VerifiedUser, Modifier.weight(1f))
+        MetricTile("Clean", "${list.size - warnCount}", KaeruTokens.Emerald, Icons.Default.CheckCircle, Modifier.weight(1f))
+        MetricTile("Warnings", "$warnCount", if (warnCount > 0) KaeruTokens.Amber else KaeruTokens.Emerald, Icons.Default.Warning, Modifier.weight(1f))
+    }
     Spacer(Modifier.height(8.dp))
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(list) { a ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text(a.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
-                    Text(a.value, color = if (a.warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                val accent = if (a.warn) KaeruTokens.Amber else KaeruTokens.Emerald
+                KaeruCard(accent = if (a.warn) KaeruTokens.Amber else null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(
+                            if (a.warn) Icons.Default.Warning else Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            KvRow(a.label, a.value, if (a.warn) KaeruTokens.Amber else MaterialTheme.colorScheme.onSurface)
+                        }
+                        StatusPill(if (a.warn) "WARN" else "OK", accent)
+                    }
                 }
             }
         }

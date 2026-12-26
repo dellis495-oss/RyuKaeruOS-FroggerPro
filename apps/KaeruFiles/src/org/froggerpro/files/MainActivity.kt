@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +86,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -106,6 +108,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -123,6 +127,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.BarSegment
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
@@ -136,6 +141,7 @@ import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionHeader
+import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.StatusPill
 import java.io.File
 import org.froggerpro.common.TabRequest
@@ -702,12 +708,22 @@ private fun KaeruFilesApp(
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                NavigationBarItem(tab == FilesTab.FILES, { tab = FilesTab.FILES }, { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.app_name)) })
-                NavigationBarItem(tab == FilesTab.VAULTS, { tab = FilesTab.VAULTS; reloadVaults() }, { Icon(Icons.Default.Lock, null) }, label = { Text(stringResource(R.string.vaults)) })
-                NavigationBarItem(tab == FilesTab.CLOUD, { tab = FilesTab.CLOUD; reloadSafMounts() }, { Icon(Icons.Default.Cloud, null) }, label = { Text(stringResource(R.string.cloud_tab)) })
-                NavigationBarItem(tab == FilesTab.ROOT, { tab = FilesTab.ROOT }, { Icon(Icons.Default.Shield, null) }, label = { Text(stringResource(R.string.root_tab)) })
-                NavigationBarItem(tab == FilesTab.METADATA, { tab = FilesTab.METADATA }, { Icon(Icons.Default.CleaningServices, null) }, label = { Text(stringResource(R.string.exif)) })
+            val navColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = KaeruTokens.Emerald,
+                selectedTextColor = KaeruTokens.Emerald,
+                indicatorColor = Color(0xFF143524),
+                unselectedIconColor = KaeruTokens.SlateMuted,
+                unselectedTextColor = KaeruTokens.SlateMuted,
+            )
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                NavigationBar(containerColor = Color(0xFF0E141C), tonalElevation = 0.dp) {
+                    NavigationBarItem(tab == FilesTab.FILES, { tab = FilesTab.FILES }, { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.app_name)) }, colors = navColors)
+                    NavigationBarItem(tab == FilesTab.VAULTS, { tab = FilesTab.VAULTS; reloadVaults() }, { Icon(Icons.Default.Lock, null) }, label = { Text(stringResource(R.string.vaults)) }, colors = navColors)
+                    NavigationBarItem(tab == FilesTab.CLOUD, { tab = FilesTab.CLOUD; reloadSafMounts() }, { Icon(Icons.Default.Cloud, null) }, label = { Text(stringResource(R.string.cloud_tab)) }, colors = navColors)
+                    NavigationBarItem(tab == FilesTab.ROOT, { tab = FilesTab.ROOT }, { Icon(Icons.Default.Shield, null) }, label = { Text(stringResource(R.string.root_tab)) }, colors = navColors)
+                    NavigationBarItem(tab == FilesTab.METADATA, { tab = FilesTab.METADATA }, { Icon(Icons.Default.CleaningServices, null) }, label = { Text(stringResource(R.string.exif)) }, colors = navColors)
+                }
             }
         },
     ) { pad ->
@@ -732,27 +748,29 @@ private fun KaeruFilesApp(
                         }
                     }
 
-                    // Storage bar
+                    // Storage overview card (MetricTiles + SegmentedBar)
                     if (storageStats.totalBytes > 0L) {
-                        Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    "${FileOps.formatBytes(storageStats.freeBytes)} free",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                                Text(
-                                    "${FileOps.formatBytes(storageStats.usedBytes)} / ${FileOps.formatBytes(storageStats.totalBytes)}",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = FontFamily.Monospace,
-                                )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MetricTile("Free", FileOps.formatBytes(storageStats.freeBytes), KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+                                MetricTile("Used", FileOps.formatBytes(storageStats.usedBytes), KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                                MetricTile("Total", FileOps.formatBytes(storageStats.totalBytes), KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
                             }
-                            Spacer(Modifier.height(2.dp))
-                            LinearProgressIndicator(
-                                progress = { storageStats.usedFraction },
-                                modifier = Modifier.fillMaxWidth().height(4.dp),
+                            SegmentedBar(
+                                segments = listOf(
+                                    BarSegment("Used", storageStats.usedBytes.toFloat().coerceAtLeast(1f), if (storageStats.usedFraction > 0.88f) KaeruTokens.Amber else KaeruTokens.Cyan),
+                                    BarSegment("Free", storageStats.freeBytes.toFloat().coerceAtLeast(0f), KaeruTokens.Emerald),
+                                ),
+                                showLegend = false,
                             )
                         }
                     }
@@ -1387,29 +1405,58 @@ private fun KaeruFilesApp(
                                         Text(stringResource(R.string.vault_none), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     for (v in vaults) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            val stateText = when (v.state) {
-                                                CryptoOps.Vault.State.OPEN -> stringResource(R.string.vault_state_open)
-                                                CryptoOps.Vault.State.MAPPED -> stringResource(R.string.vault_state_mapped)
-                                                CryptoOps.Vault.State.LOCKED -> stringResource(R.string.vault_state_locked)
-                                            }
-                                            val stateColor = when (v.state) {
-                                                CryptoOps.Vault.State.OPEN -> KaeruTokens.Amber
-                                                CryptoOps.Vault.State.MAPPED -> KaeruTokens.Cyan
-                                                CryptoOps.Vault.State.LOCKED -> KaeruTokens.Emerald
-                                            }
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    stringResource(R.string.vault_row_1_s_2_s_3_s, v.name, v.size, stateText),
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 12.sp,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                StatusPill(stateText.uppercase(), stateColor)
+                                        val isOpen = v.state == CryptoOps.Vault.State.OPEN
+                                        val stateText = when (v.state) {
+                                            CryptoOps.Vault.State.OPEN -> stringResource(R.string.vault_state_open)
+                                            CryptoOps.Vault.State.MAPPED -> stringResource(R.string.vault_state_mapped)
+                                            CryptoOps.Vault.State.LOCKED -> stringResource(R.string.vault_state_locked)
+                                        }
+                                        val stateColor = when (v.state) {
+                                            CryptoOps.Vault.State.OPEN -> KaeruTokens.Amber
+                                            CryptoOps.Vault.State.MAPPED -> KaeruTokens.Cyan
+                                            CryptoOps.Vault.State.LOCKED -> KaeruTokens.Emerald
+                                        }
+                                        val vShape = RoundedCornerShape(14.dp)
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(vShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                .border(1.dp, stateColor.copy(alpha = 0.35f), vShape)
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(40.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(stateColor.copy(alpha = 0.14f))
+                                                        .border(1.dp, stateColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        if (isOpen) Icons.Default.LockOpen else Icons.Default.Lock,
+                                                        contentDescription = null,
+                                                        tint = stateColor,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(v.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        StatusPill(v.size, KaeruTokens.Cyan)
+                                                        StatusPill(stateText.uppercase(), stateColor)
+                                                    }
+                                                }
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                if (v.state == CryptoOps.Vault.State.OPEN) {
+                                                if (isOpen) {
                                                     AssistChip(
                                                         enabled = !busy,
                                                         onClick = {
@@ -1429,7 +1476,7 @@ private fun KaeruFilesApp(
                                                 } else {
                                                     AssistChip(enabled = !busy && cryptsetupOk, onClick = { openVaultTarget = v }, label = { Text(stringResource(R.string.vault_open)) })
                                                 }
-                                                AssistChip(enabled = !busy, onClick = { shredVaultTarget = v }, label = { Text(stringResource(R.string.vault_shred), color = MaterialTheme.colorScheme.error) })
+                                                AssistChip(enabled = !busy, onClick = { shredVaultTarget = v }, label = { Text(stringResource(R.string.vault_shred), color = KaeruTokens.Crimson) })
                                             }
                                         }
                                     }
@@ -1576,11 +1623,20 @@ private fun KaeruFilesApp(
                                 for (m in safMounts) {
                                     KaeruCard(accent = KaeruTokens.Cyan.copy(alpha = 0.55f)) {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.Cloud, null, tint = KaeruTokens.Cyan)
+                                            Box(
+                                                Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
+                                                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(Icons.Default.Cloud, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
+                                            }
                                             Spacer(Modifier.width(10.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(m.label, fontWeight = FontWeight.SemiBold)
-                                                Text(m.authority, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(m.authority, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             TextButton(onClick = {
                                                 activeSafMount = m
@@ -1591,7 +1647,7 @@ private fun KaeruFilesApp(
                                             TextButton(onClick = {
                                                 CloudSafOps.releaseMount(ctx, m.treeUri)
                                                 reloadSafMounts()
-                                            }) { Text("Detach", color = MaterialTheme.colorScheme.error) }
+                                            }) { Text("Detach", color = KaeruTokens.Crimson) }
                                         }
                                     }
                                 }
@@ -1814,7 +1870,14 @@ private fun KaeruFilesApp(
         val isTxt = !isDir && FileOps.isTextPreviewable(file)
         AlertDialog(
             onDismissRequest = { selected = null },
-            title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FileThumb(file = file, isDir = isDir, size = 36.dp)
+                    Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+            },
             text = {
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
@@ -2015,7 +2078,9 @@ private fun KaeruFilesApp(
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
-            title = { Text("New Folder") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("New Folder", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
                 Button(enabled = FileOps.validFileName(name.trim()) && !busy, onClick = {
@@ -2037,7 +2102,9 @@ private fun KaeruFilesApp(
         val vn = activeVaultName!!
         AlertDialog(
             onDismissRequest = { showVaultNewFolder = false },
-            title = { Text("New Folder in Vault '$vn'") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("New Folder in Vault '$vn'", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
                 Button(enabled = FileOps.validFileName(name.trim()) && !busy, onClick = {
@@ -2061,7 +2128,9 @@ private fun KaeruFilesApp(
         val parentDocId = safDocStack.last().first
         AlertDialog(
             onDismissRequest = { showSafNewFolder = false },
-            title = { Text("New Folder in ${m.label}") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("New Folder in ${m.label}", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
                 Button(enabled = FileOps.validFileName(name.trim()) && !busy, onClick = {
@@ -2082,7 +2151,9 @@ private fun KaeruFilesApp(
         var newName by remember(target) { mutableStateOf(target.name) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename ${target.name}") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Rename ${target.name}", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("New name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
                 Button(enabled = FileOps.validFileName(newName.trim()) && newName.trim() != target.name && !busy, onClick = {
@@ -2127,7 +2198,9 @@ private fun KaeruFilesApp(
         val openVaults = vaults.filter { it.state == CryptoOps.Vault.State.OPEN }
         AlertDialog(
             onDismissRequest = { importToVaultFile = null },
-            title = { Text("Import '${srcFile.name}' to Vault") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Import '${srcFile.name}' to Vault", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (openVaults.isEmpty()) {
@@ -2156,11 +2229,22 @@ private fun KaeruFilesApp(
     if (previewTitle != null && previewText != null) {
         AlertDialog(
             onDismissRequest = { previewTitle = null; previewText = null },
-            title = { Text(previewTitle!!, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text(previewTitle!!, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
             text = {
-                SelectionContainer {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text(previewText!!, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                ) {
+                    SelectionContainer {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text(previewText!!, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        }
                     }
                 }
             },
@@ -2591,8 +2675,21 @@ private fun KaeruFilesApp(
     msg?.let { text ->
         AlertDialog(
             onDismissRequest = { msg = null },
-            confirmButton = { TextButton(onClick = { msg = null }) { Text(stringResource(R.string.ok)) } },
-            text = { SelectionContainer { Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp) } },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(20.dp),
+            confirmButton = { TextButton(onClick = { msg = null }) { Text(stringResource(R.string.ok), color = KaeruTokens.Emerald) } },
+            text = {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                ) {
+                    SelectionContainer { Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
+                }
+            },
         )
     }
 }

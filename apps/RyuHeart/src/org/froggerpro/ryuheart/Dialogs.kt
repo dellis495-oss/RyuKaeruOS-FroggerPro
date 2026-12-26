@@ -2,18 +2,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
-import org.froggerpro.common.KaeruTokens
-import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,15 +34,45 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.froggerpro.common.KaeruTokens
+
+@Composable
+private fun DialogIconBadge(icon: ImageVector, accent: Color = KaeruTokens.Emerald) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.14f))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+    }
+}
 
 @Composable
 private fun Mono(s: String, maxLines: Int = 2) = Text(
-    s, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-    maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+    s,
+    style = MaterialTheme.typography.bodySmall,
+    fontFamily = FontFamily.Monospace,
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
+    modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(10.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+        .padding(horizontal = 10.dp, vertical = 8.dp),
 )
 
 @Composable
@@ -42,9 +83,12 @@ internal fun AddFavoriteDialog(onDismiss: () -> Unit, onSave: (Chroot, String, S
     var gui by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.new_favorite)) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = { DialogIconBadge(Icons.Default.Star, KaeruTokens.Amber) },
+        title = { Text(stringResource(R.string.new_favorite), fontWeight = FontWeight.SemiBold) },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChrootChips(c) { c = it }
                 OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
@@ -68,15 +112,16 @@ fun ShareDialog(model: AppModel, target: SharedTarget) {
     val dismiss = { model.shared.value = null }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.shared_target)) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = { DialogIconBadge(Icons.Default.Share, KaeruTokens.Cyan) },
+        title = { Text(stringResource(R.string.shared_target), fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Mono(target.url ?: target.host, maxLines = 3)
-                Spacer(Modifier.height(8.dp))
                 ChrootChips(c) { c = it }
-                Spacer(Modifier.height(8.dp))
                 if (target.url == null) {
-                    Text(stringResource(R.string.web_tools_use_1_s, target.webUrl), style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.web_tools_use_1_s, target.webUrl), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 for (a in SHARE_ACTIONS) {
                     ActionRow(a.label) { cmd = a.build(target) }
@@ -111,14 +156,18 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
     val canSkip = model.guiSetupCanSkip.value
     AlertDialog(
         onDismissRequest = dismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = { DialogIconBadge(Icons.Default.DesktopWindows, KaeruTokens.Cyan) },
         title = {
             Text(
                 if (canSkip) "${c.label} ISO Desktop Look"
                 else stringResource(R.string.s_1_s_display_setup, c.label),
+                fontWeight = FontWeight.SemiBold,
             )
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     if (canSkip)
                         "Basic XFCE is installed, but ${c.label}'s authentic ISO desktop theme, icon pack, wallpaper, and Whisker menu are not installed yet."
@@ -126,13 +175,10 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
                         stringResource(R.string.graphical_tools_in_1_s_need_these_packag, c.label),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Spacer(Modifier.height(6.dp))
                 Text("${c.label} ISO look (theme, icons, wallpaper & menus):", style = MaterialTheme.typography.labelMedium, color = KaeruTokens.Cyan)
                 Mono(Gui.isoProfilePackages(c), maxLines = 4)
-                Spacer(Modifier.height(6.dp))
-                Text("Base display & window manager:", style = MaterialTheme.typography.labelMedium)
+                Text("Base display & window manager:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Mono(Gui.setupPackages(c, b), maxLines = 3)
-                Spacer(Modifier.height(8.dp))
                 Text(
                     when (b) {
                         GuiBackend.X11 -> "Installs in the Terminal tab and automatically launches ${c.label}'s full ISO desktop in Termux:X11 when complete."
@@ -140,6 +186,7 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
                         GuiBackend.VNC -> "Installs the desktop and sets a localhost-only VNC password (127.0.0.1:${Gui.port(c)}), then opens your external VNC viewer."
                     },
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
@@ -174,11 +221,15 @@ fun GuiMissingDialog(model: AppModel, c: Chroot, exe: String) {
     val displayPkg = pkg.removePrefix("pipx:").removePrefix("recipe:").ifBlank { exe }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.s_1_s_is_not_installed, exe)) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(20.dp),
+        icon = { DialogIconBadge(Icons.Default.Download, if (canInstall) KaeruTokens.Emerald else KaeruTokens.Amber) },
+        title = { Text(stringResource(R.string.s_1_s_is_not_installed, exe), fontWeight = FontWeight.SemiBold) },
         text = {
             Text(
                 if (canInstall) stringResource(R.string.install_the_1_s_package_in_2_s_it_runs_i, displayPkg, c.label)
                 else "$exe is not packaged for ${c.label}. Try another chroot (e.g. Kali or Parrot) or install it manually.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
         confirmButton = {

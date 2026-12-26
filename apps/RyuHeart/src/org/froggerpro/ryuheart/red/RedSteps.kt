@@ -83,6 +83,33 @@ object RedSteps {
         TargetType.DOMAIN -> listOf(Step.RECON)
     }
 
+    /** Human-readable phase label for UI chips and progress bars (pure Kotlin, JVM-testable). */
+    fun stepLabel(step: Step): String = when (step) {
+        Step.RECON -> "Recon"
+        Step.DISCOVER -> "Discover"
+        Step.SCAN -> "Port Scan"
+        Step.WEB -> "Web Enum"
+        Step.ACCESS -> "Access"
+        Step.CRACK -> "Auth / Crack"
+    }
+
+    /** Short description shown on the active step header card. */
+    fun stepSummary(step: Step): String = when (step) {
+        Step.RECON -> "Passive & active metadata, DNS, TLS certs and fingerprinting."
+        Step.DISCOVER -> "Identify live hosts, SMB peers and reachable HTTP surfaces."
+        Step.SCAN -> "Enumerate TCP/UDP ports, service banners and NSE vulnerability scripts."
+        Step.WEB -> "Fingerprint apps, fuzz directories and run template vulnerability scans."
+        Step.ACCESS -> "Test exposed services, parameters, shares and CMS endpoints."
+        Step.CRACK -> "Identify hashes, run wordlist attacks and verify weak credentials."
+    }
+
+    fun targetTypeLabel(type: TargetType): String = when (type) {
+        TargetType.IP -> "HOST"
+        TargetType.CIDR -> "SUBNET"
+        TargetType.URL -> "WEB"
+        TargetType.DOMAIN -> "DOMAIN"
+    }
+
     fun tools(type: TargetType, step: Step): List<Blue.Tool> = when (type to step) {
         TargetType.IP to Step.RECON -> listOfNotNull(
             role(Role.OSINT, "whois"),

@@ -8,8 +8,11 @@
 package org.froggerpro.privacyaudit
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CleaningServices
@@ -52,6 +56,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -60,7 +66,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.StrengthMeter
 import org.froggerpro.common.SuiteKind
@@ -138,22 +146,14 @@ private fun UrlScrubberCard(input: MutableState<String>, output: MutableState<Pr
     var cleanMode by remember { mutableStateOf(PrivacyTools.UrlCleanMode.STANDARD) }
     var result by output
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.url_tracker_scrubber),
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    KaeruCard(accent = KaeruTokens.Cyan) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionHeader(stringResource(R.string.url_tracker_scrubber), accent = KaeruTokens.Cyan)
             OutlinedTextField(
                 value = rawUrl,
                 onValueChange = { rawUrl = it },
                 label = { Text(stringResource(R.string.paste_url_to_scrub)) },
+                shape = RoundedCornerShape(14.dp),
                 minLines = 2,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
@@ -227,8 +227,17 @@ private fun UrlScrubberCard(input: MutableState<String>, output: MutableState<Pr
                         color = KaeruTokens.Amber,
                     )
                 }
-                SelectionContainer {
-                    Text(r.cleaned, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF161F2A))
+                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                ) {
+                    SelectionContainer {
+                        Text(r.cleaned, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = KaeruTokens.Emerald)
+                    }
                 }
                 AssistChip(
                     onClick = { copySecret(ctx, "clean URL", r.cleaned, sensitive = false) },
@@ -262,18 +271,9 @@ private fun SecretStudioCard() {
     var capitalize by remember { mutableStateOf(false) }
     var appendDigit by remember { mutableStateOf(false) }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.offline_csprng_password_passphrase),
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    KaeruCard(accent = KaeruTokens.Emerald) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionHeader(stringResource(R.string.offline_csprng_password_passphrase), accent = KaeruTokens.Emerald)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -375,8 +375,17 @@ private fun SecretStudioCard() {
 
             if (secret.isNotEmpty()) {
                 Spacer(Modifier.height(2.dp))
-                SelectionContainer {
-                    Text(secret, fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF161F2A))
+                        .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                ) {
+                    SelectionContainer {
+                        Text(secret, fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = KaeruTokens.Emerald)
+                    }
                 }
                 StrengthMeter(
                     bits = entropy,
@@ -410,22 +419,14 @@ private fun PasswordAuditorCard() {
     var reveal by remember { mutableStateOf(false) }
     val audit = remember(candidate) { PrivacyTools.auditPassword(candidate) }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.password_auditor_title),
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    KaeruCard(accent = KaeruTokens.Violet) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionHeader(stringResource(R.string.password_auditor_title), accent = KaeruTokens.Violet)
             OutlinedTextField(
                 value = candidate,
                 onValueChange = { candidate = it },
                 label = { Text(stringResource(R.string.enter_password_to_audit)) },
+                shape = RoundedCornerShape(14.dp),
                 singleLine = true,
                 visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
@@ -486,22 +487,14 @@ private fun UnicodeInspectorCard(input: MutableState<String>, output: MutableSta
     var rawText by input
     var report by output
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(R.string.invisible_unicode_homoglyph_sanitizer),
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    KaeruCard(accent = KaeruTokens.Amber) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionHeader(stringResource(R.string.invisible_unicode_homoglyph_sanitizer), accent = KaeruTokens.Amber)
             OutlinedTextField(
                 value = rawText,
                 onValueChange = { rawText = it },
                 label = { Text(stringResource(R.string.paste_text_or_domain_to_inspect_sanitize)) },
+                shape = RoundedCornerShape(14.dp),
                 minLines = 2,
                 maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),

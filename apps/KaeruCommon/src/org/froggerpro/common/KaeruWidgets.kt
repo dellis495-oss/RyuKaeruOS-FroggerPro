@@ -444,3 +444,171 @@ fun StrengthMeter(bits: Double, label: String, modifier: Modifier = Modifier) {
         Text(label, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = color)
     }
 }
+
+/**
+ * Compact grid action tile with tinted icon badge, title, optional subtitle, and optional badge pill.
+ * Ideal for 2- or 3-column command grids and hardware control pads.
+ */
+@Composable
+fun VisualActionTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    accent: Color = KaeruTokens.Emerald,
+    badge: String? = null,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val clickableMod = if (onClick != null) {
+        modifier.clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    } else {
+        modifier
+    }
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (enabled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (enabled && accent != KaeruTokens.Emerald) accent.copy(alpha = 0.28f) else KaeruTokens.BorderSubtle,
+        ),
+        shape = shape,
+        modifier = clickableMod,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = if (enabled) 0.14f else 0.06f))
+                        .border(1.dp, accent.copy(alpha = if (enabled) 0.28f else 0.10f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                if (!badge.isNullOrBlank()) {
+                    StatusPill(badge, if (enabled) accent else KaeruTokens.SlateMuted)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 14.sp,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Animated horizontal gauge row combining a leading icon badge, label, value pill,
+ * optional subtitle, and smooth rounded progress track.
+ */
+@Composable
+fun GaugeProgressRow(
+    label: String,
+    progress: Float,
+    valueText: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    subtitle: String? = null,
+    accent: Color = KaeruTokens.Emerald,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 550),
+        label = "gaugeProgress",
+    )
+    val track = MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    label,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        subtitle,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            StatusPill(valueText, accent)
+        }
+        Spacer(Modifier.height(6.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .semantics { contentDescription = "$label: $valueText" },
+        ) {
+            val r = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(color = track, size = size, cornerRadius = r)
+            val fillW = (size.width * animated).coerceAtLeast(if (animated > 0f) size.height else 0f)
+            if (fillW > 0f) {
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.28f),
+                    size = Size(fillW, size.height),
+                    cornerRadius = r,
+                )
+                drawRoundRect(
+                    color = accent,
+                    size = Size(fillW, size.height),
+                    cornerRadius = r,
+                )
+            }
+        }
+    }
+}

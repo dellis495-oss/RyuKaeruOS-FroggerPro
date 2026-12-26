@@ -53,6 +53,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -360,7 +362,16 @@ private fun PrivacyApp(
         onConsumeTarget()
     }
 
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = KaeruTokens.Emerald,
+        selectedTextColor = KaeruTokens.Emerald,
+        indicatorColor = Color(0xFF143524),
+        unselectedIconColor = KaeruTokens.SlateMuted,
+        unselectedTextColor = KaeruTokens.SlateMuted,
+    )
+
     Scaffold(
+        containerColor = Color(0xFF0A0F14),
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_privacy),
@@ -373,25 +384,34 @@ private fun PrivacyApp(
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                NavigationBarItem(
-                    selected = tab == PrivacyTab.APPS,
-                    onClick = { tab = PrivacyTab.APPS },
-                    icon = { Icon(Icons.Filled.Apps, null) },
-                    label = { Text(stringResource(R.string.app_audit)) },
-                )
-                NavigationBarItem(
-                    selected = tab == PrivacyTab.POSTURE,
-                    onClick = { tab = PrivacyTab.POSTURE },
-                    icon = { Icon(Icons.Filled.PrivacyTip, null) },
-                    label = { Text(stringResource(R.string.posture)) },
-                )
-                NavigationBarItem(
-                    selected = tab == PrivacyTab.HYGIENE,
-                    onClick = { tab = PrivacyTab.HYGIENE },
-                    icon = { Icon(Icons.Filled.Password, null) },
-                    label = { Text(stringResource(R.string.hygiene)) },
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = Color(0xFF1F2D3E), thickness = 1.dp)
+                NavigationBar(
+                    containerColor = Color(0xFF0E141C),
+                    tonalElevation = 0.dp,
+                ) {
+                    NavigationBarItem(
+                        selected = tab == PrivacyTab.APPS,
+                        onClick = { tab = PrivacyTab.APPS },
+                        icon = { Icon(Icons.Filled.Apps, null) },
+                        label = { Text(stringResource(R.string.app_audit)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == PrivacyTab.POSTURE,
+                        onClick = { tab = PrivacyTab.POSTURE },
+                        icon = { Icon(Icons.Filled.PrivacyTip, null) },
+                        label = { Text(stringResource(R.string.posture)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == PrivacyTab.HYGIENE,
+                        onClick = { tab = PrivacyTab.HYGIENE },
+                        icon = { Icon(Icons.Filled.Password, null) },
+                        label = { Text(stringResource(R.string.hygiene)) },
+                        colors = navColors,
+                    )
+                }
             }
         },
     ) { pad ->
@@ -421,7 +441,9 @@ private fun PrivacyApp(
     if (apkAuditBusy) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Auditing APK Offline…") },
+            containerColor = Color(0xFF121A24),
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Auditing APK Offline…", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -454,6 +476,8 @@ private fun PreInstallApkAuditDialog(
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color(0xFF121A24),
+        shape = RoundedCornerShape(20.dp),
         title = {
             Column {
                 Text("Pre-Install APK Audit", fontWeight = FontWeight.Bold, fontSize = 16.sp)

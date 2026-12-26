@@ -37,10 +37,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Remove
@@ -184,17 +186,22 @@ internal fun GlyphMatrixCanvas(
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = (step * n) / 2f
 
-        // Subtle circular Glyph Matrix bezel
+        // Sleek circular OLED Glyph Matrix bezel
         drawCircle(
-            color = Color(0xFF070A0E),
+            color = Color(0xFF04070A),
             radius = radius,
             center = center,
         )
         drawCircle(
-            color = Color(0xFF233244),
+            color = Color(0xFF0C1219),
+            radius = radius * 0.96f,
+            center = center,
+        )
+        drawCircle(
+            color = Color(0xFF1F2D3E),
             radius = radius,
             center = center,
-            style = Stroke(width = 2f),
+            style = Stroke(width = 2.2f),
         )
 
         val dotR = step * 0.36f
@@ -208,17 +215,23 @@ internal fun GlyphMatrixCanvas(
                 val cy = oy + (r + 0.5f) * step
                 if (v > 0) {
                     val f = v / 255f
+                    // Soft wide OLED phosphor halo
                     drawCircle(
-                        color = KaeruTokens.Emerald.copy(alpha = 0.25f * f),
-                        radius = dotR * 1.45f,
+                        color = KaeruTokens.Emerald.copy(alpha = 0.16f * f),
+                        radius = dotR * 1.95f,
+                        center = Offset(cx, cy),
+                    )
+                    drawCircle(
+                        color = KaeruTokens.Emerald.copy(alpha = 0.32f * f),
+                        radius = dotR * 1.38f,
                         center = Offset(cx, cy),
                     )
                     drawCircle(
                         color = Color(
-                            red = (0.24f + 0.76f * f).coerceIn(0f, 1f),
-                            green = (0.86f + 0.14f * f).coerceIn(0f, 1f),
-                            blue = (0.52f + 0.45f * f).coerceIn(0f, 1f),
-                            alpha = (0.35f + 0.65f * f).coerceIn(0f, 1f),
+                            red = (0.28f + 0.72f * f).coerceIn(0f, 1f),
+                            green = (0.88f + 0.12f * f).coerceIn(0f, 1f),
+                            blue = (0.56f + 0.42f * f).coerceIn(0f, 1f),
+                            alpha = (0.40f + 0.60f * f).coerceIn(0f, 1f),
                         ),
                         radius = dotR,
                         center = Offset(cx, cy),
@@ -231,16 +244,22 @@ internal fun GlyphMatrixCanvas(
                         center = Offset(cx, cy),
                     )
                     drawCircle(
-                        color = KaeruTokens.Cyan.copy(alpha = 0.42f * of),
+                        color = KaeruTokens.Cyan.copy(alpha = 0.48f * of),
                         radius = dotR * 0.92f,
                         center = Offset(cx, cy),
                         style = Stroke(width = 1.5f),
                     )
                 } else {
                     drawCircle(
-                        color = Color(0xFF1A2431),
-                        radius = dotR * 0.85f,
+                        color = Color(0xFF141E2A),
+                        radius = dotR * 0.84f,
                         center = Offset(cx, cy),
+                    )
+                    drawCircle(
+                        color = Color(0xFF1F2D3E).copy(alpha = 0.55f),
+                        radius = dotR * 0.84f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 0.8f),
                     )
                 }
             }
@@ -757,16 +776,36 @@ internal fun QuietHoursCard() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.quiet_hours_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    if (activeNow) StatusPill("ACTIVE NOW", KaeruTokens.Violet)
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background((if (enabled) KaeruTokens.Violet else KaeruTokens.SlateMuted).copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Bedtime,
+                        null,
+                        tint = if (enabled) KaeruTokens.Violet else KaeruTokens.SlateMuted,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
-                Text(
-                    "Automatically mute or dim Glyph cues during bedtime schedule.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.5.sp,
-                )
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.quiet_hours_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        if (activeNow) StatusPill("ACTIVE NOW", KaeruTokens.Violet)
+                    }
+                    Text(
+                        "Automatically mute or dim Glyph cues during bedtime schedule.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                    )
+                }
             }
             Switch(
                 checked = enabled,
@@ -961,21 +1000,38 @@ internal fun PerAppRulesCard() {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0E151E))
+                            .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background((if (rule.redAlertFlash) KaeruTokens.Crimson else KaeruTokens.Cyan).copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.NotificationsActive,
+                                null,
+                                tint = if (rule.redAlertFlash) KaeruTokens.Crimson else KaeruTokens.Cyan,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 rule.packageName,
                                 fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            Spacer(Modifier.height(2.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 StatusPill(presetTitle, KaeruTokens.Emerald)
                                 if (rule.redAlertFlash) StatusPill("RED LED", KaeruTokens.Crimson)

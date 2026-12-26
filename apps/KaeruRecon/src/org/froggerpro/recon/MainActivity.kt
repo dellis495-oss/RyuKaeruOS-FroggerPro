@@ -20,29 +20,41 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,8 +67,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -68,6 +83,7 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.LanAccess
+import org.froggerpro.common.StatusPill
 import org.froggerpro.common.SuiteRoutes
 import org.froggerpro.common.TabRequest
 
@@ -221,19 +237,74 @@ private fun ReconApp(
     if (privacyInfo) {
         AlertDialog(
             onDismissRequest = { privacyInfo = false },
-            title = { Text("Device privacy") },
+            containerColor = Color(0xFF121A24),
+            shape = RoundedCornerShape(20.dp),
+            icon = {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
+                        .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Shield, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(22.dp))
+                }
+            },
+            title = { Text("Device privacy", fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (flagSecure) "Screen capture blocked" else "Screen capture allowed")
-                    Text("Permissions for this tab", style = MaterialTheme.typography.titleSmall)
-                    if (neededPerms.isEmpty()) Text("No runtime permission requested here.")
-                    neededPerms.forEach { permission ->
-                        val name = permission.substringAfterLast('.').lowercase().replace('_', ' ')
-                        Text(name.replaceFirstChar { it.uppercase() } + if (hasPerm(ctx, permission)) " · Allowed" else " · Off")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Capture guard", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        StatusPill(
+                            if (flagSecure) "BLOCKED" else "ALLOWED",
+                            if (flagSecure) KaeruTokens.Emerald else KaeruTokens.Amber,
+                        )
                     }
-                    Text("Nearby devices and location can reveal sensitive information.")
+                    HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                    Text("Permissions for this tab", style = MaterialTheme.typography.titleSmall, color = KaeruTokens.Cyan)
+                    if (neededPerms.isEmpty()) {
+                        Text("No runtime permission requested here.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            neededPerms.forEach { permission ->
+                                val name = permission.substringAfterLast('.').lowercase().replace('_', ' ')
+                                val granted = hasPerm(ctx, permission)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF161F2A))
+                                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        name.replaceFirstChar { it.uppercase() },
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    StatusPill(
+                                        if (granted) "ALLOWED" else "OFF",
+                                        if (granted) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Nearby devices and location can reveal sensitive information.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF161F2A))
+                            .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -242,11 +313,23 @@ private fun ReconApp(
                             Text(
                                 "Pulse Glyph Matrix once per session on Evil-Twin, following BLE tracker, or 2G downgrade.",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(checked = glyphAlerts, onCheckedChange = { glyphAlerts = it })
+                        Switch(
+                            checked = glyphAlerts,
+                            onCheckedChange = { glyphAlerts = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color(0xFF041D10),
+                                checkedTrackColor = KaeruTokens.Emerald,
+                            ),
+                        )
                     }
-                    OutlinedButton(onClick = { covered = true; privacyInfo = false }) { Text("Hide and clear this view") }
+                    OutlinedButton(
+                        onClick = { covered = true; privacyInfo = false },
+                        border = BorderStroke(1.dp, KaeruTokens.Amber.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Hide and clear this view", color = KaeruTokens.Amber) }
                 }
             },
             confirmButton = {
@@ -258,13 +341,22 @@ private fun ReconApp(
                             Uri.parse("package:${ctx.packageName}"),
                         )
                     )
-                }) { Text("App settings") }
+                }) { Text("App settings", color = KaeruTokens.Emerald) }
             },
             dismissButton = { TextButton(onClick = { privacyInfo = false }) { Text("Close") } },
         )
     }
 
+    val navColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = KaeruTokens.Emerald,
+        selectedTextColor = KaeruTokens.Emerald,
+        indicatorColor = Color(0xFF143524),
+        unselectedIconColor = KaeruTokens.SlateMuted,
+        unselectedTextColor = KaeruTokens.SlateMuted,
+    )
+
     Scaffold(
+        containerColor = Color(0xFF0A0F14),
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_recon),
@@ -274,38 +366,54 @@ private fun ReconApp(
                 flagSecure = flagSecure,
                 onToggleFlagSecure = onToggleFlagSecure,
                 actions = {
-                    OutlinedButton(onClick = { privacyInfo = true }) {
-                        Text("Privacy", fontSize = 11.sp)
+                    OutlinedButton(
+                        onClick = { privacyInfo = true },
+                        border = BorderStroke(1.dp, KaeruTokens.BorderSubtle),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(Icons.Filled.Shield, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Privacy", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 },
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                NavigationBarItem(
-                    selected = tab == ReconTab.WIFI,
-                    onClick = { tab = ReconTab.WIFI },
-                    icon = { Icon(Icons.Filled.Wifi, null) },
-                    label = { Text(stringResource(R.string.wi_fi)) },
-                )
-                NavigationBarItem(
-                    selected = tab == ReconTab.BLE,
-                    onClick = { tab = ReconTab.BLE },
-                    icon = { Icon(Icons.Filled.BluetoothSearching, null) },
-                    label = { Text(stringResource(R.string.ble_tags)) },
-                )
-                NavigationBarItem(
-                    selected = tab == ReconTab.CELL_GNSS,
-                    onClick = { tab = ReconTab.CELL_GNSS },
-                    icon = { Icon(Icons.Filled.CellTower, null) },
-                    label = { Text(stringResource(R.string.cell_gnss)) },
-                )
-                NavigationBarItem(
-                    selected = tab == ReconTab.LAN,
-                    onClick = { tab = ReconTab.LAN },
-                    icon = { Icon(Icons.Filled.Lan, null) },
-                    label = { Text(stringResource(R.string.lan)) },
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = Color(0xFF1F2D3E), thickness = 1.dp)
+                NavigationBar(
+                    containerColor = Color(0xFF0E141C),
+                    tonalElevation = 0.dp,
+                ) {
+                    NavigationBarItem(
+                        selected = tab == ReconTab.WIFI,
+                        onClick = { tab = ReconTab.WIFI },
+                        icon = { Icon(Icons.Filled.Wifi, null) },
+                        label = { Text(stringResource(R.string.wi_fi)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == ReconTab.BLE,
+                        onClick = { tab = ReconTab.BLE },
+                        icon = { Icon(Icons.Filled.BluetoothSearching, null) },
+                        label = { Text(stringResource(R.string.ble_tags)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == ReconTab.CELL_GNSS,
+                        onClick = { tab = ReconTab.CELL_GNSS },
+                        icon = { Icon(Icons.Filled.CellTower, null) },
+                        label = { Text(stringResource(R.string.cell_gnss)) },
+                        colors = navColors,
+                    )
+                    NavigationBarItem(
+                        selected = tab == ReconTab.LAN,
+                        onClick = { tab = ReconTab.LAN },
+                        icon = { Icon(Icons.Filled.Lan, null) },
+                        label = { Text(stringResource(R.string.lan)) },
+                        colors = navColors,
+                    )
+                }
             }
         },
     ) { pad ->

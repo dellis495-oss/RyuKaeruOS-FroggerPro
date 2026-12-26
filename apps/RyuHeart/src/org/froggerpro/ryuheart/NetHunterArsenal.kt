@@ -9,24 +9,37 @@ package org.froggerpro.ryuheart
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SettingsEthernet
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AssistChip
@@ -41,6 +54,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,18 +67,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role as SemanticsRole
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.MetricTile
+import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
 import java.security.SecureRandom
 import java.util.Locale
@@ -288,11 +309,21 @@ object NetHunterCore {
     }
 }
 
-private enum class ArsenalTab(val label: String) {
-    SERVICES("Services"),
-    USB_DUCK("USB & Duck"),
-    MAC_RF("MAC & RF"),
-    EXPLOIT_MITM("Exploit & MITM"),
+private enum class ArsenalTab(val label: String, val icon: ImageVector, val accent: Color) {
+    SERVICES("Services", Icons.Filled.Dns, KaeruTokens.Emerald),
+    USB_DUCK("USB & Duck", Icons.Filled.Usb, KaeruTokens.Cyan),
+    MAC_RF("MAC & RF", Icons.Filled.Wifi, KaeruTokens.Violet),
+    EXPLOIT_MITM("Exploit & MITM", Icons.Filled.Security, KaeruTokens.Amber),
+}
+
+private fun serviceIcon(id: String): ImageVector = when (id) {
+    "ssh" -> Icons.Filled.Terminal
+    "postgresql" -> Icons.Filled.Storage
+    "tor" -> Icons.Filled.Security
+    "apache2", "nginx" -> Icons.Filled.Dns
+    "dnsmasq" -> Icons.Filled.SettingsEthernet
+    "hostapd" -> Icons.Filled.Wifi
+    else -> Icons.Filled.Build
 }
 
 @Composable
@@ -304,7 +335,34 @@ fun ArsenalScreen(model: AppModel) = PageColumn {
     if (model.rootOk.value == false) Notice(
         "Needs root", "Services, USB modes and network adapters can only be controlled with root.", Tone.WARN,
     )
-    ChoiceChips(ArsenalTab.entries, tab, { it.label }) { tab = it }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (t in ArsenalTab.entries) {
+            val sel = t == tab
+            val shape = RoundedCornerShape(999.dp)
+            Row(
+                Modifier
+                    .clip(shape)
+                    .background(if (sel) t.accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, if (sel) t.accent.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant, shape)
+                    .clickable(role = SemanticsRole.Tab) { tab = t }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(t.icon, null, tint = if (sel) t.accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Text(
+                    t.label,
+                    fontSize = 12.sp,
+                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                    color = if (sel) t.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
     when (tab) {
         ArsenalTab.SERVICES -> ArsenalServicesPane(model, chroot) { chroot = it }
         ArsenalTab.USB_DUCK -> ArsenalUsbDuckPane(model)
@@ -348,27 +406,67 @@ private fun ArsenalServicesPane(model: AppModel, chroot: Chroot, onSelectChroot:
 
     LaunchedEffect(chroot) { refreshServices() }
 
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val runningCount = runningMap.values.count { it }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ChrootChips(chroot, Modifier.weight(1f), onSelectChroot)
-        IconButton(onClick = { refreshServices() }) { Icon(Icons.Filled.Refresh, "Refresh services") }
+        IconButton(
+            onClick = { refreshServices() },
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+        ) { Icon(Icons.Filled.Refresh, "Refresh services", tint = KaeruTokens.Emerald) }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetricTile(
+            label = "Running",
+            value = "$runningCount/${NetHunterCore.SERVICES.size}",
+            accent = if (runningCount > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+            icon = Icons.Filled.Dns,
+            modifier = Modifier.weight(1f),
+        )
+        MetricTile(
+            label = "Environment",
+            value = chroot.label,
+            accent = KaeruTokens.Cyan,
+            icon = Icons.Filled.Terminal,
+            modifier = Modifier.weight(1f),
+        )
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (statusNote.isNotEmpty()) Text(statusNote, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Amber)
+    if (statusNote.isNotEmpty()) Notice("Service status", statusNote, Tone.WARN)
 
     NetHunterCore.SERVICES.forEach { svc ->
         val up = runningMap[svc.id] == true
+        val tint = if (up) KaeruTokens.Emerald else KaeruTokens.SlateMuted
         Card(
             Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            border = BorderStroke(1.dp, if (up) KaeruTokens.Emerald.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.dp, if (up) KaeruTokens.Emerald.copy(alpha = 0.48f) else MaterialTheme.colorScheme.outlineVariant),
         ) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(tint.copy(alpha = if (up) 0.16f else 0.10f))
+                        .border(1.dp, tint.copy(alpha = if (up) 0.38f else 0.18f), RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(serviceIcon(svc.id), null, tint = tint, modifier = Modifier.size(19.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(svc.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                        StatusPill(if (up) "Running" else "Stopped", if (up) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                        Text(svc.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        StatusPill(if (up) "Live" else "Off", tint)
                     }
-                    Text(svc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(svc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Switch(
                     modifier = Modifier.semantics { contentDescription = svc.label },
@@ -429,7 +527,18 @@ private fun ArsenalUsbDuckPane(model: AppModel) {
             Text("USB Arsenal (ConfigFS Gadget)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading().weight(1f))
             StatusPill(if (hidReady) "/dev/hidg0 UP" else "HID OFF", if (hidReady) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
         }
-        Text(usbStatus, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            usbStatus,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
                 "Default / ADB" to "default",
@@ -713,55 +822,99 @@ private fun ArsenalExploitMitmPane(
             ) { Text("Find") }
         }
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (searchNote.isNotEmpty()) Text(searchNote, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Amber)
+        if (searchNote.isNotEmpty()) Notice("SearchSploit", searchNote, Tone.WARN)
         hits.take(20).forEach { hit ->
-            Column(
-                Modifier.listAction("Open") {
-                    model.run(chroot, "Exploit: ${hit.title.take(28)}", "searchsploit -x ${Root.q(hit.path)}")
-                }.padding(vertical = 4.dp),
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .clickable(role = SemanticsRole.Button, onClickLabel = "Open") {
+                        model.run(chroot, "Exploit: ${hit.title.take(28)}", "searchsploit -x ${Root.q(hit.path)}")
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(hit.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(hit.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Security, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(16.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(hit.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(hit.path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = KaeruTokens.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Filled.PlayArrow, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
             }
-            HorizontalDivider()
         }
     }
 
     // NetHunter Classic One-Tap Launchers + Chroot Backup
-    Panel() {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Filled.Build, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
-            Text("Classic NetHunter Launchers (${chroot.label})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                "Wifite2" to "wifite",
-                "Bettercap" to "bettercap -iface \${IFACE:-wlan0}",
-                "Metasploit" to "service postgresql start 2>/dev/null; msfconsole",
-                "MITMproxy" to "mitmproxy",
-                "Airodump-ng" to "airodump-ng \${IFACE:-wlan1}",
-                "Kismet" to "kismet",
-                "Responder" to "responder -I \${IFACE:-wlan0}",
-                "Nmap Quick" to "nmap -sV -T4 \${TARGET:-127.0.0.1}",
-            ).forEach { (label, cmd) ->
-                AssistChip(
-                    onClick = {
-                        model.run(chroot, label, cmd)
-                    },
-                    label = { Text(label) },
-                )
+    val launchers = listOf(
+        Triple("Wifite2", "wifite", Icons.Filled.Wifi),
+        Triple("Bettercap", "bettercap -iface \${IFACE:-wlan0}", Icons.Filled.SettingsEthernet),
+        Triple("Metasploit", "service postgresql start 2>/dev/null; msfconsole", Icons.Filled.Security),
+        Triple("MITMproxy", "mitmproxy", Icons.Filled.Dns),
+        Triple("Airodump-ng", "airodump-ng \${IFACE:-wlan1}", Icons.Filled.Wifi),
+        Triple("Kismet", "kismet", Icons.Filled.Search),
+        Triple("Responder", "responder -I \${IFACE:-wlan0}", Icons.Filled.Terminal),
+        Triple("Nmap Quick", "nmap -sV -T4 \${TARGET:-127.0.0.1}", Icons.Filled.Build),
+    )
+    SectionHeader("Classic launchers (${chroot.label})", count = launchers.size, accent = KaeruTokens.Emerald)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        launchers.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((label, cmd, icon) in pair) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(role = SemanticsRole.Button) { model.run(chroot, label, cmd) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(icon, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(16.dp))
+                            }
+                            Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
             }
         }
-        HorizontalDivider()
-        OutlinedButton(
-            enabled = model.rootOk.value == true && model.status[chroot]?.exists == true,
-            onClick = {
-                val img = model.status[chroot]?.imagePath?.takeIf { it.isNotBlank() } ?: return@OutlinedButton
-                val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
-                val dst = "/sdcard/Download/kaeru-${chroot.id}-$stamp.img.gz"
-                Sessions.open("Backup ${chroot.label}", "echo 'Compressing $img -> $dst…' && gzip -c ${Root.q(img)} > ${Root.q(dst)} && ls -lh ${Root.q(dst)}")
-                model.go(Page.TERMINAL)
-            },
-        ) { Text("Backup ${chroot.label} Image (.img.gz to Downloads)") }
+    }
+    OutlinedButton(
+        modifier = Modifier.fillMaxWidth(),
+        enabled = model.rootOk.value == true && model.status[chroot]?.exists == true,
+        onClick = {
+            val img = model.status[chroot]?.imagePath?.takeIf { it.isNotBlank() } ?: return@OutlinedButton
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
+            val dst = "/sdcard/Download/kaeru-${chroot.id}-$stamp.img.gz"
+            Sessions.open("Backup ${chroot.label}", "echo 'Compressing $img -> $dst…' && gzip -c ${Root.q(img)} > ${Root.q(dst)} && ls -lh ${Root.q(dst)}")
+            model.go(Page.TERMINAL)
+        },
+    ) {
+        Icon(Icons.Filled.Save, null, Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Backup ${chroot.label} Image (.img.gz)")
     }
 }

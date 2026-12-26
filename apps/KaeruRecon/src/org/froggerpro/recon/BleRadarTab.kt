@@ -19,9 +19,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -36,10 +39,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
@@ -50,6 +57,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,6 +74,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -80,6 +89,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import org.froggerpro.common.BarSegment
+import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.KaeruTokens
@@ -87,6 +98,7 @@ import org.froggerpro.common.KvRow
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.PolarRadarPlot
 import org.froggerpro.common.RadarBlip
+import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.SignalBars
 import org.froggerpro.common.SparklineChart
 import org.froggerpro.common.StatusPill
@@ -417,6 +429,7 @@ internal fun BleRadarTab(
                     }
                 }
             },
+            shape = RoundedCornerShape(14.dp),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -468,6 +481,8 @@ internal fun BleRadarTab(
 
     val activeAlerts = sortedDevices.count { it.trackerAlert != null && it.address !in trustedAddrs }
     val beaconCount = sortedDevices.count { it.decodedFrame?.beacons?.isNotEmpty() == true }
+    val trustedCount = sortedDevices.count { it.address in trustedAddrs }
+    val otherBleCount = (sortedDevices.size - activeAlerts - beaconCount - trustedCount).coerceAtLeast(0)
 
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
@@ -478,7 +493,7 @@ internal fun BleRadarTab(
                             blips = radarBlips,
                             scanning = scanning,
                             sweepColor = if (activeAlerts > 0) KaeruTokens.Crimson else KaeruTokens.Emerald,
-                            modifier = Modifier.size(136.dp),
+                            modifier = Modifier.size(148.dp),
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -498,6 +513,17 @@ internal fun BleRadarTab(
                             )
                         }
                     }
+                    if (sortedDevices.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        SegmentedBar(
+                            segments = listOf(
+                                BarSegment("Trackers", activeAlerts.toFloat(), KaeruTokens.Crimson, "$activeAlerts"),
+                                BarSegment("Beacons", beaconCount.toFloat(), KaeruTokens.Violet, "$beaconCount"),
+                                BarSegment("Trusted", trustedCount.toFloat(), KaeruTokens.Emerald, "$trustedCount"),
+                                BarSegment("Other", otherBleCount.toFloat(), KaeruTokens.Cyan, "$otherBleCount"),
+                            ),
+                        )
+                    }
                 }
             }
             if (followingTrackers.isNotEmpty()) {
@@ -507,6 +533,35 @@ internal fun BleRadarTab(
                         persistenceSnapshot = persistenceSnapshot,
                         minDurSec = followDurSec,
                         minHits = followMinHits,
+                    )
+                }
+            }
+            if (sortedDevices.isEmpty() && !scanning) {
+                item(key = "ble_empty_idle") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.BluetoothSearching,
+                        title = "BLE Tracker Radar Ready",
+                        subtitle = "Start the radar to plot nearby Bluetooth devices by signal distance, decode iBeacon / Eddystone / FindMy frames, and catch trackers following you.",
+                        actionLabel = "Start Radar",
+                        onAction = {
+                            if (!canScan) onRequestPerms() else {
+                                userWantedScan = true
+                                startHardwareScan()
+                            }
+                        },
+                    )
+                }
+            } else if (displayedBle.isEmpty() && sortedDevices.isNotEmpty()) {
+                item(key = "ble_filter_empty") {
+                    EmptyStateCard(
+                        icon = Icons.Filled.Search,
+                        title = "No BLE devices match filters",
+                        subtitle = "Reset your filter chip or search text to see all ${sortedDevices.size} detected devices.",
+                        actionLabel = "Reset filters",
+                        onAction = {
+                            filterMode = BleFilterMode.ALL
+                            bleQuery = ""
+                        },
                     )
                 }
             }
@@ -663,30 +718,69 @@ private fun BleDeviceCard(
     onToggleExpand: () -> Unit,
     onToggleTrust: () -> Unit,
 ) {
-    val borderColor = when {
+    val accentColor = when {
         trusted -> KaeruTokens.Emerald
-        device.trackerAlert != null -> MaterialTheme.colorScheme.tertiary
-        device.decodedFrame?.beacons?.isNotEmpty() == true -> KaeruTokens.Violet.copy(alpha = 0.65f)
-        else -> MaterialTheme.colorScheme.outlineVariant
+        device.trackerAlert != null -> KaeruTokens.Crimson
+        device.decodedFrame?.beacons?.isNotEmpty() == true -> KaeruTokens.Violet
+        else -> KaeruTokens.Cyan
+    }
+    val borderColor = when {
+        trusted -> KaeruTokens.Emerald.copy(alpha = 0.55f)
+        device.trackerAlert != null -> KaeruTokens.Crimson.copy(alpha = 0.6f)
+        device.decodedFrame?.beacons?.isNotEmpty() == true -> KaeruTokens.Violet.copy(alpha = 0.5f)
+        else -> KaeruTokens.BorderSubtle
     }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().clickable(
             onClickLabel = if (expanded) "Hide details" else "Show details",
             role = Role.Button,
             onClick = onToggleExpand,
         ).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
     ) {
-        Column(Modifier.padding(10.dp)) {
+        Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(device.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                SignalBars(rssiDbm = device.rssi)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentColor.copy(alpha = 0.14f))
+                        .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        when {
+                            trusted -> Icons.Filled.VerifiedUser
+                            device.trackerAlert != null -> Icons.Filled.Warning
+                            else -> Icons.Filled.BluetoothSearching
+                        },
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(device.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text("${device.address} · ${device.vendor}", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.width(6.dp))
-                Text("${device.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                Column(horizontalAlignment = Alignment.End) {
+                    SignalBars(rssiDbm = device.rssi)
+                    Text("${device.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Emerald)
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
-            Text("${device.address}  ·  ${device.vendor}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (device.services.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
                 Text("Services: ${device.services.joinToString(", ")}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
             }
             val beacons = device.decodedFrame?.beacons.orEmpty()

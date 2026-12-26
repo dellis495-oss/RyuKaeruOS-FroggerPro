@@ -5,16 +5,23 @@ package org.froggerpro.launcher.panel
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -36,6 +44,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.withFrameMillis
+import org.froggerpro.common.KaeruTokens
 import org.froggerpro.launcher.core.HoldToFire
 
 /**
@@ -51,10 +60,13 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
     var progress by remember { mutableFloatStateOf(0f) }
     val hold = remember { HoldToFire(HOLD_MS) }
     var covered by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(16.dp))
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.tertiaryContainer, shape)
+            .border(1.dp, KaeruTokens.Crimson.copy(alpha = if (progress > 0f) 0.90f else 0.45f), shape)
             // Sees each event before the gesture below does, and consumes nothing.
             .motionEventSpy { ev ->
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN) covered = false
@@ -98,32 +110,64 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                         progress = 0f
                     }
                 }
-            }
-            .padding(14.dp),
-        contentAlignment = Alignment.Center,
+            },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (progress > 0f) {
-                CircularProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.size(20.dp),
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            Column(Modifier.padding(start = 8.dp)) {
-                Text(
-                    "Hold to erase Android and Linux",
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    if (covered) {
-                        "Blocked: another app is drawing over the screen. Close it and hold again."
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(KaeruTokens.Crimson.copy(alpha = 0.18f))
+                        .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.40f), RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (progress > 0f) {
+                        CircularProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp,
+                            color = KaeruTokens.Crimson,
+                        )
                     } else {
-                        "With root this erases Android and Linux and factory resets the phone. It can take up to 16 minutes and cannot be undone. Linux must be flashed again. Without root it clears Kaeru session data."
-                    },
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    fontSize = 12.sp,
+                        Icon(
+                            Icons.Filled.DeleteForever,
+                            contentDescription = null,
+                            tint = KaeruTokens.Crimson,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Hold to erase Android and Linux",
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (covered) {
+                            "Blocked: another app is drawing over the screen. Close it and hold again."
+                        } else {
+                            "With root this erases Android and Linux and factory resets the phone. It can take up to 16 minutes and cannot be undone. Linux must be flashed again. Without root it clears Kaeru session data."
+                        },
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+            }
+            if (progress > 0f) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(KaeruTokens.Crimson),
                 )
             }
         }
