@@ -90,7 +90,7 @@ import org.froggerpro.launcher.settings.Prefs
 private data class SuiteApp(val label: String, val pkg: String, val mark: String, val action: String? = null)
 
 private val SUITE = listOf(
-    SuiteApp("Assistant", "org.froggerpro.assistant", "assistant"),
+    SuiteApp("Crybaby", "org.froggerpro.assistant", "assistant"),
     SuiteApp("RyuHeart", "org.froggerpro.ryuheart", "frog"),
     SuiteApp("OSINT", "org.froggerpro.osint", "osint"),
     SuiteApp("Recon", "org.froggerpro.recon", "recon"),
@@ -227,7 +227,7 @@ fun KaeruPanel(close: () -> Unit) {
                 if ("Assistant" !in hidden) {
                     Button(onClick = {
                         if (launchSuite(ctx, SUITE.first { it.pkg == "org.froggerpro.assistant" })) close()
-                        else Toast.makeText(ctx, "Assistant unavailable", Toast.LENGTH_SHORT).show()
+                        else Toast.makeText(ctx, "Crybaby unavailable", Toast.LENGTH_SHORT).show()
                     }) {
                         Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -244,7 +244,9 @@ fun KaeruPanel(close: () -> Unit) {
             }
             if (editing) {
                 Chips(PANEL_WIDGETS.map { name ->
-                    (if (name in hidden) "+ $name" else "✓ $name") to {
+                    // "Assistant" stays the saved name, so nobody's hidden panels come back.
+                    val shown = if (name == "Assistant") "Crybaby" else name
+                    (if (name in hidden) "+ $shown" else "✓ $shown") to {
                         val next = if (name in hidden) hidden - name else hidden + name
                         hidden = next
                         Prefs.update(ctx) { it.copy(panelHiddenWidgets = next) }

@@ -101,7 +101,7 @@ open class MainActivity : ComponentActivity() {
                     if (opened) ChatScreen(this, prefs, active, gated)
                     if (gated) {
                         Column(Modifier.safeDrawingPadding().padding(24.dp)) {
-                            org.froggerpro.common.HeroPanel("PRIVATE CHAT", "Kaeru Assistant",
+                            org.froggerpro.common.HeroPanel("PRIVATE CHAT", "Crybaby",
                                 "Unlock to continue with chat, models and device health.")
                             Button(onClick = {
                                 val id = ++epoch
@@ -603,7 +603,7 @@ private enum class Mode { Local, Cloud, System }
                     historyVersion++
                 },
                 exportMarkdown = {
-                    val title = messages.firstOrNull()?.text?.take(48) ?: "Kaeru Assistant Chat"
+                    val title = messages.firstOrNull()?.text?.take(48) ?: "Crybaby Chat"
                     val md = AssistantStats.formatChatMarkdown(title, messages.map { it.author to it.text })
                     org.froggerpro.common.copyText(activity, "Chat Markdown", md)
                     activity.notice("Conversation copied as Markdown")
@@ -687,7 +687,7 @@ private enum class Mode { Local, Cloud, System }
         }
         if (clearRequested) AlertDialog(onDismissRequest = { clearRequested = false },
             title = { Text("Clear this conversation?") },
-            text = { Text("Removes the current chat from Assistant. Other chats and provider records are unchanged.") },
+            text = { Text("Removes the current chat from Crybaby. Other chats and provider records are unchanged.") },
             confirmButton = { TextButton(onClick = {
                 clearRequested = false
                 drafts.clear(); messages.clear(); localContext.clear(); cloudContext.clear(); cloudConfirmed = false; file = null; draft = ""; historyVersion++
@@ -715,7 +715,7 @@ private enum class Mode { Local, Cloud, System }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Kaeru Assistant",
+                        "Crybaby",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -921,7 +921,8 @@ private enum class Mode { Local, Cloud, System }
                                 )
                             }
                             Text(
-                                msg.author,
+                                // Saved chats keep the old author name.
+                                if (msg.author == "Assistant") "Crybaby" else msg.author,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
@@ -970,7 +971,7 @@ private enum class Mode { Local, Cloud, System }
                                 Spacer(Modifier.width(4.dp))
                                 org.froggerpro.common.SuiteSendChip(
                                     text = { msg.text },
-                                    subject = "Assistant reply",
+                                    subject = "Crybaby reply",
                                     modifier = Modifier.align(Alignment.CenterVertically),
                                 )
                             }
@@ -1096,8 +1097,8 @@ private enum class Mode { Local, Cloud, System }
 private fun notifyReply(ctx: Context) {
     val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
     if (!nm.areNotificationsEnabled()) return
-    nm.createNotificationChannel(NotificationChannel("reply", "Assistant replies", NotificationManager.IMPORTANCE_DEFAULT))
+    nm.createNotificationChannel(NotificationChannel("reply", "Crybaby replies", NotificationManager.IMPORTANCE_DEFAULT))
     nm.notify(1, Notification.Builder(ctx, "reply").setSmallIcon(R.drawable.ic_assistant_tile)
-        .setContentTitle("Kaeru Assistant").setContentText("Reply ready")
+        .setContentTitle("Crybaby").setContentText("Reply ready")
         .setVisibility(Notification.VISIBILITY_SECRET).setTimeoutAfter(8000).build())
 }

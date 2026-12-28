@@ -52,7 +52,7 @@ internal fun probeCipher(): Cipher {
 internal fun ComponentActivity.authenticate(strongOnly: Boolean, cipher: Cipher? = null, result: (Boolean, String) -> Unit): CancellationSignal {
     val signal = CancellationSignal()
     val builder = BiometricPrompt.Builder(this)
-        .setTitle(if (strongOnly) "Test strong biometrics" else "Unlock Kaeru Assistant")
+        .setTitle(if (strongOnly) "Test strong biometrics" else "Unlock Crybaby")
     if (strongOnly) {
         builder.setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG)
             .setNegativeButton("Cancel", mainExecutor) { _, _ -> result(false, "Cancelled") }

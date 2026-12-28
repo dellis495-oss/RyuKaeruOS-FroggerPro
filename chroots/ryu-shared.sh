@@ -195,6 +195,14 @@ ensure_dirs() {
         mkdir -p "$MNT/$_d" || die "cannot create $MNT/$_d"
         [ ! -L "$MNT/$_d" ] || die "refusing symlink at $MNT/$_d"
     done
+    # Files sent between the systems. Linux reads them as its first user (1000).
+    [ ! -L "$MNT/inbox" ] || die "refusing symlink at $MNT/inbox"
+    for _d in inbox/linux inbox/android; do
+        mkdir -p "$MNT/$_d" || die "cannot create $MNT/$_d"
+        [ ! -L "$MNT/$_d" ] || die "refusing symlink at $MNT/$_d"
+        chown 1000:1000 "$MNT/$_d" 2>/dev/null || true
+        chmod 0700 "$MNT/$_d" 2>/dev/null || true
+    done
 }
 
 detach_loops_under_mnt() {
@@ -431,6 +439,82 @@ cmd_migrate() {
     log "Migrated $_name to $_dst"
 }
 
+# --- "Send to the other system" ---------------------------------------------------------------
+# Nothing is written unless the vault is mounted, so a sent file is never on the phone unencrypted.
+
+inbox_ready() {
+    check_no_symlinks
+    ba_is_mounted "$MNT" || die "shared vault is locked; unlock it first"
+    ensure_dirs
+}
+
+inbox_name() {
+    case "$1" in
+        ""|.*|*/*|*"
+"*) die "that file name can't be used" ;;
+    esac
+}
+
+inbox_token() {
+    case "$1" in ""|*[!0-9a-f]*) die "bad transfer id" ;; esac
+}
+
+# A file for Linux arrives in two steps, so a copy that was cut off never looks like a whole file:
+#   put ID            standard input goes to a hidden file
+#   commit ID BYTES NAME   it gets its name, if it has the right size. Never replaces a file.
+cmd_put() {
+    inbox_token "${1:-}"
+    inbox_ready
+    rm -f "$MNT/inbox/linux"/.sending-*
+    cat > "$MNT/inbox/linux/.sending-$1" || die "copy failed (is the vault full?)"
+}
+
+cmd_commit() {
+    inbox_token "${1:-}"
+    case "${2:-}" in ""|*[!0-9]*) die "bad size" ;; esac
+    inbox_name "${3:-}"
+    inbox_ready
+    _dir="$MNT/inbox/linux"
+    _tmp="$_dir/.sending-$1"
+    [ -f "$_tmp" ] && [ ! -L "$_tmp" ] || die "the file did not arrive"
+    if [ "$(stat -c %s "$_tmp")" != "$2" ]; then
+        rm -f "$_tmp"
+        die "the file did not arrive complete (is the vault full?)"
+    fi
+    chown 1000:1000 "$_tmp" && chmod 0600 "$_tmp" || { rm -f "$_tmp"; die "cannot hand the file to Linux"; }
+    case "$3" in
+        ?*.*) _base=${3%.*}; _ext=.${3##*.} ;;
+        *) _base=$3; _ext="" ;;
+    esac
+    _to="$3"
+    _n=1
+    while [ -e "$_dir/$_to" ] || [ -L "$_dir/$_to" ]; do
+        _to="$_base ($_n)$_ext"
+        _n=$((_n + 1))
+    done
+    mv "$_tmp" "$_dir/$_to" || { rm -f "$_tmp"; die "rename failed"; }
+    sync
+    echo "sent=$_to"
+}
+
+# inbox: one "SIZE NAME" line for each file Linux sent.
+cmd_inbox() {
+    inbox_ready
+    for _f in "$MNT/inbox/android"/*; do
+        [ -f "$_f" ] && [ ! -L "$_f" ] || continue
+        case "${_f##*/}" in *"
+"*) continue ;; esac
+        echo "$(stat -c %s "$_f") ${_f##*/}"
+    done
+}
+
+inbox_file() {
+    inbox_name "${1:-}"
+    inbox_ready
+    _f="$MNT/inbox/android/$1"
+    [ -f "$_f" ] && [ ! -L "$_f" ] || die "that file is no longer there"
+}
+
 if [ "${1:-}" = "--stdin" ]; then
     PASS_STDIN=1
     shift
@@ -449,5 +533,10 @@ case "$CMD" in
     unlock)  cmd_unlock "$@" ;;
     lock)    cmd_lock "$@" ;;
     migrate) cmd_migrate "$@" ;;
-    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]>" ;;
+    put)     cmd_put "$@" ;;
+    commit)  cmd_commit "$@" ;;
+    inbox)   cmd_inbox ;;
+    fetch)   inbox_file "$@"; cat "$_f" ;;
+    drop)    inbox_file "$@"; rm -f "$_f" || die "cannot remove it" ;;
+    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]|put <id>|commit <id> <bytes> <name>|inbox|fetch <name>|drop <name>>" ;;
 esac

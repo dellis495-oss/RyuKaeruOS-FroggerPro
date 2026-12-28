@@ -877,10 +877,10 @@ private fun DecodedPayloadInspector(
                 onClick = {
                     val prompt = "Inspect this decoded ${barcode.formatLabel} payload (${parsed.kind.label}) for security risks or hidden meaning:\n\n${parsed.raw.take(2400)}"
                     if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_ASSISTANT, prompt, subject = "QR inspection", maxChars = 3000)) {
-                        Toast.makeText(ctx, "Kaeru Assistant not installed", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, "Crybaby not installed", Toast.LENGTH_SHORT).show()
                     }
                 },
-                label = { Text("Ask Assistant", fontSize = 11.sp) },
+                label = { Text("Ask Crybaby", fontSize = 11.sp) },
             )
             AssistChip(
                 onClick = {

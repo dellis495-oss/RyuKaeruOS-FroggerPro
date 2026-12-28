@@ -541,12 +541,7 @@ private fun RyuLinuxPanel(model: AppModel) {
         probe = RootTakeover.probe()
     }
     val status = probe ?: return
-    val targetSlot = when (status.activeSlot.trim().lowercase()) {
-        "a" -> "B"
-        "b" -> "A"
-        else -> null
-    }
-    if (!status.otherSlotIsLinux || !status.bootctlAvailable || targetSlot == null) return
+    val targetSlot = LinuxSlot.target(status) ?: return
 
     var confirm by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf(false) }

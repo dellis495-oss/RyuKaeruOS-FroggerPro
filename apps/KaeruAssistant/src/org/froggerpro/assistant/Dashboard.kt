@@ -153,7 +153,7 @@ internal fun Dashboard(
         AlertDialog(
             onDismissRequest = { confirmLkgRestore = false },
             title = { Text("Restore last-known-good config?") },
-            text = { Text("Reverts Assistant model, profile, per-app refresh hints and saved allowlisted ROM settings to your last-known-good snapshot.") },
+            text = { Text("Reverts Crybaby model, profile, per-app refresh hints and saved allowlisted ROM settings to your last-known-good snapshot.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLkgRestore = false
