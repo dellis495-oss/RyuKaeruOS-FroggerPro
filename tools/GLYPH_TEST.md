@@ -26,8 +26,8 @@ From the Lineage root, after framework tools are built:
 mkdir -p /tmp/frogger-glyph-visible/classes /tmp/frogger-glyph-visible/dex
 javac -cp out/soong/.intermediates/frameworks/base/framework-minus-apex/android_common/combined/framework.jar -d /tmp/frogger-glyph-visible/classes device/nothing/FroggerPro/tools/FroggerGlyphVisibleTest.java
 out/host/linux-x86/bin/d8 --output /tmp/frogger-glyph-visible/dex /tmp/frogger-glyph-visible/classes/FroggerGlyphVisibleTest.class
-adb -s 003383663003343 push /tmp/frogger-glyph-visible/dex/classes.dex /data/local/tmp/frogger-glyph-visible.dex
-adb -s 003383663003343 shell 'CLASSPATH=/data/local/tmp/frogger-glyph-visible.dex app_process /system/bin FroggerGlyphVisibleTest'
+adb -s "$ADB_SERIAL" push /tmp/frogger-glyph-visible/dex/classes.dex /data/local/tmp/frogger-glyph-visible.dex
+adb -s "$ADB_SERIAL" shell 'CLASSPATH=/data/local/tmp/frogger-glyph-visible.dex app_process /system/bin FroggerGlyphVisibleTest'
 ```
 
 The framework bridge defaults to 20% brightness, converted to 819/4095 for the
