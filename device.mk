@@ -529,6 +529,9 @@ PRODUCT_PACKAGES += \
 # fetched and pinned by frogger-build/fetch-cryptsetup.sh into prebuilts/cryptsetup/).
 PRODUCT_PACKAGES += kaeru_cryptsetup
 
+# iw switches Wi-Fi adapters to monitor mode and back (kaeru-mode rf-monitor, RyuHeart Arsenal).
+PRODUCT_PACKAGES += iw
+
 # RAM expansion: Android's mmd backs zram with a swap file under /data/per_boot/zram that idle
 # compressed pages are written back to (stock Nothing OS "RAM Booster"; its default was 2 GB).
 # 12 GiB by default; RyuHeart's Security Center picks Off/2/4/8/12 GB through
