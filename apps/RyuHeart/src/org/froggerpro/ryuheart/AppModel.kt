@@ -145,6 +145,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val status = mutableStateMapOf<Chroot, ChrootStatus>()
     val sharedVault = mutableStateOf<SharedVaultStatus?>(null)
     val sharedVaultBusy = mutableStateOf<String?>(null)
+    /** Files Linux sent through the vault. Empty while it is locked. */
+    val fromLinux = mutableStateOf<List<LinuxInbox.Item>>(emptyList())
     val busy = mutableStateMapOf<Chroot, String>()
     private val statusChecks = mutableStateMapOf<Chroot, Job>()
     fun isCheckingStatus(c: Chroot): Boolean = c in statusChecks
@@ -368,6 +370,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val previousRole = role.value
             KaeruMode.setMode(mode, unmountChroots).also { result ->
                 if (result.ok && quickRole != null && role.value == previousRole) setRole(quickRole)
+                BridgeScope.launch { StatusWidget.refresh(ctx) }
             }
         }
 
@@ -435,6 +438,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         sharedVault.value = ChrootTools.sharedStatus()
+        refreshFromLinux()
+    }
+
+    private suspend fun refreshFromLinux() {
+        fromLinux.value = if (sharedVault.value?.unlocked != true) emptyList()
+        else try { LinuxInbox.list() } catch (e: java.io.IOException) { emptyList() }
+    }
+
+    fun saveFromLinux(items: List<LinuxInbox.Item>) = viewModelScope.launch {
+        var saved = 0
+        val problem = try {
+            for (item in items) {
+                sharedVaultBusy.value = "Saving ${item.name}…"
+                LinuxInbox.receive(ctx, item)
+                saved++
+            }
+            null
+        } catch (e: java.io.IOException) {
+            e.message
+        } finally {
+            sharedVaultBusy.value = null
+        }
+        refreshFromLinux()
+        message.value = if (problem == null) "Saved to Downloads: $saved file${if (saved == 1) "" else "s"}."
+        else "Saved $saved of ${items.size}. $problem"
+    }
+
+    fun deleteFromLinux(item: LinuxInbox.Item) = viewModelScope.launch {
+        try { LinuxInbox.drop(item) } catch (e: java.io.IOException) { message.value = e.message }
+        refreshFromLinux()
     }
 
     fun initSharedVault(passphrase: String) = viewModelScope.launch {
@@ -454,6 +487,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val r = ChrootTools.sharedUnlock(passphrase)
         sharedVaultBusy.value = null
         sharedVault.value = ChrootTools.sharedStatus()
+        refreshFromLinux()
         message.value = if (r.ok) "Shared vault unlocked."
         else (r.err + "\n" + r.out).trim().ifBlank { "Shared vault unlock failed (${r.code})" }
         for (c in Chroot.values()) refresh(c)
@@ -465,6 +499,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val r = ChrootTools.sharedLock(force)
         sharedVaultBusy.value = null
         sharedVault.value = ChrootTools.sharedStatus()
+        refreshFromLinux()
         message.value = if (r.ok) "Shared vault locked."
         else (r.err + "\n" + r.out).trim().ifBlank { "Shared vault lock failed (${r.code})" }
         for (c in Chroot.values()) refresh(c)

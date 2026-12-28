@@ -179,7 +179,7 @@ object HealthStats {
         title: String,
         entries: List<Triple<String, String, String?>>,
     ): String = buildString {
-        val heading = title.trim().ifBlank { "Kaeru Assistant Conversation" }
+        val heading = title.trim().ifBlank { "Crybaby Conversation" }
         appendLine("# $heading")
         appendLine()
         for ((author, text, meta) in entries) {

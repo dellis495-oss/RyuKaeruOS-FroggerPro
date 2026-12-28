@@ -13,7 +13,7 @@ data class TargetVarEntry(val key: String, val value: String)
 
 object KaeruLauncher {
     private val SUITE_APPS = listOf(
-        AppEntry("Assistant", "org.froggerpro.assistant"),
+        AppEntry("Crybaby", "org.froggerpro.assistant"),
         AppEntry("RyuHeart", "org.froggerpro.ryuheart"),
         AppEntry("Files", "org.froggerpro.files"),
         AppEntry("Dolphy", "org.froggerpro.dolphy"),

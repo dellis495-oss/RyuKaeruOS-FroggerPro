@@ -54,7 +54,7 @@ internal fun exits(ctx: Context): String {
             else -> "Crash"
         }
         "${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.timestamp))} · $cause · ${it.pss / 1024} MiB"
-    }.ifBlank { "No crashes, ANRs or memory kills among recent Assistant exits." }
+    }.ifBlank { "No crashes, ANRs or memory kills among recent Crybaby exits." }
 }
 
 internal val packages = listOf("assistant", "launcher", "keyboard", "files", "glyph", "privacyaudit", "ryuheart", "dolphy", "osint", "recon")

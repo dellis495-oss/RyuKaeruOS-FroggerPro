@@ -82,8 +82,8 @@ object SuiteRootAccess {
         SuiteRootApp("Dolphy (Standalone)", "org.froggerpro.dolphy.standalone", "USB HID & Python plugins"),
         SuiteRootApp("Privacy", "org.froggerpro.privacyaudit", "Firewall, App Ops & sensor blocks"),
         SuiteRootApp("Privacy (Standalone)", "org.froggerpro.privacyaudit.standalone", "Firewall, App Ops & sensor blocks"),
-        SuiteRootApp("Assistant", "org.froggerpro.assistant", "Local diagnostics & BlackArch engine"),
-        SuiteRootApp("Assistant (Standalone)", "org.froggerpro.assistant.standalone", "Local diagnostics & BlackArch engine"),
+        SuiteRootApp("Crybaby", "org.froggerpro.assistant", "Local diagnostics & BlackArch engine"),
+        SuiteRootApp("Crybaby (Standalone)", "org.froggerpro.assistant.standalone", "Local diagnostics & BlackArch engine"),
         SuiteRootApp("Recon", "org.froggerpro.recon", "ARP/LAN neighbor discovery"),
         SuiteRootApp("Recon (Standalone)", "org.froggerpro.recon.standalone", "ARP/LAN neighbor discovery"),
     )
@@ -315,7 +315,7 @@ fun SuiteRootAccessCard(
             title = { Text("Revoke Kaeru suite su access?") },
             text = {
                 Text(
-                    "Revokes KernelSU root from Files, Dolphy, Privacy, Assistant and Recon. " +
+                    "Revokes KernelSU root from Files, Dolphy, Privacy, Crybaby and Recon. " +
                         "RyuHeart stays active so Security Center remains usable.",
                 )
             },

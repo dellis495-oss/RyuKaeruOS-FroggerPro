@@ -153,7 +153,7 @@ internal fun Setup(
     var apiKeyDraft by remember { mutableStateOf("") }
     if (removeModel) ConfirmRemoval("Remove the 1.5B model?", "The original document and the built-in 0.5B model will stay available.",
         { removeModel = false; remove() }, { removeModel = false })
-    if (removeCustomConfirm) ConfirmRemoval("Remove the custom GGUF?", "Deletes the imported copy from Assistant storage. Built-in 0.5B stays available.",
+    if (removeCustomConfirm) ConfirmRemoval("Remove the custom GGUF?", "Deletes the imported copy from Crybaby storage. Built-in 0.5B stays available.",
         { removeCustomConfirm = false; removeCustom() }, { removeCustomConfirm = false })
     if (eraseHistory) ConfirmRemoval("Erase saved history?", "Removes all saved chats from this device. Open chats remain in memory until closed.",
         { eraseHistory = false; changeHistory() }, { eraseHistory = false })
@@ -181,7 +181,7 @@ internal fun Setup(
                         SwitchSettingRow(
                             icon = Icons.Filled.Lock,
                             title = "Conversation lock",
-                            subtitle = "Require strong biometrics or screen lock when returning to Assistant",
+                            subtitle = "Require strong biometrics or screen lock when returning to Crybaby",
                             checked = locked,
                             accent = KaeruTokens.Emerald,
                             onToggle = changeLock,
@@ -448,7 +448,7 @@ internal fun Setup(
                         SectionHeader("Encrypted backups", accent = KaeruTokens.Emerald)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Export or restore password-encrypted Assistant chats, model preferences, and allowlisted ROM settings.",
+                            "Export or restore password-encrypted Crybaby chats, model preferences, and allowlisted ROM settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -476,7 +476,7 @@ internal fun Setup(
                     ActionTileRow(
                         icon = Icons.Filled.OpenInNew,
                         title = "Open compact floating window",
-                        subtitle = "Launch Assistant in a quick overlay card",
+                        subtitle = "Launch Crybaby in a quick overlay card",
                         accent = KaeruTokens.Violet,
                         onClick = { activity.startActivity(Intent(activity, FloatingAssistant::class.java)) },
                     )

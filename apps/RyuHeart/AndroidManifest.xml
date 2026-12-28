@@ -210,6 +210,53 @@
             </intent-filter>
         </service>
 
+        <!-- Dual boot: restart into Linux in the other slot. The tile asks first. -->
+        <service
+            android:name=".LinuxTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_linux"
+            android:label="@string/tile_linux"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".LinuxSwitchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RyuHeart.Question" />
+        <!-- Share sheet: puts files into the shared encrypted vault for Linux. Asks first. -->
+        <activity
+            android:name=".SendToLinuxActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_linux"
+            android:label="@string/send_linux"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RyuHeart.Question">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".StatusWidget"
+            android:exported="false"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/status_widget" />
+        </receiver>
+
         <service
             android:name=".SessionService"
             android:exported="false"

@@ -208,14 +208,14 @@ internal object Recovery {
             .putBoolean("cue", snap.cue)
             .apply()
         if (snap.romGlobal.isEmpty() && snap.romSystem.isEmpty()) {
-            return@runInterruptible "Restored Assistant settings. No ROM settings were saved."
+            return@runInterruptible "Restored Crybaby settings. No ROM settings were saved."
         }
         val romOkGlobal = writeRomSettings("global", snap.romGlobal, SAFE_GLOBAL_KEYS)
         val romOkSystem = writeRomSettings("system", snap.romSystem, SAFE_SYSTEM_KEYS)
         if (romOkGlobal && romOkSystem) {
-            "Restored last-known-good Assistant and ROM settings."
+            "Restored last-known-good Crybaby and ROM settings."
         } else {
-            "Restored last-known-good Assistant settings (root unavailable for ROM settings)."
+            "Restored last-known-good Crybaby settings (root unavailable for ROM settings)."
         }
     }
 
@@ -260,7 +260,7 @@ internal object Recovery {
             appendLine("## Device Health")
             appendLine(health(appCtx))
             appendLine()
-            appendLine("## Assistant Recent Exits")
+            appendLine("## Crybaby Recent Exits")
             appendLine(exits(appCtx))
             appendLine()
             appendLine("## Kaeru Suite Crash & Exit Summary (optional root)")

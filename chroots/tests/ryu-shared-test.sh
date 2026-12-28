@@ -210,7 +210,41 @@ res_kali_local=$(CHROOT=kali BA_DIR="$T/chroots" BA_SHARED_MNT="$T/not-mounted" 
 if [ "$res_kali_local" = 1 ]; then
     pass ba_common_kali_keep_local
 else fail ba_common_kali_keep_local "$res_kali_local"; fi
-rm -f "$T/bin/awk"
+
+# Sending files between the systems. awk is still the stub that says the vault is mounted.
+IN="$T/shared/inbox"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/chown"; chmod 755 "$T/bin/chown"
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "got '$2', want '$3'"; fi; }
+printf 'hello' | run put 0a1b
+check put_is_hidden "$(ls "$IN/linux")" ""
+run commit 0a1b 5 "my photo.jpg"
+check commit_name "$(cat "$T/out")" "sent=my photo.jpg"
+check commit_content "$(cat "$IN/linux/my photo.jpg")" hello
+printf 'other' | run put 0a1c
+run commit 0a1c 5 "my photo.jpg"
+check commit_keeps_existing "$(cat "$IN/linux/my photo.jpg") $(cat "$IN/linux/my photo (1).jpg")" "hello other"
+printf 'cut' | run put 0a1d
+if run commit 0a1d 9 cut.bin; then fail commit_refuses_short accepted; else pass commit_refuses_short; fi
+check commit_drops_short "$(ls -A "$IN/linux" | grep -c -e cut -e sending)" 0
+printf 'x' | run put 0a1e
+for bad in ../evil .hidden a/b "" "two
+lines"; do
+    if run commit 0a1e 1 "$bad"; then fail "commit_refuses_name" "$bad"; else pass commit_refuses_name; fi
+done
+if run put ../x < /dev/null; then fail put_refuses_id accepted; else pass put_refuses_id; fi
+printf 'from linux' > "$IN/android/note one.txt"
+ln -s /etc/passwd "$IN/android/link"
+run inbox
+check inbox_lists_files_only "$(cat "$T/out")" "10 note one.txt"
+run fetch "note one.txt"
+check fetch "$(cat "$T/out")" "from linux"
+if run fetch link; then fail fetch_refuses_link accepted; else pass fetch_refuses_link; fi
+run drop "note one.txt"
+if [ ! -e "$IN/android/note one.txt" ]; then pass drop; else fail drop "still there"; fi
+rm -f "$T/bin/awk" "$T/bin/chown"
+rm -rf "$IN"
+if printf 'x' | run put 0a1f; then fail locked_refused accepted; else pass locked_refused; fi
+if [ ! -e "$IN" ]; then pass locked_writes_nothing; else fail locked_writes_nothing "$(ls "$IN")"; fi
 
 # Verify shell syntax of all edited chroot scripts
 for s in "$SRCDIR/ryu-shared.sh" "$SRCDIR/ba-common.sh" "$SRCDIR/ba-mount.sh" "$SRCDIR/ba-umount.sh"; do

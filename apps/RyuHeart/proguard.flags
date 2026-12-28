@@ -48,3 +48,9 @@
 -keep class org.froggerpro.ryuheart.CustomTool { *; }
 -keep class org.froggerpro.ryuheart.CustomTool$* { *; }
 -keep class org.froggerpro.ryuheart.Blue { *; }
+# Slot choice and widget text, exercised by RyuHeartTests.
+-keep class org.froggerpro.ryuheart.LinuxSlot { public *; }
+-keep class org.froggerpro.ryuheart.StatusWidget$Companion { public *; }
+-keep class org.froggerpro.ryuheart.RootTakeoverStatus { *; }
+-keep class org.froggerpro.ryuheart.LinuxInbox { public *; }
+-keep class org.froggerpro.ryuheart.LinuxInbox$Item { *; }

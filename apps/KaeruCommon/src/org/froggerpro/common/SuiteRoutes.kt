@@ -24,7 +24,7 @@ enum class SuiteKind(val label: String) {
  * [mark] picks the pixel icon drawn by KaeruMark.
  */
 enum class SuiteApp(val label: String, val pkg: String, val mark: String) {
-    ASSISTANT("Assistant", "org.froggerpro.assistant", "assistant"),
+    ASSISTANT("Crybaby", "org.froggerpro.assistant", "assistant"),
     RYUHEART("RyuHeart", "org.froggerpro.ryuheart", "frog"),
     OSINT("OSINT", "org.froggerpro.osint", "osint"),
     RECON("Recon", "org.froggerpro.recon", "recon"),

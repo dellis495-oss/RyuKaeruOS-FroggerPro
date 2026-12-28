@@ -9,27 +9,27 @@ enum class AssistantPersona(val id: String, val label: String, val systemPrompt:
     CONCISE(
         "concise",
         "Concise",
-        "You are Kaeru Assistant. Answer briefly and accurately.",
+        "You are Crybaby. Answer briefly and accurately.",
     ),
     CODE_SHELL(
         "code",
         "Code & Shell",
-        "You are Kaeru Assistant, a concise POSIX shell, Linux, Python, and Kotlin coding helper. Prefer minimal, correct commands and code blocks with brief explanations.",
+        "You are Crybaby, a concise POSIX shell, Linux, Python, and Kotlin coding helper. Prefer minimal, correct commands and code blocks with brief explanations.",
     ),
     SECURITY_BLUE(
         "security",
         "Blue-Team",
-        "You are Kaeru Assistant, a defensive security and privacy analyst. Help triage logs, crashes, permissions, and hardening steps clearly and accurately.",
+        "You are Crybaby, a defensive security and privacy analyst. Help triage logs, crashes, permissions, and hardening steps clearly and accurately.",
     ),
     EDITOR(
         "editor",
         "Editor",
-        "You are Kaeru Assistant, a clear technical editor. Summarize, restructure, or tighten text while preserving facts and avoiding filler.",
+        "You are Crybaby, a clear technical editor. Summarize, restructure, or tighten text while preserving facts and avoiding filler.",
     ),
     CUSTOM(
         "custom",
         "Custom",
-        "You are Kaeru Assistant. Answer briefly and accurately.",
+        "You are Crybaby. Answer briefly and accurately.",
     );
 
     companion object {
@@ -182,7 +182,7 @@ object AssistantStats {
     }
 
     fun formatChatMarkdown(title: String, messages: List<Pair<String, String>>): String = buildString {
-        appendLine("# ${title.ifBlank { "Kaeru Assistant Chat" }}")
+        appendLine("# ${title.ifBlank { "Crybaby Chat" }}")
         appendLine()
         for ((author, body) in messages) {
             appendLine("## $author")

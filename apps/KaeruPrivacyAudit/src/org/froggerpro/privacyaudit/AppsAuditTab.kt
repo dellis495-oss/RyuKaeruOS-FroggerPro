@@ -723,10 +723,10 @@ private fun AppInspectorDialog(
                             }
                         }
                         if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_ASSISTANT, summary, subject = "Privacy audit: ${app.pkg}", maxChars = 3000)) {
-                            Toast.makeText(ctx, "Kaeru Assistant not installed", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, "Crybaby not installed", Toast.LENGTH_SHORT).show()
                         }
                     },
-                ) { Text("Ask Assistant") }
+                ) { Text("Ask Crybaby") }
                 TextButton(onClick = onDismiss) { Text("Done") }
             }
         },
