@@ -1598,22 +1598,18 @@ rf_monitor() {
     iface="$1"; state="$2"
     valid_iface "$iface" || die "invalid interface name '$iface'"
     [ -d "/sys/class/net/$iface" ] || die "interface $iface not found"
+    # Look for iw before taking the interface down: stopping halfway left Wi-Fi switched off.
+    case "$state" in on|off) command -v iw >/dev/null 2>&1 || die "iw not found on host; run monitor mode inside chroot" ;; esac
     case "$state" in
         on)
             ip link set "$iface" down || die "cannot bring $iface down"
-            if command -v iw >/dev/null 2>&1; then
-                iw dev "$iface" set type monitor || { ip link set "$iface" up; die "iw set monitor failed on $iface"; }
-            else
-                die "iw not found on host; run monitor mode inside chroot"
-            fi
+            iw dev "$iface" set type monitor || { ip link set "$iface" up; die "iw set monitor failed on $iface"; }
             ip link set "$iface" up || die "cannot bring $iface up"
             log "$iface set to monitor mode."
             ;;
         off)
             ip link set "$iface" down || die "cannot bring $iface down"
-            if command -v iw >/dev/null 2>&1; then
-                iw dev "$iface" set type managed || { ip link set "$iface" up; die "iw set managed failed on $iface"; }
-            fi
+            iw dev "$iface" set type managed || { ip link set "$iface" up; die "iw set managed failed on $iface"; }
             ip link set "$iface" up || die "cannot bring $iface up"
             log "$iface set to managed mode."
             ;;

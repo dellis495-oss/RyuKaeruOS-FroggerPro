@@ -277,6 +277,22 @@ class ReconAndToolsTest {
         assertEquals("base", baseStatus.desktopState)
     }
 
+    @Test fun serviceCheckNeverMatchesItsOwnShell() {
+        val script = NetHunterCore.serviceCheckScript()
+        val shell = "/bin/bash -lc $script"
+        fun spec(id: String) = NetHunterCore.SERVICES.first { it.id == id }
+        fun running(id: String, cmdline: String) = Regex(spec(id).pgrepPattern).containsMatchIn(cmdline)
+        for (svc in NetHunterCore.SERVICES) assertFalse(svc.id, Regex(svc.pgrepPattern).containsMatchIn(shell))
+        assertTrue(running("tor", "/usr/bin/tor --defaults-torrc /usr/share/tor/tor-service-defaults-torrc"))
+        assertTrue(running("ssh", "sshd: /usr/sbin/sshd [listener] 0 of 10-100 startups"))
+        assertTrue(running("postgresql", "/usr/lib/postgresql/17/bin/postgres -D /var/lib/postgresql/17/main"))
+        assertTrue(running("nginx", "nginx: master process nginx"))
+        assertTrue(running("beef-xss", "ruby ./beef"))
+        assertFalse(running("tor", "/usr/bin/torsocks curl"))
+        assertTrue(NetHunterCore.serviceCommand(spec("ssh"), true).contains("command -v sshd"))
+        assertTrue(NetHunterCore.serviceCommand(spec("ssh"), true).contains("rc-service sshd start"))
+    }
+
     @Test fun netHunterCoreDuckyMacAndSearchSploit() {
         val actions = NetHunterCore.compileDuckyScript("REM test\nDELAY 250\nGUI r\nSTRINGLN hi!\nENTER")
         assertTrue(actions.first().delayMs == 250)

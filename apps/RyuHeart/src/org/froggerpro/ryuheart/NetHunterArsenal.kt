@@ -94,9 +94,18 @@ data class ChrootServiceSpec(
     val id: String,
     val label: String,
     val description: String,
-    val pgrepPattern: String,
+    /** Program name as a regular expression, matched only at the start of a command line. */
+    val program: String,
     val serviceName: String,
-)
+    /** Starts the program itself where the environment has no service manager (BlackArch). */
+    val direct: String,
+) {
+    /**
+     * Anchored on purpose: `pgrep -f sshd` also matches the shell that runs the check, because its
+     * own command line contains the word, so every service looked "Live".
+     */
+    val pgrepPattern: String get() = "^([^ ]*/)?($program)([: ]|$)"
+}
 
 data class NetIfaceInfo(
     val name: String,
@@ -119,15 +128,30 @@ data class DuckyAction(
 /** Pure helpers for NetHunter Arsenal: DuckyScript HID compiler, MAC OUI generator, SearchSploit parser. */
 object NetHunterCore {
     val SERVICES: List<ChrootServiceSpec> = listOf(
-        ChrootServiceSpec("ssh", "OpenSSH Server", "Remote shell into chroot (:22)", "sshd", "ssh"),
-        ChrootServiceSpec("postgresql", "PostgreSQL (MSF DB)", "Database backend for Metasploit", "postgres", "postgresql"),
-        ChrootServiceSpec("tor", "Tor Daemon", "Local SOCKS5 proxy (:9050)", "^tor$", "tor"),
-        ChrootServiceSpec("apache2", "Apache2 Web Server", "HTTP payload / staging host", "apache2|httpd", "apache2"),
-        ChrootServiceSpec("nginx", "Nginx Web Server", "Lightweight reverse proxy / web host", "nginx", "nginx"),
-        ChrootServiceSpec("dnsmasq", "DNSMasq", "DHCP / DNS server for Evil-AP / USB-NIC", "dnsmasq", "dnsmasq"),
-        ChrootServiceSpec("hostapd", "HostAPD", "Software Wi-Fi access point daemon", "hostapd", "hostapd"),
-        ChrootServiceSpec("beef-xss", "BeEF-XSS", "Browser Exploitation Framework (:3000)", "beef", "beef-xss"),
+        ChrootServiceSpec("ssh", "OpenSSH Server", "Remote shell into chroot (:22)", "sshd", "ssh", "mkdir -p /run/sshd && ssh-keygen -A >/dev/null && \"\$(command -v sshd)\""),
+        ChrootServiceSpec("postgresql", "PostgreSQL (MSF DB)", "Database backend for Metasploit", "postgres", "postgresql", "mkdir -p /run/postgresql && chown postgres: /run/postgresql && su postgres -s /bin/sh -c 'pg_ctl -D /var/lib/postgres/data -l /tmp/postgres.log start'"),
+        ChrootServiceSpec("tor", "Tor Daemon", "Local SOCKS5 proxy (:9050)", "tor", "tor", "tor --RunAsDaemon 1"),
+        ChrootServiceSpec("apache2", "Apache2 Web Server", "HTTP payload / staging host", "apache2|httpd", "apache2", "apachectl start"),
+        ChrootServiceSpec("nginx", "Nginx Web Server", "Lightweight reverse proxy / web host", "nginx", "nginx", "nginx"),
+        ChrootServiceSpec("dnsmasq", "DNSMasq", "DHCP / DNS server for Evil-AP / USB-NIC", "dnsmasq", "dnsmasq", "dnsmasq"),
+        ChrootServiceSpec("hostapd", "HostAPD", "Software Wi-Fi access point daemon", "hostapd", "hostapd", "hostapd -B /etc/hostapd/hostapd.conf"),
+        ChrootServiceSpec("beef-xss", "BeEF-XSS", "Browser Exploitation Framework (:3000)", "ruby[0-9.]* ([^ ]*/)?beef", "beef-xss", "echo 'BeEF needs the Kali environment' >&2; false"),
     )
+
+    /** Prints `id=1` or `id=0` for every service. */
+    fun serviceCheckScript(): String = SERVICES.joinToString("\n") { svc ->
+        "pgrep -f '${svc.pgrepPattern}' >/dev/null 2>&1 && echo '${svc.id}=1' || echo '${svc.id}=0'"
+    }
+
+    /** Starts or stops [svc] with whatever the environment has: service, OpenRC, or the program itself. */
+    fun serviceCommand(svc: ChrootServiceSpec, start: Boolean): String {
+        val act = if (start) "start" else "stop"
+        // Alpine calls the SSH service sshd.
+        val rc = if (svc.id == "ssh") "sshd" else svc.serviceName
+        return "if command -v service >/dev/null 2>&1; then service ${svc.serviceName} $act; " +
+            "elif command -v rc-service >/dev/null 2>&1; then rc-service $rc $act; " +
+            "else " + (if (start) svc.direct else "pkill -f '${svc.pgrepPattern}'") + "; fi"
+    }
 
     val VENDOR_OUIS: List<Pair<String, String>> = listOf(
         "Apple" to "F0:18:98",
@@ -385,9 +409,7 @@ private fun ArsenalServicesPane(model: AppModel, chroot: Chroot, onSelectChroot:
         scope.launch {
             busy = true
             statusNote = ""
-            val checkScript = NetHunterCore.SERVICES.joinToString("\n") { svc ->
-                "pgrep -f '${svc.pgrepPattern}' >/dev/null 2>&1 && echo '${svc.id}=1' || echo '${svc.id}=0'"
-            }
+            val checkScript = NetHunterCore.serviceCheckScript()
             val r = withContext(Dispatchers.IO) {
                 if (model.status[chroot]?.mounted != true) Root.Result(1, "", "${chroot.label} is not mounted")
                 else Root.run(ChrootTools.enter(dir, chroot, checkScript), 15)
@@ -476,11 +498,7 @@ private fun ArsenalServicesPane(model: AppModel, chroot: Chroot, onSelectChroot:
                         val dir = model.toolsDir.value ?: return@Switch
                         scope.launch {
                             busy = true
-                            val act = if (start) "start" else "stop"
-                            val cmd = "if command -v service >/dev/null 2>&1; then service ${svc.serviceName} $act; " +
-                                "elif command -v rc-service >/dev/null 2>&1; then rc-service ${svc.serviceName} $act; " +
-                                "elif [ '$act' = 'stop' ]; then pkill -f '${svc.pgrepPattern}'; " +
-                                "else ${svc.serviceName} & fi"
+                            val cmd = NetHunterCore.serviceCommand(svc, start)
                             val r = withContext(Dispatchers.IO) { Root.run(ChrootTools.enter(dir, chroot, cmd), 20) }
                             Toast.makeText(ctx, if (r.ok) "${svc.label} ${if (start) "started" else "stopped"}" else (r.err.ifBlank { r.out }.take(120)), Toast.LENGTH_SHORT).show()
                             refreshServices()
