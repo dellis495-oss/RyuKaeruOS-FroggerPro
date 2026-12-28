@@ -7,12 +7,13 @@ changes slots, or reboots. Recovery chooses the inactive slot during installatio
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-SERIAL = "003383663003343"
+SERIAL = os.environ.get("ADB_SERIAL", "")  # the one phone this may touch
 PARTITIONS = {
     "boot", "dtbo", "init_boot", "odm", "product", "pvmfw", "recovery",
     "system", "system_dlkm", "system_ext", "vbmeta", "vbmeta_system",
@@ -75,6 +76,8 @@ def main():
     if not args.sideload:
         print("No phone changes made. Enable recovery's ADB sideload option, then rerun with --sideload.")
         return
+    if not SERIAL:
+        sys.exit("Set ADB_SERIAL to the phone (see adb devices)")
     state = subprocess.run([args.adb, "-s", SERIAL, "get-state"],
                            capture_output=True, text=True, timeout=15)
     if state.returncode or state.stdout.strip() != "sideload":

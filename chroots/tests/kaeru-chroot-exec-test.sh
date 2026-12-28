@@ -4,9 +4,9 @@
 # bionic, pushes it with the chroot scripts, enters the Alpine chroot as uid 2990 and checks the
 # result. Runs on the host (needs adb and a built tree's bionic); the phone needs root.
 #   sh chroots/tests/kaeru-chroot-exec-test.sh
-# Only Alpine is touched, never BlackArch or Kali. Override ADB_SERIAL / TREE if needed.
+# Only Alpine is touched, never BlackArch or Kali. Set ADB_SERIAL; override TREE if needed.
 
-SERIAL="${ADB_SERIAL:-003383663003343}"
+SERIAL="${ADB_SERIAL:?set ADB_SERIAL to the phone (see adb devices)}"
 HERE=$(cd "$(dirname "$0")/.." && pwd -P)
 TREE="${TREE:-$(cd "$HERE/../../../.." 2>/dev/null && pwd -P)}"
 O="$TREE/out/soong/.intermediates/bionic/libc"

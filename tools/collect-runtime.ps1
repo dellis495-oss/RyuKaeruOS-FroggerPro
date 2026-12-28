@@ -1,10 +1,11 @@
 # Read-only collection for the one authorized FroggerPro; no reboot, root, flash or erase.
 param(
-    [string]$AdbPath = 'C:\Users\REaps\AppData\Local\Microsoft\WinGet\Packages\Google.PlatformTools_Microsoft.Winget.Source_8wekyb3d8bbwe\platform-tools\adb.exe',
+    [string]$AdbPath = 'adb.exe',
     [string]$OutputDirectory = (Join-Path (Get-Location) ('frogger-runtime-' + (Get-Date -Format yyyyMMdd-HHmmss)))
 )
 $ErrorActionPreference = 'Stop'
-$Serial = '003383663003343'
+$Serial = $env:ADB_SERIAL
+if (!$Serial) { throw 'Set ADB_SERIAL to the phone (see adb devices).' }
 $Devices = & $AdbPath devices
 if (!($Devices -match "^$Serial\s+device$")) { throw 'Authorized FroggerPro is not connected through ADB. No phone changes made.' }
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
