@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Obsidian backing inside 66dp safe zone (radius 30 => diameter 60dp) -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,24a30,30 0 1,0 0,60a30,30 0 1,0 0,-60z" />
+    <!-- Subtle emerald upper sheen -->
+    <path
+        android:fillColor="#0F3524"
+        android:fillAlpha="0.45"
+        android:pathData="M54,27a27,27 0 0,0 -27,27h54a27,27 0 0,0 -27,-27z" />
+    <!-- Padlock shackle -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#9FD8BE"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M44,50V43a10,10 0 0,1 20,0v7" />
+    <!-- Padlock body -->
+    <path
+        android:fillColor="#16B870"
+        android:strokeColor="#2CE896"
+        android:strokeWidth="1.2"
+        android:pathData="M40,50h28a5,5 0 0,1 5,5v15a5,5 0 0,1 -5,5h-28a5,5 0 0,1 -5,-5v-15a5,5 0 0,1 5,-5z" />
+    <!-- Keyhole -->
+    <path
+        android:fillColor="#050507"
+        android:pathData="M54,57a3.5,3.5 0 1,0 0,7a3.5,3.5 0 1,0 0,-7z" />
+    <path
+        android:fillColor="#050507"
+        android:pathData="M52.3,62h3.4l1.1,6.5h-5.6z" />
+</vector>

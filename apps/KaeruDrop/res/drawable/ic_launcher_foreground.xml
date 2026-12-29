@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Obsidian backing inside 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Encrypted drop emblem -->
+    <path
+        android:fillColor="#0F3524"
+        android:strokeColor="#16B870"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M54,32C44,44 38,52 38,60C38,69.5 45.2,76.5 54,76.5C62.8,76.5 70,69.5 70,60C70,52 64,44 54,32Z" />
+    <path
+        android:strokeColor="#2CE896"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M47.5,58.5L54,51.5L60.5,58.5M54,51.5V68" />
+    <path
+        android:fillColor="#9FD8BE"
+        android:pathData="M44,64a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z M64,64a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+</vector>

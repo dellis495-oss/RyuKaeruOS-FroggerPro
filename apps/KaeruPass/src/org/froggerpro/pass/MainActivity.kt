@@ -1,0 +1,815 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// KaeruPass: Offline encrypted KPV1 password vault, RFC 6238 TOTP ring, SSH key inspector, generator.
+package org.froggerpro.pass
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import android.os.PersistableBundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.froggerpro.common.EmptyStateCard
+import org.froggerpro.common.HeroPanel
+import org.froggerpro.common.KaeruCard
+import org.froggerpro.common.KaeruNavBar
+import org.froggerpro.common.KaeruNavItem
+import org.froggerpro.common.KaeruTheme
+import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruTopBar
+import org.froggerpro.common.StatusPill
+import org.froggerpro.pass.core.PassEntry
+import org.froggerpro.pass.core.PassVault
+import org.froggerpro.pass.core.PassVaultCodec
+import org.froggerpro.pass.core.PasswordGen
+import org.froggerpro.pass.core.SshInspector
+import org.froggerpro.pass.core.Totp
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val initialOtp = intent?.dataString?.takeIf { it.lowercase().startsWith("otpauth://") }
+        setContent {
+            KaeruTheme {
+                KaeruPassApp(
+                    initialOtpUri = initialOtp,
+                    onFlagSecureChanged = { enabled ->
+                        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun resolveVaultFile(context: Context): File {
+    val shared = File("/data/local/ryu-shared/vaults/kaerupass.kpv")
+    if (shared.parentFile?.parentFile?.exists() == true) {
+        shared.parentFile?.mkdirs()
+        return shared
+    }
+    val local = File(context.filesDir, "vaults/kaerupass.kpv")
+    local.parentFile?.mkdirs()
+    return local
+}
+
+private fun copySecretToClipboard(context: Context, label: String, secret: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = ClipData.newPlainText(label, secret).apply {
+        description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    cm.setPrimaryClip(clip)
+}
+
+private fun clearClipboardIfMatches(context: Context, expected: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val current = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+    if (current == expected) {
+        cm.clearPrimaryClip()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KaeruPassApp(
+    initialOtpUri: String?,
+    onFlagSecureChanged: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val vaultFile = remember { resolveVaultFile(context) }
+
+    var flagSecure by remember { mutableStateOf(true) }
+    var tab by remember { mutableIntStateOf(0) }
+    var vault by remember { mutableStateOf<PassVault?>(null) }
+    var masterPass by remember { mutableStateOf("") }
+    var unlockInput by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedGroup by remember { mutableStateOf("All") }
+    var editingEntry by remember { mutableStateOf<PassEntry?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var exportText by remember { mutableStateOf<String?>(null) }
+    var exportTitle by remember { mutableStateOf("") }
+
+    var nowEpoch by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+    var clipSecret by remember { mutableStateOf<String?>(null) }
+    var clipSecondsLeft by remember { mutableIntStateOf(0) }
+
+    var sshInput by remember { mutableStateOf("") }
+    var genMode by remember { mutableIntStateOf(0) }
+    var genOutput by remember { mutableStateOf(PasswordGen.generatePassword(20).first) }
+    var genPoolBits by remember { mutableStateOf(PasswordGen.generatePassword(20).second) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            nowEpoch = System.currentTimeMillis() / 1000L
+            if (clipSecondsLeft > 0) {
+                clipSecondsLeft -= 1
+                if (clipSecondsLeft == 0 && clipSecret != null) {
+                    clearClipboardIfMatches(context, clipSecret!!)
+                    clipSecret = null
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(initialOtpUri, vault) {
+        if (initialOtpUri != null && vault != null) {
+            editingEntry = PassEntry(title = "Imported TOTP", totpUri = initialOtpUri, group = "2FA")
+            showEditor = true
+        }
+    }
+
+    fun copySecret(label: String, secret: String) {
+        copySecretToClipboard(context, label, secret)
+        clipSecret = secret
+        clipSecondsLeft = PassVaultCodec.CLIPBOARD_CLEAR_SECONDS
+        scope.launch { snackbar.showSnackbar("Copied. Auto-clears in 45s.") }
+    }
+
+    fun saveVault(next: PassVault, message: String) {
+        val pw = masterPass
+        if (pw.isEmpty()) return
+        busy = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = PassVaultCodec.encrypt(next, pw)
+                    vaultFile.parentFile?.mkdirs()
+                    val tmp = File(vaultFile.parentFile, vaultFile.name + ".tmp")
+                    tmp.writeBytes(bytes)
+                    if (!tmp.renameTo(vaultFile)) {
+                        vaultFile.writeBytes(bytes)
+                        tmp.delete()
+                    }
+                }
+            }
+            busy = false
+            res.onSuccess {
+                vault = next
+                snackbar.showSnackbar(message)
+            }.onFailure {
+                snackbar.showSnackbar(it.message ?: "Save failed")
+            }
+        }
+    }
+
+    val navItems = remember(vault) {
+        val totpCount = vault?.entries?.count { it.totpUri.isNotBlank() } ?: 0
+        listOf(
+            KaeruNavItem("Vault", Icons.Filled.Lock),
+            KaeruNavItem("TOTP", Icons.Filled.Schedule, badgeCount = totpCount),
+            KaeruNavItem("Tools", Icons.Filled.Terminal),
+        )
+    }
+
+    Scaffold(
+        containerColor = KaeruTokens.Obsidian,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            KaeruTopBar(
+                title = "KaeruPass",
+                subtitle = if (vault == null) "KPV1 Vault Locked" else "${vault!!.entries.size} encrypted entries",
+                icon = Icons.Filled.Key,
+                liveDot = vault != null,
+                flagSecure = flagSecure,
+                onToggleFlagSecure = {
+                    flagSecure = it
+                    onFlagSecureChanged(it)
+                },
+                actions = {
+                    if (vault != null) {
+                        IconButton(onClick = {
+                            editingEntry = null
+                            showEditor = true
+                        }) {
+                            Icon(Icons.Filled.Add, contentDescription = "New entry", tint = KaeruTokens.EmeraldGlow)
+                        }
+                        IconButton(onClick = {
+                            vault = null
+                            masterPass = ""
+                            unlockInput = ""
+                        }) {
+                            Icon(Icons.Filled.Lock, contentDescription = "Lock vault", tint = KaeruTokens.TextSecondary)
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Column(Modifier.navigationBarsPadding()) {
+                if (clipSecondsLeft > 0) {
+                    val frac = clipSecondsLeft.toFloat() / PassVaultCodec.CLIPBOARD_CLEAR_SECONDS.toFloat()
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(KaeruTokens.Surface)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Clipboard auto-clear", fontSize = 11.sp, color = KaeruTokens.Cyan, fontWeight = FontWeight.Bold)
+                            Text("${clipSecondsLeft}s", fontSize = 11.sp, color = KaeruTokens.EmeraldGlow, fontFamily = FontFamily.Monospace)
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        LinearProgressIndicator(
+                            progress = { frac.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                            color = KaeruTokens.Emerald,
+                            trackColor = KaeruTokens.BorderSubtle,
+                        )
+                    }
+                }
+                KaeruNavBar(items = navItems, selectedIndex = tab, onSelect = { tab = it })
+            }
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (tab) {
+                0 -> {
+                    val active = vault
+                    if (active == null) {
+                        val exists = vaultFile.isFile
+                        HeroPanel(
+                            eyebrow = "ZERO-NETWORK KPV1",
+                            title = if (exists) "Unlock Encrypted Vault" else "Create Shared Vault",
+                            body = "PBKDF2-HMAC-SHA256 (200k) + AES-256-GCM. Byte-compatible with Linux kaeru-pass.",
+                            accent = KaeruTokens.Emerald,
+                        )
+                        KaeruCard {
+                            Text("Master Passphrase", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = unlockInput,
+                                onValueChange = {
+                                    unlockInput = it
+                                    unlockError = ""
+                                },
+                                label = { Text("Passphrase") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (unlockError.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(unlockError, color = KaeruTokens.Crimson, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                enabled = !busy && unlockInput.isNotEmpty(),
+                                onClick = {
+                                    val pw = unlockInput
+                                    busy = true
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                if (vaultFile.isFile) {
+                                                    PassVaultCodec.decrypt(vaultFile.readBytes(), pw)
+                                                } else {
+                                                    val fresh = PassVault(name = "Field Vault")
+                                                    vaultFile.writeBytes(PassVaultCodec.encrypt(fresh, pw))
+                                                    fresh
+                                                }
+                                            }
+                                        }
+                                        busy = false
+                                        res.onSuccess {
+                                            vault = it
+                                            masterPass = pw
+                                            unlockInput = ""
+                                        }.onFailure {
+                                            unlockError = it.message ?: "Failed to open vault"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (exists) "Unlock" else "Create Vault")
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                vaultFile.absolutePath,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = KaeruTokens.TextMuted,
+                            )
+                        }
+                    } else {
+                        val totpCount = active.entries.count { it.totpUri.isNotBlank() }
+                        val sshCount = active.entries.count { it.sshKey.isNotBlank() }
+                        HeroPanel(
+                            eyebrow = "SHARED VAULT · KPV1",
+                            title = "${active.entries.size} Secrets Stored",
+                            body = "$totpCount TOTP authenticators · $sshCount SSH keys · 45s clipboard auto-wipe",
+                        )
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            label = { Text("Search vault") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val groups = listOf("All") + active.groups()
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            groups.forEach { g ->
+                                FilterChip(
+                                    selected = selectedGroup == g,
+                                    onClick = { selectedGroup = g },
+                                    label = { Text(g) },
+                                )
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    editingEntry = null
+                                    showEditor = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Add")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    exportTitle = "KeePass CSV"
+                                    exportText = PassVaultCodec.exportCsv(active)
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("CSV") }
+                            OutlinedButton(
+                                onClick = {
+                                    exportTitle = "KeePass XML"
+                                    exportText = PassVaultCodec.exportKeePassXml(active)
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("XML") }
+                        }
+                        val shown = active.search(searchQuery, selectedGroup)
+                        if (shown.isEmpty()) {
+                            EmptyStateCard(
+                                icon = Icons.Filled.LockOpen,
+                                title = "No matching entries",
+                                subtitle = "Add credentials, otpauth:// TOTP secrets, or SSH public keys.",
+                            )
+                        } else {
+                            shown.forEach { item ->
+                                EntryRowCard(
+                                    entry = item,
+                                    onCopySecret = { lbl, sec -> copySecret(lbl, sec) },
+                                    onEdit = {
+                                        editingEntry = item
+                                        showEditor = true
+                                    },
+                                    onDelete = { saveVault(active.delete(item.id), "Entry deleted") },
+                                )
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    val totpEntries = vault?.entries?.filter { it.totpUri.isNotBlank() }.orEmpty()
+                    HeroPanel(
+                        eyebrow = "RFC 6238 AUTHENTICATOR",
+                        title = "Live TOTP Codes",
+                        body = "30-second rotating codes decoded strictly offline with zero telemetry.",
+                    )
+                    if (totpEntries.isEmpty()) {
+                        EmptyStateCard(
+                            icon = Icons.Filled.Schedule,
+                            title = "No TOTP entries yet",
+                            subtitle = "Unlock your vault and add an otpauth:// URI to any entry.",
+                        )
+                    } else {
+                        totpEntries.forEach { item ->
+                            val parsed = remember(item.totpUri) { runCatching { Totp.parseOtpAuth(item.totpUri) } }
+                            parsed.onSuccess { spec ->
+                                val (code, rem) = Totp.code(spec.secret, nowEpoch, spec.period, spec.digits, spec.algorithm)
+                                val ringColor = if (rem <= 5) KaeruTokens.Crimson else KaeruTokens.Emerald
+                                KaeruCard(accent = if (rem <= 5) KaeruTokens.Crimson else null) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.title, color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                            Text(spec.issuer.ifEmpty { item.group }, color = KaeruTokens.TextSecondary, fontSize = 12.sp)
+                                            Spacer(Modifier.height(6.dp))
+                                            val formatted = if (code.length == 6) "${code.substring(0, 3)} ${code.substring(3)}" else code
+                                            Text(
+                                                formatted,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 26.sp,
+                                                color = KaeruTokens.EmeraldGlow,
+                                            )
+                                        }
+                                        TotpCountdownRing(remaining = rem, period = spec.period, color = ringColor)
+                                        Spacer(Modifier.width(8.dp))
+                                        IconButton(onClick = { copySecret("TOTP", code) }) {
+                                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy TOTP", tint = KaeruTokens.Cyan)
+                                        }
+                                    }
+                                }
+                            }.onFailure {
+                                KaeruCard(accent = KaeruTokens.Crimson) {
+                                    Text(item.title, color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text(it.message ?: "Invalid otpauth URI", color = KaeruTokens.Crimson, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                2 -> {
+                    val (estBits, tier) = remember(genOutput) { PasswordGen.estimateEntropy(genOutput) }
+                    val tierColor = when (tier) {
+                        "Very Strong", "Strong" -> KaeruTokens.Emerald
+                        "Good" -> KaeruTokens.Cyan
+                        "Fair" -> KaeruTokens.Amber
+                        else -> KaeruTokens.Crimson
+                    }
+                    KaeruCard {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Password & Diceware Generator", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                            StatusPill(tier, tierColor)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Password", "No Symbols", "Diceware").forEachIndexed { idx, label ->
+                                FilterChip(
+                                    selected = genMode == idx,
+                                    onClick = {
+                                        genMode = idx
+                                        val (p, b) = when (idx) {
+                                            1 -> PasswordGen.generatePassword(20, symbols = false)
+                                            2 -> PasswordGen.generateDiceware(5)
+                                            else -> PasswordGen.generatePassword(20, symbols = true)
+                                        }
+                                        genOutput = p
+                                        genPoolBits = b
+                                    },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            genOutput,
+                            fontFamily = FontFamily.Monospace,
+                            color = KaeruTokens.EmeraldGlow,
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(KaeruTokens.CodeSurface)
+                                .padding(12.dp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { (estBits / 100.0).toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                            color = tierColor,
+                            trackColor = KaeruTokens.BorderSubtle,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "${genOutput.length} chars · ${genPoolBits.toInt()} pool bits · ${estBits.toInt()} est. bits",
+                            color = KaeruTokens.TextSecondary,
+                            fontSize = 11.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { copySecret("Password", genOutput) }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Copy (45s)")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val (p, b) = when (genMode) {
+                                        1 -> PasswordGen.generatePassword(20, symbols = false)
+                                        2 -> PasswordGen.generateDiceware(5)
+                                        else -> PasswordGen.generatePassword(20, symbols = true)
+                                    }
+                                    genOutput = p
+                                    genPoolBits = b
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("New")
+                            }
+                        }
+                    }
+
+                    KaeruCard {
+                        Text("SSH Key Fingerprint Inspector", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = sshInput,
+                            onValueChange = { sshInput = it },
+                            label = { Text("Paste OpenSSH public key") },
+                            minLines = 3,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (sshInput.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            val inspected = remember(sshInput) { runCatching { SshInspector.inspect(sshInput) } }
+                            inspected.onSuccess { info ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    StatusPill(
+                                        if (info.isPrivate) "PRIVATE" else "${info.keyType} · ${info.bits}b",
+                                        if (info.warning.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald,
+                                    )
+                                }
+                                if (info.warning.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(info.warning, color = KaeruTokens.Crimson, fontSize = 12.sp)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(info.fingerprintSha256, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                                if (info.comment.isNotEmpty()) {
+                                    Text("Comment: ${info.comment}", fontSize = 11.sp, color = KaeruTokens.TextSecondary)
+                                }
+                                if (!info.isPrivate) {
+                                    Spacer(Modifier.height(6.dp))
+                                    OutlinedButton(onClick = { copySecret("SSH FP", info.fingerprintSha256) }) {
+                                        Text("Copy Fingerprint")
+                                    }
+                                }
+                            }.onFailure {
+                                Text(it.message ?: "Invalid SSH key", color = KaeruTokens.Crimson, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditor && vault != null) {
+        EntryEditorDialog(
+            initial = editingEntry,
+            onDismiss = { showEditor = false },
+            onSave = { nextEntry ->
+                saveVault(vault!!.upsert(nextEntry), "Entry saved")
+                showEditor = false
+            },
+        )
+    }
+
+    if (exportText != null) {
+        AlertDialog(
+            onDismissRequest = { exportText = null },
+            containerColor = KaeruTokens.Surface,
+            title = { Text(exportTitle, color = KaeruTokens.TextPrimary) },
+            text = {
+                Text(
+                    exportText!!,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = KaeruTokens.TextSecondary,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    copySecret(exportTitle, exportText!!)
+                    exportText = null
+                }) { Text("Copy (45s)") }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportText = null }) { Text("Close") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TotpCountdownRing(remaining: Int, period: Int, color: Color) {
+    val fraction = (remaining.toFloat() / period.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                    val pad = 4.dp.toPx()
+                    val sz = Size(size.width - pad * 2, size.height - pad * 2)
+                    val tl = Offset(pad, pad)
+                    val track = KaeruTokens.BorderSubtle
+                    onDrawBehind {
+                        drawArc(track, 0f, 360f, false, tl, sz, style = stroke)
+                        drawArc(color, -90f, 360f * fraction, false, tl, sz, style = stroke)
+                    }
+                },
+        )
+        Text("$remaining", color = color, fontWeight = FontWeight.Bold, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+private fun EntryRowCard(
+    entry: PassEntry,
+    onCopySecret: (String, String) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var revealed by remember { mutableStateOf(false) }
+    KaeruCard(onClick = onEdit) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text(entry.title, color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    listOf(entry.username, entry.group).filter { it.isNotBlank() }.joinToString(" · "),
+                    color = KaeruTokens.TextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+            if (entry.totpUri.isNotBlank()) StatusPill("2FA", KaeruTokens.Emerald)
+            else if (entry.sshKey.isNotBlank()) StatusPill("SSH", KaeruTokens.Cyan)
+        }
+        if (entry.password.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (revealed) entry.password else "••••••••••••",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = KaeruTokens.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { revealed = !revealed }) {
+                    Icon(if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = "Toggle password", tint = KaeruTokens.TextMuted)
+                }
+                IconButton(onClick = { onCopySecret(entry.title, entry.password) }) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy password", tint = KaeruTokens.EmeraldGlow)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Delete entry", tint = KaeruTokens.Crimson)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryEditorDialog(
+    initial: PassEntry?,
+    onDismiss: () -> Unit,
+    onSave: (PassEntry) -> Unit,
+) {
+    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var username by remember { mutableStateOf(initial?.username ?: "") }
+    var password by remember { mutableStateOf(initial?.password ?: "") }
+    var url by remember { mutableStateOf(initial?.url ?: "") }
+    var totpUri by remember { mutableStateOf(initial?.totpUri ?: "") }
+    var sshKey by remember { mutableStateOf(initial?.sshKey ?: "") }
+    var group by remember { mutableStateOf(initial?.group ?: "General") }
+    var tags by remember { mutableStateOf(initial?.tags?.joinToString(",") ?: "") }
+    var notes by remember { mutableStateOf(initial?.notes ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = KaeruTokens.Surface,
+        title = { Text(if (initial == null) "New Entry" else "Edit Entry", color = KaeruTokens.TextPrimary) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(url, { url = it }, label = { Text("URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(totpUri, { totpUri = it }, label = { Text("otpauth:// URI") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(sshKey, { sshKey = it }, label = { Text("SSH public key") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(group, { group = it }, label = { Text("Group") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(tags, { tags = it }, label = { Text("Tags (comma-separated)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = title.isNotBlank(),
+                onClick = {
+                    val base = initial ?: PassEntry(title = title.trim())
+                    onSave(
+                        base.copy(
+                            title = title.trim(),
+                            username = username.trim(),
+                            password = password,
+                            url = url.trim(),
+                            totpUri = totpUri.trim(),
+                            sshKey = sshKey.trim(),
+                            group = group.trim().ifEmpty { "General" },
+                            tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                            notes = notes,
+                        ),
+                    )
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}

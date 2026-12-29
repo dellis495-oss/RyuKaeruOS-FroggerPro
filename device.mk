@@ -99,7 +99,7 @@ PRODUCT_PACKAGES += \
 
 # Ryū KaeruOS high-res SetupWizard animated hero & still artwork.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/branding/ryu-kaeruos-reference.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
+    $(LOCAL_PATH)/branding/art/ronin-five-beat.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
     $(LOCAL_PATH)/wallpapers/res/drawable-nodpi/kaeru_ronin_rain.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
     $(LOCAL_PATH)/wallpapers/res/drawable-nodpi/kaeru_dragon_obsidian.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/wallpaper-preview.jpg \
     $(LOCAL_PATH)/branding/contributors-sri.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/contributors-sri.jpg
@@ -149,13 +149,21 @@ PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 # frogger-build/pending/retired-apps. See HANDOFF_mode-apps-fold.md.
 
 # Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), Offline
-# Privacy Audit, Multi-Lens Privacy Camera (KaeruCamera), and Dedicated QR Scanner (KaeruQR).
+# Privacy Audit, Multi-Lens Privacy Camera (KaeruCamera), Dedicated QR Scanner (KaeruQR),
+# Password/TOTP Vault (KaeruPass), Field Notes (KaeruNotes), Visual Firewall (KaeruNet),
+# Offline P2P Share (KaeruDrop), Private Voice Memos (KaeruVoice), and RF Spectrum (KaeruSDR).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruDolphy \
     KaeruPrivacyAudit \
     KaeruCamera \
-    KaeruQR
+    KaeruQR \
+    KaeruPass \
+    KaeruNotes \
+    KaeruNet \
+    KaeruDrop \
+    KaeruVoice \
+    KaeruSDR
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension
