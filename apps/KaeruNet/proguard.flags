@@ -1,0 +1,2 @@
+# Keep pure-Kotlin core models intact for diagnostics.
+-keep class org.froggerpro.net.core.** { *; }

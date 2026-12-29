@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Obsidian backing plate -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Antenna arcs + RF spectrum pulse -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.88" android:scaleY="0.88">
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#16B870"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:pathData="M37,35a22,22 0 0,0 0,26 M71,35a22,22 0 0,1 0,26" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#9FD8BE"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:pathData="M43,41a13,13 0 0,0 0,14 M65,41a13,13 0 0,1 0,14" />
+        <path
+            android:fillColor="#2CE896"
+            android:pathData="M54,43a5,5 0 1,0 0,10a5,5 0 1,0 0,-10z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#16B870"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round"
+            android:pathData="M54,53v13" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#2CE896"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M31,72h9l4,-9l5,12l5,-15l5,17l4,-10l5,5h9" />
+    </group>
+</vector>

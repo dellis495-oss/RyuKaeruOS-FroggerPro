@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Obsidian backing inside 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Shield-mesh emblem -->
+    <path
+        android:fillColor="#0F3524"
+        android:strokeColor="#16B870"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:pathData="M54,30L73,37V52C73,63.5 64.5,72 54,77C43.5,72 35,63.5 35,52V37Z" />
+    <path
+        android:strokeColor="#9FD8BE"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M42,50L54,41L66,50M45.5,60L54,41L62.5,60M42,50L62.5,60M66,50L45.5,60" />
+    <path
+        android:fillColor="#2CE896"
+        android:pathData="M54,38.2a2.8,2.8 0 1,0 0,5.6a2.8,2.8 0 1,0 0,-5.6z M45.5,57.8a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z M62.5,57.8a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+    <path
+        android:fillColor="#16B870"
+        android:pathData="M42,47.8a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z M66,47.8a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+</vector>

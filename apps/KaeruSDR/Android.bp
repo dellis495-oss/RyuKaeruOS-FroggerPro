@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Ryū KaeruOS Tactical RF Spectrum & Waterfall Viewer (KaeruSDR):
+// Pure-Kotlin radix-2 FFT + Hann window + PSD + synthetic/u8 IQ + tactical band presets.
+
+java_defaults {
+    name: "kaeru_sdr_defaults",
+    srcs: [
+        "core/src/**/*.kt",
+        "src/**/*.kt",
+    ],
+    resource_dirs: ["res"],
+    static_libs: [
+        "kaeru-common",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}
+
+android_app {
+    name: "KaeruSDR",
+    defaults: ["kaeru_sdr_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+android_app {
+    name: "KaeruSDRStandalone",
+    defaults: ["kaeru_standalone_release_version", "kaeru_sdr_defaults"],
+    manifest: ":kaeru_sdr_standalone_manifest",
+    package_name: "org.froggerpro.sdr.standalone",
+}
+
+genrule {
+    name: "kaeru_sdr_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaerusdr.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.sdr.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.sdr.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.sdr.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.sdr.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.sdr.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
+}

@@ -14,6 +14,7 @@ fun main() {
         "  \n" to SuiteKind.EMPTY,
         "https://example.com/a?b=1" to SuiteKind.URL,
         "HTTP://EXAMPLE.COM" to SuiteKind.URL,
+        "otpauth://totp/Kaeru:ops?secret=JBSWY3DPEHPK3PXP&issuer=Kaeru" to SuiteKind.OTPAUTH,
         "https://a.com and more" to SuiteKind.TEXT,
         "javascript:alert(1)" to SuiteKind.TEXT,
         "192.168.1.1" to SuiteKind.IPV4,
@@ -53,6 +54,17 @@ fun main() {
     eq(apps(""), emptyList(), "nothing to send")
     eq(apps("org.froggerpro.osint").first(), SuiteApp.PRIVACY, "packages go to the auditor first")
     check(SuiteApp.RECON in apps("192.168.1.1"))
+    check(SuiteApp.NET in apps("192.168.1.1"))
+    check(SuiteApp.NET in apps("10.0.0.0/8"))
+    check(SuiteApp.NET in apps("2001:db8::1"))
+    check(SuiteApp.NET !in apps("hello world"))
+    check(SuiteApp.NOTES in apps("hello world"))
+    check(SuiteApp.DROP in apps("hello world"))
+    val otp = "otpauth://totp/Kaeru:ops?secret=JBSWY3DPEHPK3PXP&issuer=Kaeru"
+    eq(apps(otp).first(), SuiteApp.PASS, "otpauth routes to KaeruPass first")
+    check(SuiteApp.OSINT !in apps(otp))
+    check(SuiteApp.ASSISTANT !in apps(otp))
+    check(SuiteApp.PASS !in apps(otp, SuiteApp.PASS))
     check(SuiteApp.RECON !in apps("hello world"))
     check(SuiteApp.RYUHEART !in apps("hello world"))
     eq(
