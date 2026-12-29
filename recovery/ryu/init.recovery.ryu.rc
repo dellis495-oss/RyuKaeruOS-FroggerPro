@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+# SPDX-License-Identifier: GPL-3.0-only
+# Ryu Recovery start-up. The touch drivers come from the vendor_boot of the slot that started, so
+# they always match its kernel (Android or Linux). It loads everything they need, but not them.
+
+on early-boot
+    insmod /lib/modules/qts.ko
+    insmod /lib/modules/focaltech_fts.ko
+
+service kaeru_recovery_perf /system/bin/sh /system/bin/kaeru-recovery-perf.sh
+    user root
+    group root
+    seclabel u:r:recovery:s0
+    disabled
+    oneshot
+
+on boot
+    start kaeru_recovery_perf

@@ -1,0 +1,5 @@
+LVGL 9.6.1 (MIT, see LICENCE.txt), from https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.1.tar.gz
+sha256 5ceff62b9d773b9c7b6e4f5ff062433c38283a5cc902ebff31dcc8ff19d9d7b8
+Unchanged files, with the unused ones left out: demos, docs, examples, tests, hardware drivers,
+graphics-chip back ends, and all bundled libraries but tiny_ttf (stb_truetype, public domain or MIT)
+and fsdrv. Settings are in ../../lv_conf.h.
