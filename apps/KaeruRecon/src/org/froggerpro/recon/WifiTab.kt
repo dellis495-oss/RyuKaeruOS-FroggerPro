@@ -413,6 +413,9 @@ internal fun WifiTab(
                     }
                 }
             }
+            item(key = "wifi_baseline") {
+                SiteBaselineCard(ctx = ctx, wifiAps = aps)
+            }
             item(key = "wifi_survey") {
                 SignalSurveyCard(
                     spots = spots,

@@ -659,7 +659,7 @@ if __name__ == "__main__":
             if os.path.exists(ronin):
                 with tempfile.TemporaryDirectory() as tmp:
                     subprocess.run([sys.executable, os.path.join(brand, "make-ronin.py"), ronin,
-                                    os.path.join(brand, "kaeru-wallpaper-1260x2800.jpg"), tmp, "945",
+                                    os.path.join(brand, "kaeru-wallpaper-1260x2800.jpg"), tmp, "720",
                                     "--zip", os.path.join(OUT, "bootanimation.zip")], check=True)
                 counts = "ronin"
             else:

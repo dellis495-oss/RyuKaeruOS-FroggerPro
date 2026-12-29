@@ -1205,6 +1205,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             final String pkg = ei != null ? ei.packageName : null;
             final TerminalOverride ov = TerminalPrefs.override(this, pkg);
             mKaeruToolbar.updateState(locked, isTerminal, ov, mKaeruPanelOpen, profile);
+            if (!locked && mClipWatcher != null) {
+                final Long remMs = mClipWatcher.getHistory().nextExpiryMs();
+                final float frac = mClipWatcher.getHistory().nextExpiryFraction();
+                mKaeruToolbar.updateBurnProgress(remMs, frac);
+            } else {
+                mKaeruToolbar.updateBurnProgress(null, 0f);
+            }
         }
     }
 

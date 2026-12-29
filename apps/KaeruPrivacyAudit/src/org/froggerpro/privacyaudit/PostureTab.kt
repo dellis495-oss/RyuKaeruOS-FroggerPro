@@ -201,6 +201,10 @@ internal fun PostureTab() {
             }
         }
 
+        item(key = "perm_timeline") {
+            PermissionTimelineCard()
+        }
+
         val warns = visibleItems.filter { it.warn }
         val passes = visibleItems.filterNot { it.warn }
         if (warns.isNotEmpty()) {

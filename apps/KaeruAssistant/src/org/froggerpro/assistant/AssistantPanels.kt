@@ -428,3 +428,59 @@ internal fun GgufInspectorCard(availableLarge: Boolean, availableCustom: Boolean
         }
     }
 }
+
+/**
+ * Offline Suite-Wide Report Bridge card: paste any KaeruRecon, KaeruPrivacyAudit, KaeruOSINT,
+ * or RyuHeart JSON/text report to redact PII/secrets and copy a structured local-GGUF prompt.
+ */
+@Composable
+internal fun SuiteReportBridgeCard() {
+    val ctx = LocalContext.current
+    var rawReport by remember { mutableStateOf("") }
+    var parsed by remember { mutableStateOf<org.froggerpro.assistant.core.ParsedSuiteReport?>(null) }
+
+    KaeruCard(accent = KaeruTokens.Emerald) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Suite report bridge", accent = KaeruTokens.Emerald)
+            Text(
+                "Paste a JSON or text report from KaeruRecon, KaeruPrivacyAudit, KaeruOSINT, or RyuHeart to redact secrets/MACs/IPs and build a 1-tap prompt for offline GGUF models.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = rawReport,
+                onValueChange = { rawReport = it.take(12_000) },
+                label = { Text("Paste report JSON or text") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    enabled = rawReport.isNotBlank(),
+                    onClick = {
+                        val p = org.froggerpro.assistant.core.SuiteReportBridge.parse(rawReport)
+                        parsed = p
+                        val prompt = org.froggerpro.assistant.core.SuiteReportBridge.buildPrompt(p)
+                        org.froggerpro.common.copyText(ctx, "Redacted Suite Prompt", prompt)
+                        android.widget.Toast.makeText(ctx, "Redacted ${p.source.label} prompt copied", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                ) {
+                    Text("Redact & copy prompt")
+                }
+                if (rawReport.isNotBlank()) {
+                    TextButton(onClick = { rawReport = ""; parsed = null }) { Text("Clear") }
+                }
+            }
+            parsed?.let { rep ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(rep.source.label.uppercase(Locale.US), KaeruTokens.Cyan)
+                    StatusPill("${rep.findingCount} ITEMS", KaeruTokens.Emerald)
+                    if (rep.highSeverityCount > 0) {
+                        StatusPill("${rep.highSeverityCount} FLAGGED", KaeruTokens.Amber)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -53,6 +53,8 @@ class KaeruToolbarView @JvmOverloads constructor(
     }
 
     private var listener: Listener? = null
+    private val burnTrack: View
+    private val burnFill: View
     private val btnKaeru: TextView
     private val btnTerm: TextView
     private val btnProfile: TextView
@@ -120,6 +122,52 @@ class KaeruToolbarView @JvmOverloads constructor(
             )
         }
         addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)))
+
+        burnTrack = View(context).apply {
+            setBackgroundColor(Color.parseColor("#0D0D11"))
+            visibility = GONE
+        }
+        burnFill = View(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor(EMERALD), Color.parseColor(EMERALD_GLOW)),
+            )
+            visibility = GONE
+        }
+        val burnWrap = android.widget.FrameLayout(context).apply {
+            addView(burnTrack, android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
+            addView(burnFill, android.widget.FrameLayout.LayoutParams(0, dp(2)))
+        }
+        addView(burnWrap, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    /** Updates the live 2dp clipboard burn countdown bar beneath the toolbar. */
+    fun updateBurnProgress(remainingMs: Long?, fractionRemaining: Float) {
+        val frac = fractionRemaining.coerceIn(0f, 1f)
+        if (remainingMs == null || frac <= 0f) {
+            burnTrack.visibility = GONE
+            burnFill.visibility = GONE
+            return
+        }
+        burnTrack.visibility = VISIBLE
+        burnFill.visibility = VISIBLE
+        val colorHex = when {
+            frac < 0.20f -> "#F0524F"
+            frac < 0.50f -> AMBER
+            else -> EMERALD_GLOW
+        }
+        burnFill.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor(colorHex), Color.parseColor(colorHex)),
+        )
+        post {
+            val w = burnTrack.width
+            if (w > 0) {
+                val lp = burnFill.layoutParams
+                lp.width = (w * frac).toInt().coerceAtLeast(dp(2))
+                burnFill.layoutParams = lp
+            }
+        }
     }
 
     fun setListener(l: Listener?) {

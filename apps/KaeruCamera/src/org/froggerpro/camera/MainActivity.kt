@@ -85,6 +85,7 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.GridOff
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
@@ -147,7 +148,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import org.froggerpro.camera.core.CameraMath
+import org.froggerpro.camera.core.EvidenceVault
 import org.froggerpro.camera.core.LensFacing
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruSuite
@@ -343,6 +346,7 @@ private fun KaeruCameraApp(
 
     // Persistent settings
     var stripExif by remember { mutableStateOf(prefs.getBoolean("strip_exif", true)) }
+    var directToVault by remember { mutableStateOf(prefs.getBoolean("direct_to_vault", false)) }
     var glyphCue by remember { mutableStateOf(prefs.getBoolean("glyph_cue", true)) }
     var showLevel by remember { mutableStateOf(prefs.getBoolean("show_level", true)) }
     var recordAudio by remember { mutableStateOf(prefs.getBoolean("record_audio", true)) }
@@ -580,6 +584,41 @@ private fun KaeruCameraApp(
                                 onExternalCaptureDone(Intent("inline-data").putExtra("data", small))
                             } else {
                                 Toast.makeText(ctx, "Capture error: could not decode photo", Toast.LENGTH_SHORT).show()
+                            }
+                            return@launch
+                        }
+                        if (directToVault && !isExternalImageCapture) {
+                            val vaultResult = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val keyFile = File(ctx.noBackupFilesDir, "evidence_vault.key")
+                                    val key = if (keyFile.exists() && keyFile.length() == 32L) {
+                                        javax.crypto.spec.SecretKeySpec(keyFile.readBytes(), "AES")
+                                    } else {
+                                        EvidenceVault.generateKey().also { k ->
+                                            keyFile.writeBytes(k.encoded)
+                                            keyFile.setReadable(false, false)
+                                            keyFile.setReadable(true, true)
+                                            keyFile.setWritable(false, false)
+                                            keyFile.setWritable(true, true)
+                                        }
+                                    }
+                                    val sealed = EvidenceVault.seal(
+                                        plaintext = bytes,
+                                        key = key,
+                                        mimeType = "image/jpeg",
+                                        exifStripped = stripExif,
+                                    )
+                                    val dir = File(ctx.filesDir, "evidence_vault").apply { mkdirs() }
+                                    File(dir, "${sealed.receipt.id}.kev1").writeBytes(sealed.envelope)
+                                    File(dir, "${sealed.receipt.id}.receipt.json").writeText(sealed.receipt.toJson())
+                                    sealed.receipt
+                                }
+                            }
+                            capturing = false
+                            vaultResult.onSuccess { receipt ->
+                                Toast.makeText(ctx, "Sealed to vault: ${receipt.id}", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(ctx, "Vault save failed: ${err.message}", Toast.LENGTH_SHORT).show()
                             }
                             return@launch
                         }
@@ -900,6 +939,41 @@ private fun KaeruCameraApp(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             color = exifAccent,
+                        )
+                    }
+                }
+
+                // Direct-to-Vault encrypted capture toggle (zero MediaStore/DCIM writes)
+                val vaultAccent = if (directToVault) KaeruTokens.Cyan else KaeruTokens.SlateMuted
+                Surface(
+                    color = vaultAccent.copy(alpha = 0.16f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, vaultAccent.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize().toggleable(
+                        value = directToVault,
+                        role = Role.Switch,
+                    ) {
+                        directToVault = it
+                        prefs.edit().putBoolean("direct_to_vault", it).apply()
+                    },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            null,
+                            tint = vaultAccent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            if (directToVault) "VAULT" else "DCIM",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = vaultAccent,
                         )
                     }
                 }

@@ -526,6 +526,12 @@ internal fun BleRadarTab(
                     }
                 }
             }
+            item(key = "ble_baseline") {
+                val counts = remember(persistenceSnapshot) {
+                    persistenceSnapshot.mapValues { it.value.second }
+                }
+                SiteBaselineCard(ctx = ctx, bleDevices = sortedDevices, bleSeenCounts = counts)
+            }
             if (followingTrackers.isNotEmpty()) {
                 item(key = "following_alert") {
                     BleFollowingAlertCard(

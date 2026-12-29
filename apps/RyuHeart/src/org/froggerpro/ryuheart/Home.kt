@@ -87,6 +87,7 @@ internal fun environmentState(s: ChrootStatus?, useProot: Boolean): String = whe
 fun HomeScreen(model: AppModel) = PageColumn {
     CommandHeroCard(model)
     TakeoverPanel(model)
+    CrossSlotInboxCard(model)
     QuickLaunchGrid(model)
     EnvironmentsPanel(model)
     OsPostureCard(model)

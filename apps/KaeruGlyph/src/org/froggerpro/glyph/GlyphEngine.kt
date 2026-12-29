@@ -872,6 +872,28 @@ object GlyphEngine {
         }
     }
 
+    /** Preview a hardware posture/signal trigger frame on the AW20144 matrix & optional Red LED. */
+    fun previewPostureTrigger(ctx: Context, signal: PostureSignal, tick: Int = 0, vuLevel: Float = 0.72f) {
+        val appCtx = ctx.applicationContext
+        scope.launch {
+            stopLevelSensorLocked()
+            activeJob?.cancel()
+            activeJob = null
+            val frame = PostureTriggers.render(signal, tick = tick, vuLevel = vuLevel)
+            val scale = effectiveBrightness(appCtx)
+            _state.update {
+                it.copy(
+                    liveGrid = frame.grid,
+                    redLedLevel = frame.redLedLevel,
+                    utilityMode = LiveUtilityMode.NONE,
+                    statusText = "Posture: ${signal.label}",
+                )
+            }
+            sendFrameAndSyncStats(frame.grid, scale)
+            GlyphHalClient.setRedLed(frame.redLedLevel)
+        }
+    }
+
     private fun readBattery(ctx: Context): Pair<Int, Boolean> {
         val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, 50) ?: 50

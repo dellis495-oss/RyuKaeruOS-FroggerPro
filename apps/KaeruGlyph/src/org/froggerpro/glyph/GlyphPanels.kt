@@ -1172,3 +1172,67 @@ internal fun HalDiagSuiteCard(uiState: GlyphUiState) {
         )
     }
 }
+
+/**
+ * Hardware Posture & Signal Triggers card binding security modes and alerts (`dark`, `hardened`,
+ * `rf`, `ids_alert`, `rogue_ap`, `voice_rec`) to AW20144 matrix frame generators with JSON export.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PostureTriggersCard() {
+    val ctx = LocalContext.current
+    var selected by remember { mutableStateOf(PostureSignal.DARK) }
+    var vuPreview by remember { mutableFloatStateOf(0.72f) }
+    var tick by remember { mutableIntStateOf(0) }
+
+    KaeruCard(accent = if (selected.usesRedLed) KaeruTokens.Crimson else KaeruTokens.Emerald) {
+        SectionHeader("Posture & Signal Triggers", accent = if (selected.usesRedLed) KaeruTokens.Crimson else KaeruTokens.Emerald)
+        Text(
+            "Preview live AW20144 matrix patterns bound to security modes, IDS/Rogue AP alerts, and voice recording VU levels. Export JSON for Linux kaeru-glyph.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PostureSignal.entries.forEach { sig ->
+                StudioToggleChip(sig.label, selected == sig) {
+                    selected = sig
+                    tick++
+                    GlyphEngine.previewPostureTrigger(ctx, sig, tick = tick, vuLevel = vuPreview)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(selected.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (selected == PostureSignal.VOICE_REC) {
+            Slider(
+                value = vuPreview,
+                onValueChange = {
+                    vuPreview = it
+                    GlyphEngine.previewPostureTrigger(ctx, PostureSignal.VOICE_REC, tick = tick, vuLevel = it)
+                },
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(thumbColor = KaeruTokens.Emerald, activeTrackColor = KaeruTokens.Emerald),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                tick++
+                GlyphEngine.previewPostureTrigger(ctx, selected, tick = tick, vuLevel = vuPreview)
+            }) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Step frame")
+            }
+            OutlinedButton(onClick = {
+                copyText(ctx, "Glyph Posture Triggers JSON", PostureTriggers.exportConfigJson())
+                Toast.makeText(ctx, "Posture trigger JSON copied", Toast.LENGTH_SHORT).show()
+            }) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Copy JSON")
+            }
+        }
+    }
+}
