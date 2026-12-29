@@ -36,12 +36,6 @@ enum class DohProvider(
         label = "CF Security",
         subtitle = "1.1.1.2 · malware filter",
         endpoint = "https://security.cloudflare-dns.com/dns-query",
-    ),
-    GOOGLE(
-        id = "google",
-        label = "Google",
-        subtitle = "8.8.8.8 · JSON resolve",
-        endpoint = "https://dns.google/resolve",
     );
 
     fun queryUrl(name: String, type: String): String {

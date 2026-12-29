@@ -52,8 +52,7 @@ private fun DialogIconBadge(icon: ImageVector, accent: Color = KaeruTokens.Emera
         Modifier
             .size(40.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(accent.copy(alpha = 0.14f))
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+            .background(accent.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
@@ -84,7 +83,7 @@ internal fun AddFavoriteDialog(onDismiss: () -> Unit, onSave: (Chroot, String, S
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = { DialogIconBadge(Icons.Default.Star, KaeruTokens.Amber) },
         title = { Text(stringResource(R.string.new_favorite), fontWeight = FontWeight.SemiBold) },
         text = {
@@ -113,7 +112,7 @@ fun ShareDialog(model: AppModel, target: SharedTarget) {
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = { DialogIconBadge(Icons.Default.Share, KaeruTokens.Cyan) },
         title = { Text(stringResource(R.string.shared_target), fontWeight = FontWeight.SemiBold) },
         text = {
@@ -157,7 +156,7 @@ fun GuiSetupDialog(model: AppModel, c: Chroot) {
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = { DialogIconBadge(Icons.Default.DesktopWindows, KaeruTokens.Cyan) },
         title = {
             Text(
@@ -222,7 +221,7 @@ fun GuiMissingDialog(model: AppModel, c: Chroot, exe: String) {
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = { DialogIconBadge(Icons.Default.Download, if (canInstall) KaeruTokens.Emerald else KaeruTokens.Amber) },
         title = { Text(stringResource(R.string.s_1_s_is_not_installed, exe), fontWeight = FontWeight.SemiBold) },
         text = {

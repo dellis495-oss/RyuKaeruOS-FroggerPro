@@ -3,6 +3,7 @@
 // Ryū KaeruOS Native Multi-Lens Privacy Camera UI (zero INTERNET / zero LOCATION).
 package org.froggerpro.camera
 
+import androidx.activity.result.PickVisualMediaRequest
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -385,6 +386,10 @@ private fun KaeruCameraApp(
     var lastThumb by remember(captureEpoch) { mutableStateOf<Bitmap?>(null) }
     var reviewCapture by remember(captureEpoch) { mutableStateOf<SavedCapture?>(null) }
     var rollDeg by remember { mutableFloatStateOf(0f) }
+    var hideIn by remember(captureEpoch) { mutableStateOf<Uri?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) hideIn = uri
+    }
 
     // A camera intent delivered to the running activity selects its mode, unless a recording is in progress
     LaunchedEffect(launchSeq) {
@@ -854,7 +859,7 @@ private fun KaeruCameraApp(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(Color(0xCC0A0F14))
+                .background(Color(0xCC08080B))
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -907,7 +912,7 @@ private fun KaeruCameraApp(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x99121A24))
+                        .background(Color(0x9916161C))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(999.dp))
                         .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -956,9 +961,9 @@ private fun KaeruCameraApp(
 
             // Extensions / Video Quality strip
             val camChipColors = FilterChipDefaults.filterChipColors(
-                containerColor = Color(0x99121A24),
+                containerColor = Color(0x9916161C),
                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                selectedContainerColor = Color(0xFF143524),
+                selectedContainerColor = Color(0xFF0F3524),
                 selectedLabelColor = KaeruTokens.Emerald,
             )
             if (mode == CaptureMode.PHOTO && (activeLens?.supportedExtensions?.size ?: 0) > 1) {
@@ -978,7 +983,7 @@ private fun KaeruCameraApp(
                                 borderColor = KaeruTokens.BorderSubtle,
                                 selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
                             ),
-                            label = { Text(m.label, fontSize = 11.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
+                            label = { Text(m.label, fontSize = 13.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
                         )
                     }
                 }
@@ -1002,7 +1007,7 @@ private fun KaeruCameraApp(
                                 borderColor = KaeruTokens.BorderSubtle,
                                 selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
                             ),
-                            label = { Text(q.label, fontSize = 11.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
+                            label = { Text(q.label, fontSize = 13.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
                         )
                     }
                     val micOn = recordAudio && hasAudioPerm
@@ -1023,7 +1028,7 @@ private fun KaeruCameraApp(
                             borderColor = KaeruTokens.BorderSubtle,
                             selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
                         ),
-                        label = { Text(if (micOn) "Mic ON" else "Mic OFF", fontSize = 11.sp) },
+                        label = { Text(if (micOn) "Mic ON" else "Mic OFF", fontSize = 13.sp) },
                     )
                 }
             }
@@ -1034,7 +1039,7 @@ private fun KaeruCameraApp(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xCC121A24))
+                        .background(Color(0xCC16161C))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1053,7 +1058,7 @@ private fun KaeruCameraApp(
                         valueRange = evMin.toFloat()..evMax.toFloat(),
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { evIndex = 0 }) { Text("Reset", fontSize = 11.sp, color = KaeruTokens.Cyan) }
+                    TextButton(onClick = { evIndex = 0 }) { Text("Reset", fontSize = 13.sp, color = KaeruTokens.Cyan) }
                 }
             }
 
@@ -1065,7 +1070,7 @@ private fun KaeruCameraApp(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color(0xCC0A0F14))
+                .background(Color(0xCC08080B))
                 .navigationBarsPadding()
                 .padding(bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1078,7 +1083,7 @@ private fun KaeruCameraApp(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color(0xCC121A24))
+                        .background(Color(0xCC16161C))
                         .border(1.dp, KaeruTokens.BorderSubtle, CircleShape)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1104,7 +1109,7 @@ private fun KaeruCameraApp(
                                 fontSize = 11.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) Color(0xFF041D10) else MaterialTheme.colorScheme.onSurface,
+                                color = if (selected) Color(0xFF040E09) else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -1116,7 +1121,7 @@ private fun KaeruCameraApp(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xCC121A24))
+                        .background(Color(0xCC16161C))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(999.dp))
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1144,7 +1149,7 @@ private fun KaeruCameraApp(
                         ) {
                             Text(
                                 label,
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                 letterSpacing = 0.6.sp,
                                 color = if (isSel) modeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
@@ -1168,7 +1173,7 @@ private fun KaeruCameraApp(
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     ) {
                         Icon(Icons.Filled.QrCodeScanner, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(14.dp))
-                        Text("QR", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = KaeruTokens.Cyan)
+                        Text("QR", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = KaeruTokens.Cyan)
                     }
                 }
             }
@@ -1184,7 +1189,7 @@ private fun KaeruCameraApp(
                     modifier = Modifier
                         .size(54.dp)
                         .clip(CircleShape)
-                        .background(Color(0xCC161F2A))
+                        .background(Color(0xCC1C1C23))
                         .border(1.5.dp, if (lastCapture != null) KaeruTokens.Emerald.copy(alpha = 0.8f) else KaeruTokens.BorderSubtle, CircleShape)
                         .clickable(
                             enabled = lastCapture != null,
@@ -1216,7 +1221,7 @@ private fun KaeruCameraApp(
                     modifier = Modifier
                         .size(82.dp)
                         .clip(CircleShape)
-                        .background(Color(0xAA0A0F14))
+                        .background(Color(0xAA08080B))
                         .border(3.5.dp, if (isRec) KaeruTokens.Crimson else Color.White.copy(alpha = 0.92f), CircleShape)
                         .padding(7.dp)
                         .clip(if (isRec) RoundedCornerShape(14.dp) else CircleShape)
@@ -1241,7 +1246,7 @@ private fun KaeruCameraApp(
                     modifier = Modifier
                         .size(54.dp)
                         .clip(CircleShape)
-                        .background(Color(0xCC161F2A))
+                        .background(Color(0xCC1C1C23))
                         .border(1.5.dp, KaeruTokens.BorderSubtle, CircleShape)
                         .clickable(
                             enabled = activeRecording == null && frontLens != null && backLenses.isNotEmpty(),
@@ -1266,15 +1271,14 @@ private fun KaeruCameraApp(
         AlertDialog(
             onDismissRequest = { showSettings = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
                         Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
-                            .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                            .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Filled.Settings, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(18.dp))
@@ -1286,8 +1290,8 @@ private fun KaeruCameraApp(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Lossless EXIF/GPS scrub", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("Strips GPS, device model, timestamps & comments before saving.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Lossless EXIF/GPS scrub", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("Strips GPS, device model, timestamps & comments before saving.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = stripExif, onCheckedChange = {
                             stripExif = it
@@ -1297,8 +1301,8 @@ private fun KaeruCameraApp(
                     HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Glyph shutter & timer cue", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("Pulse Nothing Glyph Matrix on capture & countdown.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Glyph shutter & timer cue", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("Pulse Nothing Glyph Matrix on capture & countdown.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = glyphCue, onCheckedChange = {
                             glyphCue = it
@@ -1308,8 +1312,8 @@ private fun KaeruCameraApp(
                     HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Horizon spirit level", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("Turns emerald when phone is level within ±1.5°.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Horizon spirit level", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("Turns emerald when phone is level within ±1.5°.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = showLevel, onCheckedChange = {
                             showLevel = it
@@ -1317,7 +1321,7 @@ private fun KaeruCameraApp(
                         })
                     }
                     HorizontalDivider(color = KaeruTokens.BorderSubtle)
-                    Text("Composition grid", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Emerald)
+                    Text("Composition grid", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Emerald)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         GridOverlay.entries.forEach { g ->
                             val isSel = gridOverlay == g
@@ -1329,12 +1333,23 @@ private fun KaeruCameraApp(
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    selectedContainerColor = Color(0xFF143524),
+                                    selectedContainerColor = Color(0xFF0F3524),
                                     selectedLabelColor = KaeruTokens.Emerald,
                                 ),
-                                label = { Text(g.label, fontSize = 11.sp) },
+                                label = { Text(g.label, fontSize = 13.sp) },
                             )
                         }
+                    }
+                    // The picker shows old photos, so it stays closed while the phone is locked.
+                    if (Build.VERSION.SDK_INT >= 29 && ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) {
+                        HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                        OutlinedButton(
+                            onClick = {
+                                showSettings = false
+                                runCatching { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Hide faces or text in a photo") }
                     }
                     KvRow(
                         "Detected lenses",
@@ -1346,18 +1361,20 @@ private fun KaeruCameraApp(
         )
     }
 
+    hideIn?.let { uri -> RedactScreen(uri, onClose = { hideIn = null }) }
+
     // Quick capture review dialog (Obsidian styled)
     reviewCapture?.let { cap ->
         Dialog(
             onDismissRequest = { reviewCapture = null },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+            Surface(color = Color(0xFF08080B), modifier = Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF0E141C))
+                            .background(Color(0xFF0D0D11))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -1383,7 +1400,7 @@ private fun KaeruCameraApp(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF0E141C))
+                            .background(Color(0xFF0D0D11))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1394,8 +1411,9 @@ private fun KaeruCameraApp(
                                 runCatching { ctx.startActivity(i) }
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Gallery", fontSize = 12.sp) }
+                        ) { Text("Gallery", fontSize = 14.sp) }
                         if (!cap.isVideo) {
+                            if (Build.VERSION.SDK_INT >= 29) Button(onClick = { hideIn = cap.uri; reviewCapture = null }, modifier = Modifier.weight(1f)) { Text("Hide parts", fontSize = 14.sp) }
                             OutlinedButton(
                                 onClick = {
                                     val i = Intent(Intent.ACTION_SEND).setType("image/jpeg")
@@ -1406,7 +1424,7 @@ private fun KaeruCameraApp(
                                     if (!ok) Toast.makeText(ctx, "KaeruFiles not installed", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Inspect EXIF", fontSize = 12.sp) }
+                            ) { Text("Inspect EXIF", fontSize = 14.sp) }
                         }
                         OutlinedButton(
                             onClick = {

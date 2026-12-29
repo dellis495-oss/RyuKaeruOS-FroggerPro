@@ -179,8 +179,7 @@ private fun SecurityCardHeader(
             Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.14f))
-                .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
@@ -221,7 +220,7 @@ private fun IntrusionMonitorCard(
 
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.55f)),
     ) {
@@ -231,8 +230,7 @@ private fun IntrusionMonitorCard(
                     Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(borderAccent.copy(alpha = 0.14f))
-                        .border(1.dp, borderAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        .background(borderAccent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -735,8 +733,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                         Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(headerAccent.copy(alpha = 0.14f))
-                            .border(1.dp, headerAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                            .background(headerAccent.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -816,7 +813,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
             // 1. OS Security Posture Hero + Interactive Mode Cards + KPI Telemetry
             val mode = s.posture.mode
             HeroPanel(
-                eyebrow = "RYŪ KAERUOS SECURITY CONTROL PLANE",
+                eyebrow = "",
                 title = stringResource(R.string.os_security_posture_1_s_2, mode.label),
                 body = mode.blurb,
                 accent = mode.accentColor,
@@ -894,7 +891,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                             }
                             Text(
                                 m.short,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) m.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

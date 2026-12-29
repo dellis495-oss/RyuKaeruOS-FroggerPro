@@ -93,7 +93,7 @@ fun ParrotPrivacyCard(model: AppModel) {
     }
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(
             1.dp,
@@ -142,7 +142,6 @@ fun ParrotPrivacyCard(model: AppModel) {
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(KaeruTokens.Crimson.copy(alpha = 0.12f))
-                        .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

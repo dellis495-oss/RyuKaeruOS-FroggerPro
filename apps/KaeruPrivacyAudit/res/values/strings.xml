@@ -37,6 +37,7 @@
     <string name="needs_attention">Needs attention</string>
     <string name="passing">Passing</string>
     <string name="why_private_dns">Without strict Private DNS every hostname you look up is visible to the network you are on.</string>
+    <string name="why_added_certs">Whoever owns an added certificate may be able to read encrypted traffic. Remove any you did not add yourself. Certificates placed in the system store with root look built in and are not found here.</string>
     <string name="why_vpn">No tunnel: your carrier or Wi-Fi operator sees every destination IP.</string>
     <string name="why_adb">USB debugging lets any trusted computer read and install apps; turn it off when you are not flashing.</string>
     <string name="why_wifi_scan">Wi-Fi scanning keeps reporting nearby networks to location services even with Wi-Fi off.</string>

@@ -62,12 +62,33 @@ object StandaloneBootstrap {
     const val ARCH_URL_HTTPS = "https://fl.us.mirror.archlinuxarm.org/os/$ARCH_TARBALL_NAME"
     const val ARCH_URL_FALLBACK = "https://ca.us.mirror.archlinuxarm.org/os/$ARCH_TARBALL_NAME"
 
+    private val SHARED_ASSETS = listOf("ryu-shared.sh", "ba-common.sh", "ba-umount.sh")
+
+    /** Puts RyuHeart's own shared vault scripts in place when the ROM's copy cannot open the vault. */
+    private suspend fun installSharedVaultScripts(ctx: Context) {
+        if (Root.run("grep -qs ${ChrootTools.SHARED_MARKER} /system_ext/bin/ryu-shared.sh", 10).ok) return
+        val stage = File(ctx.cacheDir, "kaeru-shared").apply { mkdirs() }
+        val copied = runCatching {
+            for (name in SHARED_ASSETS) {
+                ctx.assets.open("scripts/$name").use { inp -> File(stage, name).outputStream().use { inp.copyTo(it) } }
+            }
+        }
+        if (copied.isFailure) return
+        val dst = ChrootTools.SHARED_LOCAL_DIR
+        // Each file is moved into place, so a script that is running keeps its old copy.
+        val copies = SHARED_ASSETS.joinToString(" && ") { f ->
+            "cp ${Root.q("${stage.absolutePath}/$f")} $dst/.$f.new && chmod 0700 $dst/.$f.new && mv $dst/.$f.new $dst/$f"
+        }
+        if (Root.run("mkdir -p $dst && chmod 0700 /data/local/kaeru $dst && $copies", 30).ok) ChrootTools.invalidateCache()
+    }
+
     /**
      * Extract bundled shell scripts from APK assets/scripts/ into /data/local/chroots/
      * and /data/local/kaeru/ when /system_ext/bin copies are missing (standalone APK or
      * newly added helpers like kali-create.sh on an older ROM).
      */
     suspend fun ensureScriptsInstalled(ctx: Context): Boolean = withContext(Dispatchers.IO) {
+        installSharedVaultScripts(ctx)
         val hasAllRomScripts = Root.run(
             "[ -f /system_ext/bin/ba-common.sh ] && [ -f /system_ext/bin/kali-create.sh ] && " +
                 "[ -f /system_ext/bin/alpine-create.sh ] && [ -f /system_ext/bin/ba-expand.sh ] && " +

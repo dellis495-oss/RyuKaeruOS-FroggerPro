@@ -4,6 +4,7 @@
 // (System & Boot, Services & Spyware, Network & Radio, App Hygiene) with direct Settings Fix links.
 package org.froggerpro.privacyaudit
 
+import org.froggerpro.common.HeroArt
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -71,6 +72,7 @@ import org.froggerpro.common.StatusPill
 private fun postureAdvice(label: String): Pair<Int, List<String>>? = when {
     label.startsWith("Private DNS") -> R.string.why_private_dns to listOf(Settings.ACTION_WIRELESS_SETTINGS)
     label.startsWith("VPN") -> R.string.why_vpn to listOf(Settings.ACTION_VPN_SETTINGS)
+    label.startsWith("Added Certificates") -> R.string.why_added_certs to listOf("com.android.settings.TRUSTED_CREDENTIALS_USER", Settings.ACTION_SECURITY_SETTINGS)
     label.startsWith("USB Debugging") -> R.string.why_adb to listOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
     label.contains("Wi-Fi Scanning") -> R.string.why_wifi_scan to listOf("android.settings.LOCATION_SCANNING_SETTINGS", Settings.ACTION_LOCATION_SOURCE_SETTINGS)
     label.contains("BLE Scanning") -> R.string.why_ble_scan to listOf("android.settings.LOCATION_SCANNING_SETTINGS", Settings.ACTION_LOCATION_SOURCE_SETTINGS)
@@ -131,13 +133,14 @@ internal fun PostureTab() {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
         item(key = "posture_hero") {
             HeroPanel(
-                eyebrow = stringResource(R.string.posture_eyebrow),
+                eyebrow = "",
+                art = HeroArt.FACE,
                 title = if (warnCount == 0) stringResource(R.string.posture_all_clear) else stringResource(R.string.posture_n_to_fix, warnCount),
                 body = stringResource(R.string.posture_body),
                 accent = accent,
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ScoreRing(score = postureScore, max = 100, label = "POSTURE", subtitle = "$passCount/${items.size} OK", color = accent, size = 112.dp)
+                    ScoreRing(score = postureScore, max = 100, label = "Score", subtitle = "$passCount/${items.size} OK", color = accent, size = 112.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         MetricTile("Passed", "$passCount", KaeruTokens.Emerald, Icons.Filled.Shield, Modifier.fillMaxWidth())
                         MetricTile("To fix", "$warnCount", if (warnCount > 0) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.PrivacyTip, Modifier.fillMaxWidth())
@@ -192,7 +195,7 @@ internal fun PostureTab() {
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(labelText, fontSize = 11.sp) },
+                        label = { Text(labelText, fontSize = 13.sp) },
                     )
                 }
             }
@@ -242,9 +245,9 @@ private fun PostureWarnCard(item: PrivacyAuditEngine.PostureItem) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(item.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(item.label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 }
-                Text(item.category.title, fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                Text(item.category.title, fontSize = 13.sp, color = KaeruTokens.SlateMuted)
                 Text(item.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
             }
             if (advice != null) {
@@ -254,7 +257,7 @@ private fun PostureWarnCard(item: PrivacyAuditEngine.PostureItem) {
         }
         if (advice != null) {
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(advice.first), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(advice.first), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -264,7 +267,7 @@ private fun PosturePassRow(item: PrivacyAuditEngine.PostureItem) {
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF121A24))
+            .background(Color(0xFF16161C))
             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -273,8 +276,8 @@ private fun PosturePassRow(item: PrivacyAuditEngine.PostureItem) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(item.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text("· ${item.category.title}", fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                Text(item.label, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text("· ${item.category.title}", fontSize = 13.sp, color = KaeruTokens.SlateMuted)
             }
             Text(item.value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -4,6 +4,11 @@
 // (zero INTERNET permission, FLAG_SECURE default).
 package org.froggerpro.files
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.AnimatedVisibility
+import org.froggerpro.common.HeroArt
 import android.content.Intent
 import android.net.Uri
 import android.os.BadParcelableException
@@ -317,7 +322,12 @@ private fun KaeruFilesApp(
     // File/folder creation & rename dialogs
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<File?>(null) }
-    var deleteTarget by remember { mutableStateOf<File?>(null) }
+    var trashTargets by remember { mutableStateOf<List<File>>(emptyList()) }
+    var showTrash by remember { mutableStateOf(false) }
+    val trash = remember { TrashBin(File(storageRoot, TrashBin.FOLDER)) }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    var trashCount by remember { mutableStateOf(0) }
 
     // Crypto / EXIF / Metadata dialogs
     var encryptTarget by remember { mutableStateOf<File?>(null) }
@@ -534,6 +544,10 @@ private fun KaeruFilesApp(
             Triple(raw, canUp, FileOps.storageStats(storageRoot))
         }
         rawEntries = loaded
+        trashCount = withContext(Dispatchers.IO) {
+            trash.removeOlderThan(TrashBin.KEEP_MS)
+            trash.list().size
+        }
         canGoUp = parentReadable
         storageStats = stats
     }
@@ -711,13 +725,13 @@ private fun KaeruFilesApp(
             val navColors = NavigationBarItemDefaults.colors(
                 selectedIconColor = KaeruTokens.Emerald,
                 selectedTextColor = KaeruTokens.Emerald,
-                indicatorColor = Color(0xFF143524),
+                indicatorColor = Color(0xFF0F3524),
                 unselectedIconColor = KaeruTokens.SlateMuted,
                 unselectedTextColor = KaeruTokens.SlateMuted,
             )
             Column(Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
-                NavigationBar(containerColor = Color(0xFF0E141C), tonalElevation = 0.dp) {
+                NavigationBar(containerColor = Color(0xFF0D0D11), tonalElevation = 0.dp) {
                     NavigationBarItem(tab == FilesTab.FILES, { tab = FilesTab.FILES }, { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.app_name)) }, colors = navColors)
                     NavigationBarItem(tab == FilesTab.VAULTS, { tab = FilesTab.VAULTS; reloadVaults() }, { Icon(Icons.Default.Lock, null) }, label = { Text(stringResource(R.string.vaults)) }, colors = navColors)
                     NavigationBarItem(tab == FilesTab.CLOUD, { tab = FilesTab.CLOUD; reloadSafMounts() }, { Icon(Icons.Default.Cloud, null) }, label = { Text(stringResource(R.string.cloud_tab)) }, colors = navColors)
@@ -748,35 +762,24 @@ private fun KaeruFilesApp(
                         }
                     }
 
-                    // Storage overview card (MetricTiles + SegmentedBar)
-                    if (storageStats.totalBytes > 0L) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                    // Artwork and free space, only at the top folder and only until the list is scrolled
+                    val listTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemIndex == 0 } }
+                    AnimatedVisibility(curDir == storageRoot && listTop && !deepSearch && query.isBlank() && multiSelected.isEmpty()) {
+                        HeroPanel(
+                            eyebrow = "",
+                            title = if (storageStats.totalBytes > 0L) FileOps.formatBytes(storageStats.freeBytes) + " free" else "This phone",
+                            body = if (storageStats.totalBytes > 0L) "of " + FileOps.formatBytes(storageStats.totalBytes) else "",
+                            accent = if (storageStats.usedFraction > 0.92f) KaeruTokens.Amber else KaeruTokens.Emerald,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                            art = HeroArt.STANCE,
                         ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                MetricTile("Free", FileOps.formatBytes(storageStats.freeBytes), KaeruTokens.Emerald, modifier = Modifier.weight(1f))
-                                MetricTile("Used", FileOps.formatBytes(storageStats.usedBytes), KaeruTokens.Cyan, modifier = Modifier.weight(1f))
-                                MetricTile("Total", FileOps.formatBytes(storageStats.totalBytes), KaeruTokens.SlateMuted, modifier = Modifier.weight(1f))
-                            }
-                            SegmentedBar(
-                                segments = listOf(
-                                    BarSegment("Used", storageStats.usedBytes.toFloat().coerceAtLeast(1f), if (storageStats.usedFraction > 0.88f) KaeruTokens.Amber else KaeruTokens.Cyan),
-                                    BarSegment("Free", storageStats.freeBytes.toFloat().coerceAtLeast(0f), KaeruTokens.Emerald),
-                                ),
-                                showLegend = false,
-                            )
+                            LinearProgressIndicator(progress = { storageStats.usedFraction }, modifier = Modifier.fillMaxWidth())
                         }
                     }
 
                     // Quick shortcuts
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AssistChip(onClick = { showTrash = true }, label = { Text(if (trashCount > 0) "Trash ($trashCount)" else "Trash", fontSize = 13.sp) })
                         for ((label, path) in listOf(
                             "Storage" to storageRoot.absolutePath,
                             "Download" to File(storageRoot, "Download").absolutePath,
@@ -795,7 +798,7 @@ private fun KaeruFilesApp(
                                         notice("$label folder does not exist yet ($path).")
                                     }
                                 },
-                                label = { Text(label, fontSize = 11.sp) },
+                                label = { Text(label, fontSize = 13.sp) },
                             )
                         }
                     }
@@ -829,8 +832,8 @@ private fun KaeruFilesApp(
                         ) {
                             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${multiSelected.size} selected", fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = { multiSelected = emptySet() }) { Text("Clear", fontSize = 11.sp) }
+                                    Text("${multiSelected.size} selected", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { multiSelected = emptySet() }) { Text("Clear", fontSize = 13.sp) }
                                 }
                                 Row(
                                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -848,7 +851,7 @@ private fun KaeruFilesApp(
                                             )
                                             triggerReloadDir()
                                         }
-                                    }) { Text("1 ZIP", fontSize = 11.sp) }
+                                    }) { Text("1 ZIP", fontSize = 13.sp) }
                                     TextButton(enabled = !busy, onClick = {
                                         val targets = multiSelected.map(::File).filter { it.exists() }
                                         multiSelected = emptySet()
@@ -861,7 +864,7 @@ private fun KaeruFilesApp(
                                             )
                                             triggerReloadDir()
                                         }
-                                    }) { Text("1 TAR.GZ", fontSize = 11.sp) }
+                                    }) { Text("1 TAR.GZ", fontSize = 13.sp) }
                                     TextButton(enabled = !busy, onClick = {
                                         val targets = multiSelected.map(::File).filter { it.isFile }
                                         if (targets.isEmpty()) {
@@ -869,11 +872,15 @@ private fun KaeruFilesApp(
                                         } else {
                                             checksumStudioTarget = targets.firstOrNull() to targets
                                         }
-                                    }) { Text(".sha256", fontSize = 11.sp) }
+                                    }) { Text(".sha256", fontSize = 13.sp) }
+                                    TextButton(enabled = !busy, onClick = {
+                                        val targets = multiSelected.map(::File).filter { it.exists() }
+                                        if (targets.isNotEmpty()) trashTargets = targets
+                                    }) { Text("Trash", fontSize = 13.sp) }
                                     TextButton(enabled = !busy, onClick = {
                                         val targets = multiSelected.map(::File).filter { it.exists() }
                                         if (targets.isNotEmpty()) shredTargets = targets
-                                    }) { Text("Shred…", fontSize = 11.sp, color = KaeruTokens.Crimson) }
+                                    }) { Text("Shred…", fontSize = 13.sp, color = KaeruTokens.Crimson) }
                                 }
                             }
                         }
@@ -906,38 +913,38 @@ private fun KaeruFilesApp(
                         FilterChip(
                             selected = deepSearch,
                             onClick = { deepSearch = !deepSearch },
-                            label = { Text("Deep Search", fontSize = 11.sp) },
+                            label = { Text("Deep Search", fontSize = 13.sp) },
                         )
                         AssistChip(
                             onClick = { storageAnalyzerDir = curDir },
-                            label = { Text("Storage", fontSize = 11.sp) },
+                            label = { Text("Storage", fontSize = 13.sp) },
                         )
                         AssistChip(
                             onClick = { showDuplicateFinder = true },
-                            label = { Text("Duplicates", fontSize = 11.sp) },
+                            label = { Text("Duplicates", fontSize = 13.sp) },
                         )
                         AssistChip(
                             onClick = {
                                 val filesInDir = entries.filter { !it.isDir }.map { it.file }
                                 checksumStudioTarget = null to filesInDir
                             },
-                            label = { Text("Checksum", fontSize = 11.sp) },
+                            label = { Text("Checksum", fontSize = 13.sp) },
                         )
                         FilterChip(
                             selected = showHidden,
                             onClick = { showHidden = !showHidden },
-                            label = { Text("Hidden", fontSize = 11.sp) },
+                            label = { Text("Hidden", fontSize = 13.sp) },
                         )
                         AssistChip(
                             onClick = {
                                 val all = SortMode.values()
                                 sortMode = all[(sortMode.ordinal + 1) % all.size]
                             },
-                            label = { Text("Sort: ${sortMode.label}", fontSize = 11.sp) },
+                            label = { Text("Sort: ${sortMode.label}", fontSize = 13.sp) },
                         )
                         AssistChip(
                             onClick = { safQuickImport.launch(arrayOf("*/*")) },
-                            label = { Text("Import Cloud/SAF", fontSize = 11.sp) },
+                            label = { Text("Import Cloud/SAF", fontSize = 13.sp) },
                         )
                     }
                     if (deepSearch) {
@@ -949,7 +956,7 @@ private fun KaeruFilesApp(
                                 FilterChip(
                                     selected = deepSearchMode == modeOpt,
                                     onClick = { deepSearchMode = modeOpt },
-                                    label = { Text(modeOpt.label, fontSize = 11.sp) },
+                                    label = { Text(modeOpt.label, fontSize = 13.sp) },
                                 )
                             }
                         }
@@ -967,7 +974,7 @@ private fun KaeruFilesApp(
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    fontSize = 12.sp,
+                                    fontSize = 14.sp,
                                 )
                                 TextButton(enabled = !busy, onClick = {
                                     clipboard = null
@@ -1089,6 +1096,7 @@ private fun KaeruFilesApp(
                             }
                         } else if (gridMode) {
                             LazyVerticalGrid(
+                                state = gridState,
                                 columns = GridCells.Adaptive(minSize = 104.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1148,7 +1156,7 @@ private fun KaeruFilesApp(
                                             Spacer(Modifier.height(6.dp))
                                             Text(
                                                 f.name,
-                                                fontSize = 11.sp,
+                                                fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
@@ -1164,13 +1172,13 @@ private fun KaeruFilesApp(
                                 }
                             }
                         } else {
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            LazyColumn(Modifier.weight(1f), state = listState) {
                                 items(shown, key = { it.file.absolutePath }) { entry ->
                                     val f = entry.file
                                     val isSel = f.absolutePath in multiSelected
                                     val isEnc = f.name.endsWith(".kaeru")
                                     val isApk = f.extension.equals("apk", ignoreCase = true)
-                                    Card(
+                                    Column(
                                         Modifier.fillMaxWidth().semantics { this.selected = isSel }.combinedClickable(
                                             role = Role.Button,
                                             onLongClickLabel = if (isSel) "Deselect" else "Select",
@@ -1188,25 +1196,13 @@ private fun KaeruFilesApp(
                                             onLongClick = {
                                                 multiSelected = if (isSel) multiSelected - f.absolutePath else multiSelected + f.absolutePath
                                             },
-                                        ),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                                        ),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            when {
-                                                isSel -> KaeruTokens.Emerald
-                                                isEnc -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                                else -> MaterialTheme.colorScheme.outlineVariant
-                                            },
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
+                                        ).background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
                                     ) {
-                                        Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Row(Modifier.padding(horizontal = 4.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             FileThumb(file = f, isDir = entry.isDir, size = 40.dp)
                                             Spacer(Modifier.width(10.dp))
                                             Column(Modifier.weight(1f)) {
-                                                Text(f.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(f.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                                     Text(
                                                         (if (entry.isDir) "Folder" else FileOps.formatBytes(entry.sizeBytes)) +
@@ -1223,6 +1219,7 @@ private fun KaeruFilesApp(
                                                 Icon(Icons.Default.MoreVert, "Actions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
+                                        HorizontalDivider(color = KaeruTokens.BorderSubtle)
                                     }
                                 }
                             }
@@ -1259,7 +1256,7 @@ private fun KaeruFilesApp(
                             }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-                            AssistChip(enabled = !busy, onClick = { reloadVaultDir(browsingVault, vaultRelPath) }, label = { Text("Refresh", fontSize = 11.sp) })
+                            AssistChip(enabled = !busy, onClick = { reloadVaultDir(browsingVault, vaultRelPath) }, label = { Text("Refresh", fontSize = 13.sp) })
                             clipboard?.let { cb ->
                                 AssistChip(
                                     enabled = !busy,
@@ -1278,7 +1275,7 @@ private fun KaeruFilesApp(
                                             reloadVaultDir(browsingVault, vaultRelPath)
                                         }
                                     },
-                                    label = { Text("Import '${cb.file.name}'", fontSize = 11.sp) },
+                                    label = { Text("Import '${cb.file.name}'", fontSize = 13.sp) },
                                 )
                             }
                             AssistChip(
@@ -1293,7 +1290,7 @@ private fun KaeruFilesApp(
                                         reloadVaults()
                                     }
                                 },
-                                label = { Text("Lock Vault", fontSize = 11.sp, color = MaterialTheme.colorScheme.error) },
+                                label = { Text("Lock Vault", fontSize = 13.sp, color = MaterialTheme.colorScheme.error) },
                             )
                         }
                         if (vaultEntries.isEmpty() && !busy) {
@@ -1341,14 +1338,14 @@ private fun KaeruFilesApp(
                                                     val (rc, out) = FileOps.vaultExport(browsingVault, ve.relPath, exportDir)
                                                     reportRoot(rc, out, "Exported to Download/KaeruVaultExport", "Export failed")
                                                 }
-                                            }) { Text("Export", fontSize = 11.sp) }
+                                            }) { Text("Export", fontSize = 13.sp) }
                                             TextButton(enabled = !busy, onClick = {
                                                 withBusy {
                                                     val (rc, out) = FileOps.vaultRemove(browsingVault, ve.relPath)
                                                     reportRoot(rc, out, "Removed from vault.", "Remove failed")
                                                     reloadVaultDir(browsingVault, vaultRelPath)
                                                 }
-                                            }) { Text("Shred", fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+                                            }) { Text("Shred", fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
                                         }
                                     }
                                 }
@@ -1359,7 +1356,7 @@ private fun KaeruFilesApp(
                         val lockedVaultCount = vaults.size - openVaultCount
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             HeroPanel(
-                                eyebrow = "DM-CRYPT · AES-XTS-PLAIN64",
+                                eyebrow = "",
                                 title = stringResource(R.string.luks2_encrypted_vaults),
                                 body = stringResource(R.string.hardware_accelerated_dm_crypt_containers),
                                 accent = if (openVaultCount > 0) KaeruTokens.Amber else KaeruTokens.Emerald,
@@ -1435,8 +1432,7 @@ private fun KaeruFilesApp(
                                                     Modifier
                                                         .size(40.dp)
                                                         .clip(RoundedCornerShape(12.dp))
-                                                        .background(stateColor.copy(alpha = 0.14f))
-                                                        .border(1.dp, stateColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                                                        .background(stateColor.copy(alpha = 0.14f)),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(
@@ -1504,14 +1500,14 @@ private fun KaeruFilesApp(
                             }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                             Column(Modifier.weight(1f)) {
                                 Text(mount.label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(safDocStack.joinToString(" / ") { it.second }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(safDocStack.joinToString(" / ") { it.second }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton(onClick = { showSafNewFolder = true }) {
                                 Icon(Icons.Default.CreateNewFolder, "New cloud folder", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-                            AssistChip(enabled = !busy, onClick = { reloadSafDir(mount, curDocId) }, label = { Text("Refresh", fontSize = 11.sp) })
+                            AssistChip(enabled = !busy, onClick = { reloadSafDir(mount, curDocId) }, label = { Text("Refresh", fontSize = 13.sp) })
                             clipboard?.takeIf { it.file.isFile }?.let { cb ->
                                 AssistChip(
                                     enabled = !busy,
@@ -1526,7 +1522,7 @@ private fun KaeruFilesApp(
                                             reloadSafDir(mount, curDocId)
                                         }
                                     },
-                                    label = { Text("Upload '${cb.file.name}'", fontSize = 11.sp) },
+                                    label = { Text("Upload '${cb.file.name}'", fontSize = 13.sp) },
                                 )
                             }
                         }
@@ -1574,7 +1570,7 @@ private fun KaeruFilesApp(
                                                             { "Download failed: ${it.message}" },
                                                         )
                                                     }
-                                                }) { Text("Download", fontSize = 11.sp) }
+                                                }) { Text("Download", fontSize = 13.sp) }
                                             }
                                             TextButton(enabled = !busy, onClick = {
                                                 withBusy {
@@ -1586,7 +1582,7 @@ private fun KaeruFilesApp(
                                                     )
                                                     reloadSafDir(mount, curDocId)
                                                 }
-                                            }) { Text("Delete", fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+                                            }) { Text("Delete", fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
                                         }
                                     }
                                 }
@@ -1595,7 +1591,7 @@ private fun KaeruFilesApp(
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             HeroPanel(
-                                eyebrow = "STORAGE ACCESS FRAMEWORK",
+                                eyebrow = "",
                                 title = "Cloud & External Drives",
                                 body = "Attach Nextcloud, ownCloud, Syncthing, WebDAV/rclone SAF providers, USB OTG drives, or SD cards while keeping Kaeru Files 100% offline. Encrypt sensitive files to .kaeru before upload.",
                                 accent = KaeruTokens.Cyan,
@@ -1627,8 +1623,7 @@ private fun KaeruFilesApp(
                                                 Modifier
                                                     .size(40.dp)
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
-                                                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                                                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(Icons.Default.Cloud, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
@@ -1667,7 +1662,7 @@ private fun KaeruFilesApp(
                 FilesTab.METADATA -> {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeroPanel(
-                            eyebrow = "PRIVACY HYGIENE · EXIF / PNG / PDF",
+                            eyebrow = "",
                             title = stringResource(R.string.image_metadata_exif_gps_scrubber),
                             body = stringResource(R.string.select_an_image_in_the_files_tab_or_shar),
                             accent = if (exifReport?.gps != null) KaeruTokens.Crimson else KaeruTokens.Violet,
@@ -1781,7 +1776,7 @@ private fun KaeruFilesApp(
                                         StatusPill("LOSSLESS CHUNK STRIP", KaeruTokens.Cyan)
                                     }
                                     if (pngRep.metadataEntries.isEmpty()) {
-                                        Text("Clean — no tEXt, iTXt, zTXt, eXIf, or tIME metadata chunks.", color = KaeruTokens.Emerald, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                        Text("Clean — no tEXt, iTXt, zTXt, eXIf, or tIME metadata chunks.", color = KaeruTokens.Emerald, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     } else {
                                         SelectionContainer {
                                             Column {
@@ -1802,7 +1797,7 @@ private fun KaeruFilesApp(
                                                     )
                                                     triggerReloadDir()
                                                 }
-                                            }) { Text("Lossless Strip Copy", fontSize = 12.sp) }
+                                            }) { Text("Lossless Strip Copy", fontSize = 14.sp) }
                                             OutlinedButton(enabled = !busy, onClick = {
                                                 withBusy {
                                                     val res = FileForensics.stripPngFileLossless(localPng, overwrite = true)
@@ -1815,7 +1810,7 @@ private fun KaeruFilesApp(
                                                         triggerReloadDir()
                                                     }.onFailure { msg = "PNG strip failed: ${it.message}" }
                                                 }
-                                            }) { Text("Strip Chunks In-Place", fontSize = 12.sp) }
+                                            }) { Text("Strip Chunks In-Place", fontSize = 14.sp) }
                                         }
                                     }
                                 }
@@ -1833,7 +1828,7 @@ private fun KaeruFilesApp(
                                     }
                                     KvRow("XMP Stream", if (pdfRep.hasXmp) "Present" else "Not detected")
                                     if (pdfRep.entries.isEmpty()) {
-                                        Text("No plain /Info metadata entries detected.", color = KaeruTokens.Emerald, fontSize = 12.sp)
+                                        Text("No plain /Info metadata entries detected.", color = KaeruTokens.Emerald, fontSize = 14.sp)
                                     } else {
                                         SelectionContainer {
                                             Column {
@@ -1871,7 +1866,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { selected = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FileThumb(file = file, isDir = isDir, size = 36.dp)
@@ -1913,27 +1908,27 @@ private fun KaeruFilesApp(
                                 OutlinedButton(
                                     modifier = Modifier.weight(1f),
                                     onClick = { selected = null; viewerTarget = file to ViewerTab.TEXT },
-                                ) { Text("Text / Edit", fontSize = 11.sp) }
+                                ) { Text("Text / Edit", fontSize = 13.sp) }
                             }
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = { selected = null; viewerTarget = file to ViewerTab.HEX },
-                            ) { Text("Hex / Strings", fontSize = 11.sp) }
+                            ) { Text("Hex / Strings", fontSize = 13.sp) }
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = { selected = null; viewerTarget = file to ViewerTab.FORENSICS },
-                            ) { Text("Forensics", fontSize = 11.sp) }
+                            ) { Text("Forensics", fontSize = 13.sp) }
                         }
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = { selected = null; storageAnalyzerDir = file },
-                            ) { Text("Analyze Size", fontSize = 11.sp) }
+                            ) { Text("Analyze Size", fontSize = 13.sp) }
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = { selected = null; encryptFolderTarget = file },
-                            ) { Text("Encrypt .tar.gz.kaeru", fontSize = 11.sp) }
+                            ) { Text("Encrypt .tar.gz.kaeru", fontSize = 13.sp) }
                         }
                     }
                     if (isApk) {
@@ -1960,7 +1955,7 @@ private fun KaeruFilesApp(
                                         triggerReloadDir()
                                     }
                                 },
-                            ) { Text("Extract Here", fontSize = 12.sp) }
+                            ) { Text("Extract Here", fontSize = 14.sp) }
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -1973,7 +1968,7 @@ private fun KaeruFilesApp(
                                         }.onFailure { msg = "Inspect failed: ${it.message}" }
                                     }
                                 },
-                            ) { Text("Inspect", fontSize = 12.sp) }
+                            ) { Text("Inspect", fontSize = 14.sp) }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1987,7 +1982,7 @@ private fun KaeruFilesApp(
                                     triggerReloadDir()
                                 }
                             },
-                        ) { Text("Compress ZIP", fontSize = 12.sp) }
+                        ) { Text("Compress ZIP", fontSize = 14.sp) }
                         OutlinedButton(
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -1998,17 +1993,17 @@ private fun KaeruFilesApp(
                                     triggerReloadDir()
                                 }
                             },
-                        ) { Text("Compress TAR.GZ", fontSize = 12.sp) }
+                        ) { Text("Compress TAR.GZ", fontSize = 14.sp) }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(modifier = Modifier.weight(1f), onClick = { selected = null; clipboard = ClipboardFile(file, move = false) }) {
-                            Text("Copy", fontSize = 12.sp)
+                            Text("Copy", fontSize = 14.sp)
                         }
                         OutlinedButton(modifier = Modifier.weight(1f), onClick = { selected = null; clipboard = ClipboardFile(file, move = true) }) {
-                            Text("Move", fontSize = 12.sp)
+                            Text("Move", fontSize = 14.sp)
                         }
                         OutlinedButton(modifier = Modifier.weight(1f), onClick = { selected = null; renameTarget = file }) {
-                            Text("Rename", fontSize = 12.sp)
+                            Text("Rename", fontSize = 14.sp)
                         }
                     }
                     if (!isDir) {
@@ -2019,7 +2014,7 @@ private fun KaeruFilesApp(
                                     selected = null
                                     FileOps.shareFile(ctx, file).onFailure { msg = "Share failed: ${it.message}" }
                                 },
-                            ) { Text("Share", fontSize = 12.sp) }
+                            ) { Text("Share", fontSize = 14.sp) }
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -2027,7 +2022,7 @@ private fun KaeruFilesApp(
                                     importToVaultFile = file
                                     reloadVaults()
                                 },
-                            ) { Text("To Vault…", fontSize = 12.sp) }
+                            ) { Text("To Vault…", fontSize = 14.sp) }
                         }
                         if (!isEnc) {
                             OutlinedButton(onClick = { selected = null; encryptTarget = file }, modifier = Modifier.fillMaxWidth()) {
@@ -2056,15 +2051,15 @@ private fun KaeruFilesApp(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             modifier = Modifier.weight(1f),
-                            onClick = { selected = null; deleteTarget = file },
+                            onClick = { selected = null; trashTargets = listOf(file) },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        ) { Text("Delete", fontSize = 12.sp) }
+                        ) { Text("Delete", fontSize = 14.sp) }
                         if (!isDir) {
                             OutlinedButton(
                                 modifier = Modifier.weight(1f),
                                 onClick = { selected = null; shredTargets = listOf(file) },
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            ) { Text(stringResource(R.string.secure_delete), fontSize = 12.sp) }
+                            ) { Text(stringResource(R.string.secure_delete), fontSize = 14.sp) }
                         }
                     }
                 }
@@ -2079,7 +2074,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("New Folder", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
@@ -2103,7 +2098,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { showVaultNewFolder = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("New Folder in Vault '$vn'", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
@@ -2129,7 +2124,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { showSafNewFolder = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("New Folder in ${m.label}", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
@@ -2152,7 +2147,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { renameTarget = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("Rename ${target.name}", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text("New name") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
@@ -2169,29 +2164,36 @@ private fun KaeruFilesApp(
         )
     }
 
-    // Standard delete confirmation dialog
-    deleteTarget?.let { target ->
-        KaeruAlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete ${target.name}?") },
-            text = { Text(if (target.isDirectory) "Deletes this folder and everything inside it." else "Deletes this file from storage.") },
-            confirmButton = {
-                Button(
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = {
-                        deleteTarget = null
-                        withBusy {
-                            val res = FileOps.deletePath(target)
-                            report(res, { "Deleted ${target.name}" }, { "Delete failed: ${it.message}" })
-                            triggerReloadDir()
-                        }
-                    },
-                ) { Text("Delete") }
+    if (trashTargets.isNotEmpty()) {
+        val targets = trashTargets
+        MoveToTrashDialog(
+            targets = targets,
+            inTrash = targets.any { trash.contains(it) },
+            busy = busy,
+            onTrash = {
+                trashTargets = emptyList()
+                multiSelected = emptySet()
+                withBusy {
+                    val errs = targets.mapNotNull { f -> trash.put(f).exceptionOrNull()?.let { "${f.name}: ${it.message}" } }
+                    if (errs.isEmpty()) notice(if (targets.size == 1) "${targets[0].name} is in the trash" else "${targets.size} items are in the trash")
+                    else msg = "Could not move to the trash:\n" + errs.take(5).joinToString("\n")
+                    triggerReloadDir()
+                }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.cancel)) } },
+            onDeleteNow = {
+                trashTargets = emptyList()
+                multiSelected = emptySet()
+                withBusy {
+                    val errs = targets.mapNotNull { f -> FileOps.deletePath(f).exceptionOrNull()?.let { "${f.name}: ${it.message}" } }
+                    if (errs.isEmpty()) notice(if (targets.size == 1) "Deleted ${targets[0].name}" else "Deleted ${targets.size} items")
+                    else msg = "Delete failed:\n" + errs.take(5).joinToString("\n")
+                    triggerReloadDir()
+                }
+            },
+            onDismiss = { trashTargets = emptyList() },
         )
     }
+    if (showTrash) TrashScreen(trash, onClose = { showTrash = false; triggerReloadDir() })
 
     // Import local file directly into an open LUKS2 vault
     importToVaultFile?.let { srcFile ->
@@ -2199,7 +2201,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { importToVaultFile = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("Import '${srcFile.name}' to Vault", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2230,7 +2232,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { previewTitle = null; previewText = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             title = { Text(previewTitle!!, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
             text = {
                 Box(
@@ -2676,7 +2678,7 @@ private fun KaeruFilesApp(
         AlertDialog(
             onDismissRequest = { msg = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             confirmButton = { TextButton(onClick = { msg = null }) { Text(stringResource(R.string.ok), color = KaeruTokens.Emerald) } },
             text = {
                 Box(

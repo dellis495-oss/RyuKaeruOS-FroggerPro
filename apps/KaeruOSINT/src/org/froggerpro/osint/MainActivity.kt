@@ -291,13 +291,13 @@ private fun OsintApp(
     val navColors = NavigationBarItemDefaults.colors(
         selectedIconColor = KaeruTokens.Emerald,
         selectedTextColor = KaeruTokens.Emerald,
-        indicatorColor = Color(0xFF143524),
+        indicatorColor = Color(0xFF0F3524),
         unselectedIconColor = KaeruTokens.SlateMuted,
         unselectedTextColor = KaeruTokens.SlateMuted,
     )
 
     Scaffold(
-        containerColor = Color(0xFF0A0F14),
+        containerColor = Color(0xFF08080B),
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_osint),
@@ -325,19 +325,19 @@ private fun OsintApp(
                             prefs.edit().putBoolean("use_tor", useTor).apply()
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF143524),
+                            selectedContainerColor = Color(0xFF0F3524),
                             selectedLabelColor = KaeruTokens.Emerald,
                         ),
-                        label = { Text(stringResource(R.string.tor), fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.tor), fontSize = 13.sp) },
                     )
                 },
             )
         },
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(color = Color(0xFF1F2D3E), thickness = 1.dp)
+                HorizontalDivider(color = Color(0xFF2A2B33), thickness = 1.dp)
                 NavigationBar(
-                    containerColor = Color(0xFF0E141C),
+                    containerColor = Color(0xFF0D0D11),
                     tonalElevation = 0.dp,
                 ) {
                     NavigationBarItem(

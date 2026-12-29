@@ -323,7 +323,7 @@ private fun FromLinuxDialog(model: AppModel, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         title = { Text("Files from Linux") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -361,14 +361,13 @@ private fun SharedVaultPassphraseDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(if (isInit) Icons.Default.Lock else Icons.Default.LockOpen, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(20.dp))
@@ -434,7 +433,7 @@ private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Uni
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, borderColor),
     ) {
@@ -584,7 +583,7 @@ private fun ExpandDialog(model: AppModel, c: Chroot, currentGb: Long, onClose: (
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
@@ -626,7 +625,7 @@ fun DesktopScreen(model: AppModel) = PageColumn {
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, accent.copy(alpha = if (installed) 0.40f else 0.22f)),
     ) {

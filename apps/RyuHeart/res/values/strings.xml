@@ -297,6 +297,7 @@
     <string name="nav_tools">Tools</string>
     <string name="nav_devices">Devices</string>
     <string name="nav_terminal">Terminal</string>
+    <string name="page_takeover">Takeover</string>
     <string name="page_environments">Environments</string>
     <string name="page_packages">Packages</string>
     <string name="page_desktop">Desktop</string>

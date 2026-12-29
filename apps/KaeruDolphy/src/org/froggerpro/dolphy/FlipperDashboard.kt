@@ -3,6 +3,7 @@
 // Flipper-style Home Dashboard & unified Asset Vault (.nfc, .ir, .sub, BadUSB .txt) for KaeruDolphy.
 package org.froggerpro.dolphy
 
+import org.froggerpro.common.HeroArt
 import android.nfc.NfcAdapter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -238,7 +239,7 @@ internal fun FlipperDashboardScreen(
 
         AlertDialog(
             onDismissRequest = { inspectItem = null },
-            containerColor = Color(0xFF121A24),
+            containerColor = Color(0xFF16161C),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatusPill(item.category.label, accent)
@@ -270,12 +271,12 @@ internal fun FlipperDashboardScreen(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF070B0F))
+                            .background(Color(0xFF050507))
                             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                             .padding(10.dp),
                     ) {
                         SelectionContainer {
-                            Text(inspectContent.take(5000), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFE2E8F0))
+                            Text(inspectContent.take(5000), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFF0F3F1))
                         }
                     }
                 }
@@ -329,10 +330,10 @@ internal fun FlipperDashboardScreen(
     ) {
         item(key = "hero") {
             HeroPanel(
-                eyebrow = "KAERU  /  HARDWARE",
-                title = "Dolphy",
-                body = dashStatus.ifBlank { if (flipUsb) "USB accessory connected" else "No USB accessory connected" },
-                accent = if (flipUsb) KaeruTokens.Emerald else KaeruTokens.Cyan,
+                eyebrow = "",
+                title = if (flipUsb) "Flipper connected" else "Nothing connected",
+                body = dashStatus.ifBlank { if (flipUsb) "Ready over USB" else "Plug in a Flipper or serial adapter, or use this phone's own radios." },
+                art = HeroArt.BLADE,
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusPill("BLE READY", KaeruTokens.Cyan)
@@ -404,7 +405,7 @@ internal fun FlipperDashboardScreen(
                 OutlinedTextField(
                     value = vaultQuery,
                     onValueChange = { vaultQuery = it },
-                    placeholder = { Text("Search .nfc, .ir, .sub, BadUSB assets...", fontSize = 12.sp) },
+                    placeholder = { Text("Search .nfc, .ir, .sub, BadUSB assets...", fontSize = 14.sp) },
                     leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         if (vaultQuery.isNotEmpty()) {
@@ -421,14 +422,14 @@ internal fun FlipperDashboardScreen(
                     FilterChip(
                         selected = filterCat == null,
                         onClick = { filterCat = null },
-                        label = { Text("All ($totalVault)", fontSize = 11.sp) },
+                        label = { Text("All ($totalVault)", fontSize = 13.sp) },
                     )
                     VaultCategory.entries.forEach { c ->
                         val cnt = counts[c] ?: 0
                         FilterChip(
                             selected = filterCat == c,
                             onClick = { filterCat = if (filterCat == c) null else c },
-                            label = { Text("${c.label} ($cnt)", fontSize = 11.sp) },
+                            label = { Text("${c.label} ($cnt)", fontSize = 13.sp) },
                         )
                     }
                 }
@@ -484,7 +485,7 @@ internal fun FlipperDashboardScreen(
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 StatusPill(item.category.label, accent)
                                 Text("${item.sizeBytes} B", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -498,7 +499,7 @@ internal fun FlipperDashboardScreen(
                         }) {
                             Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Open", fontSize = 11.sp)
+                            Text("Open", fontSize = 13.sp)
                         }
                     }
                 }

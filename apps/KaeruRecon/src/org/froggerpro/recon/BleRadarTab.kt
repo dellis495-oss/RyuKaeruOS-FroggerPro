@@ -353,7 +353,7 @@ internal fun BleRadarTab(
             selected = showConfig,
             onClick = { showConfig = !showConfig },
             leadingIcon = { Icon(Icons.Filled.Tune, null, modifier = Modifier.size(14.dp)) },
-            label = { Text("${scanProfile.label} · ${followDurSec}s/${followMinHits}x", fontSize = 11.sp) },
+            label = { Text("${scanProfile.label} · ${followDurSec}s/${followMinHits}x", fontSize = 13.sp) },
         )
         if (sortedDevices.isNotEmpty()) {
             OutlinedButton(onClick = {
@@ -375,7 +375,7 @@ internal fun BleRadarTab(
                     }
                 }
                 copyText(ctx, "BLE CSV", csv)
-            }) { Text("CSV", fontSize = 11.sp) }
+            }) { Text("CSV", fontSize = 13.sp) }
         }
     }
 
@@ -411,7 +411,7 @@ internal fun BleRadarTab(
             FilterChip(
                 selected = filterMode == mode,
                 onClick = { filterMode = mode },
-                label = { Text("${mode.label}$badge", fontSize = 11.sp) },
+                label = { Text("${mode.label}$badge", fontSize = 13.sp) },
             )
         }
     }
@@ -420,7 +420,7 @@ internal fun BleRadarTab(
         OutlinedTextField(
             value = bleQuery,
             onValueChange = { bleQuery = it },
-            placeholder = { Text("Filter BLE name, MAC, vendor, beacon, or tracker...", fontSize = 12.sp) },
+            placeholder = { Text("Filter BLE name, MAC, vendor, beacon, or tracker...", fontSize = 14.sp) },
             leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
             trailingIcon = {
                 if (bleQuery.isNotEmpty()) {
@@ -434,7 +434,7 @@ internal fun BleRadarTab(
             modifier = Modifier.fillMaxWidth(),
         )
     }
-    Text(statusMsg, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(statusMsg, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
     Spacer(Modifier.height(4.dp))
 
@@ -508,7 +508,7 @@ internal fun BleRadarTab(
                             )
                             Text(
                                 "Tap any device for proximity, beacon decoder, AD-TLV hex & Trust allowlist.",
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -619,7 +619,7 @@ private fun BleConfigCard(
     onClearTrusted: () -> Unit,
 ) {
     KaeruCard(accent = KaeruTokens.Cyan) {
-        Text("BLE Scan Profile", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = KaeruTokens.Cyan)
+        Text("BLE Scan Profile", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Cyan)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -628,32 +628,32 @@ private fun BleConfigCard(
                 FilterChip(
                     selected = scanProfile == p,
                     onClick = { onSelectProfile(p) },
-                    label = { Text(p.label, fontSize = 11.sp) },
+                    label = { Text(p.label, fontSize = 13.sp) },
                 )
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text("Following-Tracker Alert Threshold", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = KaeruTokens.Amber)
+        Text("Following-Tracker Alert Threshold", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Amber)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Duration:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Duration:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             listOf(30L, 60L, 90L, 180L).forEach { sec ->
                 FilterChip(
                     selected = followDurSec == sec,
                     onClick = { onSelectDuration(sec) },
-                    label = { Text("${sec}s", fontSize = 11.sp) },
+                    label = { Text("${sec}s", fontSize = 13.sp) },
                 )
             }
             Spacer(Modifier.width(4.dp))
-            Text("Hits:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Hits:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             listOf(2, 3, 5).forEach { h ->
                 FilterChip(
                     selected = followMinHits == h,
                     onClick = { onSelectMinHits(h) },
-                    label = { Text("≥$h", fontSize = 11.sp) },
+                    label = { Text("≥$h", fontSize = 13.sp) },
                 )
             }
         }
@@ -662,11 +662,11 @@ private fun BleConfigCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "Trusted allowlist: $trustedCount device(s) muted from tracker alerts (in-memory)",
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = KaeruTokens.Emerald,
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(onClick = onClearTrusted) { Text("Clear", fontSize = 11.sp) }
+                OutlinedButton(onClick = onClearTrusted) { Text("Clear", fontSize = 13.sp) }
             }
         }
     }
@@ -685,7 +685,7 @@ private fun BleFollowingAlertCard(
             Text(
                 "POSSIBLE TRACKER FOLLOWING YOU (${followingTrackers.size} · ≥${minDurSec}s & ≥$minHits hits)",
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 color = KaeruTokens.Crimson,
             )
         }
@@ -733,7 +733,7 @@ private fun BleDeviceCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, borderColor),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().clickable(
             onClickLabel = if (expanded) "Hide details" else "Show details",
             role = Role.Button,
@@ -746,8 +746,7 @@ private fun BleDeviceCard(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor.copy(alpha = 0.14f))
-                        .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                        .background(accentColor.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -763,8 +762,8 @@ private fun BleDeviceCard(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(device.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    Text("${device.address} · ${device.vendor}", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(device.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("${device.address} · ${device.vendor}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(horizontalAlignment = Alignment.End) {
@@ -818,7 +817,7 @@ private fun BleDeviceCard(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Live Proximity ($hits pings · ${if (device.isConnectable == true) "Connectable" else "Non-connectable"})",
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     StatusPill(proximity, if (device.rssi >= -60) KaeruTokens.Crimson else KaeruTokens.Emerald)
@@ -832,12 +831,12 @@ private fun BleDeviceCard(
                 // Decoded Beacon / Protocol Details
                 if (beacons.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("Decoded Advertisement Frames", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = KaeruTokens.Violet)
+                    Text("Decoded Advertisement Frames", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Violet)
                     beacons.forEach { b ->
                         Text(
                             "${b.protocol} · ${b.subtype}",
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(top = 4.dp),
                         )
@@ -851,13 +850,13 @@ private fun BleDeviceCard(
                 val tlvs = device.decodedFrame?.adStructures.orEmpty()
                 if (tlvs.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("AD-Structure TLV Breakdown (${tlvs.size} fields)", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = KaeruTokens.Cyan)
+                    Text("AD-Structure TLV Breakdown (${tlvs.size} fields)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Cyan)
                     tlvs.forEach { ad ->
                         val typeHex = "0x${ad.type.toString(16).uppercase(Locale.US).padStart(2, '0')}"
                         val summaryPart = if (!ad.summary.isNullOrBlank()) " — ${ad.summary}" else ""
                         Text(
                             "[$typeHex] ${ad.typeName} (${ad.length}B)$summaryPart",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(top = 2.dp),
@@ -883,19 +882,19 @@ private fun BleDeviceCard(
                                 modifier = Modifier.size(14.dp),
                             )
                         },
-                        label = { Text(if (trusted) "Trusted (Tap to Untrust)" else "Mark Trusted", fontSize = 11.sp) },
+                        label = { Text(if (trusted) "Trusted (Tap to Untrust)" else "Mark Trusted", fontSize = 13.sp) },
                     )
                     AssistChip(
                         onClick = { copyText(ctx, "BLE MAC", device.address) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
-                        label = { Text("Copy MAC", fontSize = 11.sp) },
+                        label = { Text("Copy MAC", fontSize = 13.sp) },
                     )
                     val rawHex = device.decodedFrame?.rawHex.orEmpty()
                     if (rawHex.isNotEmpty()) {
                         AssistChip(
                             onClick = { copyText(ctx, "BLE ADV TLV Hex", rawHex) },
                             leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
-                            label = { Text("Copy TLV Hex", fontSize = 11.sp) },
+                            label = { Text("Copy TLV Hex", fontSize = 13.sp) },
                         )
                     }
                 }

@@ -49,15 +49,14 @@ import org.froggerpro.common.StrengthMeter
     AlertDialog(
         onDismissRequest = close,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier
                         .size(36.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = 0.14f))
-                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        .background(accent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -75,7 +74,7 @@ import org.froggerpro.common.StrengthMeter
                     )
                     Text(
                         if (writing) "AES-GCM portable archive" else "Preview before restoring",
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -99,11 +98,11 @@ import org.froggerpro.common.StrengthMeter
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(all, { all = it })
-                            Text(if (all) "All chats ($count)" else "Include other chats", fontSize = 13.sp)
+                            Text(if (all) "All chats ($count)" else "Include other chats", fontSize = 15.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(rom, { rom = it })
-                            Text("Include supported ROM settings (root)", fontSize = 13.sp)
+                            Text("Include supported ROM settings (root)", fontSize = 15.sp)
                         }
                     }
                     Text(

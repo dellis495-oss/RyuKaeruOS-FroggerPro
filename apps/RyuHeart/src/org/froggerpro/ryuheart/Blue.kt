@@ -613,11 +613,11 @@ fun BlueQuick(model: AppModel) {
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("BLUE TEAM DEFENSE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                        Text("BLUE TEAM DEFENSE", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
                         TextButton(enabled = !busySetting, onClick = { refreshState() }) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(3.dp))
-                            Text(stringResource(R.string.refresh), fontSize = 11.sp)
+                            Text(stringResource(R.string.refresh), fontSize = 13.sp)
                         }
                     }
                     Text(
@@ -860,7 +860,7 @@ fun BlueQuick(model: AppModel) {
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
-                                Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                                Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                                 StatusPill(if (f.lines.isEmpty()) "CLEAN" else "${f.lines.size}", accent)
                             }
                             if (f.lines.isNotEmpty()) {
@@ -869,7 +869,7 @@ fun BlueQuick(model: AppModel) {
                                     Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF070B0F))
+                                        .background(Color(0xFF050507))
                                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -938,8 +938,8 @@ fun BlueQuick(model: AppModel) {
                                     Icon(monitorIcon(title), contentDescription = null, tint = mAccent, modifier = Modifier.size(16.dp))
                                 }
                                 Column(Modifier.weight(1f)) {
-                                    Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                                    Text(if (isRoot) "Live stream" else "Snapshot", fontSize = 10.sp, color = mAccent)
+                                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                    Text(if (isRoot) "Live stream" else "Snapshot", fontSize = 12.sp, color = mAccent)
                                 }
                             }
                         }
@@ -978,7 +978,7 @@ fun BlueQuick(model: AppModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp, max = 420.dp)
-                            .background(Color(0xFF070B0F), RoundedCornerShape(10.dp))
+                            .background(Color(0xFF050507), RoundedCornerShape(10.dp))
                             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                             .verticalScroll(rememberScrollState())
                             .padding(10.dp),

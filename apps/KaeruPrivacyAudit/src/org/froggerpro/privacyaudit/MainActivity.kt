@@ -365,13 +365,13 @@ private fun PrivacyApp(
     val navColors = NavigationBarItemDefaults.colors(
         selectedIconColor = KaeruTokens.Emerald,
         selectedTextColor = KaeruTokens.Emerald,
-        indicatorColor = Color(0xFF143524),
+        indicatorColor = Color(0xFF0F3524),
         unselectedIconColor = KaeruTokens.SlateMuted,
         unselectedTextColor = KaeruTokens.SlateMuted,
     )
 
     Scaffold(
-        containerColor = Color(0xFF0A0F14),
+        containerColor = Color(0xFF08080B),
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_privacy),
@@ -385,9 +385,9 @@ private fun PrivacyApp(
         },
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(color = Color(0xFF1F2D3E), thickness = 1.dp)
+                HorizontalDivider(color = Color(0xFF2A2B33), thickness = 1.dp)
                 NavigationBar(
-                    containerColor = Color(0xFF0E141C),
+                    containerColor = Color(0xFF0D0D11),
                     tonalElevation = 0.dp,
                 ) {
                     NavigationBarItem(
@@ -441,15 +441,15 @@ private fun PrivacyApp(
     if (apkAuditBusy) {
         AlertDialog(
             onDismissRequest = {},
-            containerColor = Color(0xFF121A24),
-            shape = RoundedCornerShape(20.dp),
+            containerColor = Color(0xFF16161C),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("Auditing APK Offline…", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(
                         "Inspecting manifest, signing cert, exported IPC, native .so libraries, DEX trackers, and embedded endpoints…",
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                     )
                 }
             },
@@ -476,8 +476,8 @@ private fun PreInstallApkAuditDialog(
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF121A24),
-        shape = RoundedCornerShape(20.dp),
+        containerColor = Color(0xFF16161C),
+        shape = RoundedCornerShape(14.dp),
         title = {
             Column {
                 Text("Pre-Install APK Audit", fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -494,7 +494,7 @@ private fun PreInstallApkAuditDialog(
             ) {
                 if (report.error != null) {
                     StatusPill("AUDIT FAILED", KaeruTokens.Amber)
-                    Text(report.error, fontSize = 12.sp, color = KaeruTokens.Amber)
+                    Text(report.error, fontSize = 14.sp, color = KaeruTokens.Amber)
                 } else {
                     val art = report.codeArtifacts
                     val allTrackers = art.trackers.sorted()
@@ -516,7 +516,7 @@ private fun PreInstallApkAuditDialog(
                     }
 
                     if (report.packageName.isNotBlank()) {
-                        Text("${report.label} (${report.packageName})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text("${report.label} (${report.packageName})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         val mb = "%.1f MB".format(Locale.US, report.apkSizeBytes / (1024.0 * 1024.0))
                         Text(
                             "v${report.versionName} (${report.versionCode}) · minSDK ${report.minSdk} · targetSDK ${report.targetSdk} · $mb",
@@ -527,19 +527,19 @@ private fun PreInstallApkAuditDialog(
                     }
 
                     if (report.flags.isNotEmpty()) {
-                        Text("Flags: ${report.flags.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Crimson, fontWeight = FontWeight.SemiBold)
+                        Text("Flags: ${report.flags.joinToString(", ")}", fontSize = 13.sp, color = KaeruTokens.Crimson, fontWeight = FontWeight.SemiBold)
                     }
 
                     HorizontalDivider()
-                    Text("Signing Cert SHA-256", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                    Text("Signing Cert SHA-256", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     SelectionContainer {
                         Text(report.fullCertSha256, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     HorizontalDivider()
-                    Text("Tracker SDKs (${allTrackers.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = if (allTrackers.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                    Text("Tracker SDKs (${allTrackers.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (allTrackers.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson)
                     if (allTrackers.isEmpty()) {
-                        Text("No known ad/analytics tracker signatures in manifest or DEX.", fontSize = 11.sp)
+                        Text("No known ad/analytics tracker signatures in manifest or DEX.", fontSize = 13.sp)
                     } else {
                         Text(allTrackers.joinToString("\n• ", prefix = "• "), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
                     }
@@ -548,36 +548,36 @@ private fun PreInstallApkAuditDialog(
                     Text(
                         "Permissions (${report.allPermissions.size} total · ${report.requestedHighRiskPerms.size} high-risk)",
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                     )
                     if (report.requestedHighRiskPerms.isNotEmpty()) {
-                        Text("High-Risk: ${report.requestedHighRiskPerms.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Amber)
+                        Text("High-Risk: ${report.requestedHighRiskPerms.joinToString(", ")}", fontSize = 13.sp, color = KaeruTokens.Amber)
                     } else {
-                        Text("No high-risk permissions declared.", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                        Text("No high-risk permissions declared.", fontSize = 13.sp, color = KaeruTokens.Emerald)
                     }
 
                     HorizontalDivider()
                     Text(
                         "Exported Components (${report.exportedComponents.size} · ${unprotected.size} unprotected)",
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                     )
                     if (unprotected.isNotEmpty()) {
                         unprotected.take(10).forEach { c ->
                             Text("• [${c.kind}] ${c.name}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Amber)
                         }
                     } else {
-                        Text("No unprotected exported components.", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                        Text("No unprotected exported components.", fontSize = 13.sp, color = KaeruTokens.Emerald)
                     }
 
                     HorizontalDivider()
                     Text(
                         "Native .so Libraries (${art.nativeLibs.size} · ${nativeTrackers.size} tracker matches)",
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                     )
                     if (art.nativeLibs.isEmpty()) {
-                        Text("No bundled native libraries.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No bundled native libraries.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         art.nativeLibs.take(15).forEach { lib ->
                             Text(
@@ -591,7 +591,7 @@ private fun PreInstallApkAuditDialog(
 
                     if (art.cleartextUrls.isNotEmpty()) {
                         HorizontalDivider()
-                        Text("Cleartext http:// URLs (${art.cleartextUrls.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Amber)
+                        Text("Cleartext http:// URLs (${art.cleartextUrls.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Amber)
                         art.cleartextUrls.take(10).forEach { u ->
                             Text("• $u", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Amber)
                         }
@@ -599,13 +599,13 @@ private fun PreInstallApkAuditDialog(
 
                     if (art.trackerDomains.isNotEmpty()) {
                         HorizontalDivider()
-                        Text("Tracker Domains in DEX (${art.trackerDomains.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Crimson)
+                        Text("Tracker Domains in DEX (${art.trackerDomains.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Crimson)
                         Text(art.trackerDomains.joinToString(", "), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
                     }
 
                     if (art.suspiciousSecrets.isNotEmpty()) {
                         HorizontalDivider()
-                        Text("Hardcoded Tokens / Endpoints (${art.suspiciousSecrets.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Crimson)
+                        Text("Hardcoded Tokens / Endpoints (${art.suspiciousSecrets.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Crimson)
                         art.suspiciousSecrets.forEach { s ->
                             Text("• [${s.kind}] ${s.redacted}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
                         }
@@ -625,7 +625,7 @@ private fun PreInstallApkAuditDialog(
                         AssistChip(
                             onClick = { copySecret(ctx, "APK Audit Report", summary(), sensitive = false) },
                             leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
-                            label = { Text("Copy APK Report", fontSize = 11.sp) },
+                            label = { Text("Copy APK Report", fontSize = 13.sp) },
                         )
                         SuiteSendChip(text = { summary() }, subject = "APK audit: $fileName")
                     }

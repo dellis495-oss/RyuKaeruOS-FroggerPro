@@ -151,13 +151,13 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Iface:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Iface:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             v4Ifaces.forEach { ni ->
                 val pfx = ReconEngine.ipv4PrefixForInterface(ni)
                 FilterChip(
                     selected = selectedIfaceName == ni.name,
                     onClick = { selectInterface(ni) },
-                    label = { Text("${ni.name} (${pfx ?: "?"}.*)", fontSize = 11.sp) },
+                    label = { Text("${ni.name} (${pfx ?: "?"}.*)", fontSize = 13.sp) },
                 )
             }
         }
@@ -180,12 +180,12 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Ports:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Ports:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ReconAnalyzers.PortScanProfile.entries.forEach { profile ->
             FilterChip(
                 selected = portProfile == profile,
                 onClick = { portProfile = profile },
-                label = { Text(profile.label, fontSize = 11.sp) },
+                label = { Text(profile.label, fontSize = 13.sp) },
             )
         }
     }
@@ -193,8 +193,8 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
         OutlinedTextField(
             value = customPortsText,
             onValueChange = { customPortsText = it },
-            label = { Text("Custom ports / ranges (${activePorts.size} valid, max 64)", fontSize = 11.sp) },
-            placeholder = { Text("22, 80, 443, 8000-8010", fontSize = 11.sp) },
+            label = { Text("Custom ports / ranges (${activePorts.size} valid, max 64)", fontSize = 13.sp) },
+            placeholder = { Text("22, 80, 443, 8000-8010", fontSize = 13.sp) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -248,7 +248,7 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
                     }
                 }
             },
-        ) { Text("mDNS / SSDP", fontSize = 11.sp) }
+        ) { Text("mDNS / SSDP", fontSize = 13.sp) }
         OutlinedButton(onClick = {
             scope.launch {
                 val (ifs, pfx) = withContext(Dispatchers.IO) { ReconEngine.listInterfaces() }
@@ -343,7 +343,7 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
                                     .fillMaxWidth()
                                     .padding(vertical = 3.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF161F2A))
+                                    .background(Color(0xFF1C1C23))
                                     .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -364,7 +364,7 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
                                 }
                                 AssistChip(
                                     onClick = { copyText(ctx, "Service Probe", "$targetIp $line") },
-                                    label = { Text("Copy", fontSize = 11.sp) },
+                                    label = { Text("Copy", fontSize = 13.sp) },
                                 )
                             }
                         }
@@ -384,7 +384,7 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
                 item(key = "lan_hosts") {
                     KaeruCard(accent = KaeruTokens.Cyan) {
                         SectionHeader("Discovered LAN Hosts", count = hosts.size, accent = KaeruTokens.Cyan) {
-                            Text("Tap to target", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Tap to target", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -486,7 +486,7 @@ private fun LanArpAlertCard(alerts: List<ReconAnalyzers.ArpAlert>) {
             Text(
                 "ARP SPOOFING / DUPLICATE-MAC DETECTOR (${alerts.size})",
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 color = accent,
             )
         }
@@ -497,7 +497,7 @@ private fun LanArpAlertCard(alerts: List<ReconAnalyzers.ArpAlert>) {
                 StatusPill(a.severity.name, col)
                 StatusPill(a.title, col)
             }
-            Text(a.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
+            Text(a.detail, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -510,7 +510,7 @@ private fun LanServicesCard(
 ) {
     KaeruCard(accent = KaeruTokens.Cyan) {
         SectionHeader("mDNS / DNS-SD & SSDP Services", count = services.size, accent = KaeruTokens.Cyan) {
-            Text("Tap to target", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Tap to target", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(6.dp))
         services.forEach { s ->
@@ -522,7 +522,7 @@ private fun LanServicesCard(
                     Text(
                         s.name,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         modifier = Modifier.weight(1f),
                     )
                     Text(

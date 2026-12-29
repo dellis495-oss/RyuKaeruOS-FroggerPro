@@ -62,7 +62,7 @@ internal fun SectionPicker(
             ) {
                 Text(
                     name,
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     color = fg,
                 )
@@ -82,7 +82,7 @@ internal fun Welcome(
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (cloud) KaeruTokens.Cyan else KaeruTokens.Emerald
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier
             .fillMaxWidth()
@@ -105,8 +105,7 @@ internal fun Welcome(
                 Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                    .background(accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -120,7 +119,7 @@ internal fun Welcome(
                 Text(
                     if (cloud) "CLOUD  /  ${providerLabel.uppercase()}" else "OFFLINE ON-DEVICE AI",
                     color = accent,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.9.sp,
                 )

@@ -230,7 +230,7 @@ class HealthJob : JobService() {
                         selectedContainerColor = KaeruTokens.Emerald.copy(alpha = 0.18f),
                         selectedLabelColor = KaeruTokens.Emerald,
                     ),
-                    label = { Text(name, fontSize = 12.sp) },
+                    label = { Text(name, fontSize = 14.sp) },
                 )
             }
         }
@@ -281,7 +281,7 @@ class HealthJob : JobService() {
                         selectedContainerColor = KaeruTokens.Cyan.copy(alpha = 0.18f),
                         selectedLabelColor = KaeruTokens.Cyan,
                     ),
-                    label = { Text(hint.label, fontSize = 12.sp) },
+                    label = { Text(hint.label, fontSize = 14.sp) },
                 )
             }
         }
@@ -289,7 +289,7 @@ class HealthJob : JobService() {
             TextButton(onClick = {
                 overrides = emptyMap()
                 scope.launch { syncStatus = syncPerAppRefreshOverrides(ctx, emptyMap()) }
-            }) { Text("Reset all per-app refresh hints", fontSize = 12.sp) }
+            }) { Text("Reset all per-app refresh hints", fontSize = 14.sp) }
         }
 
         HorizontalDivider(color = KaeruTokens.BorderSubtle)

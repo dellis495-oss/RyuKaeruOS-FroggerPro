@@ -97,8 +97,8 @@ private fun CapabilityRow(label: String, detail: String, unlocked: Boolean) {
             )
         }
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(detail, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         StatusPill(if (unlocked) "READY" else "LOCKED", accent)
     }
@@ -245,7 +245,7 @@ private fun ShizukuShellDialog(onDismiss: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 120.dp, max = 320.dp)
-                        .background(Color(0xFF070B0F), RoundedCornerShape(10.dp))
+                        .background(Color(0xFF050507), RoundedCornerShape(10.dp))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(10.dp),
@@ -333,7 +333,7 @@ fun UsbOtgHostCard(model: AppModel) {
                                 Icon(Icons.Default.Usb, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(18.dp))
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(d.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                Text(d.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                 StatusPill(d.category, KaeruTokens.Cyan)
                             }
                             StatusPill(if (d.hasPermission) "PERMITTED" else "LOCKED", permColor)
@@ -443,7 +443,7 @@ private fun UsbSerialDialog(info: UsbOtgInfo, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 140.dp, max = 300.dp)
-                        .background(Color(0xFF070B0F), RoundedCornerShape(10.dp))
+                        .background(Color(0xFF050507), RoundedCornerShape(10.dp))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                         .verticalScroll(rememberScrollState())
                         .padding(10.dp),

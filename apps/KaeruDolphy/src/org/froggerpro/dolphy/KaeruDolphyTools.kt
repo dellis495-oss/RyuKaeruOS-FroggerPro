@@ -100,7 +100,7 @@ internal fun IrRemoteKeypad(
             Text(
                 if (activeProfile.isNotEmpty()) "Remote Deck · $activeProfile" else "Universal IR Remote Deck",
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 color = KaeruTokens.Emerald,
             )
             StatusPill("${profileSignals.size} KEYS", KaeruTokens.Cyan)
@@ -115,7 +115,7 @@ internal fun IrRemoteKeypad(
                     FilterChip(
                         selected = brand == activeProfile,
                         onClick = { onSelectProfile(brand) },
-                        label = { Text(brand, fontSize = 11.sp) },
+                        label = { Text(brand, fontSize = 13.sp) },
                     )
                 }
             }
@@ -125,9 +125,9 @@ internal fun IrRemoteKeypad(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0A0F14))
-                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF08080B))
+                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -182,44 +182,44 @@ internal fun IrRemoteKeypad(
                     Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF121A24))
+                        .background(Color(0xFF16161C))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
                         .padding(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("VOLUME", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
+                    Text("VOLUME", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
                     OutlinedButton(enabled = volUp != null, onClick = { volUp?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.VolumeUp, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("VOL +", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("VOL +", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                     OutlinedButton(enabled = volDn != null, onClick = { volDn?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.VolumeDown, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("VOL −", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("VOL −", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
                 Column(
                     Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF121A24))
+                        .background(Color(0xFF16161C))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
                         .padding(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("CHANNEL", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
+                    Text("CHANNEL", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
                     OutlinedButton(enabled = chUp != null, onClick = { chUp?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.KeyboardArrowUp, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("CH +", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("CH +", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                     OutlinedButton(enabled = chDn != null, onClick = { chDn?.let(onSend) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("CH −", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("CH −", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
             }
@@ -229,7 +229,7 @@ internal fun IrRemoteKeypad(
         }
         if (extraKeys.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
-            Text("MORE KEYS (${extraKeys.size})", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
+            Text("MORE KEYS (${extraKeys.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = KaeruTokens.SlateMuted)
             Spacer(Modifier.height(6.dp))
             extraKeys.take(12).chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -261,7 +261,7 @@ private fun IrPadButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val bg = if (enabled) accent.copy(alpha = 0.14f) else Color(0xFF121A24)
+    val bg = if (enabled) accent.copy(alpha = 0.14f) else Color(0xFF16161C)
     val brd = if (enabled) accent.copy(alpha = 0.42f) else KaeruTokens.BorderSubtle
     OutlinedButton(
         enabled = enabled,
@@ -277,8 +277,8 @@ private fun IrPadButton(
         Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.Start) {
-            Text(label, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-            Text(subtitle, fontSize = 10.sp, color = KaeruTokens.SlateMuted, maxLines = 1)
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+            Text(subtitle, fontSize = 12.sp, color = KaeruTokens.SlateMuted, maxLines = 1)
         }
     }
 }
@@ -295,9 +295,9 @@ internal fun HidTrackpadSurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(124.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF070B0F))
-                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.40f), RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF050507))
+                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.40f), RoundedCornerShape(14.dp))
                 .semantics { contentDescription = "Bluetooth touchpad. Drag to move the pointer on the connected host." }
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
@@ -311,12 +311,12 @@ internal fun HidTrackpadSurface(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 StatusPill("BT HID TOUCHPAD", KaeruTokens.Emerald)
-                Text("Drag anywhere to move host cursor", fontSize = 11.sp, color = KaeruTokens.SlateMuted)
+                Text("Drag anywhere to move host cursor", fontSize = 13.sp, color = KaeruTokens.SlateMuted)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onLeftClick, modifier = Modifier.weight(1f)) { Text("Left Click", fontSize = 12.sp) }
-            OutlinedButton(onClick = onRightClick, modifier = Modifier.weight(1f)) { Text("Right Click", fontSize = 12.sp) }
+            OutlinedButton(onClick = onLeftClick, modifier = Modifier.weight(1f)) { Text("Left Click", fontSize = 14.sp) }
+            OutlinedButton(onClick = onRightClick, modifier = Modifier.weight(1f)) { Text("Right Click", fontSize = 14.sp) }
         }
     }
 }

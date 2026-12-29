@@ -116,7 +116,7 @@ internal fun HygieneTab(incomingText: String? = null, onConsumeText: () -> Unit 
                 FilterChip(
                     selected = activeSection == sec,
                     onClick = { activeSection = sec },
-                    label = { Text(sec.title, fontSize = 11.sp) },
+                    label = { Text(sec.title, fontSize = 13.sp) },
                 )
             }
         }
@@ -169,7 +169,7 @@ private fun UrlScrubberCard(input: MutableState<String>, output: MutableState<Pr
                             cleanMode = m
                             if (rawUrl.isNotBlank()) result = PrivacyTools.cleanUrl(rawUrl, m)
                         },
-                        label = { Text(m.title, fontSize = 11.sp) },
+                        label = { Text(m.title, fontSize = 13.sp) },
                     )
                 }
             }
@@ -187,13 +187,13 @@ private fun UrlScrubberCard(input: MutableState<String>, output: MutableState<Pr
                         }
                     },
                     leadingIcon = { Icon(Icons.Filled.ContentPaste, null, modifier = Modifier.size(14.dp)) },
-                    label = { Text("Paste", fontSize = 11.sp) },
+                    label = { Text("Paste", fontSize = 13.sp) },
                 )
                 if (rawUrl.isNotEmpty()) {
                     AssistChip(
                         onClick = { rawUrl = ""; result = null },
                         leadingIcon = { Icon(Icons.Filled.Delete, null, modifier = Modifier.size(14.dp)) },
-                        label = { Text("Clear", fontSize = 11.sp) },
+                        label = { Text("Clear", fontSize = 13.sp) },
                     )
                 }
             }
@@ -231,7 +231,7 @@ private fun UrlScrubberCard(input: MutableState<String>, output: MutableState<Pr
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF161F2A))
+                        .background(Color(0xFF1C1C23))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
                         .padding(10.dp),
                 ) {
@@ -282,14 +282,14 @@ private fun SecretStudioCard() {
                     FilterChip(
                         selected = mode == m,
                         onClick = { mode = m },
-                        label = { Text(m.title, fontSize = 11.sp) },
+                        label = { Text(m.title, fontSize = 13.sp) },
                     )
                 }
             }
 
             when (mode) {
                 PrivacyTools.SecretMode.PASSWORD -> {
-                    Text(stringResource(R.string.length_1_s, pwLen.toInt()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.length_1_s, pwLen.toInt()), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Slider(
                         value = pwLen,
                         onValueChange = { pwLen = it },
@@ -298,15 +298,15 @@ private fun SecretStudioCard() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilterChip(selected = useUpper, onClick = { useUpper = !useUpper }, label = { Text("A-Z", fontSize = 11.sp) })
-                        FilterChip(selected = useLower, onClick = { useLower = !useLower }, label = { Text("a-z", fontSize = 11.sp) })
-                        FilterChip(selected = useDigits, onClick = { useDigits = !useDigits }, label = { Text("0-9", fontSize = 11.sp) })
-                        FilterChip(selected = useSymbols, onClick = { useSymbols = !useSymbols }, label = { Text(stringResource(R.string.symbols), fontSize = 11.sp) })
-                        FilterChip(selected = excludeAmbig, onClick = { excludeAmbig = !excludeAmbig }, label = { Text("No 0O1lI", fontSize = 11.sp) })
+                        FilterChip(selected = useUpper, onClick = { useUpper = !useUpper }, label = { Text("A-Z", fontSize = 13.sp) })
+                        FilterChip(selected = useLower, onClick = { useLower = !useLower }, label = { Text("a-z", fontSize = 13.sp) })
+                        FilterChip(selected = useDigits, onClick = { useDigits = !useDigits }, label = { Text("0-9", fontSize = 13.sp) })
+                        FilterChip(selected = useSymbols, onClick = { useSymbols = !useSymbols }, label = { Text(stringResource(R.string.symbols), fontSize = 13.sp) })
+                        FilterChip(selected = excludeAmbig, onClick = { excludeAmbig = !excludeAmbig }, label = { Text("No 0O1lI", fontSize = 13.sp) })
                     }
                 }
                 PrivacyTools.SecretMode.PASSPHRASE -> {
-                    Text("Words: ${wordCount.toInt()}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Words: ${wordCount.toInt()}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Slider(
                         value = wordCount,
                         onValueChange = { wordCount = it },
@@ -319,17 +319,17 @@ private fun SecretStudioCard() {
                             FilterChip(
                                 selected = separator == sep,
                                 onClick = { separator = sep },
-                                label = { Text("Sep: $lbl", fontSize = 11.sp) },
+                                label = { Text("Sep: $lbl", fontSize = 13.sp) },
                             )
                         }
-                        FilterChip(selected = capitalize, onClick = { capitalize = !capitalize }, label = { Text("Capitalize", fontSize = 11.sp) })
-                        FilterChip(selected = appendDigit, onClick = { appendDigit = !appendDigit }, label = { Text("+ Digit", fontSize = 11.sp) })
+                        FilterChip(selected = capitalize, onClick = { capitalize = !capitalize }, label = { Text("Capitalize", fontSize = 13.sp) })
+                        FilterChip(selected = appendDigit, onClick = { appendDigit = !appendDigit }, label = { Text("+ Digit", fontSize = 13.sp) })
                     }
                 }
                 else -> {
                     Text(
                         "CSPRNG ${mode.title} via java.security.SecureRandom (100% offline).",
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -379,8 +379,7 @@ private fun SecretStudioCard() {
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF161F2A))
-                        .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .background(Color(0xFF1C1C23))
                         .padding(12.dp),
                 ) {
                     SelectionContainer {
@@ -464,16 +463,16 @@ private fun PasswordAuditorCard() {
                     if (audit.hasUnicode) StatusPill("Unicode", KaeruTokens.Violet)
                 }
                 if (audit.warnings.isEmpty()) {
-                    Text("No keyboard walks, sequences, repeats, dates, or common weak patterns detected.", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                    Text("No keyboard walks, sequences, repeats, dates, or common weak patterns detected.", fontSize = 13.sp, color = KaeruTokens.Emerald)
                 } else {
                     audit.warnings.forEach { w ->
-                        Text("⚠ $w", fontSize = 11.sp, color = KaeruTokens.Amber)
+                        Text("⚠ $w", fontSize = 13.sp, color = KaeruTokens.Amber)
                     }
                 }
                 AssistChip(
                     onClick = { candidate = ""; reveal = false },
                     leadingIcon = { Icon(Icons.Filled.Delete, null, modifier = Modifier.size(14.dp)) },
-                    label = { Text("Clear Input", fontSize = 11.sp) },
+                    label = { Text("Clear Input", fontSize = 13.sp) },
                 )
             }
         }
@@ -513,13 +512,13 @@ private fun UnicodeInspectorCard(input: MutableState<String>, output: MutableSta
                         }
                     },
                     leadingIcon = { Icon(Icons.Filled.ContentPaste, null, modifier = Modifier.size(14.dp)) },
-                    label = { Text("Paste", fontSize = 11.sp) },
+                    label = { Text("Paste", fontSize = 13.sp) },
                 )
                 if (rawText.isNotEmpty()) {
                     AssistChip(
                         onClick = { rawText = ""; report = null },
                         leadingIcon = { Icon(Icons.Filled.Delete, null, modifier = Modifier.size(14.dp)) },
-                        label = { Text("Clear", fontSize = 11.sp) },
+                        label = { Text("Clear", fontSize = 13.sp) },
                     )
                 }
             }
@@ -553,13 +552,13 @@ private fun UnicodeInspectorCard(input: MutableState<String>, output: MutableSta
                 }
                 Text(
                     stringResource(R.string.removed_1_s_invisible_zero_width_char_s, r.removedCount),
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     color = if (r.removedCount > 0) KaeruTokens.Amber else KaeruTokens.Emerald,
                 )
                 if (r.mixedScriptWarning) {
                     Text(
                         stringResource(R.string.warning_mixed_latin_cyrillic_greek_chara),
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = KaeruTokens.Crimson,
                     )
@@ -574,7 +573,7 @@ private fun UnicodeInspectorCard(input: MutableState<String>, output: MutableSta
                     )
                 }
                 if (r.findings.isNotEmpty()) {
-                    Text("Per-Codepoint Findings (${r.findings.size}):", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                    Text("Per-Codepoint Findings (${r.findings.size}):", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     r.findings.take(30).forEach { f ->
                         val color = when (f.kind) {
                             PrivacyTools.UnicodeFindingKind.TROJAN_BIDI,
@@ -590,7 +589,7 @@ private fun UnicodeInspectorCard(input: MutableState<String>, output: MutableSta
                         )
                     }
                     if (r.findings.size > 30) {
-                        Text("…and ${r.findings.size - 30} more codepoints", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("…and ${r.findings.size - 30} more codepoints", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 SelectionContainer {

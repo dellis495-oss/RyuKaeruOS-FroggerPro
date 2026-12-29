@@ -101,8 +101,8 @@ open class MainActivity : ComponentActivity() {
                     if (opened) ChatScreen(this, prefs, active, gated)
                     if (gated) {
                         Column(Modifier.safeDrawingPadding().padding(24.dp)) {
-                            org.froggerpro.common.HeroPanel("PRIVATE CHAT", "Crybaby",
-                                "Unlock to continue with chat, models and device health.")
+                            org.froggerpro.common.HeroPanel("", "Crybaby",
+                                "Unlock to continue with chat, models and device health.", art = org.froggerpro.common.HeroArt.DRAGON)
                             Button(onClick = {
                                 val id = ++epoch
                                 unlock?.cancel()
@@ -728,7 +728,7 @@ private enum class Mode { Local, Cloud, System }
                             Mode.Cloud -> "${cloudConfig.preset.label} · ${cloudConfig.effectiveModel}"
                             Mode.System -> "Device health & recovery"
                         },
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -865,7 +865,7 @@ private enum class Mode { Local, Cloud, System }
                 AssistChip(
                     enabled = !busy,
                     onClick = { showTuning = true },
-                    label = { Text("Tune", fontSize = 11.sp) },
+                    label = { Text("Tune", fontSize = 13.sp) },
                     leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(14.dp)) },
                 )
             }

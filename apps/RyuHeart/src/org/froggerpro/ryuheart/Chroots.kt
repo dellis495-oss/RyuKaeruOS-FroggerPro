@@ -65,8 +65,16 @@ data class Tool(
 object ChrootTools {
     @Volatile private var cached: String? = null
 
+    /** RyuHeart's own copy of the shared vault scripts, for ROMs whose copy cannot open the vault. */
+    const val SHARED_LOCAL_DIR = "/data/local/kaeru/shared"
+
+    /** Only a ryu-shared.sh that maps the partition without a loop device contains this (SELinux blocks the loop). */
+    const val SHARED_MARKER = "ryu-shared-p3"
+    @Volatile private var cachedShared: String? = null
+
     fun invalidateCache() {
         cached = null
+        cachedShared = null
     }
 
     suspend fun dir(): String? {
@@ -76,6 +84,16 @@ object ChrootTools {
                 "grep -qs 'CHROOT=' \"\$d/ba-common.sh\" && { echo \"\$d\"; exit 0; }; done; exit 1", 20
         )
         return if (r.ok) r.out.trim().also { cached = it } else null
+    }
+
+    /** Where a ryu-shared.sh that works lives: the ROM first, else RyuHeart's copy, else whatever the ROM has. */
+    suspend fun sharedDir(): String? {
+        cachedShared?.let { return it }
+        val r = Root.run(
+            "for d in /system_ext/bin $SHARED_LOCAL_DIR; do " +
+                "grep -qs $SHARED_MARKER \"\$d/ryu-shared.sh\" && { echo \"\$d\"; exit 0; }; done; exit 1", 20
+        )
+        return if (r.ok) r.out.trim().also { cachedShared = it } else dir()
     }
 
     /**
@@ -150,7 +168,7 @@ object ChrootTools {
      * Avoids du, df, and entering mounted chroots to count packages.
      */
     suspend fun sharedStatus(): SharedVaultStatus {
-        val dir = dir() ?: return SharedVaultStatus(state = "absent", reason = "Chroot tools not found")
+        val dir = sharedDir() ?: return SharedVaultStatus(state = "absent", reason = "Chroot tools not found")
         val r = Root.run("sh $dir/ryu-shared.sh status", 30)
         if (!r.ok) {
             return SharedVaultStatus(
@@ -176,23 +194,23 @@ object ChrootTools {
     }
 
     suspend fun sharedInit(passphrase: String): Root.Result {
-        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        val dir = sharedDir() ?: return Root.Result(127, "", "Chroot tools not found")
         return Root.run("sh $dir/ryu-shared.sh --stdin init", 180, stdin = passphrase + "\n")
     }
 
     suspend fun sharedUnlock(passphrase: String): Root.Result {
-        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        val dir = sharedDir() ?: return Root.Result(127, "", "Chroot tools not found")
         return Root.run("sh $dir/ryu-shared.sh --stdin unlock", 60, stdin = passphrase + "\n")
     }
 
     suspend fun sharedLock(force: Boolean = false): Root.Result {
-        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        val dir = sharedDir() ?: return Root.Result(127, "", "Chroot tools not found")
         val arg = if (force) " --force" else ""
         return Root.run("sh $dir/ryu-shared.sh lock$arg", 60)
     }
 
     suspend fun sharedMigrate(c: Chroot, keepLocal: Boolean = false): Root.Result {
-        val dir = dir() ?: return Root.Result(127, "", "Chroot tools not found")
+        val dir = sharedDir() ?: return Root.Result(127, "", "Chroot tools not found")
         val arg = if (keepLocal) " --keep-local" else ""
         return Root.run("sh $dir/ryu-shared.sh migrate ${c.id}$arg", 1200)
     }

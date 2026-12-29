@@ -419,13 +419,13 @@ fun RootExplorerTab(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
                     RootFs.bookmarks.forEach { (label, target) ->
-                        FilterChip(selected = path == target, onClick = { path = target }, label = { Text(label, fontSize = 11.sp) })
+                        FilterChip(selected = path == target, onClick = { path = target }, label = { Text(label, fontSize = 13.sp) })
                     }
-                    FilterChip(selected = showHidden, onClick = { showHidden = !showHidden }, label = { Text("Hidden", fontSize = 11.sp) })
+                    FilterChip(selected = showHidden, onClick = { showHidden = !showHidden }, label = { Text("Hidden", fontSize = 13.sp) })
                     FilterChip(
                         selected = writes,
                         onClick = { if (writes) writes = false else confirmWrites = true },
-                        label = { Text(if (writes) "Writes on" else "Enable writes", fontSize = 11.sp) },
+                        label = { Text(if (writes) "Writes on" else "Enable writes", fontSize = 13.sp) },
                     )
                     if (writes && clipboardFile != null) {
                         AssistChip(
@@ -438,7 +438,7 @@ fun RootExplorerTab(
                                     report(out, "Pasted.")
                                 }
                             },
-                            label = { Text("Paste '${clipboardFile.name}'", fontSize = 11.sp) },
+                            label = { Text("Paste '${clipboardFile.name}'", fontSize = 13.sp) },
                         )
                     }
                 }
@@ -487,7 +487,7 @@ fun RootExplorerTab(
                                         )
                                     }
                                     if (e.opensAsDir) {
-                                        TextButton(enabled = !busy, onClick = { selected = e }) { Text("•••", fontSize = 11.sp) }
+                                        TextButton(enabled = !busy, onClick = { selected = e }) { Text("•••", fontSize = 13.sp) }
                                     }
                                 }
                             }
@@ -547,7 +547,7 @@ fun RootExplorerTab(
                             Text("Delete", color = MaterialTheme.colorScheme.error)
                         }
                     } else if (writes) {
-                        Text("Protected system path: changes are blocked.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Protected system path: changes are blocked.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },

@@ -182,12 +182,12 @@ internal fun AppsAuditTab(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Policy:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.SlateMuted)
+        Text("Policy:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.SlateMuted)
         PrivacyAuditEngine.RiskPolicy.entries.forEach { policy ->
             FilterChip(
                 selected = activePolicy == policy,
                 onClick = { activePolicy = policy },
-                label = { Text(policy.title, fontSize = 11.sp) },
+                label = { Text(policy.title, fontSize = 13.sp) },
             )
         }
     }
@@ -202,18 +202,18 @@ internal fun AppsAuditTab(
             FilterChip(
                 selected = activeLens == lens,
                 onClick = { activeLens = lens },
-                label = { Text(lens.title, fontSize = 11.sp) },
+                label = { Text(lens.title, fontSize = 13.sp) },
             )
         }
         FilterChip(
             selected = includeSystem,
             onClick = { includeSystem = !includeSystem },
-            label = { Text(stringResource(R.string.system_apps), fontSize = 11.sp) },
+            label = { Text(stringResource(R.string.system_apps), fontSize = 13.sp) },
         )
         FilterChip(
             selected = deepScan,
             onClick = { deepScan = !deepScan },
-            label = { Text(stringResource(R.string.deep_code), fontSize = 11.sp) },
+            label = { Text(stringResource(R.string.deep_code), fontSize = 13.sp) },
         )
     }
 
@@ -226,7 +226,7 @@ internal fun AppsAuditTab(
         OutlinedButton(
             enabled = !busy,
             onClick = { scanTrigger++ },
-        ) { Text(stringResource(R.string.rescan), fontSize = 11.sp) }
+        ) { Text(stringResource(R.string.rescan), fontSize = 13.sp) }
         AssistChip(
             onClick = {
                 sortMode = when (sortMode) {
@@ -235,12 +235,12 @@ internal fun AppsAuditTab(
                     else -> "RISK"
                 }
             },
-            label = { Text("Sort: $sortMode", fontSize = 11.sp) },
+            label = { Text("Sort: $sortMode", fontSize = 13.sp) },
         )
         AssistChip(
             onClick = onPickApk,
             leadingIcon = { Icon(Icons.Filled.FolderOpen, null, modifier = Modifier.size(14.dp)) },
-            label = { Text("Pick APK", fontSize = 11.sp) },
+            label = { Text("Pick APK", fontSize = 13.sp) },
         )
         if (apps.isNotEmpty()) {
             AssistChip(
@@ -265,7 +265,7 @@ internal fun AppsAuditTab(
                     val diffCount = snapshotDiff?.totalChanges ?: 0
                     Text(
                         if (baseline == null) "Save Baseline" else "Baseline Diff ($diffCount)",
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                     )
                 },
             )
@@ -285,7 +285,7 @@ internal fun AppsAuditTab(
                     copySecret(ctx, "Privacy Audit MD", md, sensitive = true)
                 },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
-                label = { Text("Copy report", fontSize = 11.sp) },
+                label = { Text("Copy report", fontSize = 13.sp) },
             )
         }
     }
@@ -333,7 +333,7 @@ internal fun AppsAuditTab(
             KaeruCard(modifier = Modifier.padding(vertical = 4.dp)) {
                 Text(
                     "${activePolicy.title}: ${activePolicy.subtitle}",
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = KaeruTokens.Cyan,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -355,7 +355,7 @@ internal fun AppsAuditTab(
                     OutlinedButton(
                         onClick = { confirmBatchHarden = true },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Batch Lock Sensors for ${highRiskApps.size} High-Risk App(s)", fontSize = 11.sp) }
+                    ) { Text("Batch Lock Sensors for ${highRiskApps.size} High-Risk App(s)", fontSize = 13.sp) }
                 }
             }
         }
@@ -389,13 +389,13 @@ internal fun AppsAuditTab(
     if (confirmBatchHarden) {
         AlertDialog(
             onDismissRequest = { confirmBatchHarden = false },
-            containerColor = Color(0xFF121A24),
-            shape = RoundedCornerShape(20.dp),
+            containerColor = Color(0xFF16161C),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("Batch Lock Sensors (${highRiskApps.size} apps)", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "Deny camera, mic, location, body sensors & clipboard access via appops for all ${highRiskApps.size} high-risk apps (score >= 40 under ${activePolicy.title})? Requires root.",
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                 )
             },
             confirmButton = {
@@ -470,7 +470,7 @@ private fun AppAuditRowCard(
             if (trackerTotal > 0) riskColor.copy(alpha = 0.50f)
             else KaeruTokens.BorderSubtle,
         ),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClickLabel = "Open the audit", role = Role.Button, onClick = onClick),
@@ -481,7 +481,7 @@ private fun AppAuditRowCard(
                     Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(Color(0xFF161F2A))
+                        .background(Color(0xFF1C1C23))
                         .border(1.dp, riskColor.copy(alpha = 0.30f), RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -489,8 +489,8 @@ private fun AppAuditRowCard(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(app.label, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(app.label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(app.pkg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(6.dp))
                 StatusPill("RISK $score", riskColor)
@@ -533,7 +533,7 @@ private fun AppAuditRowCard(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF161F2A))
+                        .background(Color(0xFF1C1C23))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -541,13 +541,13 @@ private fun AppAuditRowCard(
                     Text(
                         "Installer: ${app.installerSource} · .so libs: ${app.nativeLibCount}",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (app.trackers.isNotEmpty()) {
                         Text(
                             "Trackers (${app.trackers.size}): ${app.trackers.joinToString(", ")}",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = KaeruTokens.Crimson,
                         )
@@ -555,7 +555,7 @@ private fun AppAuditRowCard(
                     if (app.nativeTrackers.isNotEmpty()) {
                         Text(
                             "Native Tracker .so (${app.nativeTrackers.size}): ${app.nativeTrackers.joinToString(", ")}",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = KaeruTokens.Amber,
                         )
@@ -563,14 +563,14 @@ private fun AppAuditRowCard(
                     if (app.grantedSensitivePerms.isNotEmpty()) {
                         Text(
                             "Granted: ${app.grantedSensitivePerms.joinToString(", ")}",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.secondary,
                         )
                     }
                     if (app.flags.isNotEmpty()) {
                         Text(
                             "Flags: ${app.flags.joinToString(", ")}",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = KaeruTokens.Amber,
                         )
                     }
@@ -611,8 +611,8 @@ private fun AppInspectorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF121A24),
-        shape = RoundedCornerShape(20.dp),
+        containerColor = Color(0xFF16161C),
+        shape = RoundedCornerShape(14.dp),
         title = {
             Column {
                 Text(app.label, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -629,7 +629,7 @@ private fun AppInspectorDialog(
                         FilterChip(
                             selected = section == s,
                             onClick = { section = s },
-                            label = { Text(s.title, fontSize = 11.sp) },
+                            label = { Text(s.title, fontSize = 13.sp) },
                         )
                     }
                 }
@@ -755,10 +755,10 @@ private fun InspectorOverviewPane(
     val fullCert = deep?.fullCertSha256 ?: app.fullCertSha256
     val verText = if (app.versionName.isNotBlank()) "${app.versionName} (${app.versionCode})" else "${app.versionCode}"
 
-    Text("Version: $verText", fontSize = 12.sp)
+    Text("Version: $verText", fontSize = 14.sp)
     Text(
         "Provenance: ${deep?.installerLabel ?: app.installerSource}",
-        fontSize = 12.sp,
+        fontSize = 14.sp,
         color = if (app.isSideloaded) KaeruTokens.Amber else MaterialTheme.colorScheme.onSurface,
     )
     Text(
@@ -771,11 +771,11 @@ private fun InspectorOverviewPane(
         Text("sharedUserId: ${app.sharedUserId}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Amber)
     }
     if (app.flags.isNotEmpty()) {
-        Text("Manifest Flags: ${app.flags.joinToString(", ")}", fontSize = 12.sp, color = KaeruTokens.Crimson)
+        Text("Manifest Flags: ${app.flags.joinToString(", ")}", fontSize = 14.sp, color = KaeruTokens.Crimson)
     }
 
     HorizontalDivider()
-    Text("Risk Score by Policy", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+    Text("Risk Score by Policy", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Cyan)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PrivacyAuditEngine.RiskPolicy.entries.forEach { p ->
             val sc = PrivacyAuditEngine.scoreApp(app, p)
@@ -790,7 +790,7 @@ private fun InspectorOverviewPane(
     }
 
     HorizontalDivider()
-    Text("Signing Certificate SHA-256", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+    Text("Signing Certificate SHA-256", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     SelectionContainer {
         Text(fullCert, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -798,7 +798,7 @@ private fun InspectorOverviewPane(
         AssistChip(
             onClick = { copySecret(ctx, "Cert SHA-256", fullCert, sensitive = false) },
             leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
-            label = { Text("Copy SHA-256", fontSize = 11.sp) },
+            label = { Text("Copy SHA-256", fontSize = 13.sp) },
         )
     }
 }
@@ -806,7 +806,7 @@ private fun InspectorOverviewPane(
 @Composable
 private fun InspectorComponentsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     if (deep == null) {
-        Text("Loading exported components…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Loading exported components…", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val comps = deep.exportedComponents
@@ -814,11 +814,11 @@ private fun InspectorComponentsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     Text(
         "Exported Components: ${comps.size} total · $unprotected unprotected",
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
+        fontSize = 14.sp,
         color = if (unprotected > 0) KaeruTokens.Amber else KaeruTokens.Emerald,
     )
     if (comps.isEmpty()) {
-        Text("No exported Activities, Services, Receivers, or Providers.", fontSize = 12.sp, color = KaeruTokens.Emerald)
+        Text("No exported Activities, Services, Receivers, or Providers.", fontSize = 14.sp, color = KaeruTokens.Emerald)
     } else {
         comps.forEach { c ->
             Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -839,7 +839,7 @@ private fun InspectorComponentsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
 @Composable
 private fun InspectorPermsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     if (deep == null) {
-        Text("Loading permissions…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Loading permissions…", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val perms = deep.permissions
@@ -848,10 +848,10 @@ private fun InspectorPermsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     Text(
         "Permissions: ${perms.size} requested · $totalGranted granted · $highGranted high-risk granted",
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
+        fontSize = 14.sp,
     )
     if (perms.isEmpty()) {
-        Text("No permissions declared.", fontSize = 12.sp, color = KaeruTokens.Emerald)
+        Text("No permissions declared.", fontSize = 14.sp, color = KaeruTokens.Emerald)
     } else {
         perms.forEach { p ->
             val accent = when {
@@ -883,16 +883,16 @@ private fun InspectorPermsPane(deep: PrivacyAuditEngine.AppDeepDetails?) {
 @Composable
 private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     if (deep == null) {
-        Text("Scanning DEX strings & native .so libraries offline…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Scanning DEX strings & native .so libraries offline…", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val art = deep.codeArtifacts
 
-    Text("DEX Tracker SDKs (${art.trackers.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = if (art.trackers.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson)
+    Text("DEX Tracker SDKs (${art.trackers.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (art.trackers.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson)
     if (art.trackers.isEmpty()) {
-        Text("None detected in classes*.dex.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("None detected in classes*.dex.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
-        Text(art.trackers.sorted().joinToString(", "), fontSize = 11.sp, color = KaeruTokens.Crimson)
+        Text(art.trackers.sorted().joinToString(", "), fontSize = 13.sp, color = KaeruTokens.Crimson)
     }
 
     HorizontalDivider()
@@ -900,11 +900,11 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     Text(
         "Native .so Libraries (${art.nativeLibs.size} total · ${nativeTrackers.size} tracker matches)",
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
+        fontSize = 14.sp,
         color = if (nativeTrackers.isEmpty()) KaeruTokens.Cyan else KaeruTokens.Amber,
     )
     if (art.nativeLibs.isEmpty()) {
-        Text("No native .so libraries bundled.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("No native .so libraries bundled.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         art.nativeLibs.take(30).forEach { lib ->
             Text(
@@ -918,7 +918,7 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
             )
         }
         if (art.nativeLibs.size > 30) {
-            Text("…and ${art.nativeLibs.size - 30} more .so files", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("…and ${art.nativeLibs.size - 30} more .so files", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -926,11 +926,11 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     Text(
         "Cleartext http:// URLs in DEX (${art.cleartextUrls.size})",
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
+        fontSize = 14.sp,
         color = if (art.cleartextUrls.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber,
     )
     if (art.cleartextUrls.isEmpty()) {
-        Text("No non-schema cleartext HTTP endpoints found.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("No non-schema cleartext HTTP endpoints found.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         art.cleartextUrls.take(15).forEach { u ->
             Text("• $u", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Amber)
@@ -941,11 +941,11 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     Text(
         "Tracker / Telemetry Domains (${art.trackerDomains.size})",
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
+        fontSize = 14.sp,
         color = if (art.trackerDomains.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson,
     )
     if (art.trackerDomains.isEmpty()) {
-        Text("No known tracker domains found in DEX strings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("No known tracker domains found in DEX strings.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         Text(art.trackerDomains.joinToString("\n• ", prefix = "• "), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
     }
@@ -954,11 +954,11 @@ private fun InspectorCodePane(deep: PrivacyAuditEngine.AppDeepDetails?) {
     Text(
         "Hardcoded Tokens / Endpoints (${art.suspiciousSecrets.size})",
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
+        fontSize = 14.sp,
         color = if (art.suspiciousSecrets.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Crimson,
     )
     if (art.suspiciousSecrets.isEmpty()) {
-        Text("No AWS/Firebase/API key patterns found in DEX strings.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("No AWS/Firebase/API key patterns found in DEX strings.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         art.suspiciousSecrets.forEach { s ->
             Text("• [${s.kind}] ${s.redacted}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Crimson)
@@ -984,24 +984,24 @@ private fun InspectorSandboxPane(
     if (!sandboxState.rootAvailable) {
         Text(
             "Grant root to Kaeru Privacy in KernelSU-Next to toggle per-app firewall, sensor blocks, and Zygote exploit overrides for $pkg. All static inspection tabs work without root.",
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(onClick = onRefresh) { Text("Retry Root Check", fontSize = 11.sp) }
+        OutlinedButton(onClick = onRefresh) { Text("Retry Root Check", fontSize = 13.sp) }
         return
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Block Network (iptables)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text("Drops all IPv4/IPv6 egress for this UID (persists across reboot)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Block Network (iptables)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("Drops all IPv4/IPv6 egress for this UID (persists across reboot)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = sandboxState.netBlocked, enabled = !sandboxBusy, onCheckedChange = onToggleNet)
     }
     HorizontalDivider()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Block Sensors, Mic, Cam & Clipboard", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text("Denies camera, mic, body sensors, location & clipboard via appops", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Block Sensors, Mic, Cam & Clipboard", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("Denies camera, mic, body sensors, location & clipboard via appops", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = sandboxState.sensorsBlocked, enabled = !sandboxBusy, onCheckedChange = onToggleSensors)
     }
@@ -1009,7 +1009,7 @@ private fun InspectorSandboxPane(
     Text(
         "Zygote Exploit Override: ${sandboxState.exploitOverride.ifBlank { "Global default" }}",
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
+        fontSize = 14.sp,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((label, opt) in listOf(
@@ -1022,7 +1022,7 @@ private fun InspectorSandboxPane(
             AssistChip(
                 enabled = !sandboxBusy,
                 onClick = { onExploitOpt(opt) },
-                label = { Text(label, fontSize = 11.sp) },
+                label = { Text(label, fontSize = 13.sp) },
             )
         }
     }
@@ -1066,9 +1066,9 @@ private fun InspectorControlPane(pkg: String) {
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        FilterChip(selected = subMode == "OPS", onClick = { subMode = "OPS" }, label = { Text("App Ops", fontSize = 11.sp) })
-        FilterChip(selected = subMode == "COMP", onClick = { subMode = "COMP" }, label = { Text("Component Blocker", fontSize = 11.sp) })
-        FilterChip(selected = subMode == "ACTIONS", onClick = { subMode = "ACTIONS" }, label = { Text("Freeze / APK / Data", fontSize = 11.sp) })
+        FilterChip(selected = subMode == "OPS", onClick = { subMode = "OPS" }, label = { Text("App Ops", fontSize = 13.sp) })
+        FilterChip(selected = subMode == "COMP", onClick = { subMode = "COMP" }, label = { Text("Component Blocker", fontSize = 13.sp) })
+        FilterChip(selected = subMode == "ACTIONS", onClick = { subMode = "ACTIONS" }, label = { Text("Freeze / APK / Data", fontSize = 13.sp) })
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
@@ -1077,19 +1077,19 @@ private fun InspectorControlPane(pkg: String) {
             if (opsRootOk == false) {
                 Text(
                     "Grant root to Kaeru Privacy in KernelSU-Next to inspect and toggle App Ops (background execution, clipboard, wakelock, sensors, overlays).",
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedButton(onClick = { reloadOps() }) { Text("Retry", fontSize = 11.sp) }
+                OutlinedButton(onClick = { reloadOps() }) { Text("Retry", fontSize = 13.sp) }
             } else {
                 appOps.forEach { st ->
                     val blocked = st.mode == "ignore" || st.mode == "deny"
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(st.spec.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(st.spec.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(
                                 "${st.spec.description} · mode: ${st.mode}",
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 color = if (blocked) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -1117,9 +1117,9 @@ private fun InspectorControlPane(pkg: String) {
             val trackerCount = components.count { it.isTracker }
             val disabledCount = components.count { !it.enabled }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                FilterChip(selected = compFilter == "TRACKERS", onClick = { compFilter = "TRACKERS" }, label = { Text("Trackers ($trackerCount)", fontSize = 11.sp) })
-                FilterChip(selected = compFilter == "DISABLED", onClick = { compFilter = "DISABLED" }, label = { Text("Blocked ($disabledCount)", fontSize = 11.sp) })
-                FilterChip(selected = compFilter == "ALL", onClick = { compFilter = "ALL" }, label = { Text("All (${components.size})", fontSize = 11.sp) })
+                FilterChip(selected = compFilter == "TRACKERS", onClick = { compFilter = "TRACKERS" }, label = { Text("Trackers ($trackerCount)", fontSize = 13.sp) })
+                FilterChip(selected = compFilter == "DISABLED", onClick = { compFilter = "DISABLED" }, label = { Text("Blocked ($disabledCount)", fontSize = 13.sp) })
+                FilterChip(selected = compFilter == "ALL", onClick = { compFilter = "ALL" }, label = { Text("All (${components.size})", fontSize = 13.sp) })
             }
             if (trackerCount > 0) {
                 Button(
@@ -1133,7 +1133,7 @@ private fun InspectorControlPane(pkg: String) {
                             busy = false
                         }
                     },
-                ) { Text("Block All Tracker Components ($trackerCount)", fontSize = 11.sp) }
+                ) { Text("Block All Tracker Components ($trackerCount)", fontSize = 13.sp) }
             }
             val shown = remember(components, compFilter) {
                 when (compFilter) {
@@ -1143,7 +1143,7 @@ private fun InspectorControlPane(pkg: String) {
                 }.take(80)
             }
             if (shown.isEmpty()) {
-                Text("No matching components.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No matching components.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 shown.forEach { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1153,7 +1153,7 @@ private fun InspectorControlPane(pkg: String) {
                                 if (c.isTracker) StatusPill("TRACKER", KaeruTokens.Amber)
                                 if (!c.enabled) StatusPill("BLOCKED", KaeruTokens.Emerald)
                             }
-                            Text(c.className.substringAfterLast('.'), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            Text(c.className.substringAfterLast('.'), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text(c.className, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
@@ -1188,7 +1188,7 @@ private fun InspectorControlPane(pkg: String) {
                             busy = false
                         }
                     },
-                ) { Text(if (appEnabled) "Freeze App" else "Unfreeze App", fontSize = 11.sp) }
+                ) { Text(if (appEnabled) "Freeze App" else "Unfreeze App", fontSize = 13.sp) }
                 OutlinedButton(
                     enabled = !busy,
                     onClick = {
@@ -1199,7 +1199,7 @@ private fun InspectorControlPane(pkg: String) {
                             busy = false
                         }
                     },
-                ) { Text("Force Stop", fontSize = 11.sp) }
+                ) { Text("Force Stop", fontSize = 13.sp) }
                 OutlinedButton(
                     enabled = !busy,
                     onClick = {
@@ -1210,7 +1210,7 @@ private fun InspectorControlPane(pkg: String) {
                             busy = false
                         }
                     },
-                ) { Text("Clear Cache", fontSize = 11.sp) }
+                ) { Text("Clear Cache", fontSize = 13.sp) }
                 OutlinedButton(
                     enabled = !busy,
                     onClick = {
@@ -1222,7 +1222,7 @@ private fun InspectorControlPane(pkg: String) {
                             busy = false
                         }
                     },
-                ) { Text("Export APK(s)", fontSize = 11.sp) }
+                ) { Text("Export APK(s)", fontSize = 13.sp) }
             }
             Spacer(Modifier.height(6.dp))
             HorizontalDivider()
@@ -1231,7 +1231,7 @@ private fun InspectorControlPane(pkg: String) {
                 OutlinedButton(
                     enabled = !busy,
                     onClick = { confirmWipeData = true },
-                ) { Text("Wipe App Data (pm clear)", fontSize = 11.sp, color = KaeruTokens.Crimson) }
+                ) { Text("Wipe App Data (pm clear)", fontSize = 13.sp, color = KaeruTokens.Crimson) }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -1245,8 +1245,8 @@ private fun InspectorControlPane(pkg: String) {
                                 busy = false
                             }
                         },
-                    ) { Text("Confirm Wipe Data", fontSize = 11.sp) }
-                    TextButton(onClick = { confirmWipeData = false }) { Text("Cancel", fontSize = 11.sp) }
+                    ) { Text("Confirm Wipe Data", fontSize = 13.sp) }
+                    TextButton(onClick = { confirmWipeData = false }) { Text("Cancel", fontSize = 13.sp) }
                 }
             }
         }
@@ -1262,8 +1262,8 @@ private fun BaselineDiffDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF121A24),
-        shape = RoundedCornerShape(20.dp),
+        containerColor = Color(0xFF16161C),
+        shape = RoundedCornerShape(14.dp),
         title = {
             Column {
                 Text("Audit Baseline Diff", fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -1287,21 +1287,21 @@ private fun BaselineDiffDialog(
                     StatusPill("NO DRIFT DETECTED", KaeruTokens.Emerald)
                     Text(
                         "Installed apps, tracker SDKs, granted high-risk permissions, and risk scores match your saved baseline.",
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                     )
                 } else {
                     if (diff.newApps.isNotEmpty()) {
-                        Text("New Apps (${diff.newApps.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                        Text("New Apps (${diff.newApps.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = KaeruTokens.Cyan)
                         diff.newApps.forEach { d ->
                             Text(
                                 "• ${d.label} (${d.pkg}) — Risk ${d.newRisk ?: 0}" +
                                     if (d.addedTrackers.isNotEmpty()) " · Trackers: ${d.addedTrackers.joinToString(", ")}" else "",
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                             )
                         }
                     }
                     if (diff.changedApps.isNotEmpty()) {
-                        Text("Changed Apps (${diff.changedApps.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Amber)
+                        Text("Changed Apps (${diff.changedApps.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = KaeruTokens.Amber)
                         diff.changedApps.forEach { d ->
                             val delta = (d.newRisk ?: 0) - (d.oldRisk ?: 0)
                             val deltaStr = if (delta > 0) "+$delta" else "$delta"
@@ -1309,29 +1309,29 @@ private fun BaselineDiffDialog(
                                 Text(
                                     "• ${d.label} (${d.pkg}): Risk ${d.oldRisk} → ${d.newRisk} ($deltaStr)" +
                                         if (d.versionChanged) " [updated]" else "",
-                                    fontSize = 11.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (delta > 0) KaeruTokens.Crimson else KaeruTokens.Emerald,
                                 )
                                 if (d.addedTrackers.isNotEmpty()) {
-                                    Text("  + Trackers: ${d.addedTrackers.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Crimson)
+                                    Text("  + Trackers: ${d.addedTrackers.joinToString(", ")}", fontSize = 13.sp, color = KaeruTokens.Crimson)
                                 }
                                 if (d.removedTrackers.isNotEmpty()) {
-                                    Text("  - Trackers: ${d.removedTrackers.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                                    Text("  - Trackers: ${d.removedTrackers.joinToString(", ")}", fontSize = 13.sp, color = KaeruTokens.Emerald)
                                 }
                                 if (d.addedPerms.isNotEmpty()) {
-                                    Text("  + High-Risk Perms: ${d.addedPerms.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Amber)
+                                    Text("  + High-Risk Perms: ${d.addedPerms.joinToString(", ")}", fontSize = 13.sp, color = KaeruTokens.Amber)
                                 }
                                 if (d.removedPerms.isNotEmpty()) {
-                                    Text("  - Perms: ${d.removedPerms.joinToString(", ")}", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                                    Text("  - Perms: ${d.removedPerms.joinToString(", ")}", fontSize = 13.sp, color = KaeruTokens.Emerald)
                                 }
                             }
                         }
                     }
                     if (diff.removedApps.isNotEmpty()) {
-                        Text("Removed Apps (${diff.removedApps.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.SlateMuted)
+                        Text("Removed Apps (${diff.removedApps.size})", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = KaeruTokens.SlateMuted)
                         diff.removedApps.forEach { d ->
-                            Text("• ${d.label} (${d.pkg})", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("• ${d.label} (${d.pkg})", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

@@ -274,7 +274,7 @@ private fun EmbeddedVncScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(
                         status,
                         color = if (connected) KaeruTokens.Emerald else KaeruTokens.Amber,
@@ -296,7 +296,7 @@ private fun EmbeddedVncScreen(
                     c.sendPointer(cursorX.roundToInt(), cursorY.roundToInt(), 0)
                 }) {
                     Text(
-                        "R", color = KaeruTokens.Violet, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        "R", color = KaeruTokens.Violet, fontWeight = FontWeight.Bold, fontSize = 15.sp,
                         modifier = Modifier.clearAndSetSemantics { contentDescription = "Right click" },
                     )
                 }
@@ -439,7 +439,7 @@ private fun EmbeddedVncScreen(
                             }
                             typeInput = next
                         },
-                        placeholder = { Text("Type to send to desktop…", fontSize = 12.sp) },
+                        placeholder = { Text("Type to send to desktop…", fontSize = 14.sp) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -459,8 +459,8 @@ private fun EmbeddedVncScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(selected = ctrlHeld, onClick = { ctrlHeld = !ctrlHeld }, label = { Text("Ctrl", fontSize = 13.sp) })
-                    FilterChip(selected = altHeld, onClick = { altHeld = !altHeld }, label = { Text("Alt", fontSize = 13.sp) })
+                    FilterChip(selected = ctrlHeld, onClick = { ctrlHeld = !ctrlHeld }, label = { Text("Ctrl", fontSize = 15.sp) })
+                    FilterChip(selected = altHeld, onClick = { altHeld = !altHeld }, label = { Text("Alt", fontSize = 15.sp) })
                     val keys = listOf(
                         "Esc" to 0xFF1B, "Tab" to 0xFF09, "Super" to 0xFFEB,
                         "←" to 0xFF51, "↑" to 0xFF52, "↓" to 0xFF54, "→" to 0xFF53,
@@ -476,7 +476,7 @@ private fun EmbeddedVncScreen(
                                 if (altHeld) { c.sendKey(0xFFE9, false); altHeld = false }
                                 if (ctrlHeld) { c.sendKey(0xFFE3, false); ctrlHeld = false }
                             },
-                            label = { Text(label, fontSize = 13.sp) },
+                            label = { Text(label, fontSize = 15.sp) },
                             shape = RoundedCornerShape(8.dp),
                         )
                     }
