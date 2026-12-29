@@ -525,14 +525,14 @@ public abstract class BaseAllAppsAdapter
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         title.setLetterSpacing(0.10f);
-        title.setTextColor(Color.parseColor("#3DDC84"));
+        title.setTextColor(Color.parseColor("#16B870"));
 
         TextView meta = new TextView(ctx);
         meta.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         meta.setTypeface(Typeface.MONOSPACE);
-        meta.setTextColor(Color.parseColor("#8C9BAE"));
+        meta.setTextColor(Color.parseColor("#98A09E"));
 
         row.addView(title);
         row.addView(meta);
@@ -543,7 +543,7 @@ public abstract class BaseAllAppsAdapter
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(1 * density)));
         dlp.topMargin = Math.round(5 * density);
         divider.setLayoutParams(dlp);
-        divider.setBackgroundColor(Color.parseColor("#333DDC84"));
+        divider.setBackgroundColor(Color.parseColor("#3316B870"));
         root.addView(divider);
         return root;
     }
@@ -623,22 +623,22 @@ public abstract class BaseAllAppsAdapter
         int strokePx = Math.max(1, Math.round(1 * density));
         if (active && isModeToggle) {
             // Active A-Z mode: Dragon Crimson highlight
-            bg.setColor(Color.parseColor("#33E83B30"));
-            bg.setStroke(strokePx, Color.parseColor("#E83B30"));
+            bg.setColor(Color.parseColor("#33F0524F"));
+            bg.setStroke(strokePx, Color.parseColor("#F0524F"));
             pill.setTextColor(Color.parseColor("#FCA5A5"));
         } else if (active) {
             // Active category tab: RyuHeart midnight steel blue + bright emerald outline
             bg.setColor(Color.parseColor("#E6182A42"));
-            bg.setStroke(strokePx, Color.parseColor("#3DDC84"));
-            pill.setTextColor(Color.parseColor("#3DDC84"));
+            bg.setStroke(strokePx, Color.parseColor("#16B870"));
+            pill.setTextColor(Color.parseColor("#16B870"));
         } else if (isModeToggle) {
-            bg.setColor(Color.parseColor("#E6161F2A"));
-            bg.setStroke(strokePx, Color.parseColor("#593DDC84"));
-            pill.setTextColor(Color.parseColor("#EAEFF4"));
+            bg.setColor(Color.parseColor("#E61C1C23"));
+            bg.setStroke(strokePx, Color.parseColor("#5916B870"));
+            pill.setTextColor(Color.parseColor("#F0F3F1"));
         } else {
             // Inactive category tabs: RyuHeart midnight navy + subtle emerald outline
-            bg.setColor(Color.parseColor("#E60F151D"));
-            bg.setStroke(strokePx, Color.parseColor("#4D3DDC84"));
+            bg.setColor(Color.parseColor("#E616161C"));
+            bg.setStroke(strokePx, Color.parseColor("#4D16B870"));
             pill.setTextColor(Color.parseColor("#CBD5E1"));
         }
         pill.setBackground(bg);

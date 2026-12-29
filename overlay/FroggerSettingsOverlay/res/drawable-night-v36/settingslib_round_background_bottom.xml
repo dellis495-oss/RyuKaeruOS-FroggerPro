@@ -1,23 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- Bottom grouped Settings preference card: Obsidian slate surface + subtle hairline border. -->
+<!-- Bottom grouped Settings preference card: Obsidian sheen gradient + subtle hairline border. -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#263DDC84"
+    android:color="#2616B870"
     android:paddingStart="32dp"
     android:paddingEnd="32dp">
     <item
         android:start="?android:attr/listPreferredItemPaddingStart"
         android:end="?android:attr/listPreferredItemPaddingEnd">
-        <shape android:shape="rectangle">
-            <solid android:color="#FF121A24" />
-            <stroke
-                android:width="1dp"
-                android:color="#FF1F2D3E" />
-            <corners
-                android:topLeftRadius="4dp"
-                android:bottomLeftRadius="18dp"
-                android:topRightRadius="4dp"
-                android:bottomRightRadius="18dp" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:type="linear"
+                        android:angle="270"
+                        android:startColor="#FF323442"
+                        android:centerColor="#FF2A2B36"
+                        android:endColor="#FF23242E" />
+                    <corners
+                        android:topLeftRadius="4dp"
+                        android:bottomLeftRadius="18dp"
+                        android:topRightRadius="4dp"
+                        android:bottomRightRadius="18dp" />
+                </shape>
+            </item>
+            <item
+                android:top="1dp"
+                android:bottom="1dp"
+                android:left="1dp"
+                android:right="1dp">
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:type="linear"
+                        android:angle="270"
+                        android:startColor="#FF181820"
+                        android:endColor="#FF121218" />
+                    <corners
+                        android:topLeftRadius="3dp"
+                        android:bottomLeftRadius="17dp"
+                        android:topRightRadius="3dp"
+                        android:bottomRightRadius="17dp" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
 </ripple>

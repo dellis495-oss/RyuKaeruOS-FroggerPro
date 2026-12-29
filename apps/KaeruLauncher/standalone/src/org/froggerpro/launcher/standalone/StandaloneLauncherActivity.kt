@@ -266,7 +266,7 @@ private fun StandaloneHomeScreen(
                     )
                     Text(
                         text = "$dateText · KaeruLauncher",
-                        fontSize = 13.sp,
+                        fontSize = 15.sp,
                         color = KaeruTokens.Emerald,
                         fontWeight = FontWeight.Medium,
                     )
@@ -282,7 +282,7 @@ private fun StandaloneHomeScreen(
             if (pinnedApps.isEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = Color(0xAA0C131D),
                     border = BorderStroke(1.dp, KaeruTokens.Emerald.copy(alpha = 0.25f)),
                 ) {
@@ -292,7 +292,7 @@ private fun StandaloneHomeScreen(
                             "• Swipe Right → All-Apps Drawer (long-press any app to pin here)\n" +
                                 "• Swipe Left → Kaeru Security, Suite, Notes & Burn Panel\n" +
                                 "• Swipe Up → Embedded T-UI Terminal",
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             color = Color(0xFFD6E2F0),
                             lineHeight = 18.sp,
                         )
@@ -334,7 +334,7 @@ private fun StandaloneHomeScreen(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 app.label,
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -348,7 +348,7 @@ private fun StandaloneHomeScreen(
             // Bottom Dock: Apps / Terminal / Kaeru Panel
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = Color(0xCC0A1018),
                 border = BorderStroke(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f)),
             ) {
@@ -385,7 +385,7 @@ private fun DockPill(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
-            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

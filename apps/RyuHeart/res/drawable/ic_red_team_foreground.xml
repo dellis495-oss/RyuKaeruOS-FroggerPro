@@ -7,13 +7,13 @@
     <!-- Emerald outer ring matching Kaeru Suite badge language -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#CC3DDC84"
+        android:strokeColor="#CC16B870"
         android:strokeWidth="2.2"
         android:pathData="M54,20 a34,34 0 1,0 0,68 a34,34 0 1,0 0,-68 z" />
     <!-- Red Team: Dragon Crimson tactical targeting reticle -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFE83B30"
+        android:strokeColor="#FFF0524F"
         android:strokeWidth="3.2"
         android:pathData="M54,31 a23,23 0 1,0 0,46 a23,23 0 1,0 0,-46 z" />
     <path
@@ -24,15 +24,15 @@
     <!-- Cardinal crosshair ticks -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFE83B30"
+        android:strokeColor="#FFF0524F"
         android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:pathData="M54,25 V37 M54,71 V83 M25,54 H37 M71,54 H83" />
     <!-- Target lock diamond -->
     <path
-        android:fillColor="#FFE83B30"
+        android:fillColor="#FFF0524F"
         android:pathData="M54,46 L62,54 L54,62 L46,54 Z" />
     <path
-        android:fillColor="#FF070B0F"
+        android:fillColor="#FF050507"
         android:pathData="M54,51 L57,54 L54,57 L51,54 Z" />
 </vector>

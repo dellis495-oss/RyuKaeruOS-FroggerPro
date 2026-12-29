@@ -4,65 +4,65 @@
      with Ryū KaeruOS Obsidian + Slate + Emerald + Crimson palette. -->
 <resources>
     <!-- Notification shade & scrim -->
-    <color name="shade_scrim_background_dark">#FF0A0F14</color>
-    <color name="notification_scrim_base">#FF0A0F14</color>
-    <color name="notification_scrim_fallback">#FF0A0F14</color>
-    <color name="shade_panel_fallback">#FF0E141C</color>
+    <color name="shade_scrim_background_dark">#FF08080B</color>
+    <color name="notification_scrim_base">#FF08080B</color>
+    <color name="notification_scrim_fallback">#FF08080B</color>
+    <color name="shade_panel_fallback">#FF0D0D11</color>
 
     <!-- Notifications & guts -->
-    <color name="notification_legacy_background_color">#FF121A24</color>
-    <color name="notification_divider_color">#FF1F2D3E</color>
-    <color name="notification_gear_color">#FF8C9BAE</color>
-    <color name="notification_guts_link_icon_tint">#FF8C9BAE</color>
-    <color name="notification_guts_sub_text_color">#FF8C9BAE</color>
-    <color name="notification_guts_header_text_color">#FFF1F5F9</color>
-    <color name="notification_guts_priority_button_content_color">#FF8C9BAE</color>
-    <color name="notification_guts_priority_button_bg_fill_color_selected">#FF161F2A</color>
-    <color name="notification_guts_priority_button_bg_stroke_color">#FF1F2D3E</color>
-    <color name="notification_section_header_label_color">#FFF1F5F9</color>
-    <color name="notification_section_clear_all_btn_color">#FF3DDC84</color>
-    <color name="notification_channel_dialog_separator">#FF1F2D3E</color>
+    <color name="notification_legacy_background_color">#FF14141A</color>
+    <color name="notification_divider_color">#FF2A2B36</color>
+    <color name="notification_gear_color">#FFA0A9A6</color>
+    <color name="notification_guts_link_icon_tint">#FFA0A9A6</color>
+    <color name="notification_guts_sub_text_color">#FFA0A9A6</color>
+    <color name="notification_guts_header_text_color">#FFF0F3F1</color>
+    <color name="notification_guts_priority_button_content_color">#FFA0A9A6</color>
+    <color name="notification_guts_priority_button_bg_fill_color_selected">#FF1C1C24</color>
+    <color name="notification_guts_priority_button_bg_stroke_color">#FF2A2B36</color>
+    <color name="notification_section_header_label_color">#FFF0F3F1</color>
+    <color name="notification_section_clear_all_btn_color">#FF16B870</color>
+    <color name="notification_channel_dialog_separator">#FF2A2B36</color>
 
     <!-- Quick Settings & people tile -->
-    <color name="qs_tile_divider">#FF1F2D3E</color>
-    <color name="qs_user_switcher_avatar_background">#FF161F2A</color>
-    <color name="qs_user_switcher_selected_avatar_icon_color">#FF041D10</color>
-    <color name="people_tile_background">#FF121A24</color>
+    <color name="qs_tile_divider">#FF2A2B36</color>
+    <color name="qs_user_switcher_avatar_background">#FF1C1C24</color>
+    <color name="qs_user_switcher_selected_avatar_icon_color">#FF040E09</color>
+    <color name="people_tile_background">#FF14141A</color>
 
     <!-- Power / Global Actions menu -->
-    <color name="global_actions_separated_background">#FF0E141C</color>
-    <color name="global_actions_grid_background">#FF121A24</color>
-    <color name="global_actions_grid_background_blur_fallback">#E6121A24</color>
-    <color name="global_actions_text">#FFF1F5F9</color>
+    <color name="global_actions_separated_background">#FF0D0D11</color>
+    <color name="global_actions_grid_background">#FF14141A</color>
+    <color name="global_actions_grid_background_blur_fallback">#E614141A</color>
+    <color name="global_actions_text">#FFF0F3F1</color>
     <color name="global_actions_alert_text">#FFFF7A70</color>
-    <color name="global_actions_lite_emergency_background">#FFE83B30</color>
+    <color name="global_actions_lite_emergency_background">#FFF0524F</color>
     <color name="global_actions_lite_emergency_icon">#FFFFFFFF</color>
 
     <!-- Volume dialog -->
-    <color name="volume_dialog_view_background_blur_fallback">#E6121A24</color>
+    <color name="volume_dialog_view_background_blur_fallback">#E614141A</color>
 
     <!-- Media output dialog -->
-    <color name="media_dialog_primary">#FF3DDC84</color>
-    <color name="media_dialog_on_primary">#FF041D10</color>
-    <color name="media_dialog_secondary">#FF8AB4F8</color>
-    <color name="media_dialog_secondary_container">#FF182A42</color>
-    <color name="media_dialog_surface_container">#FF121A24</color>
-    <color name="media_dialog_surface_container_high">#FF161F2A</color>
-    <color name="media_dialog_on_surface">#FFF1F5F9</color>
-    <color name="media_dialog_on_surface_variant">#FF8C9BAE</color>
-    <color name="media_dialog_outline">#FF3B4D61</color>
-    <color name="media_dialog_outline_variant">#FF1F2D3E</color>
+    <color name="media_dialog_primary">#FF16B870</color>
+    <color name="media_dialog_on_primary">#FF040E09</color>
+    <color name="media_dialog_secondary">#FF9FD8BE</color>
+    <color name="media_dialog_secondary_container">#FF1B2A24</color>
+    <color name="media_dialog_surface_container">#FF14141A</color>
+    <color name="media_dialog_surface_container_high">#FF1C1C24</color>
+    <color name="media_dialog_on_surface">#FFF0F3F1</color>
+    <color name="media_dialog_on_surface_variant">#FFA0A9A6</color>
+    <color name="media_dialog_outline">#FF4A4C57</color>
+    <color name="media_dialog_outline_variant">#FF2A2B36</color>
 
     <!-- Keyguard / Bouncer / Biometric dialogs -->
-    <color name="bouncer_fallback_bg">#FF0A0F14</color>
-    <color name="bouncer_password_focus_color">#FF3DDC84</color>
-    <color name="pin_bouncer_action_button_bg">#FF161F2A</color>
-    <color name="biometric_dialog_accent">#FF3DDC84</color>
+    <color name="bouncer_fallback_bg">#FF08080B</color>
+    <color name="bouncer_password_focus_color">#FF16B870</color>
+    <color name="pin_bouncer_action_button_bg">#FF1C1C24</color>
+    <color name="biometric_dialog_accent">#FF16B870</color>
     <color name="biometric_dialog_error">#FFFF7A70</color>
-    <color name="biometric_dialog_face_checkmark">#FF3DDC84</color>
+    <color name="biometric_dialog_face_checkmark">#FF16B870</color>
 
     <!-- Accessibility floating menu & keyboard shortcuts dialog -->
-    <color name="accessibility_floating_menu_message_background">#FF121A24</color>
-    <color name="accessibility_floating_menu_message_text">#FFF1F5F9</color>
-    <color name="ksh_key_item_color">#FF8C9BAE</color>
+    <color name="accessibility_floating_menu_message_background">#FF14141A</color>
+    <color name="accessibility_floating_menu_message_text">#FFF0F3F1</color>
+    <color name="ksh_key_item_color">#FFA0A9A6</color>
 </resources>

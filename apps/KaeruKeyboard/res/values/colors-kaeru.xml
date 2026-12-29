@@ -1,23 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
      SPDX-License-Identifier: GPL-3.0-only -->
-<!-- Canonical Ryū KaeruOS Obsidian + Emerald + Dragon Crimson palette (synced with KaeruColors) -->
+<!-- Canonical Ryū KaeruOS Hybrid Ronin + Tactical Depth Obsidian + Emerald palette -->
 <resources>
-    <color name="keyboard_background_kaeru">#070B0F</color>
-    <color name="key_background_kaeru">#0F151D</color>
-    <color name="key_background_pressed_kaeru">#161F2A</color>
-    <color name="key_functional_background_kaeru">#0C1219</color>
-    <color name="key_functional_background_pressed_kaeru">#161F2A</color>
-    <color name="key_border_kaeru">#243242</color>
-    <color name="key_border_subtle_kaeru">#1D2836</color>
-    <color name="key_text_color_kaeru">#EAEFF4</color>
-    <color name="key_text_inactive_color_kaeru">#8C9BAE</color>
-    <color name="key_accent_kaeru">#3DDC84</color>
-    <color name="key_accent_container_kaeru">#143524</color>
-    <color name="key_accent_pressed_kaeru">#1F4D34</color>
-    <color name="key_cyan_kaeru">#38BDF8</color>
-    <color name="key_crimson_kaeru">#E83B30</color>
-    <color name="gesture_floating_preview_color_kaeru">#F0161F2A</color>
-    <color name="sliding_key_input_preview_color_kaeru">#CC3DDC84</color>
-    <color name="suggested_word_background_selected_kaeru">#333DDC84</color>
+    <color name="keyboard_background_kaeru">#050507</color>
+    <color name="key_background_kaeru">#14141A</color>
+    <color name="key_sheen_top_kaeru">#191922</color>
+    <color name="key_sheen_bottom_kaeru">#121218</color>
+    <color name="key_background_pressed_kaeru">#1C1C24</color>
+    <color name="key_functional_background_kaeru">#0D0D11</color>
+    <color name="key_functional_background_pressed_kaeru">#1C1C24</color>
+    <color name="key_border_kaeru">#2A2B36</color>
+    <color name="key_border_specular_kaeru">#3A3D4D</color>
+    <color name="key_border_subtle_kaeru">#252630</color>
+    <color name="key_text_color_kaeru">#F0F3F1</color>
+    <color name="key_text_inactive_color_kaeru">#A0A9A6</color>
+    <color name="key_text_hint_kaeru">#6E7774</color>
+    <color name="key_accent_kaeru">#16B870</color>
+    <color name="key_accent_glow_kaeru">#2CE896</color>
+    <color name="key_accent_container_kaeru">#0F3524</color>
+    <color name="key_accent_pressed_kaeru">#14613F</color>
+    <color name="key_cyan_kaeru">#9FD8BE</color>
+    <color name="key_amber_kaeru">#F59E0B</color>
+    <color name="key_crimson_kaeru">#F0524F</color>
+    <color name="gesture_floating_preview_color_kaeru">#F01C1C24</color>
+    <color name="sliding_key_input_preview_color_kaeru">#CC2CE896</color>
+    <color name="suggested_word_background_selected_kaeru">#3316B870</color>
 </resources>

@@ -2,5 +2,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
     <string name="wallpaper_collection" translatable="false">Ryū KaeruOS</string>
-    <string name="wallpaper_samurai">Kaeru Samurai</string>
+    <string name="wallpaper_ronin_rain">Ronin Rain</string>
+    <string name="wallpaper_samurai_home">Samurai Home</string>
+    <string name="wallpaper_samurai">Samurai Lock</string>
+    <string name="wallpaper_dragon_home">Dragon Home</string>
+    <string name="wallpaper_dragon_obsidian">Dragon Lock</string>
+    <string name="wallpaper_tactical_blade">Tactical Blade</string>
 </resources>

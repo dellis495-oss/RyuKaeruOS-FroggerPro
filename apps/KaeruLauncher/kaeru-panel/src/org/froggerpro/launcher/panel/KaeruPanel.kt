@@ -87,6 +87,30 @@ import org.froggerpro.launcher.core.Shortcut
 import org.froggerpro.launcher.settings.NotesStore
 import org.froggerpro.launcher.settings.Prefs
 
+private val ObsidianSheenTop = Color(0xFF191922)
+private val ObsidianSheenBottom = Color(0xFF121218)
+private val ObsidianBorder = Color(0xFF2A2B36)
+private val ObsidianBorderSpecular = Color(0xFF3A3D4D)
+private val EmeraldGlow = Color(0xFF2CE896)
+private val PanelCardSheenBrush = Brush.verticalGradient(
+    listOf(Color(0xFF1C2324), ObsidianSheenTop, ObsidianSheenBottom),
+)
+private val PanelCardBorderBrush = Brush.verticalGradient(
+    listOf(ObsidianBorderSpecular, ObsidianBorder, Color(0xFF20212B)),
+)
+private val PanelTileSheenBrush = Brush.verticalGradient(
+    listOf(Color(0xFF1A1A23), Color(0xFF0E0E13)),
+)
+private val PanelTileBorderBrush = Brush.verticalGradient(
+    listOf(ObsidianBorderSpecular, ObsidianBorder),
+)
+private val PanelNoteRowBrush = Brush.verticalGradient(
+    listOf(Color(0xFF14141B), Color(0xFF0D0D12)),
+)
+private val PanelAccentBarBrush = Brush.verticalGradient(
+    listOf(EmeraldGlow, KaeruTokens.Emerald),
+)
+
 private data class SuiteApp(val label: String, val pkg: String, val mark: String, val action: String? = null)
 
 private val SUITE = listOf(
@@ -317,8 +341,8 @@ fun KaeruPanel(close: () -> Unit) {
                                     Modifier
                                         .weight(1f)
                                         .clip(tileShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, tileShape)
+                                        .background(PanelTileSheenBrush, tileShape)
+                                        .border(1.dp, PanelTileBorderBrush, tileShape)
                                         .clickable { if (launchSuite(ctx, app)) close() }
                                         .padding(vertical = 10.dp, horizontal = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -327,7 +351,7 @@ fun KaeruPanel(close: () -> Unit) {
                                     KaeruMark(symbol = app.mark)
                                     Text(
                                         app.label,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -407,34 +431,25 @@ private fun Card(title: String, body: @Composable () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        KaeruTokens.Emerald.copy(alpha = 0.05f),
-                        MaterialTheme.colorScheme.surfaceContainer,
-                        MaterialTheme.colorScheme.surfaceContainer,
-                    ),
-                ),
-                shape,
-            )
-            .border(1.dp, KaeruTokens.BorderSubtle, shape)
+            .background(PanelCardSheenBrush, shape)
+            .border(1.dp, PanelCardBorderBrush, shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(width = 3.dp, height = 12.dp)
+                    .size(width = 3.dp, height = 13.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(KaeruTokens.Emerald),
+                    .background(PanelAccentBarBrush),
             )
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 title.uppercase(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFFA0A9A6),
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 0.9.sp,
+                fontSize = 12.sp,
+                letterSpacing = 1.0.sp,
             )
         }
         body()
@@ -445,10 +460,10 @@ private fun Card(title: String, body: @Composable () -> Unit) {
 @Composable
 private fun PostureSwitcher(active: String?, onPick: (String) -> Unit) {
     val chipColors = FilterChipDefaults.filterChipColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        containerColor = Color(0xFF0E0E14),
+        labelColor = Color(0xFFA0A9A6),
         selectedContainerColor = KaeruTokens.ActivePill,
-        selectedLabelColor = KaeruTokens.Emerald,
+        selectedLabelColor = EmeraldGlow,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (p in POSTURES) {
@@ -461,8 +476,8 @@ private fun PostureSwitcher(active: String?, onPick: (String) -> Unit) {
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = selected,
-                    borderColor = KaeruTokens.BorderSubtle,
-                    selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
+                    borderColor = ObsidianBorder,
+                    selectedBorderColor = EmeraldGlow.copy(alpha = 0.65f),
                 ),
                 label = { Text(p.uppercase(), fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
             )
@@ -485,13 +500,13 @@ private fun ScratchpadWidget(
             onValueChange = { draft = it },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
-            placeholder = { Text("Quick note (synced with `note` CLI)", fontSize = 12.sp) },
+            placeholder = { Text("Quick note (synced with `note` CLI)", fontSize = 14.sp) },
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                focusedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.65f),
-                unfocusedBorderColor = KaeruTokens.BorderSubtle,
-                cursorColor = KaeruTokens.Emerald,
+                focusedContainerColor = Color(0xFF0E0E14),
+                unfocusedContainerColor = Color(0xFF0D0D11),
+                focusedBorderColor = EmeraldGlow.copy(alpha = 0.72f),
+                unfocusedBorderColor = ObsidianBorder,
+                cursorColor = EmeraldGlow,
             ),
             modifier = Modifier.weight(1f),
         )
@@ -507,7 +522,7 @@ private fun ScratchpadWidget(
         Text(
             "No pinned notes yet. Add one here or run `note <text>` in Launcher CLI.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            fontSize = 13.sp,
         )
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -516,10 +531,10 @@ private fun ScratchpadWidget(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                        .background(PanelNoteRowBrush)
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
                         .clickable { onCopy(line) }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -539,8 +554,8 @@ private fun ScratchpadWidget(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { onCopy(notes.joinToString("\n")) }) { Text("Copy all", fontSize = 12.sp) }
-            TextButton(onClick = onClear) { Text("Clear", fontSize = 12.sp) }
+            TextButton(onClick = { onCopy(notes.joinToString("\n")) }) { Text("Copy all", fontSize = 14.sp) }
+            TextButton(onClick = onClear) { Text("Clear", fontSize = 14.sp) }
         }
     }
 }
@@ -554,11 +569,14 @@ private fun VisualActionTile(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    val accentBorder = remember(accent) {
+        Brush.verticalGradient(listOf(accent.copy(alpha = 0.42f), accent.copy(alpha = 0.16f)))
+    }
     Column(
         modifier = modifier
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, accent.copy(alpha = 0.24f), shape)
+            .background(PanelTileSheenBrush, shape)
+            .border(1.dp, accentBorder, shape)
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -568,15 +586,14 @@ private fun VisualActionTile(
             Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.14f))
-                .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(10.dp)),
+                .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
         }
         Text(
             label,
-            fontSize = 11.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -609,7 +626,7 @@ private fun StatusLines(s: StatusSnapshot?) {
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (up) KaeruTokens.Emerald else KaeruTokens.SlateMuted))
-                Text(id, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                Text(id, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -644,7 +661,7 @@ private fun ShortcutChips(list: List<Shortcut>, onRun: (Shortcut) -> Unit, onRem
         }
         AssistChip(onClick = onAdd, label = { Text("+ Add") })
     }
-    Text("Long-press a shortcut to remove it.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+    Text("Long-press a shortcut to remove it.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
 }
 
 @Composable
@@ -673,7 +690,7 @@ private fun AddShortcutDialog(bridge: RyuBridge, onPick: (Shortcut) -> Unit, onD
         title = { Text("Add shortcut") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Custom T-UI / RyuHeart Command", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                Text("Custom T-UI / RyuHeart Command", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
                 OutlinedTextField(
                     value = cmdText,
                     onValueChange = { cmdText = it },
@@ -697,7 +714,7 @@ private fun AddShortcutDialog(bridge: RyuBridge, onPick: (Shortcut) -> Unit, onD
                     },
                 ) { Text("+ Add custom command") }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Text("Quick presets, postures, favorites & apps", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                Text("Quick presets, postures, favorites & apps", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
                 for (o in options) {
                     TextButton(onClick = { onPick(o) }) { Text(o.label, color = Color.Unspecified) }
                 }

@@ -4,27 +4,36 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Radar sweep emblem -->
+    <!-- Subtle obsidian backing circle -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Radar sweep rings -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF3DDC84"
-        android:strokeWidth="3.5"
-        android:pathData="M54,24a30,30 0 1,0 0,60a30,30 0 1,0 0,-60z" />
+        android:strokeColor="#FF16B870"
+        android:strokeWidth="3.2"
+        android:pathData="M54,28a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF8AB4F8"
-        android:strokeWidth="2.5"
-        android:pathData="M54,36a18,18 0 1,0 0,36a18,18 0 1,0 0,-36z" />
+        android:strokeColor="#FF9FD8BE"
+        android:strokeWidth="2.2"
+        android:pathData="M54,38.5a15.5,15.5 0 1,0 0,31a15.5,15.5 0 1,0 0,-31z" />
+    <!-- Radar sweep arm -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF3DDC84"
-        android:strokeWidth="3.5"
+        android:strokeColor="#FF2CE896"
+        android:strokeWidth="3.2"
         android:strokeLineCap="round"
-        android:pathData="M54,54L74,36" />
+        android:pathData="M54,54L71.5,38" />
+    <!-- Crimson contact blip -->
     <path
-        android:fillColor="#FFE83B30"
-        android:pathData="M67,42a3.5,3.5 0 1,0 0,7a3.5,3.5 0 1,0 0,-7z" />
+        android:fillColor="#FFF0524F"
+        android:pathData="M65.5,43.5a3.2,3.2 0 1,0 0,6.4a3.2,3.2 0 1,0 0,-6.4z" />
+    <!-- Center hub -->
     <path
-        android:fillColor="#FF3DDC84"
-        android:pathData="M54,50a4,4 0 1,0 0,8a4,4 0 1,0 0,-8z" />
+        android:fillColor="#FF16B870"
+        android:pathData="M54,50.5a3.5,3.5 0 1,0 0,7a3.5,3.5 0 1,0 0,-7z" />
 </vector>

@@ -4,31 +4,40 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Unified dark backing ring for tactical RF / Dolphy icon -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
     <!-- Outer emerald signal arcs -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#3DDC84"
-        android:strokeWidth="3.5"
+        android:strokeColor="#2CE896"
+        android:strokeWidth="3.4"
         android:strokeLineCap="round"
-        android:pathData="M28,54 A26,26 0 0,1 54,28" />
+        android:pathData="M30,54 A24,24 0 0,1 54,30" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#3DDC84"
-        android:strokeWidth="3.5"
+        android:strokeColor="#16B870"
+        android:strokeWidth="3.4"
         android:strokeLineCap="round"
-        android:pathData="M80,54 A26,26 0 0,1 54,80" />
+        android:pathData="M78,54 A24,24 0 0,1 54,78" />
     <!-- Inner RF ring -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#8AB4F8"
-        android:strokeWidth="3"
+        android:strokeColor="#9FD8BE"
+        android:strokeWidth="2.8"
         android:strokeLineCap="round"
-        android:pathData="M36,54 A18,18 0 1,1 72,54 A18,18 0 1,1 36,54" />
+        android:pathData="M38,54 A16,16 0 1,1 70,54 A16,16 0 1,1 38,54" />
     <!-- Core transmitter diamond -->
     <path
-        android:fillColor="#3DDC84"
-        android:pathData="M54,43 L65,54 L54,65 L43,54 Z" />
+        android:fillColor="#16B870"
+        android:pathData="M54,43.5 L64.5,54 L54,64.5 L43.5,54 Z" />
     <path
-        android:fillColor="#070B0F"
+        android:fillColor="#08080B"
         android:pathData="M54,49 L59,54 L54,59 L49,54 Z" />
+    <path
+        android:fillColor="#2CE896"
+        android:pathData="M54,51.6 L56.4,54 L54,56.4 L51.6,54 Z" />
 </vector>

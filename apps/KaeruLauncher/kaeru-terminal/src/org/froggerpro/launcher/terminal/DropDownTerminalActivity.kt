@@ -16,6 +16,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,25 +74,41 @@ class DropDownTerminalActivity : ComponentActivity() {
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         setContent {
             KaeruTheme {
+                val sheetShape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
                 Surface(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)),
-                    color = MaterialTheme.colorScheme.surface,
+                    Modifier
+                        .fillMaxSize()
+                        .clip(sheetShape)
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFF0D0D11), Color(0xFF08080B))),
+                            sheetShape,
+                        )
+                        .border(
+                            1.dp,
+                            Brush.verticalGradient(listOf(Color(0xFF2A2B36), Color(0xFF3A3D4D))),
+                            sheetShape,
+                        ),
+                    color = Color.Transparent,
                 ) {
                     Column(Modifier.fillMaxSize().statusBarsPadding()) {
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF0D0D11))
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 stringResource(R.string.kaeru_dropdown_title),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 15.sp,
+                                letterSpacing = 0.6.sp,
+                                color = Color(0xFF2CE896),
                                 modifier = Modifier.weight(1f),
                             )
                             if (!overlayAllowed) {
                                 TextButton(onClick = ::requestOverlay) {
-                                    Text(stringResource(R.string.kaeru_dropdown_enable_edge), fontSize = 12.sp)
+                                    Text(stringResource(R.string.kaeru_dropdown_enable_edge), fontSize = 14.sp)
                                 }
                             } else {
                                 TextButton(onClick = {
@@ -98,22 +117,29 @@ class DropDownTerminalActivity : ComponentActivity() {
                                 }) {
                                     Text(
                                         stringResource(if (edgeOn) R.string.kaeru_dropdown_edge_on else R.string.kaeru_dropdown_edge_off),
-                                        fontSize = 12.sp,
+                                        fontSize = 14.sp,
                                     )
                                 }
                             }
                             TextButton(onClick = { full = !full; applySize() }) {
-                                Text(stringResource(if (full) R.string.kaeru_dropdown_half else R.string.kaeru_dropdown_full), fontSize = 12.sp)
+                                Text(stringResource(if (full) R.string.kaeru_dropdown_half else R.string.kaeru_dropdown_full), fontSize = 14.sp)
                             }
                             TextButton(onClick = ::finish) {
-                                Text(stringResource(R.string.kaeru_dropdown_close), fontSize = 12.sp)
+                                Text(stringResource(R.string.kaeru_dropdown_close), fontSize = 14.sp)
                             }
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) { TerminalPanel(close = ::finish) }
-                        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                             Box(
-                                Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
-                                    .background(MaterialTheme.colorScheme.outline),
+                                Modifier
+                                    .width(42.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF16B870), Color(0xFF2CE896), Color(0xFF16B870)),
+                                        ),
+                                    ),
                             )
                         }
                     }
