@@ -321,6 +321,7 @@ internal fun Setup(
                         }
                     }
                     GgufInspectorCard(availableLarge = available, availableCustom = customInfo != null)
+                    SuiteReportBridgeCard()
                 }
                 "Cloud" -> {
                     KaeruCard {

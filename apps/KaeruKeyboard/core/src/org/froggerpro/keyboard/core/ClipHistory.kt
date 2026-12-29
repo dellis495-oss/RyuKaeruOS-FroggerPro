@@ -129,6 +129,30 @@ class ClipHistory @JvmOverloads constructor(
         return ((limit - (now() - oldestUnpinned.created)) / 1_000_000L + 1).coerceAtLeast(1)
     }
 
+    /** Remaining TTL in ms for a specific unpinned clip, or null if pinned / missing / UNTIL_LOCK. */
+    @Synchronized
+    fun burnRemainingMs(text: String): Long? {
+        expire()
+        val limit = ttlNanos() ?: return null
+        val entry = entries.firstOrNull { it.text == text && !it.pinned } ?: return null
+        return ((limit - (now() - entry.created)) / 1_000_000L + 1).coerceAtLeast(1)
+    }
+
+    /** Fraction remaining (0f..1f) for the next unpinned clip to burn, or 0f if none / UNTIL_LOCK. */
+    @Synchronized
+    fun nextExpiryFraction(): Float {
+        val rem = nextExpiryMs() ?: return 0f
+        if (ttl == ClipTtl.UNTIL_LOCK || ttl.durationMs <= 0L) return 0f
+        return (rem.toFloat() / ttl.durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+
+    @Synchronized
+    fun burnFractionFor(text: String): Float {
+        val rem = burnRemainingMs(text) ?: return 0f
+        if (ttl == ClipTtl.UNTIL_LOCK || ttl.durationMs <= 0L) return 0f
+        return (rem.toFloat() / ttl.durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+
     @Synchronized
     fun clear() {
         entries.clear()
@@ -159,5 +183,18 @@ class ClipHistory @JvmOverloads constructor(
         @JvmStatic
         fun toSingleLine(text: String): String =
             text.replace(Regex("""\s*\r?\n\s*|\s*\r\s*"""), " ").trim()
+
+        @JvmStatic
+        fun formatCountdown(remainingMs: Long?): String {
+            if (remainingMs == null) return "∞"
+            val totalSec = if (remainingMs <= 0L) 0L else ((remainingMs + 500L) / 1000L).coerceAtLeast(1L)
+            return if (totalSec < 60L) {
+                "${totalSec}s"
+            } else {
+                val mins = totalSec / 60L
+                val secs = totalSec % 60L
+                "%d:%02d".format(mins, secs)
+            }
+        }
     }
 }

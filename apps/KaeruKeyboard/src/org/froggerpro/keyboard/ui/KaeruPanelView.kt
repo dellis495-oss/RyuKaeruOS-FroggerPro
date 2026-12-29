@@ -24,6 +24,8 @@ import org.froggerpro.keyboard.core.ClipHistory
 import org.froggerpro.keyboard.core.ClipTtl
 import org.froggerpro.keyboard.core.GeneratorKind
 import org.froggerpro.keyboard.core.KeyEncoder
+import org.froggerpro.keyboard.core.SecretGen
+import org.froggerpro.keyboard.core.SecretKind
 import org.froggerpro.keyboard.core.Snippet
 import org.froggerpro.keyboard.core.SnippetBank
 import org.froggerpro.keyboard.core.SnippetCategory
@@ -257,6 +259,16 @@ class KaeruPanelView @JvmOverloads constructor(
             addChipRow(apps.map { PanelChip(it.label, EMERALD) { KaeruLauncher.launchApp(context, it.pkg); listener?.onClosePanel() } })
         }
 
+        addSectionLabel("EPHEMERAL SECRETS (CSPRNG)", EMERALD_GLOW)
+        addChipRow(SecretKind.values().map { kind ->
+            PanelChip(kind.label, EMERALD_GLOW, EMERALD_DIM) {
+                haptic()
+                val secret = SecretGen.generate(kind)
+                listener?.onCommitText(secret.value)
+                listener?.onClosePanel()
+            }
+        })
+
         addSectionLabel("OFFLINE WORKBENCH", CYAN)
         addChipRow(listOf(
             PanelChip("Tools · Codec/Hash", CYAN) { showMode(Mode.TOOLS, listener?.onRequestClips().orEmpty()) },
@@ -300,7 +312,49 @@ class KaeruPanelView @JvmOverloads constructor(
             ClipFilter.CODE -> allEntries.filter { ClipHistory.isCode(it.text) }
             ClipFilter.PINNED -> allEntries.filter { it.pinned }
         }
-        headerTitle.text = "CLIPBOARD (${allEntries.size}) · TTL ${ttl.label.uppercase()}"
+        val nextBurnMs = allEntries
+            .filter { !it.pinned }
+            .takeIf { ttl != ClipTtl.UNTIL_LOCK && it.isNotEmpty() }
+            ?.minOfOrNull { entry ->
+                val elapsedMs = ((System.nanoTime() - entry.createdNanos).coerceAtLeast(0L)) / 1_000_000L
+                (ttl.durationMs - elapsedMs).coerceAtLeast(0L)
+            }
+        val burnSuffix = if (nextBurnMs != null) " · BURN ${ClipHistory.formatCountdown(nextBurnMs)}" else ""
+        headerTitle.text = "CLIPBOARD (${allEntries.size}) · TTL ${ttl.label.uppercase()}$burnSuffix"
+
+        if (nextBurnMs != null && ttl != ClipTtl.UNTIL_LOCK) {
+            val frac = (nextBurnMs.toFloat() / ttl.durationMs.toFloat()).coerceIn(0f, 1f)
+            val barColor = when {
+                frac < 0.20f -> CRIMSON
+                frac < 0.50f -> AMBER
+                else -> EMERALD_GLOW
+            }
+            val barWrap = android.widget.FrameLayout(context).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.parseColor(SURFACE_LOW))
+                    setStroke(dp(1), Color.parseColor(BORDER))
+                }
+            }
+            val barFill = View(context).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.parseColor(barColor))
+                }
+            }
+            barWrap.addView(barFill, android.widget.FrameLayout.LayoutParams(0, dp(4)))
+            body.addView(barWrap, LayoutParams(LayoutParams.MATCH_PARENT, dp(4)).apply {
+                bottomMargin = dp(6)
+            })
+            barWrap.post {
+                val w = barWrap.width
+                if (w > 0) {
+                    val lp = barFill.layoutParams
+                    lp.width = (w * frac).toInt().coerceAtLeast(dp(4))
+                    barFill.layoutParams = lp
+                }
+            }
+        }
 
         val controls = mutableListOf(
             PanelChip(

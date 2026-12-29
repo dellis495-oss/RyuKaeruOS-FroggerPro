@@ -1377,6 +1377,9 @@ private fun TriggersTab(uiState: GlyphUiState) {
             }
         }
 
+        // Hardware Posture & Signal Triggers
+        PostureTriggersCard()
+
         // Per-App Notification Cue Rules
         PerAppRulesCard()
 
