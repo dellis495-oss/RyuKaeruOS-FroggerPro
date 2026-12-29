@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.launcher.settings
 
+import org.froggerpro.common.RoninPicture
+import org.froggerpro.common.HeroArt
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -133,6 +135,7 @@ private fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         KaeruTopBar(title = "Kaeru Launcher", subtitle = "Home · icons · drawer · terminal", icon = Icons.Filled.Home)
+        RoninPicture(HeroArt.FACE, MaterialTheme.colorScheme.background)
         KaeruCard {
             Section("Home")
             Stepper("Grid columns", s.gridCols, PrefsCodec.GRID_RANGE) { v -> set { it.copy(gridCols = v) } }

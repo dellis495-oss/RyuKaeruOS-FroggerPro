@@ -7,7 +7,7 @@
     <!-- Emerald outer ring matching Kaeru Suite badge language -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#CC3DDC84"
+        android:strokeColor="#CC16B870"
         android:strokeWidth="2.2"
         android:pathData="M54,20 a34,34 0 1,0 0,68 a34,34 0 1,0 0,-68 z" />
     <!-- Blue Team: Cyan/Steel defensive shield -->
@@ -28,7 +28,7 @@
     <!-- Center defense check -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF070B0F"
+        android:strokeColor="#FF050507"
         android:strokeWidth="4.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

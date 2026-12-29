@@ -6,12 +6,26 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Emerald keyboard with cut-out keys and one cyan enter key -->
+    <!-- Subtle obsidian backing circle -->
     <path
-        android:fillColor="#FF3DDC84"
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Emerald keyboard body with cut-out obsidian keys and mint enter key -->
+    <path
+        android:fillColor="#FF16B870"
         android:fillType="evenOdd"
-        android:pathData="M34,36h40a6,6 0,0 1,6 6v24a6,6 0,0 1,-6 6h-40a6,6 0,0 1,-6 -6v-24a6,6 0,0 1,6 -6z M34,41h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M43,41h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M52,41h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M61,41h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M70,41h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M34,51h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M43,51h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M52,51h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M61,51h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M70,51h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M34,61h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M43,61h22a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-22a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M70,61h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z" />
+        android:pathData="M34,37h40a5.5,5.5 0,0 1,5.5 5.5v23a5.5,5.5 0,0 1,-5.5 5.5h-40a5.5,5.5 0,0 1,-5.5 -5.5v-23a5.5,5.5 0,0 1,5.5 -5.5z M34,42h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M43,42h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M52,42h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M61,42h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M70,42h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M34,51.5h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M43,51.5h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M52,51.5h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M61,51.5h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M70,51.5h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M34,61h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M43,61h22a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-22a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z M70,61h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z" />
+    <!-- Top specular rim -->
     <path
-        android:fillColor="#FF38BDF8"
+        android:fillColor="#00000000"
+        android:strokeColor="#2CE896"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M34.5,37.8h39" />
+    <!-- Specular mint enter key -->
+    <path
+        android:fillColor="#FF9FD8BE"
         android:pathData="M70,61h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z" />
 </vector>

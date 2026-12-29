@@ -11,7 +11,7 @@
     <!-- Default Material You (Monet) seed to Ryū KaeruOS Emerald instead of extracting
          warm salmon/red hues from the crimson dragon ring on the default wallpaper. -->
     <string-array translatable="false" name="theming_defaults">
-        <item>*|TONAL_SPOT|#3DDC84</item>
+        <item>*|TONAL_SPOT|#16B870</item>
     </string-array>
     <!-- Ryū KaeruOS is dark-only: default to night mode (UiModeManager.MODE_NIGHT_YES) so the
          night-qualified Settings and Launcher overlays always match RyuHeart's palette. -->

@@ -47,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -75,6 +77,15 @@ private val COMMAND_NAMES = listOf(
     "ryu status", "ryu shell", "ryu role", "ryu mode", "ryu tool", "ryu fav",
     "alias", "unalias", "aliases", "settings", "wifi", "bt", "torch", "clear", "help", "burn",
 )
+
+private val ObsidianSheenTop = Color(0xFF191922)
+private val ObsidianSheenBottom = Color(0xFF121218)
+private val ObsidianBorder = Color(0xFF2A2B36)
+private val ObsidianBorderSpecular = Color(0xFF3A3D4D)
+private val EmeraldGlow = Color(0xFF2CE896)
+private val TerminalHeaderBrush = Brush.verticalGradient(listOf(Color(0xFF15151E), Color(0xFF0D0D11)))
+private val TerminalPromptBrush = Brush.verticalGradient(listOf(ObsidianSheenTop, ObsidianSheenBottom))
+private val TerminalBorderBrush = Brush.verticalGradient(listOf(ObsidianBorderSpecular, ObsidianBorder))
 
 private data class QuickPreset(val label: String, val command: String, val executeNow: Boolean)
 
@@ -161,9 +172,9 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(KaeruTokens.NavBarSurface)
-                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(TerminalHeaderBrush)
+                .border(1.dp, TerminalBorderBrush, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -171,21 +182,21 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                 Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(if (status != null) KaeruTokens.Emerald else KaeruTokens.SlateMuted),
+                    .background(if (status != null) EmeraldGlow else Color(0xFF6E7774)),
             )
             Column(Modifier.weight(1f)) {
                 Text(
                     "KAERU CLI",
                     fontFamily = mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
+                    fontSize = 13.sp,
                     color = colors.onSurface,
                     letterSpacing = 0.8.sp,
                 )
                 Text(
                     statusLine(status),
                     fontFamily = mono,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -216,19 +227,19 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                         enabled = true,
                         borderColor = KaeruTokens.Emerald.copy(alpha = 0.40f),
                     ),
-                    label = { Text("Copy", fontFamily = mono, fontSize = 11.sp) },
+                    label = { Text("Copy", fontFamily = mono, fontSize = 13.sp) },
                 )
             }
         }
 
-        // Scrollback output surface (#070B0F).
+        // Scrollback output surface (#050507).
         LazyColumn(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(KaeruTokens.CodeSurface)
-                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                .background(Color(0xFF050507))
+                .border(1.dp, TerminalBorderBrush, RoundedCornerShape(14.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -240,7 +251,7 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                     Text(
                         line.text,
                         fontFamily = mono,
-                        fontSize = 12.5.sp,
+                        fontSize = 14.sp,
                         lineHeight = 18.sp,
                         color = when (line.kind) {
                             LineKind.INPUT -> KaeruTokens.Emerald
@@ -253,12 +264,12 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
         }
 
         val chipColors = AssistChipDefaults.assistChipColors(
-            containerColor = colors.surfaceContainer,
+            containerColor = Color(0xFF14141A),
             labelColor = colors.onSurface,
         )
         val chipBorder = AssistChipDefaults.assistChipBorder(
             enabled = true,
-            borderColor = KaeruTokens.BorderSubtle,
+            borderColor = ObsidianBorder,
         )
         if (suggestions.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -274,7 +285,7 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                             enabled = true,
                             borderColor = KaeruTokens.Emerald.copy(alpha = 0.40f),
                         ),
-                        label = { Text(s, fontFamily = mono, fontSize = 11.5.sp) },
+                        label = { Text(s, fontFamily = mono, fontSize = 13.sp) },
                     )
                 }
             }
@@ -289,7 +300,7 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
                         shape = RoundedCornerShape(999.dp),
                         colors = chipColors,
                         border = chipBorder,
-                        label = { Text(preset.label, fontFamily = mono, fontSize = 11.5.sp) },
+                        label = { Text(preset.label, fontFamily = mono, fontSize = 13.sp) },
                     )
                 }
             }
@@ -300,12 +311,12 @@ internal fun LauncherCommandPanel(close: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                .background(TerminalPromptBrush)
+                .border(1.dp, TerminalBorderBrush, RoundedCornerShape(14.dp))
                 .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("$ ", fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = KaeruTokens.Emerald)
+            Text("$ ", fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = EmeraldGlow)
             AndroidView(
                 modifier = Modifier.weight(1f),
                 factory = { c ->

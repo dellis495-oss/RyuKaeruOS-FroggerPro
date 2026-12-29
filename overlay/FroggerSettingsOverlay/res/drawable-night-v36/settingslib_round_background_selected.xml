@@ -1,19 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- Selected Settings preference card: elevated Obsidian surface + subtle emerald border. -->
+<!-- Selected Settings preference card: elevated Obsidian-Emerald surface + specular emerald glow rim. -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#263DDC84"
+    android:color="#332CE896"
     android:paddingStart="32dp"
     android:paddingEnd="32dp">
     <item
         android:start="?android:attr/listPreferredItemPaddingStart"
         android:end="?android:attr/listPreferredItemPaddingEnd">
-        <shape android:shape="rectangle">
-            <solid android:color="#FF161F2A" />
-            <stroke
-                android:width="1dp"
-                android:color="#663DDC84" />
-            <corners android:radius="18dp" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:type="linear"
+                        android:angle="270"
+                        android:startColor="#B32CE896"
+                        android:centerColor="#8016B870"
+                        android:endColor="#5516B870" />
+                    <corners android:radius="18dp" />
+                </shape>
+            </item>
+            <item
+                android:top="1dp"
+                android:bottom="1dp"
+                android:left="1dp"
+                android:right="1dp">
+                <shape android:shape="rectangle">
+                    <gradient
+                        android:type="linear"
+                        android:angle="270"
+                        android:startColor="#FF1A2923"
+                        android:endColor="#FF111816" />
+                    <corners android:radius="17dp" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
 </ripple>

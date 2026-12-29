@@ -41,8 +41,11 @@ class TerminalRowView @JvmOverloads constructor(
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.parseColor("#0C1219"))
-        val padH = dp(3)
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#111117"), Color.parseColor("#0A0A0E")),
+        )
+        val padH = dp(4)
         val padV = dp(4)
         setPadding(padH, padV, padH, padV)
         buildKeys()
@@ -138,29 +141,39 @@ class TerminalRowView @JvmOverloads constructor(
     }
 
     private fun styleKey(tv: TextView, level: ModLevel, isChord: Boolean) {
-        val bg = GradientDrawable().apply {
-            cornerRadius = dp(6).toFloat()
-            when (level) {
-                ModLevel.OFF -> {
-                    setColor(Color.parseColor(if (isChord) "#141824" else "#0F151D"))
-                    setStroke(dp(1), Color.parseColor(if (isChord) "#3B3459" else "#243242"))
-                }
-                ModLevel.ONE_SHOT -> {
-                    setColor(Color.parseColor("#143524"))
-                    setStroke(dp(1), Color.parseColor("#3DDC84"))
-                }
-                ModLevel.LOCKED -> {
-                    setColor(Color.parseColor("#3DDC84"))
-                    setStroke(dp(1), Color.parseColor("#A7F7C8"))
-                }
+        val bg = when (level) {
+            ModLevel.OFF -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                if (isChord) {
+                    intArrayOf(Color.parseColor("#1D1B22"), Color.parseColor("#121118"))
+                } else {
+                    intArrayOf(Color.parseColor("#191922"), Color.parseColor("#121218"))
+                },
+            ).apply {
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(1), Color.parseColor(if (isChord) "#4D3B18" else "#2A2B36"))
+            }
+            ModLevel.ONE_SHOT -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#164731"), Color.parseColor("#0F3524")),
+            ).apply {
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(1), Color.parseColor("#2CE896"))
+            }
+            ModLevel.LOCKED -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#2CE896"), Color.parseColor("#16B870")),
+            ).apply {
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(1), Color.parseColor("#9FD8BE"))
             }
         }
         tv.background = bg
         tv.setTextColor(
             when (level) {
-                ModLevel.OFF -> Color.parseColor(if (isChord) "#F59E0B" else "#EAEFF4")
-                ModLevel.ONE_SHOT -> Color.parseColor("#3DDC84")
-                ModLevel.LOCKED -> Color.parseColor("#041D10")
+                ModLevel.OFF -> Color.parseColor(if (isChord) "#F59E0B" else "#F0F3F1")
+                ModLevel.ONE_SHOT -> Color.parseColor("#2CE896")
+                ModLevel.LOCKED -> Color.parseColor("#040E09")
             }
         )
     }

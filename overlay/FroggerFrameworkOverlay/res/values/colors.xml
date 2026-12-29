@@ -1,58 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Ryū KaeruOS framework dark surface & accent defaults aligned with KaeruColors
-     (Obsidian #0A0F14, Surface #121A24, Elevated #161F2A, Border #1F2D3E, Emerald #3DDC84). -->
+     (Obsidian #08080B, Card #14141A, Elevated #1C1C24, Highest #252630, Border #2A2B36, Emerald #16B870). -->
 <resources>
-    <color name="system_background_dark">#FF0A0F14</color>
-    <color name="system_on_background_dark">#FFF1F5F9</color>
-    <color name="system_surface_dark">#FF0A0F14</color>
-    <color name="system_on_surface_dark">#FFF1F5F9</color>
-    <color name="system_surface_dim_dark">#FF070B0F</color>
-    <color name="system_surface_bright_dark">#FF1D2836</color>
-    <color name="system_surface_variant_dark">#FF161F2A</color>
-    <color name="system_on_surface_variant_dark">#FF8C9BAE</color>
-    <color name="system_surface_container_lowest_dark">#FF070B0F</color>
-    <color name="system_surface_container_low_dark">#FF0E141C</color>
-    <color name="system_surface_container_dark">#FF121A24</color>
-    <color name="system_surface_container_high_dark">#FF161F2A</color>
-    <color name="system_surface_container_highest_dark">#FF1D2836</color>
-    <color name="system_outline_dark">#FF3B4D61</color>
-    <color name="system_outline_variant_dark">#FF1F2D3E</color>
+    <color name="system_background_dark">#FF08080B</color>
+    <color name="system_on_background_dark">#FFF0F3F1</color>
+    <color name="system_surface_dark">#FF08080B</color>
+    <color name="system_on_surface_dark">#FFF0F3F1</color>
+    <color name="system_surface_dim_dark">#FF050507</color>
+    <color name="system_surface_bright_dark">#FF252630</color>
+    <color name="system_surface_variant_dark">#FF1C1C24</color>
+    <color name="system_on_surface_variant_dark">#FFA0A9A6</color>
+    <color name="system_surface_container_lowest_dark">#FF050507</color>
+    <color name="system_surface_container_low_dark">#FF0D0D11</color>
+    <color name="system_surface_container_dark">#FF14141A</color>
+    <color name="system_surface_container_high_dark">#FF1C1C24</color>
+    <color name="system_surface_container_highest_dark">#FF252630</color>
+    <color name="system_outline_dark">#FF4A4C57</color>
+    <color name="system_outline_variant_dark">#FF2A2B36</color>
 
-    <color name="system_primary_dark">#FF3DDC84</color>
-    <color name="system_on_primary_dark">#FF041D10</color>
-    <color name="system_primary_container_dark">#FF143524</color>
-    <color name="system_on_primary_container_dark">#FFA7F7C8</color>
-    <color name="system_secondary_dark">#FF8AB4F8</color>
-    <color name="system_on_secondary_dark">#FF081B33</color>
-    <color name="system_secondary_container_dark">#FF182A42</color>
-    <color name="system_on_secondary_container_dark">#FFD0E4FF</color>
-    <color name="system_tertiary_dark">#FFE83B30</color>
+    <color name="system_primary_dark">#FF16B870</color>
+    <color name="system_on_primary_dark">#FF040E09</color>
+    <color name="system_primary_container_dark">#FF0F3524</color>
+    <color name="system_on_primary_container_dark">#FF8FE8BD</color>
+    <color name="system_secondary_dark">#FF9FD8BE</color>
+    <color name="system_on_secondary_dark">#FF06170F</color>
+    <color name="system_secondary_container_dark">#FF1B2A24</color>
+    <color name="system_on_secondary_container_dark">#FFD5F3E5</color>
+    <color name="system_tertiary_dark">#FFF0524F</color>
     <color name="system_on_tertiary_dark">#FFFFFFFF</color>
     <color name="system_tertiary_container_dark">#FF3A1416</color>
     <color name="system_on_tertiary_container_dark">#FFFFDAD6</color>
-    <color name="system_error_dark">#FFE83B30</color>
+    <color name="system_error_dark">#FFF0524F</color>
     <color name="system_on_error_dark">#FFFFFFFF</color>
     <color name="system_error_container_dark">#FF3A1416</color>
     <color name="system_on_error_container_dark">#FFFFDAD6</color>
 
-    <color name="system_control_activated_dark">#FF143524</color>
-    <color name="system_control_normal_dark">#FF8C9BAE</color>
-    <color name="system_under_surface_dark">#FF070B0F</color>
+    <color name="system_control_activated_dark">#FF0F3524</color>
+    <color name="system_control_normal_dark">#FFA0A9A6</color>
+    <color name="system_under_surface_dark">#FF050507</color>
 
     <!-- SystemUI QS / shade tokens (fallback & dark baseline) -->
-    <color name="system_shade_active_dark">#FF143524</color>
-    <color name="system_on_shade_active_dark">#FF3DDC84</color>
-    <color name="system_on_shade_active_variant_dark">#FFA7F7C8</color>
-    <color name="system_shade_inactive_dark">#FF121A24</color>
-    <color name="system_on_shade_inactive_dark">#FFF1F5F9</color>
-    <color name="system_on_shade_inactive_variant_dark">#FF8C9BAE</color>
-    <color name="system_shade_disabled_dark">#FF0E141C</color>
+    <color name="system_shade_active_dark">#FF0F3524</color>
+    <color name="system_on_shade_active_dark">#FF16B870</color>
+    <color name="system_on_shade_active_variant_dark">#FF8FE8BD</color>
+    <color name="system_shade_inactive_dark">#FF14141A</color>
+    <color name="system_on_shade_inactive_dark">#FFF0F3F1</color>
+    <color name="system_on_shade_inactive_variant_dark">#FFA0A9A6</color>
+    <color name="system_shade_disabled_dark">#FF0D0D11</color>
 
     <!-- Dialog / volume / global actions blur effect bases -->
-    <color name="system_surface_effect_0_dark">#E6121A24</color>
-    <color name="system_surface_effect_0_fallback_dark">#FF121A24</color>
-    <color name="system_surface_effect_1_dark">#FF0E141C</color>
-    <color name="system_surface_effect_2_dark">#FF161F2A</color>
-    <color name="system_surface_effect_3_dark">#FF1D2836</color>
+    <color name="system_surface_effect_0_dark">#E614141A</color>
+    <color name="system_surface_effect_0_fallback_dark">#FF14141A</color>
+    <color name="system_surface_effect_1_dark">#FF0D0D11</color>
+    <color name="system_surface_effect_2_dark">#FF1C1C24</color>
+    <color name="system_surface_effect_3_dark">#FF252630</color>
 </resources>

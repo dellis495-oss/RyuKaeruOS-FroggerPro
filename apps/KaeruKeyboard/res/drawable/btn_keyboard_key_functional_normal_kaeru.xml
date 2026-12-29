@@ -1,8 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
      SPDX-License-Identifier: GPL-3.0-only -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/key_functional_background_kaeru" />
-    <stroke android:width="1dp" android:color="@color/key_border_subtle_kaeru" />
-    <corners android:radius="@dimen/keyboard_key_corner_radius_you" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:angle="270"
+                android:startColor="@color/key_border_kaeru"
+                android:endColor="#FF181920" />
+            <corners android:radius="@dimen/keyboard_key_corner_radius_you" />
+        </shape>
+    </item>
+    <item android:top="1dp" android:bottom="1dp" android:left="1dp" android:right="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:angle="270"
+                android:startColor="#FF13131A"
+                android:endColor="@color/key_functional_background_kaeru" />
+            <corners android:radius="@dimen/keyboard_key_corner_radius_you" />
+        </shape>
+    </item>
+</layer-list>

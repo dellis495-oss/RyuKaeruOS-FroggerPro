@@ -100,8 +100,8 @@ PRODUCT_PACKAGES += \
 # Ryū KaeruOS high-res SetupWizard animated hero & still artwork.
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/branding/ryu-kaeruos-reference.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
-    $(LOCAL_PATH)/branding/art/ryu-kaeruos-art-2000.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
-    $(LOCAL_PATH)/branding/kaeru-wallpaper-1260x2800.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/wallpaper-preview.jpg \
+    $(LOCAL_PATH)/wallpapers/res/drawable-nodpi/kaeru_ronin_rain.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
+    $(LOCAL_PATH)/wallpapers/res/drawable-nodpi/kaeru_dragon_obsidian.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/wallpaper-preview.jpg \
     $(LOCAL_PATH)/branding/contributors-sri.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/contributors-sri.jpg
 
 # Password-gated SELinux enforcing/permissive switch (selinux-switch/).

@@ -283,12 +283,12 @@ private fun LocalShellPanel(pool: ShellPool) {
                 FilterChip(
                     selected = keyProfile == p,
                     onClick = { keyProfile = p },
-                    label = { Text(p.label, fontSize = 11.sp) },
+                    label = { Text(p.label, fontSize = 13.sp) },
                 )
             }
-            TextButton(onClick = shell::showKeyboard) { Text(stringResource(R.string.kaeru_terminal_keyboard), fontSize = 12.sp) }
+            TextButton(onClick = shell::showKeyboard) { Text(stringResource(R.string.kaeru_terminal_keyboard), fontSize = 14.sp) }
             TextButton(onClick = { shell.onPasteTextFromClipboard(shell.session) }) {
-                Text(stringResource(R.string.kaeru_terminal_paste), fontSize = 12.sp)
+                Text(stringResource(R.string.kaeru_terminal_paste), fontSize = 14.sp)
             }
         }
         Row(

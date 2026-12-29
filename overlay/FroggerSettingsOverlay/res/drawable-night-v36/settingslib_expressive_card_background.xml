@@ -1,10 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- Expressive Settings banner card: Obsidian card surface + subtle slate hairline border. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#FF121A24" />
-    <stroke
-        android:width="1dp"
-        android:color="#FF1F2D3E" />
-    <corners android:radius="24dp" />
-</shape>
+<!-- Expressive Settings banner card: Obsidian sheen gradient + subtle specular top edge & slate border. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:angle="270"
+                android:startColor="#FF3A3D4D"
+                android:centerColor="#FF2A2B36"
+                android:endColor="#FF23242E" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+    <item
+        android:top="1dp"
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:angle="270"
+                android:startColor="#FF191922"
+                android:endColor="#FF121218" />
+            <corners android:radius="23dp" />
+        </shape>
+    </item>
+</layer-list>

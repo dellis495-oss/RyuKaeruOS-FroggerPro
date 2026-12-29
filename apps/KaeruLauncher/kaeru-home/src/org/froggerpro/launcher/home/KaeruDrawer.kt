@@ -59,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,6 +85,17 @@ import org.froggerpro.launcher.settings.IconPacks
 import org.froggerpro.launcher.settings.Prefs
 
 private val drawerIconCache = LruCache<String, ImageBitmap>(256)
+private val ObsidianSheenTop = Color(0xFF191922)
+private val ObsidianSheenBottom = Color(0xFF121218)
+private val ObsidianCard = Color(0xFF14141A)
+private val ObsidianElevated = Color(0xFF1C1C24)
+private val ObsidianBorder = Color(0xFF2A2B36)
+private val ObsidianBorderSpecular = Color(0xFF3A3D4D)
+private val EmeraldGlow = Color(0xFF2CE896)
+private val DrawerMuted = Color(0xFFA0A9A6)
+private val DrawerCardSheenBrush = Brush.verticalGradient(listOf(ObsidianSheenTop, ObsidianSheenBottom))
+private val DrawerFolderSheenBrush = Brush.verticalGradient(listOf(Color(0xFF21222C), ObsidianCard))
+private val DrawerBorderBrush = Brush.verticalGradient(listOf(ObsidianBorderSpecular, ObsidianBorder))
 
 private enum class DrawerFilter(val label: String) {
     ALL("All"),
@@ -176,7 +189,7 @@ fun KaeruDrawer(close: () -> Unit) {
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             placeholder = {
                 Text(
                     "Search ${apps.size} apps…",
@@ -201,11 +214,11 @@ fun KaeruDrawer(close: () -> Unit) {
                 }
             } else null,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.72f),
-                unfocusedBorderColor = KaeruTokens.BorderSubtle,
-                cursorColor = KaeruTokens.Emerald,
+                focusedContainerColor = ObsidianSheenTop,
+                unfocusedContainerColor = ObsidianCard,
+                focusedBorderColor = EmeraldGlow.copy(alpha = 0.78f),
+                unfocusedBorderColor = ObsidianBorderSpecular,
+                cursorColor = EmeraldGlow,
             ),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -215,10 +228,10 @@ fun KaeruDrawer(close: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val chipColors = FilterChipDefaults.filterChipColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                containerColor = ObsidianCard,
+                labelColor = DrawerMuted,
                 selectedContainerColor = KaeruTokens.ActivePill,
-                selectedLabelColor = KaeruTokens.Emerald,
+                selectedLabelColor = EmeraldGlow,
             )
             for (f in DrawerFilter.entries) {
                 FilterChip(
@@ -229,10 +242,10 @@ fun KaeruDrawer(close: () -> Unit) {
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = filter == f,
-                        borderColor = KaeruTokens.BorderSubtle,
-                        selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.50f),
+                        borderColor = ObsidianBorder,
+                        selectedBorderColor = EmeraldGlow.copy(alpha = 0.58f),
                     ),
-                    label = { Text(f.label, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                    label = { Text(f.label, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 )
             }
             val nextSort = if (settings.drawerSort == "az") "usage" else "az"
@@ -248,8 +261,8 @@ fun KaeruDrawer(close: () -> Unit) {
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = settings.drawerSort == "usage",
-                    borderColor = KaeruTokens.BorderSubtle,
-                    selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.50f),
+                    borderColor = ObsidianBorder,
+                    selectedBorderColor = EmeraldGlow.copy(alpha = 0.58f),
                 ),
                 label = { Text(sortLabel, fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
             )
@@ -260,16 +273,16 @@ fun KaeruDrawer(close: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 18.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DrawerCardSheenBrush)
+                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp))
                     .padding(18.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     stringResource(R.string.kaeru_drawer_empty_search),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
+                    color = DrawerMuted,
+                    fontSize = 15.sp,
                 )
             }
         } else if (shown.isEmpty() && folderNames.isEmpty() && open == null) {
@@ -277,16 +290,16 @@ fun KaeruDrawer(close: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 18.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DrawerCardSheenBrush)
+                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp))
                     .padding(18.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     "No apps in ${filter.label}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
+                    color = DrawerMuted,
+                    fontSize = 15.sp,
                 )
             }
         }
@@ -448,7 +461,7 @@ private fun AzIndexRail(letters: List<Char>, onJump: (Char) -> Unit) {
         for (ch in letters) {
             Text(
                 ch.toString(),
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
@@ -474,7 +487,7 @@ private fun FolderBackCell(name: String, onClick: () -> Unit) {
             Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
         }
         Spacer(Modifier.height(6.dp))
-        Text(name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+        Text(name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
     }
 }
 
@@ -498,8 +511,8 @@ private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, o
             Column(
                 Modifier
                     .size(52.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                    .background(DrawerFolderSheenBrush, RoundedCornerShape(14.dp))
+                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp))
                     .padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
@@ -522,7 +535,7 @@ private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, o
                 ) {
                     Text(
                         "${appKeys.size}",
-                        fontSize = 9.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
@@ -530,7 +543,7 @@ private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, o
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+        Text(name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
     }
 }
 
@@ -579,14 +592,14 @@ private fun AppCell(app: AppEntry, iconPack: String?, onClick: () -> Unit, onLon
             Box(
                 Modifier
                     .size(52.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp)),
+                    .background(DrawerCardSheenBrush, RoundedCornerShape(14.dp))
+                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp)),
             )
         }
         Spacer(Modifier.height(6.dp))
         Text(
             app.label,
-            fontSize = 11.5.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),

@@ -4,13 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Emerald QR finder corners + center finder grid -->
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.88" android:scaleY="0.88">
+    <!-- Subtle obsidian backing circle -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Emerald QR finder corners + mint data matrix -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.80" android:scaleY="0.80">
         <path
-            android:fillColor="#3DDC84"
+            android:fillColor="#16B870"
+            android:fillType="evenOdd"
             android:pathData="M28,28h18v18h-18z M33,33v8h8v-8z M62,28h18v18h-18z M67,33v8h8v-8z M28,62h18v18h-18z M33,67v8h8v-8z" />
         <path
-            android:fillColor="#38BDF8"
+            android:fillColor="#2CE896"
+            android:pathData="M34.5,34.5h5v5h-5z M68.5,34.5h5v5h-5z M34.5,68.5h5v5h-5z" />
+        <path
+            android:fillColor="#9FD8BE"
             android:pathData="M51,33h6v6h-6z M51,45h6v6h-6z M33,51h6v6h-6z M45,51h12v6h-12z M62,51h6v6h-6z M74,51h6v6h-6z M51,62h6v18h-6z M62,62h12v6h-12z M68,74h12v6h-12z" />
     </group>
 </vector>

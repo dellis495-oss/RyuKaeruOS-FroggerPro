@@ -2,8 +2,18 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <wallpapers>
     <category id="ryu_kaeruos" title="@string/wallpaper_collection"
-        featured="kaeru_samurai" thumbnail="@drawable/kaeru_samurai">
+        featured="kaeru_ronin_rain" thumbnail="@drawable/kaeru_ronin_rain">
+        <static-wallpaper id="kaeru_ronin_rain" src="@drawable/kaeru_ronin_rain"
+            title="@string/wallpaper_ronin_rain" thumbnail="@drawable/kaeru_ronin_rain" />
+        <static-wallpaper id="kaeru_samurai_home" src="@drawable/kaeru_samurai_home"
+            title="@string/wallpaper_samurai_home" thumbnail="@drawable/kaeru_samurai_home" />
         <static-wallpaper id="kaeru_samurai" src="@drawable/kaeru_samurai"
             title="@string/wallpaper_samurai" thumbnail="@drawable/kaeru_samurai" />
+        <static-wallpaper id="kaeru_dragon_home" src="@drawable/kaeru_dragon_home"
+            title="@string/wallpaper_dragon_home" thumbnail="@drawable/kaeru_dragon_home" />
+        <static-wallpaper id="kaeru_dragon_obsidian" src="@drawable/kaeru_dragon_obsidian"
+            title="@string/wallpaper_dragon_obsidian" thumbnail="@drawable/kaeru_dragon_obsidian" />
+        <static-wallpaper id="kaeru_tactical_blade" src="@drawable/kaeru_tactical_blade"
+            title="@string/wallpaper_tactical_blade" thumbnail="@drawable/kaeru_tactical_blade" />
     </category>
 </wallpapers>
