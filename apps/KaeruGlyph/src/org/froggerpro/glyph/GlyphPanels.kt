@@ -193,12 +193,12 @@ internal fun GlyphMatrixCanvas(
             center = center,
         )
         drawCircle(
-            color = Color(0xFF0C1219),
+            color = Color(0xFF0D0D11),
             radius = radius * 0.96f,
             center = center,
         )
         drawCircle(
-            color = Color(0xFF1F2D3E),
+            color = Color(0xFF2A2B33),
             radius = radius,
             center = center,
             style = Stroke(width = 2.2f),
@@ -256,7 +256,7 @@ internal fun GlyphMatrixCanvas(
                         center = Offset(cx, cy),
                     )
                     drawCircle(
-                        color = Color(0xFF1F2D3E).copy(alpha = 0.55f),
+                        color = Color(0xFF2A2B33).copy(alpha = 0.55f),
                         radius = dotR * 0.84f,
                         center = Offset(cx, cy),
                         style = Stroke(width = 0.8f),
@@ -375,7 +375,7 @@ internal fun LiveUtilityModesCard(uiState: GlyphUiState) {
                                 inCountdown -> "Paused"
                                 else -> "Ready · Pomodoro & countdown"
                             },
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -400,12 +400,12 @@ internal fun LiveUtilityModesCard(uiState: GlyphUiState) {
                                     else -> "RESUME"
                                 },
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                             )
                         }
                         if (inCountdown) {
                             OutlinedButton(onClick = { GlyphEngine.resetCountdown(ctx) }) {
-                                Text("RESET", fontSize = 11.5.sp, color = KaeruTokens.Crimson)
+                                Text("RESET", fontSize = 13.sp, color = KaeruTokens.Crimson)
                             }
                         }
                     }
@@ -458,7 +458,7 @@ internal fun LiveUtilityModesCard(uiState: GlyphUiState) {
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                     ) {
-                        Text(if (running) "STOP" else "SCROLL", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        Text(if (running) "STOP" else "SCROLL", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }
@@ -488,7 +488,7 @@ internal fun LiveUtilityModesCard(uiState: GlyphUiState) {
                         }
                         Text(
                             "Gravity / Accelerometer bubble + crosshair on 13×13 matrix. Center ring lights up when flat within ±2°.",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -503,7 +503,7 @@ internal fun LiveUtilityModesCard(uiState: GlyphUiState) {
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                     ) {
-                        Text(if (running) "STOP" else "START", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        Text(if (running) "STOP" else "START", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }
@@ -533,7 +533,7 @@ internal fun LiveUtilityModesCard(uiState: GlyphUiState) {
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                     ) {
-                        Text(if (running) "STOP" else "PULSE", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        Text(if (running) "STOP" else "PULSE", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
                 Slider(
@@ -643,7 +643,7 @@ internal fun StudioStampsCard(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Cyan, contentColor = MaterialTheme.colorScheme.onPrimary),
                 ) {
-                    Text("STAMP", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text("STAMP", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         }
@@ -689,7 +689,7 @@ internal fun StudioAsciiCard(
             }) {
                 Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Copy Frame", fontSize = 11.5.sp)
+                Text("Copy Frame", fontSize = 13.sp)
             }
             OutlinedButton(onClick = {
                 val art = GlyphMatrixTools.exportTimelineAscii(frames, fps)
@@ -698,7 +698,7 @@ internal fun StudioAsciiCard(
             }) {
                 Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Copy Slot (${frames.size}f)", fontSize = 11.5.sp)
+                Text("Copy Slot (${frames.size}f)", fontSize = 13.sp)
             }
             OutlinedButton(onClick = {
                 showImportBox = !showImportBox
@@ -710,7 +710,7 @@ internal fun StudioAsciiCard(
             }) {
                 Icon(Icons.Filled.ContentPaste, null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(if (showImportBox) "Hide Import" else "Paste / Import", fontSize = 11.5.sp)
+                Text(if (showImportBox) "Hide Import" else "Paste / Import", fontSize = 13.sp)
             }
         }
         if (showImportBox) {
@@ -732,7 +732,7 @@ internal fun StudioAsciiCard(
                         asciiInput = clip
                     },
                 ) {
-                    Text("Clipboard", fontSize = 11.sp)
+                    Text("Clipboard", fontSize = 13.sp)
                 }
                 Button(
                     onClick = {
@@ -750,7 +750,7 @@ internal fun StudioAsciiCard(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Cyan, contentColor = MaterialTheme.colorScheme.onPrimary),
                 ) {
-                    Text("APPLY ASCII ART", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    Text("APPLY ASCII ART", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         }
@@ -803,7 +803,7 @@ internal fun QuietHoursCard() {
                     Text(
                         "Automatically mute or dim Glyph cues during bedtime schedule.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.5.sp,
+                        fontSize = 13.sp,
                     )
                 }
             }
@@ -881,7 +881,7 @@ private fun HourStepperRow(
     onChange: (Int) -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         IconButton(
             onClick = { onChange((hour + 23) % 24) },
             modifier = Modifier.size(28.dp),
@@ -922,7 +922,7 @@ internal fun PerAppRulesCard() {
         Text(
             "Map specific app packages to a custom Glyph preset + optional Red Alert LED flash.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.5.sp,
+            fontSize = 13.sp,
         )
         Spacer(Modifier.height(8.dp))
 
@@ -948,7 +948,7 @@ internal fun PerAppRulesCard() {
         )
 
         Spacer(Modifier.height(8.dp))
-        Text("Preset for package", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Emerald)
+        Text("Preset for package", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Emerald)
         Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -968,7 +968,7 @@ internal fun PerAppRulesCard() {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Red Alert LED Flash", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                Text("Red Alert LED Flash", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Switch(
                     checked = redFlash,
                     onCheckedChange = { redFlash = it },
@@ -988,7 +988,7 @@ internal fun PerAppRulesCard() {
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Cyan, contentColor = MaterialTheme.colorScheme.onPrimary),
             ) {
-                Text("SAVE RULE", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                Text("SAVE RULE", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
 
@@ -1104,18 +1104,18 @@ internal fun HalDiagSuiteCard(uiState: GlyphUiState) {
                 Text(
                     activePattern?.label ?: "Hardware Self-Test",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.5.sp,
+                    fontSize = 16.sp,
                 )
                 Text(
                     activePattern?.subtitle ?: "Select a pattern below to verify every physical LED, scan order, and Red Alert channel.",
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (activePattern != null) {
                     OutlinedButton(onClick = { GlyphEngine.clearAll(ctx) }) {
                         Icon(Icons.Filled.PowerSettingsNew, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("STOP TEST", fontSize = 11.sp, color = KaeruTokens.Crimson)
+                        Text("STOP TEST", fontSize = 13.sp, color = KaeruTokens.Crimson)
                     }
                 }
             }

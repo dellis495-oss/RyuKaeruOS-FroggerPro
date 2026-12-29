@@ -63,7 +63,7 @@ internal fun GattWriteCharacteristicDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF121A24),
+        containerColor = Color(0xFF16161C),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Write ${characteristic.name}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -90,12 +90,12 @@ internal fun GattWriteCharacteristicDialog(
                 )
                 if (characteristic.canWrite && characteristic.canWriteNoResponse) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Write Without Response", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text("Write Without Response", fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Switch(checked = useNoResp, onCheckedChange = { useNoResp = it })
                     }
                 }
                 if (errorMsg.isNotEmpty()) {
-                    Text(errorMsg, fontSize = 11.sp, color = KaeruTokens.Crimson)
+                    Text(errorMsg, fontSize = 13.sp, color = KaeruTokens.Crimson)
                 }
             }
         },
@@ -144,7 +144,7 @@ internal fun NfcStructuredNdefFields(
     when (kind) {
         "WIFI" -> {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Wi-Fi Simple Configuration (application/vnd.wfa.wsc)", fontSize = 11.sp, color = KaeruTokens.Cyan)
+                Text("Wi-Fi Simple Configuration (application/vnd.wfa.wsc)", fontSize = 13.sp, color = KaeruTokens.Cyan)
                 OutlinedTextField(
                     value = wifiSsid,
                     onValueChange = onWifiSsidChange,
@@ -157,7 +157,7 @@ internal fun NfcStructuredNdefFields(
                         FilterChip(
                             selected = wifiAuth == auth,
                             onClick = { onWifiAuthChange(auth) },
-                            label = { Text(auth.label, fontSize = 11.sp) },
+                            label = { Text(auth.label, fontSize = 13.sp) },
                         )
                     }
                 }
@@ -174,7 +174,7 @@ internal fun NfcStructuredNdefFields(
         }
         "VCARD" -> {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("vCard 3.0 Contact (text/vcard)", fontSize = 11.sp, color = KaeruTokens.Cyan)
+                Text("vCard 3.0 Contact (text/vcard)", fontSize = 13.sp, color = KaeruTokens.Cyan)
                 OutlinedTextField(
                     value = vcardName,
                     onValueChange = onVcardNameChange,
@@ -222,7 +222,7 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
         SectionHeader("Raw Memory · ${dump.tech}", accent = KaeruTokens.Emerald)
         Spacer(Modifier.height(4.dp))
         KvRow("UID", dump.uidHex, valueColor = KaeruTokens.Emerald)
-        Text(dump.summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+        Text(dump.summary, fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
         if (dump.capabilityContainer.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             KvRow("Capability Container", dump.capabilityContainer, valueColor = KaeruTokens.Cyan)
@@ -236,7 +236,7 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF070B0F))
+                    .background(Color(0xFF050507))
                     .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                     .padding(10.dp),
             ) {
@@ -255,7 +255,7 @@ internal fun NfcRawDumpCard(dump: NfcRawMemoryDump) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF070B0F))
+                    .background(Color(0xFF050507))
                     .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                     .padding(10.dp),
             ) {
@@ -299,7 +299,7 @@ internal fun IrFrameBuilderPanel(
     KaeruCard(accent = KaeruTokens.Amber) {
         SectionHeader("Manual IR Protocol & Frame Builder", accent = KaeruTokens.Amber)
         Spacer(Modifier.height(6.dp))
-        Text("Select Protocol", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Amber)
+        Text("Select Protocol", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Amber)
         Spacer(Modifier.height(4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             IrProtocolSpec.entries.forEach { spec ->
@@ -357,7 +357,7 @@ internal fun IrFrameBuilderPanel(
                 StatusPill("Mark ${analysis.markRatioPct}%", KaeruTokens.SlateMuted)
             }
             Spacer(Modifier.height(4.dp))
-            Text(analysis.protocolHint, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(analysis.protocolHint, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onTransmit(previewSignal) }) { Text("Transmit Frame") }
@@ -366,7 +366,7 @@ internal fun IrFrameBuilderPanel(
                 }) { Text("Save .ir to Vault") }
             }
         } else {
-            Text("Enter valid hexadecimal Address and Command values.", fontSize = 12.sp, color = KaeruTokens.Crimson)
+            Text("Enter valid hexadecimal Address and Command values.", fontSize = 14.sp, color = KaeruTokens.Crimson)
         }
     }
 }
@@ -410,17 +410,17 @@ internal fun QrStructuredPayloadEditor(
     onTotpSecretChange: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        Text("Payload Builder", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+        Text("Payload Builder", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             QrPayloadMode.entries.forEach { m ->
                 FilterChip(
                     selected = mode == m,
                     onClick = { onModeChange(m) },
-                    label = { Text(m.label, fontSize = 11.sp) },
+                    label = { Text(m.label, fontSize = 13.sp) },
                 )
             }
         }
-        Text("Error Correction Level", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Amber)
+        Text("Error Correction Level", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Amber)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             QrEcLevel.entries.forEach { ec ->
                 FilterChip(
@@ -443,14 +443,14 @@ internal fun QrStructuredPayloadEditor(
                 OutlinedTextField(value = wifiSsid, onValueChange = onWifiSsidChange, label = { Text("SSID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     WifiAuthType.entries.forEach { auth ->
-                        FilterChip(selected = wifiAuth == auth, onClick = { onWifiAuthChange(auth) }, label = { Text(auth.label, fontSize = 11.sp) })
+                        FilterChip(selected = wifiAuth == auth, onClick = { onWifiAuthChange(auth) }, label = { Text(auth.label, fontSize = 13.sp) })
                     }
                 }
                 if (wifiAuth != WifiAuthType.OPEN) {
                     OutlinedTextField(value = wifiPass, onValueChange = onWifiPassChange, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Hidden SSID", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text("Hidden SSID", fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Switch(checked = wifiHidden, onCheckedChange = onWifiHiddenChange)
                 }
             }

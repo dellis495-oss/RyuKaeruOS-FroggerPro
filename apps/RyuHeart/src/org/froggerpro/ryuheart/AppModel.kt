@@ -31,6 +31,7 @@ enum class Tab { HOME, LINUX, TOOLS, DEVICES, TERMINAL }
 /** Every place in the app. Go there with [AppModel.go]. */
 enum class Page(val tab: Tab) {
     HOME(Tab.HOME),
+    TAKEOVER(Tab.HOME),
     ENVIRONMENTS(Tab.LINUX),
     PACKAGES(Tab.LINUX),
     DESKTOP(Tab.LINUX),
@@ -411,6 +412,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         osModeBusy.value = false
         message.value = text
     }
+
+    /** Work that must finish even if its page is closed. */
+    fun background(block: suspend () -> Unit) = viewModelScope.launch { block() }
 
     fun refreshAll() = viewModelScope.launch {
         val previousBackend = useProot

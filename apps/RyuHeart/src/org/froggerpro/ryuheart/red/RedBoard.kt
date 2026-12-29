@@ -135,7 +135,7 @@ private fun PhaseProgressBar(done: Int, total: Int, accent: Color = KaeruTokens.
     val pct = (frac * 100).toInt()
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             StatusPill("$done/$total · $pct%", if (done >= total && total > 0) KaeruTokens.Emerald else accent)
         }
         Box(
@@ -183,7 +183,7 @@ private fun FindingCard(f: Finding) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusPill(f.severity.name, sevColor)
-                    Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                    Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 }
                 if (f.note.isNotBlank()) {
                     Text(f.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -229,7 +229,7 @@ private fun CreateEngagementCard(model: AppModel) {
     var scope by rememberSaveable { mutableStateOf("") }
     var roe by rememberSaveable { mutableStateOf("") }
     HeroPanel(
-        eyebrow = "RED TEAM COMMAND BOARD",
+        eyebrow = "",
         title = stringResource(R.string.red_new_engagement),
         body = "Define target scope, rules of engagement, and track structured findings across recon, scanning, and access phases.",
         accent = KaeruTokens.Crimson,
@@ -291,14 +291,13 @@ private fun BoardScreen(model: AppModel) {
                     Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(KaeruTokens.Crimson.copy(alpha = 0.14f))
-                        .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                        .background(KaeruTokens.Crimson.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Default.Security, contentDescription = null, tint = KaeruTokens.Crimson, modifier = Modifier.size(21.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("ACTIVE ENGAGEMENT", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = KaeruTokens.Crimson)
+                    Text("ACTIVE ENGAGEMENT", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = KaeruTokens.Crimson)
                     Text(eng.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
                 Box {
@@ -444,7 +443,7 @@ private fun TargetCard(model: AppModel, t: Target) {
     }
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, if (inScope) accent.copy(alpha = 0.28f) else KaeruTokens.Crimson.copy(alpha = 0.45f)),
     ) {
@@ -534,7 +533,7 @@ private fun TargetScreen(model: AppModel, t: Target) {
                 }
                 Column(Modifier.weight(1f)) {
                     Text(t.value, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(RedSteps.targetTypeLabel(t.type), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accent, letterSpacing = 0.8.sp)
+                    Text(RedSteps.targetTypeLabel(t.type), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent, letterSpacing = 0.8.sp)
                 }
                 StatusPill(
                     if (inScope) stringResource(R.string.red_in_scope) else stringResource(R.string.red_out_scope),
@@ -608,7 +607,7 @@ private fun TargetScreen(model: AppModel, t: Target) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatusPill("${s.port}/${s.proto.uppercase()}", KaeruTokens.Cyan)
                         Column(Modifier.weight(1f)) {
-                            Text(s.name.ifBlank { "unknown" }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(s.name.ifBlank { "unknown" }, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             val detail = listOf(s.product, s.version).filter { it.isNotBlank() }.joinToString(" ")
                             if (detail.isNotBlank()) Text(detail, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

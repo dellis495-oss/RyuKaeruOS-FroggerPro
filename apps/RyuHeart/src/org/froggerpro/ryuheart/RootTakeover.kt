@@ -72,6 +72,7 @@ data class RootTakeoverStatus(
 object RootTakeover {
     private const val MARKER = "/data/local/kaeru/takeover.enabled"
     private const val MOD_DIR = "/data/adb/modules/kaeru_takeover"
+    private const val TOOL = "/data/local/kaeru/kaeru-mode"
 
     suspend fun probe(): RootTakeoverStatus = withContext(Dispatchers.IO) {
         if (!Root.available()) return@withContext RootTakeoverStatus(rootAvailable = false)
@@ -94,7 +95,14 @@ object RootTakeover {
             echo "scripts=$([ -x /data/local/kaeru/kaeru-mode ] && [ -f /data/local/chroots/ba-common.sh ] && echo 1 || echo 0)"
             echo "mod_sup=$([ -d /data/adb/modules ] && echo 1 || echo 0)"
             echo "mod_inst=$([ -f $MOD_DIR/module.prop ] && echo 1 || echo 0)"
-            echo "ids=$([ -f /data/local/kaeru/intrusion.pid ] && kill -0 "$(cat /data/local/kaeru/intrusion.pid 2>/dev/null)" 2>/dev/null && echo 1 || echo 0)"
+            svc=$(getprop init.svc.kaeru_selinux_guard 2>/dev/null)
+            ids=0
+            if [ -n "${'$'}svc" ]; then
+              [ "${'$'}svc" = running ] && ids=1
+            elif [ -f $TOOL ] && sh $TOOL intrusion status 2>/dev/null | grep -qx intrusion_monitor=running; then
+              ids=1
+            fi
+            echo "ids=${'$'}ids"
             echo "slot=$(getprop ro.boot.slot_suffix 2>/dev/null | tr -d '_')"
             boot_ok=0
             if [ -x /system/bin/bootctl ] || [ -x /data/local/kaeru/bootctl ] || [ -x /data/local/tmp/bootctl ]; then
@@ -170,73 +178,91 @@ object RootTakeover {
         )
     }
 
-    /** Deploy Kaeru scripts, initialize 23-signal IDS, and optionally install boot-persistent KSU/Magisk module. */
+    /** Deploy the Kaeru scripts, start the security monitor, and optionally install the boot module. */
     suspend fun enable(ctx: Context, installBootModule: Boolean): Root.Result = withContext(Dispatchers.IO) {
         val extracted = StandaloneBootstrap.ensureScriptsInstalled(ctx)
         if (!extracted) return@withContext Root.Result(1, "", "Failed to extract bundled Kaeru scripts into /data/local/kaeru")
+        Root.run(enableScript(installBootModule), 60).also { if (it.ok) ChrootTools.invalidateCache() }
+    }
 
-        val moduleCmd = if (installBootModule) {
-            """
-            if [ -d /data/adb/modules ]; then
-                mkdir -p $MOD_DIR/system/bin && chmod 0755 $MOD_DIR $MOD_DIR/system $MOD_DIR/system/bin
-                cat > $MOD_DIR/module.prop <<'EOF'
+    /** Return to Ops, stop the monitor, and remove the module and marker. */
+    suspend fun disable(): Root.Result = withContext(Dispatchers.IO) {
+        Root.run(disableScript(), 60).also { if (it.ok) ChrootTools.invalidateCache() }
+    }
+
+    /** Start or stop the security monitor. On our ROM init starts it again at the next restart. */
+    suspend fun setMonitor(on: Boolean): Root.Result = withContext(Dispatchers.IO) { Root.run(monitorScript(on), 40) }
+
+    /** Install or remove the module that starts the monitor and restores the security mode at boot. */
+    suspend fun setBootModule(on: Boolean): Root.Result = withContext(Dispatchers.IO) {
+        Root.run(if (on) MODULE_SCRIPT else "rm -rf $MOD_DIR", 30)
+    }
+
+    internal fun monitorScript(on: Boolean): String {
+        val action = if (on) "start" else "stop"
+        val want = if (on) "running" else "stopped"
+        return """
+if [ -z "$(getprop init.svc.kaeru_selinux_guard)" ]; then
+    sh $TOOL intrusion $action
+    exit
+fi
+setprop ctl.$action kaeru_selinux_guard
+n=0
+while [ "$(getprop init.svc.kaeru_selinux_guard)" != $want ]; do
+    n=$((n + 1))
+    [ "${'$'}n" -le 20 ] || { echo "The security monitor did not $action." >&2; exit 1; }
+    sleep 0.5
+done
+"""
+    }
+
+    internal fun enableScript(installBootModule: Boolean): String = """
+mkdir -p /data/local/kaeru /data/local/chroots && chmod 0700 /data/local/kaeru /data/local/chroots || exit 1
+date -u '+enabled=%Y-%m-%dT%H:%M:%SZ' > $MARKER && chmod 0600 $MARKER || exit 1
+${if (installBootModule) MODULE_SCRIPT else ""}
+# Stopped first, so an update runs the new version.
+sh $TOOL intrusion stop && sh $TOOL intrusion start ||
+    { echo "The security tools are installed, but the monitor did not start." >&2; exit 1; }
+echo "Takeover is on and the security monitor is running."
+"""
+
+    internal fun disableScript(): String = """
+if [ -f $TOOL ]; then
+    sh $TOOL set ops >/dev/null || { echo "Could not go back to Ops mode, so nothing was removed." >&2; exit 1; }
+    sh $TOOL intrusion stop || { echo "The security monitor did not stop, so nothing was removed." >&2; exit 1; }
+fi
+rm -rf $MOD_DIR $MARKER
+echo "Takeover is off. Linux environments and vaults are kept."
+"""
+
+    // Heredoc ends must start the line, so this text stays unindented.
+    private val MODULE_SCRIPT = """
+[ -d /data/adb/modules ] || { echo "This root app has no modules folder." >&2; exit 1; }
+mkdir -p $MOD_DIR/system/bin && chmod 0755 $MOD_DIR $MOD_DIR/system $MOD_DIR/system/bin || exit 1
+cat > $MOD_DIR/module.prop <<'EOF'
 id=kaeru_takeover
-name=RyuHeart Root Takeover (Kaeru Security)
-version=1.0
-versionCode=1
+name=RyuHeart Takeover
+version=1.1
+versionCode=2
 author=ReapinOnline
-description=Persistent Kaeru security postures, 23-signal IDS monitor, LUKS2 vaults & chroot CLI helpers.
+description=Starts the security monitor and restores the security mode when the phone starts.
 EOF
-                cat > $MOD_DIR/service.sh <<'EOF'
+cat > $MOD_DIR/service.sh <<'EOF'
 #!/system/bin/sh
 while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done
 sleep 5
-[ -x /data/local/kaeru/kaeru-mode ] || exit 0
-sh /data/local/kaeru/kaeru-mode intrusion start >/dev/null 2>&1 || true
-if [ -s /data/local/kaeru/mode ]; then
-    saved="$(cat /data/local/kaeru/mode 2>/dev/null)"
-    case "${'$'}saved" in
-        ops|dark|hardened|lab|rf) sh /data/local/kaeru/kaeru-mode set "${'$'}saved" >/dev/null 2>&1 || true ;;
-    esac
-fi
+[ -f $TOOL ] || exit 0
+sh $TOOL intrusion start
+saved="$(cat /data/local/kaeru/mode 2>/dev/null)"
+case "${'$'}saved" in
+    ops|dark|hardened|lab|rf) sh $TOOL set "${'$'}saved" >/dev/null 2>&1 ;;
+esac
 EOF
-                chmod 0755 $MOD_DIR/service.sh
-                ln -sf /data/local/kaeru/kaeru-mode $MOD_DIR/system/bin/kaeru-mode
-                ln -sf /data/local/kaeru/kaeru-vault $MOD_DIR/system/bin/kaeru-vault
-                ln -sf /data/local/kaeru/kaeru-compartment $MOD_DIR/system/bin/kaeru-compartment
-            fi
-            """.trimIndent()
-        } else {
-            ""
-        }
-
-        val cmd = """
-            mkdir -p /data/local/kaeru /data/local/chroots && chmod 0700 /data/local/kaeru /data/local/chroots
-            date -u '+enabled=%Y-%m-%dT%H:%M:%SZ' > $MARKER
-            chmod 0600 $MARKER
-            sh /data/local/kaeru/kaeru-mode intrusion start >/dev/null 2>&1 || true
-            $moduleCmd
-            echo "Root Takeover Mode enabled (/data/local/kaeru + 23-signal IDS active)"
-        """.trimIndent()
-        val res = Root.run(cmd, 45)
-        if (res.ok) ChrootTools.invalidateCache()
-        res
-    }
-
-    /** Cleanly disable Takeover Mode: return firewall posture to ops, stop IDS, remove module & marker. */
-    suspend fun disable(): Root.Result = withContext(Dispatchers.IO) {
-        val cmd = """
-            if [ -x /data/local/kaeru/kaeru-mode ]; then
-                sh /data/local/kaeru/kaeru-mode set ops >/dev/null 2>&1 || true
-                sh /data/local/kaeru/kaeru-mode intrusion stop >/dev/null 2>&1 || true
-            fi
-            rm -rf $MOD_DIR $MARKER
-            echo "Root Takeover Mode reverted cleanly (chroots & vaults preserved)"
-        """.trimIndent()
-        val res = Root.run(cmd, 30)
-        if (res.ok) ChrootTools.invalidateCache()
-        res
-    }
+chmod 0755 $MOD_DIR/service.sh
+for t in kaeru-mode kaeru-vault kaeru-compartment; do
+    ln -sf /data/local/kaeru/${'$'}t $MOD_DIR/system/bin/${'$'}t || exit 1
+done
+"""
 }
 
 @Composable
@@ -267,8 +293,8 @@ private fun TakeoverCheckRow(label: String, detail: String, active: Boolean, act
             )
         }
         Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(detail, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         StatusPill(if (active) "ON" else "OFF", accent)
     }
@@ -361,7 +387,7 @@ fun RootTakeoverCard(
     }
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
     ) {
@@ -447,7 +473,6 @@ fun RootTakeoverCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(KaeruTokens.Cyan.copy(alpha = 0.08f))
-                        .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

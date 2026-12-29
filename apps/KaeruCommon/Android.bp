@@ -7,6 +7,8 @@ android_library {
     name: "kaeru-common",
     srcs: ["src/**/*.kt"],
     manifest: "AndroidManifest.xml",
+    // Barlow (SIL Open Font License, res/raw/barlow_ofl.txt) and the ronin artwork.
+    resource_dirs: ["res"],
     static_libs: [
         "androidx.activity_activity-compose",
         "androidx.compose.foundation_foundation",
@@ -29,5 +31,5 @@ java_library {
 // Keep Play-style Android update ordering and the standalone release labels in sync.
 java_defaults {
     name: "kaeru_standalone_release_version",
-    aaptflags: ["--replace-version", "--version-code", "47", "--version-name", "1.0.11"],
+    aaptflags: ["--replace-version", "--version-code", "49", "--version-name", "1.0.13"],
 }

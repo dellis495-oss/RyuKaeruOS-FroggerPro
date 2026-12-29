@@ -1055,6 +1055,19 @@ object PrivacyAuditEngine {
             PostureCategory.APP_HYGIENE,
         )
 
+        // Certificates added on top of the built-in ones (Network & Radio)
+        val now = System.currentTimeMillis()
+        val certs = CertAudit.review(CertAudit.read(), now)
+        val day = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+        items += PostureItem(
+            "Added Certificates",
+            (listOf(certs.summary) + certs.added.map { c ->
+                "${c.name} (${if (c.expired(now)) "expired" else "until"} ${day.format(java.util.Date(c.notAfterMs))}, SHA-256 ${c.sha256.take(16)})"
+            }).joinToString("\n"),
+            certs.warn,
+            PostureCategory.NETWORK_RADIO,
+        )
+
         return items
     }
 

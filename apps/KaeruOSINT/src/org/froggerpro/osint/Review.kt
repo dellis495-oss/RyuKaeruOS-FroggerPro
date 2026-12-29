@@ -131,7 +131,7 @@ fun formatReviewOutput(
                 when (page) {
                     "Draft" -> item {
                         HeroPanel(
-                            eyebrow = "PRIVATE REVIEW & SANITIZER",
+                            eyebrow = "",
                             title = "Redact Before Sharing",
                             body = "Paste text or start from Casebook. Redact identifiers, extract IOCs, or defang indicators offline before sharing. Leaving Review discards this draft.",
                             accent = KaeruTokens.Emerald,
@@ -172,15 +172,15 @@ fun formatReviewOutput(
                                 }) { Text("Invert all") }
                                 TextButton(onClick = { chosen = emptySet() }) { Text("None") }
                             }
-                            Text("Filtering keeps other selected lines. Preview includes every selection.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (matching.isEmpty()) Text("No matching lines. Check your draft or filter.", fontSize = 12.sp, color = KaeruTokens.Amber)
+                            Text("Filtering keeps other selected lines. Preview includes every selection.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (matching.isEmpty()) Text("No matching lines. Check your draft or filter.", fontSize = 14.sp, color = KaeruTokens.Amber)
                         }
                         items(matching, key = { it }) { i ->
                             val selected = i in chosen
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) Color(0xFF143524).copy(alpha = 0.55f) else Color(0xFF121A24))
+                                    .background(if (selected) Color(0xFF0F3524).copy(alpha = 0.55f) else Color(0xFF16161C))
                                     .border(1.dp, if (selected) KaeruTokens.Emerald.copy(alpha = 0.45f) else KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                                     .toggleable(selected, role = Role.Checkbox) {
                                         chosen = if (selected) chosen - i else chosen + i
@@ -198,7 +198,7 @@ fun formatReviewOutput(
                         KaeruCard(accent = KaeruTokens.Cyan) {
                             SectionHeader("Redact in Output", count = masks.size, accent = KaeruTokens.Cyan)
                             Spacer(Modifier.height(4.dp))
-                            Text("Select OSINT redaction rules. Automatic masks are heuristic — always inspect Preview before sharing.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Select OSINT redaction rules. Automatic masks are heuristic — always inspect Preview before sharing.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Choices {
                                 TextButton(onClick = { masks = defaults }) { Text("Standard") }
                                 TextButton(onClick = { masks = Mask.values().toSet() }) { Text("All masks") }
@@ -210,14 +210,14 @@ fun formatReviewOutput(
                                     Modifier.fillMaxWidth()
                                         .padding(vertical = 2.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (on) Color(0xFF161F2A) else Color.Transparent)
+                                        .background(if (on) Color(0xFF1C1C23) else Color.Transparent)
                                         .toggleable(on, role = Role.Checkbox) {
                                             masks = if (on) masks - mask else masks + mask
                                         }.padding(horizontal = 6.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Checkbox(on, onCheckedChange = null)
-                                    Text("   " + mask.label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
+                                    Text("   " + mask.label, fontSize = 15.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal)
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
@@ -250,13 +250,13 @@ fun formatReviewOutput(
                                 FilterChip(compact, { compact = !compact }, { Text("Hide preview") })
                             }
                             Spacer(Modifier.height(6.dp))
-                            if (chosen.isEmpty()) Text("Choose lines in Select before copying.", fontSize = 12.sp, color = KaeruTokens.Amber)
+                            if (chosen.isEmpty()) Text("Choose lines in Select before copying.", fontSize = 14.sp, color = KaeruTokens.Amber)
                             else if (!compact) {
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF161F2A))
+                                        .background(Color(0xFF1C1C23))
                                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
                                         .padding(12.dp),
                                 ) {

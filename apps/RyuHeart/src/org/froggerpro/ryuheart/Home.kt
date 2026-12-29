@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.ryuheart
 
+import org.froggerpro.common.RoninPicture
+import org.froggerpro.common.HeroArt
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,6 +86,7 @@ internal fun environmentState(s: ChrootStatus?, useProot: Boolean): String = whe
 @Composable
 fun HomeScreen(model: AppModel) = PageColumn {
     CommandHeroCard(model)
+    TakeoverPanel(model)
     QuickLaunchGrid(model)
     EnvironmentsPanel(model)
     OsPostureCard(model)
@@ -104,32 +107,23 @@ private fun CommandHeroCard(model: AppModel) {
     val running = Chroot.values().count { model.status[it]?.mounted == true }
     val sessions = Sessions.sessions.size
     val activeRole = model.role.value
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(14.dp)
 
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        accent.copy(alpha = 0.16f),
-                        MaterialTheme.colorScheme.surfaceContainer,
-                        MaterialTheme.colorScheme.surfaceContainer,
-                    ),
-                ),
-            )
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .background(KaeruTokens.cardSheenBrush())
+            .border(1.dp, KaeruTokens.specularBorderBrush(accent.copy(alpha = 0.45f)), shape),
     ) {
+        RoninPicture(HeroArt.DRAGON, KaeruTokens.CardSheenBottom, accent = accent)
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
                 Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                    .background(accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -182,6 +176,7 @@ private fun CommandHeroCard(model: AppModel) {
                 modifier = Modifier.weight(1f),
             ) { model.go(Page.WORKSPACE) }
         }
+        }
     }
 }
 
@@ -202,11 +197,11 @@ private fun HeroKpiTile(
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
     ) {
-        Text(label, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         Spacer(Modifier.height(2.dp))
         Text(
             value,
-            fontSize = 13.5.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = accent,
             maxLines = 1,
@@ -264,7 +259,7 @@ private fun QuickTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier
             .clip(shape)
@@ -285,10 +280,10 @@ private fun QuickTile(
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 subtitle,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

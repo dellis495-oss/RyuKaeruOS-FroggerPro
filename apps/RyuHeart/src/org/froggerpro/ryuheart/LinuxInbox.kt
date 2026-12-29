@@ -53,7 +53,7 @@ object LinuxInbox {
     }
 
     private suspend fun script(args: String): String {
-        val dir = ChrootTools.dir() ?: throw IOException("Chroot tools not found")
+        val dir = ChrootTools.sharedDir() ?: throw IOException("Chroot tools not found")
         return "sh $dir/ryu-shared.sh $args"
     }
 

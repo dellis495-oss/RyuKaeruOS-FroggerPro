@@ -119,7 +119,7 @@ internal fun EntityGraphCard(
                     Icon(Icons.Filled.Hub, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("Entity Graph ($rootTarget)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Cyan)
+                Text("Entity Graph ($rootTarget)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = KaeruTokens.Cyan)
             }
             StatusPill("${nodes.size} PIVOTS", KaeruTokens.Emerald)
         }
@@ -130,7 +130,7 @@ internal fun EntityGraphCard(
                 .clip(RoundedCornerShape(14.dp))
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF161F2A), Color(0xFF0A0F14)),
+                        listOf(Color(0xFF1C1C23), Color(0xFF08080B)),
                     ),
                 )
                 .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
@@ -144,7 +144,7 @@ internal fun EntityGraphCard(
 
                 // Subtle Obsidian orbit rings
                 drawCircle(
-                    color = Color(0xFF1F2D3E),
+                    color = Color(0xFF2A2B33),
                     radius = ry,
                     center = Offset(cx, cy),
                     style = Stroke(width = 1.dp.toPx()),
@@ -167,7 +167,7 @@ internal fun EntityGraphCard(
                         strokeWidth = 1.5.dp.toPx(),
                     )
                     drawCircle(node.color.copy(alpha = 0.22f), radius = 11.dp.toPx(), center = Offset(nx, ny))
-                    drawCircle(Color(0xFF0A0F14), radius = 6.5.dp.toPx(), center = Offset(nx, ny))
+                    drawCircle(Color(0xFF08080B), radius = 6.5.dp.toPx(), center = Offset(nx, ny))
                     drawCircle(node.color, radius = 5.dp.toPx(), center = Offset(nx, ny))
                 }
                 // Central target node
@@ -187,7 +187,7 @@ internal fun EntityGraphCard(
         Spacer(Modifier.height(4.dp))
         Text(
             "Tap any discovered entity to pivot lookup:",
-            fontSize = 11.sp,
+            fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))

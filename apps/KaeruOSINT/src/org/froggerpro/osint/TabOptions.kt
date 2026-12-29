@@ -29,13 +29,13 @@ import org.froggerpro.common.KaeruTokens
         onClick = { visible = true },
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, KaeruTokens.BorderSubtle),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF121A24)),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF16161C)),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-    ) { Text(buttonText, fontSize = 12.sp, color = KaeruTokens.Cyan) }
+    ) { Text(buttonText, fontSize = 14.sp, color = KaeruTokens.Cyan) }
     if (visible) AlertDialog(
         onDismissRequest = { visible = false },
-        containerColor = Color(0xFF121A24),
-        shape = RoundedCornerShape(20.dp),
+        containerColor = Color(0xFF16161C),
+        shape = RoundedCornerShape(14.dp),
         title = { Text("$title · Sources & Options", fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -51,9 +51,9 @@ import org.froggerpro.common.KaeruTokens
 @Composable internal fun OptionSection(title: String, subtitle: String? = null) {
     Spacer(Modifier.height(4.dp))
     HorizontalDivider(color = KaeruTokens.BorderSubtle)
-    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = KaeruTokens.Cyan)
+    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = KaeruTokens.Cyan)
     if (!subtitle.isNullOrBlank()) {
-        Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -62,7 +62,7 @@ import org.froggerpro.common.KaeruTokens
         Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = change).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f), fontSize = 13.sp)
+        Text(label, Modifier.weight(1f), fontSize = 15.sp)
         Switch(value, onCheckedChange = null)
     }
 }
@@ -72,7 +72,7 @@ import org.froggerpro.common.KaeruTokens
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        for (label in labels) FilterChip(label == selected, { pick(label) }, { Text(label, fontSize = 12.sp) })
+        for (label in labels) FilterChip(label == selected, { pick(label) }, { Text(label, fontSize = 14.sp) })
     }
 }
 
@@ -91,7 +91,7 @@ import org.froggerpro.common.KaeruTokens
             FilterChip(
                 selected = id in selectedIds,
                 onClick = { onToggle(id) },
-                label = { Text(label, fontSize = 11.sp) },
+                label = { Text(label, fontSize = 13.sp) },
             )
         }
     }

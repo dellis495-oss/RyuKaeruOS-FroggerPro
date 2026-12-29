@@ -265,7 +265,7 @@ internal fun CellGnssTab(
             OutlinedButton(onClick = {
                 cellBaseline = null
                 if (cells.isNotEmpty()) applyCells(cells) else cellAnomalies = emptyList()
-            }) { Text("Reset Baseline", fontSize = 11.sp) }
+            }) { Text("Reset Baseline", fontSize = 13.sp) }
         }
         if (cells.isNotEmpty()) {
             OutlinedButton(onClick = {
@@ -276,10 +276,10 @@ internal fun CellGnssTab(
                     }
                 }
                 copyText(ctx, "Cell CSV", csv)
-            }) { Text("CSV", fontSize = 11.sp) }
+            }) { Text("CSV", fontSize = 13.sp) }
         }
     }
-    cellErr?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+    cellErr?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error) }
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         MetricTile("Serving", serving?.tech ?: "—", if (hasCellHigh) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.CellTower, modifier = Modifier.weight(1f))
@@ -319,13 +319,13 @@ internal fun CellGnssTab(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.s_1_s_towers, filteredCells.size), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.s_1_s_towers, filteredCells.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
                     ReconAnalyzers.CellFilter.entries.forEach { f ->
                         FilterChip(
                             selected = cellFilter == f,
                             onClick = { cellFilter = f },
-                            label = { Text(f.label, fontSize = 11.sp) },
+                            label = { Text(f.label, fontSize = 13.sp) },
                         )
                     }
                 }
@@ -385,7 +385,7 @@ internal fun CellGnssTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF161F2A))
+                            .background(Color(0xFF1C1C23))
                             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
@@ -404,7 +404,7 @@ internal fun CellGnssTab(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Filled.Warning, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(13.dp))
-                            Text(it, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KaeruTokens.Crimson)
+                            Text(it, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KaeruTokens.Crimson)
                         }
                     }
                 }
@@ -437,7 +437,7 @@ private fun CellAnomalyMonitorCard(
                 if (anomalies.isNotEmpty()) "IMSI-CATCHER / CELL ANOMALY MONITOR (${anomalies.size})"
                 else "IMSI-CATCHER / CELL MONITOR · BASELINE OK",
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 color = accent,
             )
         }
@@ -454,7 +454,7 @@ private fun CellAnomalyMonitorCard(
             Spacer(Modifier.height(3.dp))
             Text(
                 "No TAC/LAC jumps, forced 2G/3G downgrades, empty neighbor lists, or invalid MCC-MNC detected.",
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         } else {
@@ -469,7 +469,7 @@ private fun CellAnomalyMonitorCard(
                     StatusPill(a.severity.name, col)
                     StatusPill(a.title, col)
                 }
-                Text(a.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
+                Text(a.detail, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -495,7 +495,7 @@ private fun GnssIntegrityCard(
     }
     KaeruCard(accent = accent) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.gnss_constellations), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.gnss_constellations), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (report.dualFreqDetected) {
                     StatusPill("DUAL-FREQ L1+L5", KaeruTokens.Emerald)
@@ -512,7 +512,7 @@ private fun GnssIntegrityCard(
                 FilterChip(
                     selected = gnssFilter == f,
                     onClick = { onSelectFilter(f) },
-                    label = { Text(f.label, fontSize = 11.sp) },
+                    label = { Text(f.label, fontSize = 13.sp) },
                 )
             }
         }
@@ -563,7 +563,7 @@ private fun GnssIntegrityCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text("GPS=Green · GLO=Cyan · GAL=Violet · BDS=Amber", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("GPS=Green · GLO=Cyan · GAL=Violet · BDS=Amber", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (allSats.isNotEmpty()) {
@@ -594,7 +594,7 @@ private fun GnssIntegrityCard(
                     StatusPill(a.severity.name, col)
                     StatusPill(a.title, col)
                 }
-                Text(a.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
+                Text(a.detail, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }

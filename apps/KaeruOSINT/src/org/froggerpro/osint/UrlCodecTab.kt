@@ -95,7 +95,7 @@ internal fun UrlCodecTab(
     TabOptions("URL & text", "${if (useGetTrace) "GET+Meta" else "HEAD"} · $maxHops hops · ${if (aggressiveStrip) "Aggressive" else "Standard"}") {
         OptionSection("Redirect Tracer Settings", "GET mode parses <title>, canonical, OG tags & meta-refresh (no JS)")
         OptionSwitch("Use GET + HTML metadata (instead of HEAD)", useGetTrace) { useGetTrace = it }
-        Text("Maximum redirect hops", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Maximum redirect hops", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OptionList(listOf("5", "12", "20"), maxHopsStr) { maxHopsStr = it }
         OptionSwitch("Aggressive tracker parameter stripping", aggressiveStrip) { aggressiveStrip = it }
 
@@ -107,7 +107,7 @@ internal fun UrlCodecTab(
         OptionSwitch("Disable online redirects & URL intel", disableOnline) { disableOnline = it }
         OptionSwitch("Large output text", largeOutput) { largeOutput = it }
         HorizontalDivider()
-        Text("Private link copy · credentials are always removed", fontSize = 12.sp)
+        Text("Private link copy · credentials are always removed", fontSize = 14.sp)
         OptionSwitch("Keep only scheme, host and port", originOnly) { originOnly = it }
         if (!originOnly) {
             OptionSwitch("Remove query parameters", removeQuery) { removeQuery = it }
@@ -192,27 +192,27 @@ internal fun UrlCodecTab(
     Spacer(Modifier.height(4.dp))
     // Compact Offline CyberChef-Style Codec & Hash Toolbelt
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Base64 Encode"; codecOut = OsintEngine.b64Encode(target) }, label = { Text(stringResource(R.string.b64_enc), fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Base64 Decode"; codecOut = OsintEngine.b64Decode(target) }, label = { Text(stringResource(R.string.b64_dec), fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "URL Encode"; codecOut = OsintEngine.urlEncode(target) }, label = { Text(stringResource(R.string.url_enc), fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "URL Decode"; codecOut = OsintEngine.urlDecode(target) }, label = { Text(stringResource(R.string.url_dec), fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Hex Encode"; codecOut = OsintAnalyzers.hexEncode(target) }, label = { Text("Hex Enc", fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Hex Decode"; codecOut = OsintAnalyzers.hexDecode(target) }, label = { Text("Hex Dec", fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "HTML Decode"; codecOut = OsintAnalyzers.htmlDecode(target) }, label = { Text("HTML Dec", fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "ROT13"; codecOut = OsintAnalyzers.rot13(target) }, label = { Text("ROT13", fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Unicode Unescape"; codecOut = OsintAnalyzers.unicodeUnescape(target) }, label = { Text("\\u Dec", fontSize = 11.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Base64 Encode"; codecOut = OsintEngine.b64Encode(target) }, label = { Text(stringResource(R.string.b64_enc), fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Base64 Decode"; codecOut = OsintEngine.b64Decode(target) }, label = { Text(stringResource(R.string.b64_dec), fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "URL Encode"; codecOut = OsintEngine.urlEncode(target) }, label = { Text(stringResource(R.string.url_enc), fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "URL Decode"; codecOut = OsintEngine.urlDecode(target) }, label = { Text(stringResource(R.string.url_dec), fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Hex Encode"; codecOut = OsintAnalyzers.hexEncode(target) }, label = { Text("Hex Enc", fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Hex Decode"; codecOut = OsintAnalyzers.hexDecode(target) }, label = { Text("Hex Dec", fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "HTML Decode"; codecOut = OsintAnalyzers.htmlDecode(target) }, label = { Text("HTML Dec", fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "ROT13"; codecOut = OsintAnalyzers.rot13(target) }, label = { Text("ROT13", fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Unicode Unescape"; codecOut = OsintAnalyzers.unicodeUnescape(target) }, label = { Text("\\u Dec", fontSize = 13.sp) })
         AssistChip(enabled = target.isNotBlank(), onClick = {
             val asc = OsintAnalyzers.punycodeEncode(target)
             val uni = OsintAnalyzers.punycodeDecode(target)
             codecTitle = "IDN / Punycode"
             codecOut = "ASCII (Punycode): $asc\nUnicode (IDN):    $uni"
-        }, label = { Text("Punycode", fontSize = 11.sp) })
-        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Hash Suite"; codecOut = OsintAnalyzers.hashSuite(target) }, label = { Text("Hashes", fontSize = 11.sp) })
+        }, label = { Text("Punycode", fontSize = 13.sp) })
+        AssistChip(enabled = target.isNotBlank(), onClick = { codecTitle = "Hash Suite"; codecOut = OsintAnalyzers.hashSuite(target) }, label = { Text("Hashes", fontSize = 13.sp) })
         AssistChip(enabled = target.isNotBlank(), onClick = {
             val iocs = OsintAnalyzers.extractIocs(target)
             codecTitle = "Extracted IOCs (${iocs.totalCount})"
             codecOut = if (iocs.isEmpty()) "No IOCs found in input." else iocs.toPlainList(false)
-        }, label = { Text("Extract IOCs", fontSize = 11.sp) })
+        }, label = { Text("Extract IOCs", fontSize = 13.sp) })
     }
     if (busy) {
         Spacer(Modifier.height(6.dp))
@@ -224,7 +224,7 @@ internal fun UrlCodecTab(
             if (trace == null && urlIntel == null && anatomy == null && codecOut.isEmpty() && !busy) {
                 item(key = "url_hero") {
                     HeroPanel(
-                        eyebrow = "URL FORENSICS, ARCHIVES & OFFLINE CODEC",
+                        eyebrow = "",
                         title = "Unshorten, Inspect, Defang & Decode",
                         body = "Follow redirects with HEAD or GET+Meta, check Wayback & URLScan passively, dissect IDN homographs & query params, unwrap SafeLinks/Proofpoint wrappers, defang/refang indicators, and chain 12 offline codecs.",
                         accent = KaeruTokens.Cyan,
@@ -242,7 +242,7 @@ internal fun UrlCodecTab(
                     SectionCard("Offline URL Anatomy & Forensics") {
                         if (a.warnings.isNotEmpty()) {
                             a.warnings.forEach { w ->
-                                Text("⚠ $w", fontSize = 12.sp, color = KaeruTokens.Amber, fontWeight = FontWeight.SemiBold)
+                                Text("⚠ $w", fontSize = 14.sp, color = KaeruTokens.Amber, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.height(6.dp))
                         }
@@ -250,11 +250,11 @@ internal fun UrlCodecTab(
                         a.unwrappedTarget?.let { unwrapped ->
                             Spacer(Modifier.height(4.dp))
                             KvRow("Unwrapped Destination", unwrapped, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "unwrapped URL", unwrapped) })
-                            AssistChip(onClick = { onTargetChange(unwrapped) }, label = { Text("Load unwrapped URL", fontSize = 11.sp) })
+                            AssistChip(onClick = { onTargetChange(unwrapped) }, label = { Text("Load unwrapped URL", fontSize = 13.sp) })
                         }
                         if (a.queryParams.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text("Decoded Query Parameters (${a.queryParams.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                            Text("Decoded Query Parameters (${a.queryParams.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Cyan)
                             a.queryParams.forEach { (k, v, hint) ->
                                 val tag = if (hint != null) " [$hint]" else ""
                                 KvRow("$k$tag", v.ifEmpty { "(empty)" }, valueColor = if (hint == "TRACKER") KaeruTokens.Amber else MaterialTheme.colorScheme.onSurface)
@@ -263,7 +263,7 @@ internal fun UrlCodecTab(
                         val host = OsintEngine.extractHost(a.normalized)
                         if (host.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
-                            AssistChip(onClick = { onPivotInfra(host) }, label = { Text("Pivot host ($host) to Infra", fontSize = 11.sp) })
+                            AssistChip(onClick = { onPivotInfra(host) }, label = { Text("Pivot host ($host) to Infra", fontSize = 13.sp) })
                         }
                     }
                 }
@@ -275,7 +275,7 @@ internal fun UrlCodecTab(
                             KvRow("Wayback Snapshot (${ui.waybackTimestamp ?: "available"})", ui.waybackAvailable, valueColor = KaeruTokens.Emerald, onCopy = { copyText(ctx, "Wayback URL", ui.waybackAvailable) })
                             AssistChip(
                                 onClick = { openHttpUrl(ctx, ui.waybackAvailable) },
-                                label = { Text("Open Wayback Copy", fontSize = 11.sp) },
+                                label = { Text("Open Wayback Copy", fontSize = 13.sp) },
                                 leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) },
                             )
                         } else {
@@ -283,7 +283,7 @@ internal fun UrlCodecTab(
                         }
                         if (ui.urlScanHits.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text("URLScan.io Indexed Scans (${ui.urlScanHits.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                            Text("URLScan.io Indexed Scans (${ui.urlScanHits.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Cyan)
                             ui.urlScanHits.forEach { (u, meta, report) ->
                                 KvRow(meta.ifBlank { "Scan" }, u, onCopy = { copyText(ctx, "scan URL", if (report.isNotBlank()) report else u) })
                             }
@@ -291,7 +291,7 @@ internal fun UrlCodecTab(
                             KvRow("URLScan.io", "No recent public scans returned")
                         }
                         if (ui.warnings.isNotEmpty()) {
-                            Text(ui.warnings.joinToString(" · "), fontSize = 11.sp, color = KaeruTokens.Amber)
+                            Text(ui.warnings.joinToString(" · "), fontSize = 13.sp, color = KaeruTokens.Amber)
                         }
                     }
                 }
@@ -305,7 +305,7 @@ internal fun UrlCodecTab(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        if (t.error != null) Text(t.error, color = KaeruTokens.Crimson, fontSize = 12.sp)
+                        if (t.error != null) Text(t.error, color = KaeruTokens.Crimson, fontSize = 14.sp)
                         t.hops.forEachIndexed { i, h ->
                             val codeColor = when {
                                 h.code in 200..299 -> KaeruTokens.Emerald
@@ -324,7 +324,7 @@ internal fun UrlCodecTab(
                         }
                         if (t.pageMeta.isNotEmpty()) {
                             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                            Text("HTML Metadata (passive GET)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Violet)
+                            Text("HTML Metadata (passive GET)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Violet)
                             t.pageMeta.forEach { (k, v) -> KvRow(k, v) }
                         }
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))
@@ -362,7 +362,7 @@ internal fun UrlCodecTab(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF161F2A))
+                                .background(Color(0xFF1C1C23))
                                 .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
                                 .padding(12.dp),
                         ) {

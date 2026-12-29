@@ -153,7 +153,6 @@ object Recon {
         QUAD9("Quad9", "https://dns.quad9.net:5053/dns-query"),
         QUAD9_RAW("Quad9 Raw", "https://dns10.quad9.net:5053/dns-query"),
         CLOUDFLARE("Cloudflare", "https://cloudflare-dns.com/dns-query"),
-        GOOGLE("Google", "https://dns.google/resolve"),
     }
 
     enum class DnsRecordType(val label: String, val qtype: String) {
@@ -1159,7 +1158,7 @@ private fun WirelessSuiteTab() {
     val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HeroPanel(
-            eyebrow = "WIRELESS & RF RECON SUITE",
+            eyebrow = "",
             title = "Spectrum, BLE Radar & Cell Intel",
             body = "Wi-Fi spectrum and security survey, BLE tracker radar (AirTag, Tile, SmartTag, Flipper), " +
                 "cell tower and 2G downgrade inspector, GNSS constellation monitor and LAN banner recon.",
@@ -1477,7 +1476,7 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
                                         .fillMaxWidth()
                                         .padding(vertical = 2.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF070B0F))
+                                        .background(Color(0xFF050507))
                                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1569,7 +1568,7 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
                             ) {
                                 StatusPill(chk.status.name, col)
                                 Column(Modifier.weight(1f)) {
-                                    Text(chk.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text(chk.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Text(chk.detail, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -1942,7 +1941,7 @@ private fun SocketsTab() {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF070B0F))
+                            .background(Color(0xFF050507))
                             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
@@ -2133,7 +2132,7 @@ private fun PortsTab(model: AppModel) {
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF070B0F))
+                                .background(Color(0xFF050507))
                                 .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {

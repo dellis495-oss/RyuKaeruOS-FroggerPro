@@ -379,7 +379,7 @@ fun ArsenalScreen(model: AppModel) = PageColumn {
                 Icon(t.icon, null, tint = if (sel) t.accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Text(
                     t.label,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                     color = if (sel) t.accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -464,7 +464,7 @@ private fun ArsenalServicesPane(model: AppModel, chroot: Chroot, onSelectChroot:
         val tint = if (up) KaeruTokens.Emerald else KaeruTokens.SlateMuted
         Card(
             Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             border = BorderStroke(1.dp, if (up) KaeruTokens.Emerald.copy(alpha = 0.48f) else MaterialTheme.colorScheme.outlineVariant),
         ) {
@@ -912,7 +912,7 @@ private fun ArsenalExploitMitmPane(
                             ) {
                                 Icon(icon, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(16.dp))
                             }
-                            Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
                         }
                     }

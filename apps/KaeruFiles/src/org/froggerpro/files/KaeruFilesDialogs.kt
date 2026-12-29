@@ -119,12 +119,12 @@ internal fun StorageAnalyzerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+        Surface(color = Color(0xFF08080B), modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0E141C))
+                        .background(Color(0xFF0D0D11))
                         .statusBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +148,7 @@ internal fun StorageAnalyzerDialog(
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
 
                 error?.let {
-                    Text("Error: $it", color = KaeruTokens.Crimson, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    Text("Error: $it", color = KaeruTokens.Crimson, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
                 }
 
                 analysis?.let { data ->
@@ -165,7 +165,7 @@ internal fun StorageAnalyzerDialog(
                             FilterChip(
                                 selected = mode == m,
                                 onClick = { mode = m },
-                                label = { Text("${m.label} ($count)", fontSize = 11.sp) },
+                                label = { Text("${m.label} ($count)", fontSize = 13.sp) },
                             )
                         }
                     }
@@ -202,7 +202,7 @@ internal fun StorageAnalyzerDialog(
                                             Text(
                                                 entry.relPath,
                                                 fontWeight = FontWeight.Medium,
-                                                fontSize = 12.sp,
+                                                fontSize = 14.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f),
@@ -270,12 +270,12 @@ internal fun DuplicateFinderDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+        Surface(color = Color(0xFF08080B), modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0E141C))
+                        .background(Color(0xFF0D0D11))
                         .statusBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -297,10 +297,10 @@ internal fun DuplicateFinderDialog(
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
 
                 error?.let {
-                    Text("Error: $it", color = KaeruTokens.Crimson, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+                    Text("Error: $it", color = KaeruTokens.Crimson, fontSize = 14.sp, modifier = Modifier.padding(vertical = 6.dp))
                 }
                 statusMsg?.let {
-                    Text(it, color = KaeruTokens.Emerald, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
+                    Text(it, color = KaeruTokens.Emerald, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
                 }
 
                 scan?.let { result ->
@@ -323,10 +323,10 @@ internal fun DuplicateFinderDialog(
                                     }
                                     checkedPaths = extras
                                 },
-                            ) { Text("Select Extra Copies", fontSize = 11.sp) }
+                            ) { Text("Select Extra Copies", fontSize = 13.sp) }
                             if (checkedPaths.isNotEmpty()) {
                                 OutlinedButton(onClick = { checkedPaths = emptySet() }) {
-                                    Text("Clear (${checkedPaths.size})", fontSize = 11.sp)
+                                    Text("Clear (${checkedPaths.size})", fontSize = 13.sp)
                                 }
                                 Button(
                                     enabled = !loading,
@@ -335,7 +335,7 @@ internal fun DuplicateFinderDialog(
                                 ) {
                                     Icon(Icons.Default.Delete, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Delete ${checkedPaths.size}", fontSize = 11.sp)
+                                    Text("Delete ${checkedPaths.size}", fontSize = 13.sp)
                                 }
                             }
                         }
@@ -355,7 +355,7 @@ internal fun DuplicateFinderDialog(
                                             Text(
                                                 "${grp.files.size} copies · ${FileOps.formatBytes(grp.sizeBytes)} each",
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
+                                                fontSize = 14.sp,
                                                 modifier = Modifier.weight(1f),
                                             )
                                             StatusPill("WASTES ${FileOps.formatBytes(grp.wastedBytes)}", KaeruTokens.Crimson)
@@ -384,7 +384,7 @@ internal fun DuplicateFinderDialog(
                                                 Column(Modifier.weight(1f)) {
                                                     Text(rel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                     if (idx == 0) {
-                                                        Text("Keep (primary)", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                                                        Text("Keep (primary)", fontSize = 13.sp, color = KaeruTokens.Emerald)
                                                     }
                                                 }
                                                 TextButton(
@@ -400,7 +400,7 @@ internal fun DuplicateFinderDialog(
                                                             nonce++
                                                         }
                                                     },
-                                                ) { Text("Delete", fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+                                                ) { Text("Delete", fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
                                             }
                                         }
                                     }
@@ -500,12 +500,12 @@ internal fun ChecksumStudioDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+        Surface(color = Color(0xFF08080B), modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0E141C))
+                        .background(Color(0xFF0D0D11))
                         .statusBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -534,7 +534,7 @@ internal fun ChecksumStudioDialog(
                     if (targetFile != null && targetFile.isFile) {
                         KaeruCard(accent = KaeruTokens.Cyan) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Algorithms", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text("Algorithms", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     for (algo in FileForensics.HashAlgo.values()) {
                                         val isOn = algo in selectedAlgos
@@ -544,7 +544,7 @@ internal fun ChecksumStudioDialog(
                                                 val next = if (isOn) selectedAlgos - algo else selectedAlgos + algo
                                                 if (next.isNotEmpty()) selectedAlgos = next
                                             },
-                                            label = { Text(algo.label, fontSize = 11.sp) },
+                                            label = { Text(algo.label, fontSize = 13.sp) },
                                         )
                                     }
                                 }
@@ -583,7 +583,7 @@ internal fun ChecksumStudioDialog(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Verify Expected Hash", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    Text("Verify Expected Hash", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                                     verification?.let { v ->
                                         StatusPill(
                                             if (v.matches) "MATCH (${v.algorithm.label})" else "MISMATCH (${v.algorithm.label})",
@@ -601,7 +601,7 @@ internal fun ChecksumStudioDialog(
                                 val (_, inferredAlgo) = FileForensics.parseExpectedHash(expectedInput)
                                 if (inferredAlgo != null && inferredAlgo !in selectedAlgos) {
                                     OutlinedButton(onClick = { selectedAlgos = selectedAlgos + inferredAlgo }) {
-                                        Text("Enable ${inferredAlgo.label} to verify", fontSize = 11.sp)
+                                        Text("Enable ${inferredAlgo.label} to verify", fontSize = 13.sp)
                                     }
                                 }
                                 verification?.let { v ->
@@ -615,7 +615,7 @@ internal fun ChecksumStudioDialog(
                                         Text(
                                             if (v.matches) "Digest matches expected ${v.algorithm.label} checksum byte-for-byte."
                                             else "Digest does NOT match expected ${v.algorithm.label} checksum!",
-                                            fontSize = 11.sp,
+                                            fontSize = 13.sp,
                                             color = if (v.matches) KaeruTokens.Emerald else KaeruTokens.Crimson,
                                         )
                                     }
@@ -627,10 +627,10 @@ internal fun ChecksumStudioDialog(
                     // Generate .sha256sums Manifest card
                     KaeruCard(accent = KaeruTokens.Emerald) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Generate .sha256sums Manifest", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Generate .sha256sums Manifest", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text(
                                 "Computes GNU sha256sum entries for ${manifestFiles.size} file(s) and writes a portable .sha256sums manifest file inside ${currentDir.name}/.",
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Button(
@@ -700,13 +700,13 @@ internal fun ShredPolicyDialog(
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Overwrite Policy", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("Overwrite Policy", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (p in CryptoOps.ShredPolicy.values()) {
                         FilterChip(
                             selected = policy == p,
                             onClick = { policy = p },
-                            label = { Text(p.label, fontSize = 11.sp) },
+                            label = { Text(p.label, fontSize = 13.sp) },
                         )
                     }
                 }
@@ -767,7 +767,7 @@ internal fun BatchMetadataScrubberSection(
             }
             Text(
                 "Scans JPEG, PNG, and WebP files recursively for GPS coordinates, camera serials/models, and ancillary PNG metadata chunks. Defaults to saving safe _clean copies.",
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -775,7 +775,7 @@ internal fun BatchMetadataScrubberSection(
                     FilterChip(
                         selected = selectedTargetIdx == idx,
                         onClick = { selectedTargetIdx = idx },
-                        label = { Text(label, fontSize = 11.sp) },
+                        label = { Text(label, fontSize = 13.sp) },
                     )
                 }
             }
@@ -810,7 +810,7 @@ internal fun BatchMetadataScrubberSection(
                         "Clean — 0 leaking images found in ${rep.root.name} (${rep.totalImages} scanned).",
                         color = KaeruTokens.Emerald,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                     )
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -829,13 +829,13 @@ internal fun BatchMetadataScrubberSection(
                                     }.onFailure { onMessage("Batch scrub failed: ${it.message}") }
                                 }
                             },
-                        ) { Text("Save ${checkedPaths.size} Clean Copies", fontSize = 11.sp) }
+                        ) { Text("Save ${checkedPaths.size} Clean Copies", fontSize = 13.sp) }
 
                         OutlinedButton(
                             enabled = !busy && checkedPaths.isNotEmpty(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             onClick = { confirmOverwriteAll = true },
-                        ) { Text("Overwrite Originals…", fontSize = 11.sp) }
+                        ) { Text("Overwrite Originals…", fontSize = 13.sp) }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -858,7 +858,7 @@ internal fun BatchMetadataScrubberSection(
                                     Column(Modifier.weight(1f)) {
                                         Text(item.relPath, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text(item.summary, fontSize = 11.sp, color = if (item.gps != null) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(item.summary, fontSize = 13.sp, color = if (item.gps != null) KaeruTokens.Crimson else MaterialTheme.colorScheme.onSurfaceVariant)
                                             if (item.gps != null) StatusPill("GPS", KaeruTokens.Crimson)
                                         }
                                     }
@@ -868,7 +868,7 @@ internal fun BatchMetadataScrubberSection(
                         if (rep.leakingItems.size > 40) {
                             Text(
                                 "… and ${rep.leakingItems.size - 40} more leaking image(s) included in selection.",
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

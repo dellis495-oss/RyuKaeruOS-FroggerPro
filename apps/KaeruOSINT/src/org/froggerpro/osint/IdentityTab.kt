@@ -251,15 +251,15 @@ internal fun IdentityTab(
         FilterChip(
             selected = showSocialPivots,
             onClick = { showSocialPivots = !showSocialPivots },
-            label = { Text("Social Pivots", fontSize = 11.sp) },
+            label = { Text("Social Pivots", fontSize = 13.sp) },
         )
         AssistChip(
             onClick = { showWorkbenchPanel = if (showWorkbenchPanel == "bulk") null else "bulk" },
-            label = { Text("Bulk Extract", fontSize = 11.sp) },
+            label = { Text("Bulk Extract", fontSize = 13.sp) },
         )
         AssistChip(
             onClick = { showWorkbenchPanel = if (showWorkbenchPanel == "headers") null else "headers" },
-            label = { Text("Email Headers", fontSize = 11.sp) },
+            label = { Text("Email Headers", fontSize = 13.sp) },
         )
         if (hasResults && !hideResults) {
             AssistChip(
@@ -267,7 +267,7 @@ internal fun IdentityTab(
                     val md = buildIdentityMarkdownDossier(target.ifBlank { "identity" }, emailIntel, profiles, iocInfo, onlineIoc)
                     copyText(ctx, "Identity Markdown Dossier", md)
                 },
-                label = { Text("Export MD", fontSize = 11.sp) },
+                label = { Text("Export MD", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
             )
             AssistChip(
@@ -278,7 +278,7 @@ internal fun IdentityTab(
                         Toast.makeText(ctx, if (ok) "Saved to Casebook" else "Unable to save to Casebook", Toast.LENGTH_SHORT).show()
                     }
                 },
-                label = { Text("Save Case", fontSize = 11.sp) },
+                label = { Text("Save Case", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
             )
             if (target.isNotBlank()) {
@@ -291,7 +291,7 @@ internal fun IdentityTab(
                         Toast.makeText(ctx, "KaeruFiles not installed", Toast.LENGTH_SHORT).show()
                     }
                 },
-                label = { Text("Encrypt (.kaeru)", fontSize = 11.sp) },
+                label = { Text("Encrypt (.kaeru)", fontSize = 13.sp) },
             )
         }
     }
@@ -301,7 +301,7 @@ internal fun IdentityTab(
             Text(
                 if (showWorkbenchPanel == "bulk") "Offline Bulk IOC Extractor" else "Offline RFC 5322 Email Header Analyzer",
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = 15.sp,
                 color = KaeruTokens.Cyan,
             )
             OutlinedTextField(
@@ -373,13 +373,13 @@ internal fun IdentityTab(
                         if (cleanHandle.isBlank()) {
                             Text(
                                 "Enter a username, handle, or name above to generate 1-tap profile links & search dorks for X, Instagram, TikTok, YouTube, Facebook, LinkedIn, Threads, Snapchat, Telegram & more.",
-                                fontSize = 12.sp,
+                                fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
                             Text(
                                 "Auth-walled networks (Instagram, X, LinkedIn, Facebook, TikTok) often block anonymous checks. Tap Open to inspect the profile directly or Search to run a ${searchEngine.label} dork.",
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(4.dp))
@@ -395,7 +395,7 @@ internal fun IdentityTab(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(pivot.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(pivot.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             profUrl,
                                             fontSize = 11.sp,
@@ -424,7 +424,7 @@ internal fun IdentityTab(
                     SectionCard("Email Header Forensics (${hr.hops.size} hops)") {
                         if (hr.warnings.isNotEmpty()) {
                             hr.warnings.forEach { w ->
-                                Text("⚠ $w", fontSize = 12.sp, color = KaeruTokens.Amber, fontWeight = FontWeight.SemiBold)
+                                Text("⚠ $w", fontSize = 14.sp, color = KaeruTokens.Amber, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.height(4.dp))
                         }
@@ -444,7 +444,7 @@ internal fun IdentityTab(
                         hr.summary.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                         if (hr.originatingIps.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("Relay / Originating IPs (tap to pivot to Infra)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                            Text("Relay / Originating IPs (tap to pivot to Infra)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Cyan)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 hr.originatingIps.forEach { ip ->
                                     AssistChip(onClick = { onPivotInfra(ip) }, label = { Text(ip, fontFamily = FontFamily.Monospace, fontSize = 11.sp) })
@@ -464,11 +464,11 @@ internal fun IdentityTab(
                 item(key = "bulk_iocs") {
                     SectionCard("Extracted IOCs (${bi.totalCount} unique)") {
                         if (bi.isEmpty()) {
-                            Text("No recognized indicators found in the pasted text.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No recognized indicators found in the pasted text.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                AssistChip(onClick = { copyText(ctx, "Extracted IOCs", bi.toPlainList(false)) }, label = { Text("Copy Plain", fontSize = 11.sp) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) })
-                                AssistChip(onClick = { copyText(ctx, "Defanged IOCs", bi.toPlainList(true)) }, label = { Text("Copy Defanged", fontSize = 11.sp) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) })
+                                AssistChip(onClick = { copyText(ctx, "Extracted IOCs", bi.toPlainList(false)) }, label = { Text("Copy Plain", fontSize = 13.sp) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) })
+                                AssistChip(onClick = { copyText(ctx, "Defanged IOCs", bi.toPlainList(true)) }, label = { Text("Copy Defanged", fontSize = 13.sp) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) })
                             }
                             IocChipGroup("IPv4", bi.ipv4s, onPivotInfra)
                             IocChipGroup("IPv6", bi.ipv6s, onPivotInfra)
@@ -489,10 +489,10 @@ internal fun IdentityTab(
             onlineIoc?.let { o ->
                 item(key = "online_ioc") {
                     SectionCard("Online IOC Enrichment · ${o.kind} (${o.target})") {
-                        if (o.error != null) Text(o.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (o.error != null) Text(o.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         o.fields.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                         if (o.warnings.isNotEmpty()) {
-                            Text(o.warnings.joinToString(" · "), fontSize = 11.sp, color = KaeruTokens.Amber)
+                            Text(o.warnings.joinToString(" · "), fontSize = 13.sp, color = KaeruTokens.Amber)
                         }
                     }
                 }
@@ -526,12 +526,12 @@ internal fun IdentityTab(
                         if (e.md5Hash.isNotBlank()) KvRow("Gravatar MD5", e.md5Hash, onCopy = { copyText(ctx, "gravatar md5", e.md5Hash) })
                         if (e.gravatarProfile.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("Gravatar Public Profile", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Violet)
+                            Text("Gravatar Public Profile", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Violet)
                             e.gravatarProfile.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                         }
                         if (e.pgpKeys.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("PGP Keyserver Hits", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Emerald)
+                            Text("PGP Keyserver Hits", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Emerald)
                             e.pgpKeys.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                         }
                         if (e.githubMatches.isNotEmpty()) {
@@ -539,7 +539,7 @@ internal fun IdentityTab(
                         }
                         if (e.emailRep.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("EmailRep.io Signals", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                            Text("EmailRep.io Signals", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Cyan)
                             e.emailRep.forEach { (k, v) -> KvRow(k, v) }
                         }
                         KvRow("MX records", e.mxRecords.ifEmpty { listOf("None") }.joinToString("\n"))
@@ -550,7 +550,7 @@ internal fun IdentityTab(
                         if (e.bimi.isNotEmpty()) KvRow("BIMI", e.bimi.joinToString("\n"))
                         if (e.warnings.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text(e.warnings.joinToString(" · "), fontSize = 11.sp, color = KaeruTokens.Amber)
+                            Text(e.warnings.joinToString(" · "), fontSize = 13.sp, color = KaeruTokens.Amber)
                         }
                     }
                 }
@@ -562,7 +562,7 @@ internal fun IdentityTab(
                 item(key = "footprint") {
                     KaeruCard(accent = KaeruTokens.Violet) {
                         SectionHeader(stringResource(R.string.footprint), count = hits, accent = KaeruTokens.Violet) {
-                            Text(stringResource(R.string.only_found), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.only_found), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(6.dp))
                             Switch(checked = onlyFound, onCheckedChange = { onlyFound = it })
                         }
@@ -576,14 +576,14 @@ internal fun IdentityTab(
                         )
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(selected = categoryFilter == null, onClick = { categoryFilter = null }, label = { Text("All", fontSize = 11.sp) })
+                            FilterChip(selected = categoryFilter == null, onClick = { categoryFilter = null }, label = { Text("All", fontSize = 13.sp) })
                             for (cat in PlatformCategory.values()) {
-                                FilterChip(selected = categoryFilter == cat, onClick = { categoryFilter = if (categoryFilter == cat) null else cat }, label = { Text(cat.label, fontSize = 11.sp) })
+                                FilterChip(selected = categoryFilter == cat, onClick = { categoryFilter = if (categoryFilter == cat) null else cat }, label = { Text(cat.label, fontSize = 13.sp) })
                             }
                             if (hits > 0) {
                                 AssistChip(
                                     onClick = { copyText(ctx, "profile URLs", profiles.filter { it.found }.joinToString("\n") { it.url }) },
-                                    label = { Text(stringResource(R.string.copy_found_urls), fontSize = 11.sp) },
+                                    label = { Text(stringResource(R.string.copy_found_urls), fontSize = 13.sp) },
                                     leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                                 )
                             }
@@ -602,7 +602,7 @@ internal fun IdentityTab(
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF121A24))
+                            .background(Color(0xFF16161C))
                             .border(1.dp, if (p.found) KaeruTokens.Violet.copy(alpha = 0.45f) else KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
@@ -619,7 +619,7 @@ internal fun IdentityTab(
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     p.platform + (p.displayName?.let { " · $it" }.orEmpty()),
-                                    fontSize = 13.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = if (p.found) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                                 Text(
@@ -659,11 +659,11 @@ internal fun IdentityTab(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF161F2A))
+                                    .background(Color(0xFF1C1C23))
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                             ) {
                                 p.details.forEach { (k, v) ->
-                                    Text("$k: $v", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("$k: $v", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -679,7 +679,7 @@ internal fun IdentityTab(
 private fun IocChipGroup(title: String, items: List<String>, onTap: (String) -> Unit) {
     if (items.isEmpty()) return
     Spacer(Modifier.height(6.dp))
-    Text("$title (${items.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+    Text("$title (${items.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Cyan)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items.take(25).forEach { v ->
             AssistChip(

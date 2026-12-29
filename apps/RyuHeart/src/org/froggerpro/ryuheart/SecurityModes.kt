@@ -480,7 +480,7 @@ fun OsPostureCard(model: AppModel) {
                     }
                     Text(
                         m.short,
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) m.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

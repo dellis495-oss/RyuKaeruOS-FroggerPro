@@ -118,8 +118,8 @@ internal fun DorksCasebookTab(
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
-            containerColor = Color(0xFF121A24),
-            shape = RoundedCornerShape(20.dp),
+            containerColor = Color(0xFF16161C),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("Erase private notes?", fontWeight = FontWeight.Bold) },
             text = { Text("This permanently removes the local Casebook and its encryption key.") },
             dismissButton = {
@@ -304,12 +304,12 @@ internal fun DorksCasebookTab(
                                 Toast.makeText(ctx, "Select a smaller excerpt and paste it in Review.", Toast.LENGTH_LONG).show()
                             else review(notes)
                         },
-                        label = { Text("Review a copy", fontSize = 11.sp) },
+                        label = { Text("Review a copy", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && notes.isNotBlank(),
                         onClick = { noteIocs = OsintAnalyzers.extractIocs(notes) },
-                        label = { Text("Extract IOCs", fontSize = 11.sp) },
+                        label = { Text("Extract IOCs", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly,
@@ -320,28 +320,28 @@ internal fun DorksCasebookTab(
                             dirty = true
                             editSeq = Casebook.nextSeq()
                         },
-                        label = { Text("+ Timestamp", fontSize = 11.sp) },
+                        label = { Text("+ Timestamp", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly,
                         onClick = { appendNoteBlock(OsintAnalyzers.casebookTemplate(target, "case")) },
-                        label = { Text("+ Case Template", fontSize = 11.sp) },
+                        label = { Text("+ Case Template", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly,
                         onClick = { appendNoteBlock(OsintAnalyzers.casebookTemplate(target, "pivot")) },
-                        label = { Text("+ Pivot Log", fontSize = 11.sp) },
+                        label = { Text("+ Pivot Log", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping,
                         onClick = { copyText(ctx, "casebook notes", notes, sensitive = true) },
-                        label = { Text(stringResource(R.string.copy_notes), fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.copy_notes), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly && notes.isNotEmpty(),
                         onClick = { confirmWipe = true },
-                        label = { Text(stringResource(R.string.wipe), fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.wipe), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
                     )
                 }
@@ -351,11 +351,11 @@ internal fun DorksCasebookTab(
             item(key = "note_iocs") {
                 SectionCard("Casebook IOCs (${bi.totalCount} unique · tap to pivot)") {
                     if (bi.isEmpty()) {
-                        Text("No IOCs detected in your Casebook notes.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No IOCs detected in your Casebook notes.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            AssistChip(onClick = { copyText(ctx, "Casebook IOCs", bi.toPlainList(false)) }, label = { Text("Copy Plain", fontSize = 11.sp) })
-                            AssistChip(onClick = { copyText(ctx, "Defanged Casebook IOCs", bi.toPlainList(true)) }, label = { Text("Copy Defanged", fontSize = 11.sp) })
+                            AssistChip(onClick = { copyText(ctx, "Casebook IOCs", bi.toPlainList(false)) }, label = { Text("Copy Plain", fontSize = 13.sp) })
+                            AssistChip(onClick = { copyText(ctx, "Defanged Casebook IOCs", bi.toPlainList(true)) }, label = { Text("Copy Defanged", fontSize = 13.sp) })
                             TextButton(onClick = { noteIocs = null }) { Text("Dismiss") }
                         }
                         NotePivotRow("IPs", bi.ipv4s + bi.ipv6s, OsintTab.DOMAIN, onPivot)
@@ -373,7 +373,7 @@ internal fun DorksCasebookTab(
         item(key = "dork_controls") {
             KaeruCard(accent = KaeruTokens.Cyan) {
                 SectionHeader("OSINT Dork Studio", count = dorks.size, accent = KaeruTokens.Cyan) {
-                    FilterChip(selected = showComposer, onClick = { showComposer = !showComposer }, label = { Text("Composer", fontSize = 11.sp) })
+                    FilterChip(selected = showComposer, onClick = { showComposer = !showComposer }, label = { Text("Composer", fontSize = 13.sp) })
                 }
                 Spacer(Modifier.height(4.dp))
                 OptionList(SearchEngine.values().map { it.label }, searchEngine.label) { picked ->
@@ -418,10 +418,10 @@ internal fun DorksCasebookTab(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(d.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(d.label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             StatusPill(d.category.label, KaeruTokens.SlateMuted)
                         }
-                        Text(d.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(d.description, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         d.queryPreview?.let { q ->
                             Text(q, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Cyan, maxLines = 2)
                         }
@@ -448,7 +448,7 @@ private fun NotePivotRow(
 ) {
     if (items.isEmpty()) return
     Spacer(Modifier.height(4.dp))
-    Text("$label (${items.size})", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = KaeruTokens.Cyan)
+    Text("$label (${items.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = KaeruTokens.Cyan)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items.take(20).forEach { v ->
             AssistChip(

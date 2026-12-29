@@ -53,8 +53,8 @@ class ReconAndToolsTest {
         )
         assertNull(Recon.reversePtrName("example.com"))
 
-        val ptrUrl = Recon.buildDohUrl(Recon.DohResolver.GOOGLE, "8.8.4.4", Recon.DnsRecordType.PTR)
-        assertEquals("https://dns.google/resolve?name=4.4.8.8.in-addr.arpa&type=PTR", ptrUrl)
+        val ptrUrl = Recon.buildDohUrl(Recon.DohResolver.CLOUDFLARE, "8.8.4.4", Recon.DnsRecordType.PTR)
+        assertEquals("https://cloudflare-dns.com/dns-query?name=4.4.8.8.in-addr.arpa&type=PTR", ptrUrl)
 
         val parsed = Recon.parseDohJson(
             """{"Status":0,"Answer":[{"name":"example.com.","type":1,"TTL":300,"data":"93.184.216.34"}]}""",

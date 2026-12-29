@@ -23,7 +23,7 @@ import kotlin.random.Random
 @RunWith(AndroidJUnit4::class)
 class FileForensicsTest {
 
-    private fun withTempDir(block: (File) -> Unit) {
+    private inline fun withTempDir(block: (File) -> Unit) {
         val dir = Files.createTempDirectory("kf_forensics").toFile()
         try {
             block(dir)

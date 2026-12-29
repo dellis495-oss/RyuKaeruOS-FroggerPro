@@ -241,6 +241,23 @@ object OsintEngine {
         }
     }
 
+    /** DNS reply code for a name (0 exists, 3 does not), or null when there was no usable answer. */
+    suspend fun dnsStatus(domain: String, useTor: Boolean, provider: DohProvider): Int? = withContext(Dispatchers.IO) {
+        try {
+            val resp = fetchHttp(
+                urlStr = provider.queryUrl(domain, "NS"),
+                useTor = useTor,
+                method = "GET",
+                extraHeaders = mapOf("Accept" to "application/dns-json"),
+                timeoutMs = 8000,
+                maxBodyBytes = 64 * 1024,
+            )
+            if (resp.code != 200) null else JSONObject(resp.body).let { if (it.has("Status")) it.getInt("Status") else null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun lookupDns(
         target: String,
         useTor: Boolean,

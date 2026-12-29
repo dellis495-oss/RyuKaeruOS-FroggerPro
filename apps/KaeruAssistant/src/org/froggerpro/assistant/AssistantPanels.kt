@@ -80,15 +80,14 @@ private fun DialogIconHeader(icon: ImageVector, title: String, subtitle: String,
             Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.14f))
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
         }
         Column {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -110,7 +109,7 @@ internal fun LocalInferenceDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         title = {
             DialogIconHeader(
                 icon = Icons.Filled.Tune,
@@ -131,7 +130,7 @@ internal fun LocalInferenceDialog(
                             selected = config.persona == p,
                             onClick = { onChange(config.copy(persona = p)) },
                             colors = obsidianChipColors(KaeruTokens.Emerald),
-                            label = { Text(p.label, fontSize = 12.sp) },
+                            label = { Text(p.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -170,7 +169,7 @@ internal fun LocalInferenceDialog(
                             selected = config.sampling == s,
                             onClick = { onChange(config.copy(sampling = s)) },
                             colors = obsidianChipColors(KaeruTokens.Cyan),
-                            label = { Text(s.label, fontSize = 12.sp) },
+                            label = { Text(s.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -183,7 +182,7 @@ internal fun LocalInferenceDialog(
                             selected = config.replyLength == l,
                             onClick = { onChange(config.copy(replyLength = l)) },
                             colors = obsidianChipColors(KaeruTokens.Amber),
-                            label = { Text(l.label, fontSize = 12.sp) },
+                            label = { Text(l.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -201,7 +200,7 @@ internal fun LocalInferenceDialog(
                             selected = config.contextTurns == t,
                             onClick = { onChange(config.copy(contextTurns = t)) },
                             colors = obsidianChipColors(KaeruTokens.Violet),
-                            label = { Text(t.label, fontSize = 12.sp) },
+                            label = { Text(t.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -230,7 +229,7 @@ internal fun PromptWorkflowDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         title = {
             DialogIconHeader(
                 icon = Icons.Filled.AutoAwesome,
@@ -258,14 +257,14 @@ internal fun PromptWorkflowDialog(
                         selected = category == null,
                         onClick = { category = null },
                         colors = obsidianChipColors(KaeruTokens.Emerald),
-                        label = { Text("All", fontSize = 12.sp) },
+                        label = { Text("All", fontSize = 14.sp) },
                     )
                     for (c in PromptCategory.entries) {
                         FilterChip(
                             selected = category == c,
                             onClick = { category = if (category == c) null else c },
                             colors = obsidianChipColors(KaeruTokens.Cyan),
-                            label = { Text(c.label, fontSize = 12.sp) },
+                            label = { Text(c.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -304,7 +303,7 @@ internal fun PromptWorkflowDialog(
                                 Text(
                                     item.title,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 15.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
@@ -313,7 +312,7 @@ internal fun PromptWorkflowDialog(
                             }
                             Text(
                                 item.prompt.trim(),
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -358,7 +357,7 @@ private fun GgufModelMetaCard(label: String, meta: GgufMetadata, accent: Color) 
                 Icon(Icons.Filled.Memory, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = accent)
+                Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = accent)
                 meta.modelName?.let {
                     Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
