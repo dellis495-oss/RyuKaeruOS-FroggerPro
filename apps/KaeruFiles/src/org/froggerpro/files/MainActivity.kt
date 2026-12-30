@@ -334,6 +334,8 @@ private fun KaeruFilesApp(
     var encryptFolderTarget by remember { mutableStateOf<File?>(null) }
     var decryptTarget by remember { mutableStateOf<File?>(null) }
     var shredTargets by remember { mutableStateOf<List<File>>(emptyList()) }
+    var wipeReceipts by remember { mutableStateOf<List<BinaryTriage.WipeReceipt>>(emptyList()) }
+    var triageTarget by remember { mutableStateOf<File?>(null) }
     var exifReport by remember { mutableStateOf<CryptoOps.ExifReport?>(null) }
     var exifFile by remember { mutableStateOf<File?>(null) }
     var exifSharedUri by remember { mutableStateOf<Uri?>(null) }
@@ -2047,6 +2049,10 @@ private fun KaeruFilesApp(
                             val siblings = file.parentFile?.listFiles()?.filter { it.isFile }.orEmpty().ifEmpty { listOf(file) }
                             checksumStudioTarget = file to siblings
                         }, modifier = Modifier.fillMaxWidth()) { Text("Checksum Studio & Verify (MD5 / SHA / CRC32)") }
+                        OutlinedButton(onClick = {
+                            selected = null
+                            triageTarget = file
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Binary Triage & Polyglot Inspector") }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
@@ -2512,19 +2518,57 @@ private fun KaeruFilesApp(
                 withBusy {
                     var ok = 0
                     val errs = mutableListOf<String>()
+                    val receipts = mutableListOf<BinaryTriage.WipeReceipt>()
                     for (f in currentTargets) {
+                        val preInfo = if (f.isFile && java.nio.file.Files.isRegularFile(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val size = f.length()
+                                    val md = java.security.MessageDigest.getInstance("SHA-256")
+                                    java.io.FileInputStream(f).use { input ->
+                                        val buf = ByteArray(65536)
+                                        while (true) {
+                                            val n = input.read(buf)
+                                            if (n <= 0) break
+                                            md.update(buf, 0, n)
+                                        }
+                                    }
+                                    val sha = md.digest().joinToString("") { "%02x".format(it) }
+                                    size to sha
+                                }.getOrNull()
+                            }
+                        } else null
                         val res = if (f.isFile) CryptoOps.shredFileWithPolicy(f, policy, obfuscate)
                         else FileOps.deletePath(f)
-                        if (res.isSuccess) ok++
-                        else errs.add("${f.name}: ${res.exceptionOrNull()?.message ?: "failed"}")
+                        if (res.isSuccess) {
+                            ok++
+                            preInfo?.let { (origBytes, sha) ->
+                                receipts += BinaryTriage.buildWipeReceipt(
+                                    filename = f.name,
+                                    originalBytes = origBytes,
+                                    preWipeSha256 = sha,
+                                    passes = policy.passes,
+                                    verified = !java.nio.file.Files.exists(f.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS),
+                                )
+                            }
+                        } else errs.add("${f.name}: ${res.exceptionOrNull()?.message ?: "failed"}")
                     }
                     val summary = "Shredded/deleted $ok / ${currentTargets.size} item(s) (${policy.label}${if (obfuscate) ", name obfuscated" else ""})."
                     if (errs.isEmpty()) notice(summary) else msg = summary + "\n" + errs.take(5).joinToString("\n")
+                    if (receipts.isNotEmpty()) wipeReceipts = receipts
                     triggerReloadDir()
                 }
             },
             onDismiss = { shredTargets = emptyList() },
         )
+    }
+
+    triageTarget?.let { target ->
+        BinaryTriageDialog(file = target, onDismiss = { triageTarget = null })
+    }
+
+    if (wipeReceipts.isNotEmpty()) {
+        WipeReceiptDialog(receipts = wipeReceipts, onDismiss = { wipeReceipts = emptyList() })
     }
 
     if (createVault) {

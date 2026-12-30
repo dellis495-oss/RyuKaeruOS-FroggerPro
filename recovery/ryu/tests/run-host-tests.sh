@@ -46,7 +46,7 @@ tools() {
         objs+=("$build/avb-$(basename "$f").o")
         [ -f "${objs[-1]}" ] || "$CC" -O2 -w -DAVB_COMPILATION -I"$avb" -I"$avb/libavb" -I"$avb/libavb/crypto" -c "$f" -o "${objs[-1]}"
     done
-    "$CXX" "${flags[@]}" -isystem "$avb" "$src"/{boot_backup,boot_check,console,usb_drive,hardware}.cpp "$here"/{tools,boot_backup}_test.cpp "${objs[@]}" \
+    "$CXX" "${flags[@]}" -isystem "$avb" "$src"/{boot_backup,boot_check,console,rescue_bundle,sparse_flash,usb_drive,usb_install,hardware}.cpp "$here"/{tools,boot_backup,rescue_bundle,sparse_flash,usb_install}_test.cpp "${objs[@]}" \
         "$build"/{gtest,gmain}.o -lcrypto -lpthread -o "$build/tools"
     RYU_AVB=$build/avb "$build/tools" --gtest_brief=1
 }

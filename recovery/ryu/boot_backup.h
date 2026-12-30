@@ -69,4 +69,26 @@ BackupResult ExportBootBackup(const BackupOptions& opts);
 // Re-hashes every entry in <backup_dir>/manifest.json and fails closed on any mismatch/tamper.
 VerifyBackupResult VerifyBackupManifest(const std::string& backup_dir);
 
+enum class BackupDiffKind { kMatch, kChanged, kMissing, kAdded, kSizeChanged };
+struct BackupDiffEntry {
+  std::string name;
+  BackupDiffKind kind = BackupDiffKind::kMatch;
+  uint64_t baseline_bytes = 0;
+  uint64_t current_bytes = 0;
+  std::string baseline_sha;
+  std::string current_sha;
+};
+struct BackupCompareResult {
+  bool identical = false;
+  std::vector<BackupDiffEntry> entries;
+  size_t matched = 0;
+  size_t changed = 0;
+  size_t missing = 0;
+  size_t added = 0;
+  size_t size_changed = 0;
+  std::string summary;
+};
+const char* BackupDiffKindLabel(BackupDiffKind kind);
+BackupCompareResult CompareBackupManifests(const BackupManifest& baseline, const BackupManifest& current);
+
 }  // namespace ryu

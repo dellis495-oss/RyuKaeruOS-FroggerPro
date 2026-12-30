@@ -65,6 +65,7 @@ cc_library_static {
         "install_policy.cpp",
         "recovery_text.cpp",
         "rescue.cpp",
+        "rescue_bundle.cpp",
         "run_tool.cpp",
         "ryu_device.cpp",
         "ryu_ui.cpp",
@@ -73,8 +74,10 @@ cc_library_static {
         "shell.cpp",
         "sink_minui.cpp",
         "slots.cpp",
+        "sparse_flash.cpp",
         "touch_reader.cpp",
         "usb_drive.cpp",
+        "usb_install.cpp",
     ],
     local_include_dirs: [
         ".",

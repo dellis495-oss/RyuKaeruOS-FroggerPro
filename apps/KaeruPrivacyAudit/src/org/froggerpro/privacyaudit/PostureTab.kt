@@ -7,7 +7,18 @@ package org.froggerpro.privacyaudit
 import org.froggerpro.common.HeroArt
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import java.io.File
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -102,14 +113,32 @@ private fun openFirstSetting(ctx: Context, actions: List<String>) {
 @Composable
 internal fun PostureTab() {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<PrivacyAuditEngine.PostureItem>>(emptyList()) }
     var selectedCategory by remember { mutableStateOf(PrivacyAuditEngine.PostureCategory.ALL) }
     var nonce by remember { mutableStateOf(0) }
+    var currentSnap by remember { mutableStateOf<PostureSnapshot?>(null) }
+    var savedBaseline by remember { mutableStateOf<PostureSnapshot?>(null) }
+    var driftReport by remember { mutableStateOf<PostureDriftReport?>(null) }
+    var baselineStatus by remember { mutableStateOf("") }
+    var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
+    val baselineFile = remember { File(ctx.filesDir, "posture_baseline.kpa1.json") }
+
+    val kcaseSaver = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) pendingExportUri = uri
+    }
 
     // Settings and interface reads happen off the main thread; re-read on every resume-driven
     // refresh so returning from a Fix screen updates the score.
     LaunchedEffect(nonce) {
         items = withContext(Dispatchers.IO) { PrivacyAuditEngine.readPosture(ctx) }
+        val snap = runCatching { PrivacyAuditEngine.capturePostureSnapshot(ctx) }.getOrNull()
+        val base = withContext(Dispatchers.IO) { runCatching { PostureBaseline.load(baselineFile) }.getOrNull() }
+        currentSnap = snap
+        savedBaseline = base
+        driftReport = if (snap != null && base != null) PostureBaseline.diff(base, snap) else null
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -205,6 +234,39 @@ internal fun PostureTab() {
             PermissionTimelineCard()
         }
 
+        item(key = "posture_baseline") {
+            PostureBaselineCard(
+                current = currentSnap,
+                baseline = savedBaseline,
+                drift = driftReport,
+                statusText = baselineStatus,
+                onSaveBaseline = {
+                    val snap = currentSnap ?: return@PostureBaselineCard
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            runCatching { PostureBaseline.saveAtomic(baselineFile, snap) }
+                        }
+                        res.onSuccess {
+                            savedBaseline = snap
+                            driftReport = PostureBaseline.diff(snap, snap)
+                            baselineStatus = "Baseline saved (score ${snap.score}/100)."
+                        }.onFailure {
+                            baselineStatus = "Save failed: ${it.message ?: it.javaClass.simpleName}"
+                        }
+                    }
+                },
+                onCopyDrift = {
+                    val rep = driftReport ?: return@PostureBaselineCard
+                    val txt = PostureBaseline.serializeDrift(rep)
+                    copySecret(ctx, "Posture Drift JSON", txt, sensitive = true)
+                },
+                onExportKcase = {
+                    runCatching { kcaseSaver.launch("privacy-posture-audit.kcase") }
+                        .onFailure { Toast.makeText(ctx, "No file picker available", Toast.LENGTH_SHORT).show() }
+                },
+            )
+        }
+
         val warns = visibleItems.filter { it.warn }
         val passes = visibleItems.filterNot { it.warn }
         if (warns.isNotEmpty()) {
@@ -239,6 +301,149 @@ internal fun PostureTab() {
             }
         }
     }
+
+    val exportUri = pendingExportUri
+    val snapForExport = currentSnap
+    if (exportUri != null && snapForExport != null) {
+        PrivacyKcaseExportDialog(
+            onDismiss = { pendingExportUri = null },
+            onConfirm = { passChars, done ->
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) {
+                        val pwCopy = passChars.copyOf()
+                        passChars.fill('\u0000')
+                        try {
+                            val blob = PrivacyCaseBundle.pack(
+                                caseId = "privacy-posture",
+                                snapshot = snapForExport,
+                                passphrase = pwCopy,
+                                driftReport = driftReport,
+                            )
+                            val out = ctx.contentResolver.openOutputStream(exportUri)
+                                ?: error("Cannot open destination")
+                            out.use { it.write(blob) }
+                            blob.fill(0)
+                            null
+                        } catch (t: Throwable) {
+                            t.message ?: t.javaClass.simpleName
+                        } finally {
+                            pwCopy.fill('\u0000')
+                        }
+                    }
+                    if (err == null) {
+                        pendingExportUri = null
+                        baselineStatus = "Exported encrypted .kcase bundle."
+                        Toast.makeText(ctx, "Audit .kcase exported", Toast.LENGTH_SHORT).show()
+                    } else {
+                        done(err)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PostureBaselineCard(
+    current: PostureSnapshot?,
+    baseline: PostureSnapshot?,
+    drift: PostureDriftReport?,
+    statusText: String,
+    onSaveBaseline: () -> Unit,
+    onCopyDrift: () -> Unit,
+    onExportKcase: () -> Unit,
+) {
+    KaeruCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Posture Baseline & Drift (KPA1)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            val score = current?.score ?: 0
+            val color = when {
+                score >= 80 -> KaeruTokens.Emerald
+                score >= 55 -> KaeruTokens.Amber
+                else -> KaeruTokens.Crimson
+            }
+            StatusPill("SCORE $score/100", color)
+        }
+        Spacer(Modifier.height(6.dp))
+        if (baseline == null || drift == null) {
+            Text("No saved baseline yet. Save one to detect permission, tracker, CA cert, and flag drift.", fontSize = 12.sp, color = KaeruTokens.SlateMuted)
+        } else {
+            val alerts = drift.alerts
+            val delta = drift.scoreDelta
+            val deltaText = if (delta > 0) "+$delta" else "$delta"
+            Text(
+                "Baseline ${drift.baselineScore} -> Current ${drift.currentScore} ($deltaText) · ${alerts.size} drift alert(s)",
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (alerts.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber,
+            )
+            alerts.take(8).forEach { a ->
+                val sevColor = when (a.severity) {
+                    "CRITICAL", "HIGH" -> KaeruTokens.Crimson
+                    "MEDIUM" -> KaeruTokens.Amber
+                    else -> KaeruTokens.Cyan
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(a.kind, sevColor)
+                    Text(a.target, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = KaeruTokens.TextSecondary)
+                }
+            }
+        }
+        if (statusText.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(statusText, fontSize = 11.sp, color = KaeruTokens.Cyan)
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssistChip(onClick = onSaveBaseline, enabled = current != null, label = { Text("Save Baseline") })
+            AssistChip(onClick = onCopyDrift, enabled = drift != null, label = { Text("Copy Drift") })
+            AssistChip(onClick = onExportKcase, enabled = current != null, label = { Text("Export .kcase") })
+        }
+    }
+}
+
+@Composable
+private fun PrivacyKcaseExportDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray, (String) -> Unit) -> Unit,
+) {
+    var pass by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf("") }
+    DisposableEffect(Unit) { onDispose { pass = "" } }
+    AlertDialog(
+        onDismissRequest = { pass = ""; onDismiss() },
+        containerColor = KaeruTokens.Surface,
+        title = { Text("Export Audit .kcase", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Encrypts KPA1 posture snapshot and drift report with AES-256-GCM (PBKDF2 210k).", fontSize = 12.sp, color = KaeruTokens.TextSecondary)
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it; err = "" },
+                    label = { Text("Bundle passphrase") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (err.isNotEmpty()) Text(err, fontSize = 12.sp, color = KaeruTokens.Crimson)
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = pass.isNotEmpty(),
+                onClick = {
+                    val chars = pass.toCharArray()
+                    pass = ""
+                    onConfirm(chars) { msg -> err = msg }
+                },
+            ) { Text("Encrypt & Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = { pass = ""; onDismiss() }) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

@@ -32,8 +32,10 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +86,12 @@ import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionCard
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.VaultFiles
+import org.froggerpro.common.copyText
+import org.froggerpro.voice.core.RedactSpan
+import org.froggerpro.voice.core.VoiceCaseBundle
+import org.froggerpro.voice.core.VoiceForensic
 import org.froggerpro.voice.core.VoiceMetadata
+import org.froggerpro.voice.core.VoiceReceipt
 import org.froggerpro.voice.core.VoiceVault
 
 class MainActivity : ComponentActivity() {
@@ -141,7 +148,26 @@ private fun VoiceApp(vaultDir: File) {
     var seconds by remember { mutableFloatStateOf(0f) }
     var levels by remember { mutableStateOf<List<Float>>(emptyList()) }
     var confirmDelete by remember { mutableStateOf<File?>(null) }
+    var redactedSpans by remember { mutableStateOf<List<RedactSpan>>(emptyList()) }
+    var lastReceipt by remember { mutableStateOf<VoiceReceipt?>(null) }
+    var showRedactDialog by remember { mutableStateOf(false) }
+    var redactStartText by remember { mutableStateOf("0") }
+    var redactEndText by remember { mutableStateOf("500") }
+    var redactMode by remember { mutableStateOf("silence") }
+    var pendingKcaseUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var kcasePassInput by remember { mutableStateOf("") }
+    var kcaseHmacInput by remember { mutableStateOf("") }
     val unlocked = passphrase.isNotEmpty()
+
+    val kcaseExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            kcasePassInput = ""
+            kcaseHmacInput = ""
+            pendingKcaseUri = uri
+        }
+    }
 
     LaunchedEffect(files) {
         headers = withContext(Dispatchers.IO) { files.mapNotNull { f -> readHeader(f)?.let { f to it } }.toMap() }
@@ -151,6 +177,8 @@ private fun VoiceApp(vaultDir: File) {
         memo = next
         title = next?.title.orEmpty()
         transcript = next?.transcript.orEmpty()
+        redactedSpans = emptyList()
+        lastReceipt = null
     }
 
     /** Runs [work] off the main thread; one at a time. */
@@ -369,6 +397,44 @@ private fun VoiceApp(vaultDir: File) {
                             Button(enabled = !busy, onClick = { save() }, modifier = Modifier.weight(1f)) { Text(if (busy) "Saving…" else "Encrypt and save") }
                         }
                     }
+                    if (memo != null && live == null) SectionCard(
+                        "Forensic Redaction & Custody",
+                        Icons.Rounded.Lock,
+                        trailing = { StatusPill("${redactedSpans.size} spans", if (redactedSpans.isEmpty()) KaeruTokens.Cyan else KaeruTokens.Amber) },
+                    ) {
+                        val rcpt = lastReceipt
+                        if (rcpt != null) {
+                            Text(
+                                "SHA-256: ${rcpt.captureSha256.take(16)}…${if (rcpt.hmacSha256 != null) " · HMAC SEALED" else ""}",
+                                fontSize = 12.sp,
+                                color = KaeruTokens.EmeraldGlow,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = {
+                                    redactStartText = "0"
+                                    redactEndText = minOf(500, memo?.stats?.durationMs ?: 500).toString()
+                                    showRedactDialog = true
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Redact span") }
+                            Button(
+                                enabled = !busy,
+                                onClick = { kcaseExportLauncher.launch("voice-evidence.kcase") },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Export .kcase") }
+                        }
+                        if (rcpt != null) {
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { copyText(ctx, "Voice custody receipt", rcpt.toCanonicalJson()) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Copy custody receipt") }
+                        }
+                    }
                 }
                 1 -> {
                     SectionCard("Encrypted memos", Icons.Rounded.Lock, trailing = { StatusPill("${files.size} files", KaeruTokens.Cyan) }) {
@@ -451,6 +517,125 @@ private fun VoiceApp(vaultDir: File) {
                 }
             }
         }
+    }
+
+    if (showRedactDialog && memo != null) {
+        AlertDialog(
+            onDismissRequest = { showRedactDialog = false },
+            title = { Text("Redact Audio Span") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Losslessly overwrite PCM16 samples in memory.", fontSize = 12.sp, color = KaeruTokens.TextSecondary)
+                    OutlinedTextField(
+                        value = redactStartText,
+                        onValueChange = { redactStartText = it.filter(Char::isDigit).take(9) },
+                        label = { Text("Start (ms)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = redactEndText,
+                        onValueChange = { redactEndText = it.filter(Char::isDigit).take(9) },
+                        label = { Text("End (ms)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = redactMode == "silence", onClick = { redactMode = "silence" }, label = { Text("Silence") })
+                        FilterChip(selected = redactMode == "beep", onClick = { redactMode = "beep" }, label = { Text("1 kHz beep") })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val cur = memo ?: return@Button
+                    val sMs = redactStartText.toIntOrNull()
+                    val eMs = redactEndText.toIntOrNull()
+                    if (sMs == null || eMs == null || eMs <= sMs) {
+                        status = "Enter valid start/end ms"
+                        return@Button
+                    }
+                    showRedactDialog = false
+                    var updatedWav: ByteArray? = null
+                    var applied: List<RedactSpan> = emptyList()
+                    run({
+                        val (w, sp) = VoiceForensic.redactWavSpans(cur.wav, listOf(RedactSpan(sMs, eMs, redactMode)))
+                        updatedWav = w
+                        applied = sp
+                    }) {
+                        val w = updatedWav
+                        if (w != null && applied.isNotEmpty() && memo === cur) {
+                            memo = Memo(w, title, transcript, cur.file)
+                            redactedSpans = redactedSpans + applied
+                            lastReceipt = VoiceForensic.buildReceipt(w, redactedSpans)
+                            status = "Redacted $sMs–$eMs ms ($redactMode)"
+                        } else {
+                            status = "Span outside audio duration"
+                        }
+                    }
+                }) { Text("Redact") }
+            },
+            dismissButton = { TextButton(onClick = { showRedactDialog = false }) { Text("Cancel") } },
+        )
+    }
+
+    val exportUri = pendingKcaseUri
+    if (exportUri != null && memo != null) {
+        AlertDialog(
+            onDismissRequest = {
+                kcasePassInput = ""
+                kcaseHmacInput = ""
+                pendingKcaseUri = null
+            },
+            title = { Text("Export Voice .kcase") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("AES-256-GCM encrypted bundle (PBKDF2 210k) containing WAV + canonical receipt.", fontSize = 12.sp, color = KaeruTokens.TextSecondary)
+                    PassField(kcasePassInput, "Bundle passphrase") { kcasePassInput = it }
+                    PassField(kcaseHmacInput, "Optional HMAC seal key") { kcaseHmacInput = it }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && kcasePassInput.isNotEmpty(),
+                    onClick = {
+                        val cur = memo ?: return@Button
+                        val pwChars = kcasePassInput.toCharArray()
+                        val hmacBytes = kcaseHmacInput.takeIf { it.isNotEmpty() }?.toByteArray(Charsets.UTF_8)
+                        val spansSnapshot = redactedSpans.toList()
+                        kcasePassInput = ""
+                        kcaseHmacInput = ""
+                        pendingKcaseUri = null
+                        var exportedReceipt: VoiceReceipt? = null
+                        run({
+                            try {
+                                val (blob, rcpt) = VoiceCaseBundle.packVoice(cur.wav, pwChars, spansSnapshot, hmacBytes)
+                                try {
+                                    ctx.contentResolver.openOutputStream(exportUri)?.use { it.write(blob) }
+                                        ?: error("Could not open destination stream")
+                                    exportedReceipt = rcpt
+                                } finally {
+                                    blob.fill(0)
+                                }
+                            } finally {
+                                pwChars.fill('\u0000')
+                                hmacBytes?.fill(0)
+                            }
+                        }) {
+                            lastReceipt = exportedReceipt
+                            status = "Exported .kcase (${exportedReceipt?.captureSha256?.take(12)}…)"
+                        }
+                    },
+                ) { Text("Export") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    kcasePassInput = ""
+                    kcaseHmacInput = ""
+                    pendingKcaseUri = null
+                }) { Text("Cancel") }
+            },
+        )
     }
 }
 

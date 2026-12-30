@@ -27,11 +27,13 @@
 #include "hardware.h"
 #include "install_policy.h"
 #include "rescue.h"
+#include "rescue_bundle.h"
 #include "run_tool.h"
 #include "ryu_ui.h"
 #include "settings.h"
 #include "slots.h"
 #include "usb_drive.h"
+#include "usb_install.h"
 
 using android::base::GetBoolProperty;
 using android::base::GetProperty;
@@ -396,7 +398,7 @@ class RyuDevice : public Device {
     size_t last = 0;
     while (true) {
       const RescueReport report = InspectRescueState("", kRecoveryLog);
-      std::vector<std::string> items = { "KernelSU safe mode", "Collect crash logs" };
+      std::vector<std::string> items = { "KernelSU safe mode", "Collect crash logs", "Export rescue bundle to USB" };
       std::vector<std::string> files;
       for (const std::string& f : report.crash_files) {
         files.push_back(f);
@@ -421,8 +423,10 @@ class RyuDevice : public Device {
         } else {
           Say("Crash logs", "Nothing collected", c.error);
         }
+      } else if (i == 2) {
+        ExportRescueBundlePage();
       } else {
-        const size_t fi = static_cast<size_t>(i - 2);
+        const size_t fi = static_cast<size_t>(i - 3);
         if (fi < files.size()) GetUI()->ShowFile(files[fi]);
       }
     }
@@ -438,31 +442,220 @@ class RyuDevice : public Device {
     shell()->Tell([=](Screens& s, std::function<void()> done) { s.Text(title, text, std::move(done)); });
   }
 
+  void ExportRescueBundlePage() {
+    UsbDrive usb(kUsbFolder, true);
+    if (!HaveDrive(usb, "Export rescue bundle")) return;
+    const std::string base = usb.folder() + "/KaeruOS";
+    mkdir(base.c_str(), 0700);
+    std::string out_dir;
+    for (int i = 1; i <= 99; ++i) {
+      char name[64];
+      snprintf(name, sizeof(name), "rescue-%02d", i);
+      const std::string candidate = base + "/" + name;
+      struct stat st = {};
+      if (lstat(candidate.c_str(), &st) != 0) {
+        out_dir = candidate;
+        break;
+      }
+    }
+    if (out_dir.empty()) {
+      return Say("Rescue bundle", "No free folder name", "Remove old rescue-* folders under KaeruOS/.");
+    }
+    shell()->ShowProgress({ "Exporting", "Verified rescue bundle", -1, "" });
+    const PhoneSlots slots = Slots();
+    std::string slots_txt = "Slot A: " + SlotName('A') + "\nSlot B: " + SlotName('B') +
+                            "\nActive: " + std::to_string(ActiveSlot()) +
+                            "\nAndroid slot: " + (slots.android ? std::string(1, slots.android) : "none") +
+                            "\nLinux slot: " + (slots.linux_slot ? std::string(1, slots.linux_slot) : "none") + "\n";
+    const auto [w, h] = shell()->panel();
+    const std::string hw_txt = DescribeHardware({ ui_->battery(), ui_->charging(), w, h });
+    std::string boot_txt;
+    for (const char* suf : { "_a", "_b" }) {
+      const BootCheck c = CheckBootParts(kByName, suf, kSigningKey);
+      boot_txt += "=== Slot " + std::string(suf) + " (" + (c.good() ? "GENUINE" : c.checks_off ? "CHECKS_OFF" : "DIFF") + ") ===\n";
+      for (const BootCheck::Part& p : c.parts) boot_txt += "  " + p.name + ": " + StateText(p.state) + "\n";
+    }
+    RescueBundleOptions opts;
+    opts.out_dir = out_dir;
+    opts.slots_report = slots_txt;
+    opts.hardware_report = hw_txt;
+    opts.boot_check_report = boot_txt;
+    opts.pstore_dir = kPstore;
+    opts.last_kmsg_path = "/proc/last_kmsg";
+    opts.recovery_log_path = kRecoveryLog;
+    const RescueBundleResult br = ExportRescueBundle(opts);
+    const bool released = usb.Release();
+    if (!br.ok || !released) {
+      return Say("Rescue bundle", "Export failed", br.ok ? "USB drive did not sync cleanly." : br.error);
+    }
+    Say("Rescue bundle saved", std::to_string(br.file_count) + " files with SHA-256 manifest",
+        "Saved to " + out_dir.substr(usb.folder().size() + 1) + " (" + std::to_string(br.crash_logs_copied) +
+        " crash log(s)). You can remove the drive.");
+  }
+
   void ToolsPage() {
     in_tools_ = true;
     for (int last = 0;;) {
       last = Pick("Tools", "",
-                  { "Browse files (USB / /tmp)", "Flash single image", "In-place update check",
-                    "Backup boot partitions", "Verify boot backup", "Appearance & accessibility",
-                    "Hardware", "Check boot partitions", "Checksums", "Save logs to a USB drive",
+                  { "Install from USB (Field Kit)", "Browse files (USB / /tmp)", "Flash single image",
+                    "In-place update check", "Backup boot partitions", "Verify boot backup",
+                    "Compare boot backups", "Appearance & accessibility", "Hardware",
+                    "Check boot partitions", "Checksums", "Save logs to a USB drive",
                     "Eject the USB drive", "Terminal" },
                   last);
       switch (last) {
-        case 0: BrowseFilesPage(); break;
-        case 1: FlashSingleImagePage(); break;
-        case 2: InPlaceUpdatePage(); break;
-        case 3: BackupBootPage(); break;
-        case 4: VerifyBackupPage(); break;
-        case 5: AppearancePage(); break;
-        case 6: HardwarePage(); break;
-        case 7: BootCheckPage(); break;
-        case 8: ChecksumPage(); break;
-        case 9: SaveLogsPage(); break;
-        case 10: EjectPage(); break;
-        case 11: TerminalPage(); break;
+        case 0: FieldKitPage(); break;
+        case 1: BrowseFilesPage(); break;
+        case 2: FlashSingleImagePage(); break;
+        case 3: InPlaceUpdatePage(); break;
+        case 4: BackupBootPage(); break;
+        case 5: VerifyBackupPage(); break;
+        case 6: CompareBackupsPage(); break;
+        case 7: AppearancePage(); break;
+        case 8: HardwarePage(); break;
+        case 9: BootCheckPage(); break;
+        case 10: ChecksumPage(); break;
+        case 11: SaveLogsPage(); break;
+        case 12: EjectPage(); break;
+        case 13: TerminalPage(); break;
         default: in_tools_ = false; return;
       }
     }
+  }
+
+  void FieldKitPage() {
+    UsbDrive usb(kUsbFolder, false);
+    if (!HaveDrive(usb, "Field Kit")) return;
+    const std::vector<std::string> kits = DiscoverFieldKits(usb.folder());
+    if (kits.empty()) {
+      return Say("Field Kit", "No Field Kits found", "Place kits under KaeruOS/field-kit[-label]/ with manifest.json.");
+    }
+    std::vector<std::string> labels;
+    for (const std::string& k : kits) labels.push_back(android::base::Basename(k));
+    const int pick = Pick("Install from USB (Field Kit)", "Read-only USB. Every SHA-256 is checked before any write.", labels);
+    if (pick < 0) return;
+
+    FieldKit kit;
+    std::string err;
+    if (!LoadFieldKit(kits[static_cast<size_t>(pick)], &kit, &err)) {
+      return Say("Field Kit refused", "Invalid manifest.json", err);
+    }
+    shell()->ShowProgress({ "Verifying", kit.kit_id, -1, "" });
+    const VerifyKitResult vr = VerifyFieldKit(kit, [&](const std::string& file, size_t idx, size_t total) {
+      shell()->ShowProgress({ "Verifying", file, total > 0 ? static_cast<float>(idx) / total : -1.0f, "" });
+    });
+    if (!vr.ok) {
+      return Say("Field Kit refused", "Verification failed", vr.error);
+    }
+
+    std::vector<std::string> actions;
+    std::vector<int> codes;
+    if (kit.has_linux) {
+      actions.push_back("Install Linux (" + kit.linux_payload.distro + ")");
+      codes.push_back(0);
+    }
+    if (kit.has_android && !kit.android_payload.images.empty()) {
+      actions.push_back("Repair Android boot images");
+      codes.push_back(1);
+    }
+    if (kit.has_android && kit.android_payload.has_ota_zip) {
+      actions.push_back("Verify Android OTA zip for APPLY_UPDATE");
+      codes.push_back(2);
+    }
+    const int act = Pick("Field Kit: " + kit.kit_id,
+                         std::to_string(vr.files_checked) + " files verified (SHA-256 OK).",
+                         actions);
+    if (act < 0) return;
+    const int code = codes[static_cast<size_t>(act)];
+    if (code == 2) {
+      std::string zip_path;
+      if (!VerifyUsbOtaZip(kit, &zip_path, &err)) {
+        return Say("OTA zip refused", "Verification failed", err);
+      }
+      return Say("OTA zip verified", "Ready for Install -> USB storage",
+                 "Verified SHA-256 for:\n" + zip_path +
+                 "\n\nGo to Home -> Install -> USB storage (APPLY_UPDATE) to install the full Android OTA zip.");
+    }
+
+    const SlotKind kind_a = ReadSlotKind("_a");
+    const SlotKind kind_b = ReadSlotKind("_b");
+    const std::string linux_name = LinuxNameNow();
+    const int s = Pick("Target slot", "Choose the exact target slot. Never flashes the wrong OS slot.",
+                       { FormatSlotLabel("_a", kind_a, linux_name), FormatSlotLabel("_b", kind_b, linux_name) });
+    if (s < 0) return;
+    const std::string slot = s == 0 ? "_a" : "_b";
+    const SlotKind kind = s == 0 ? kind_a : kind_b;
+    const std::string vb = GetProperty("ro.boot.verifiedbootstate", "");
+    const bool confirmed = ConfirmRows(
+        code == 0 ? "Confirm Linux install" : "Confirm Android repair",
+        code == 0 ? "Flash " + kit.linux_payload.distro + " to " + FormatSlotLabel(slot, kind, linux_name) + "?"
+                  : "Repair Android on " + FormatSlotLabel(slot, kind, linux_name) + "?",
+        code == 0 ? "Writes ryu_linux (sparse stream) and Linux boot images (vbmeta last) with read-back verification."
+                  : "Writes allowlisted Android repair images (recovery & vbmeta last) with read-back verification.",
+        { { "Kit", kit.kit_id },
+          { "SHA-256", "Verified (" + std::to_string(vr.files_checked) + " files)" },
+          { "Bootloader", vb == "orange" ? "Unlocked (orange)" : "Locked" },
+          { "Target slot", FormatSlotLabel(slot, kind, linux_name) } },
+        code == 0 ? "Install Linux" : "Repair Android", true);
+    if (!confirmed) return;
+
+    KitInstallEnv env;
+    env.by_name_dir = kByName;
+    env.sys_block_dir = "/sys/class/block";
+    env.target_slot = slot;
+    env.target_slot_kind = kind;
+    env.verified_boot_state = vb;
+    env.avb_key_path = kSigningKey;
+    env.verify_readback = true;
+    const KitInstallResult ir =
+        (code == 0 ? InstallLinuxFromKit : InstallAndroidRepairFromKit)(
+            kit, env, [&](const std::string& step, uint64_t done, uint64_t total) {
+              shell()->ShowProgress({ code == 0 ? "Installing Linux" : "Repairing Android", step,
+                                      total > 0 ? static_cast<float>(done) / total : -1.0f, "" });
+            });
+    if (!ir.ok) {
+      return Say("Field Kit failed", "Stopped safely", ir.error);
+    }
+    Say("Field Kit complete", std::to_string(ir.written_partitions.size()) + " partitions verified",
+        "All flashed images passed read-back verification.");
+  }
+
+  void CompareBackupsPage() {
+    UsbDrive usb(kUsbFolder, false);
+    if (!HaveDrive(usb, "Compare boot backups")) return;
+    std::string err;
+    std::vector<BrowseEntry> folders = BrowseFolder(usb.folder(), "KaeruOS", &err);
+    std::vector<std::string> names, rels;
+    for (const BrowseEntry& e : folders) {
+      if (e.is_dir && e.name.rfind("boot-backup", 0) == 0) {
+        names.push_back(e.name);
+        rels.push_back(e.rel_path);
+      }
+    }
+    if (names.size() < 2) {
+      return Say("Compare boot backups", "Need 2 backups", "Create at least two backups under KaeruOS/boot-backup-*.");
+    }
+    const int i1 = Pick("Baseline backup", "Select the older/reference backup.", names);
+    if (i1 < 0) return;
+    const int i2 = Pick("Current backup", "Select the newer backup to compare.", names);
+    if (i2 < 0) return;
+    std::string d1, d2;
+    if (!ResolveSafeBrowsePath(usb.folder(), rels[static_cast<size_t>(i1)], &d1, &err) ||
+        !ResolveSafeBrowsePath(usb.folder(), rels[static_cast<size_t>(i2)], &d2, &err)) {
+      return Say("Compare boot backups", "Refused", err);
+    }
+    const VerifyBackupResult v1 = VerifyBackupManifest(d1);
+    const VerifyBackupResult v2 = VerifyBackupManifest(d2);
+    if (!v1.ok || !v2.ok) {
+      return Say("Compare boot backups", "Manifest check failed", !v1.ok ? v1.error : v2.error);
+    }
+    const BackupCompareResult diff = CompareBackupManifests(v1.manifest, v2.manifest);
+    std::string text = "Baseline: " + names[static_cast<size_t>(i1)] + "\nCurrent:  " + names[static_cast<size_t>(i2)] +
+                       "\nResult:   " + (diff.identical ? "IDENTICAL" : diff.summary) + "\n\n";
+    for (const BackupDiffEntry& e : diff.entries) {
+      text += e.name + ": " + BackupDiffKindLabel(e.kind) + "\n";
+    }
+    ShowText("Backup comparison", text);
   }
 
   void BackupBootPage() {

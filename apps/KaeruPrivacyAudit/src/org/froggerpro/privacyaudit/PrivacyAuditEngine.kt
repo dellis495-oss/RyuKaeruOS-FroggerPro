@@ -800,6 +800,27 @@ object PrivacyAuditEngine {
         File(ctx.filesDir, SNAPSHOT_FILE).delete()
     }
 
+    /** Captures a canonical KPA1 posture snapshot of installed user apps and user CA certificates. */
+    suspend fun capturePostureSnapshot(ctx: Context): PostureSnapshot = withContext(Dispatchers.IO) {
+        val apps = scanInstalledApps(ctx, includeSystem = false, deepScan = false)
+        val permsMap = LinkedHashMap<String, List<String>>()
+        val trackersMap = LinkedHashMap<String, Int>()
+        val flagsList = ArrayList<AppPostureFlags>()
+        for (a in apps) {
+            if (a.grantedSensitivePerms.isNotEmpty()) permsMap[a.pkg] = a.grantedSensitivePerms
+            val tCount = (a.trackers + a.nativeTrackers).distinct().size
+            if (tCount > 0) trackersMap[a.pkg] = tCount
+            val clear = "cleartext" in a.flags
+            val dbg = "debuggable" in a.flags
+            if (clear || dbg || a.isSideloaded) {
+                flagsList += AppPostureFlags(a.pkg, cleartext = clear, debuggable = dbg, sideloaded = a.isSideloaded)
+            }
+        }
+        val userCerts = runCatching { CertAudit.review(CertAudit.read(), System.currentTimeMillis()).added.map { it.sha256 } }
+            .getOrDefault(emptyList())
+        PostureBaseline.buildSnapshot(permsMap, trackersMap, flagsList, userCerts)
+    }
+
     // ----------------------------- Device Privacy & Security Posture -----------------------------
 
     enum class PostureCategory(val title: String) {
