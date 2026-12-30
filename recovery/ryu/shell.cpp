@@ -123,6 +123,10 @@ void Shell::SetBattery(int percent, bool charging) {
   Post([percent, charging](Screens& s, Display&) { s.SetBattery(percent, charging); });
 }
 
+void Shell::SetAppearance(const RecoverySettings& settings) {
+  Post([settings](Screens& s, Display&) { s.SetAppearance(settings); });
+}
+
 void Shell::SetLight(Light light) {
   if (light == light_) return;
   light_ = light;

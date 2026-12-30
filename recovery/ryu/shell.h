@@ -69,6 +69,7 @@ class Shell {
   };
   void ShowProgress(Progress p);  // never waits; only the newest is drawn; ignored during Ask
   void SetBattery(int percent, bool charging);
+  void SetAppearance(const RecoverySettings& settings);
   std::pair<int, int> panel() const { return { display_->width(), display_->height() }; }
   void WakeUp(Wake why);  // kCancel is remembered for a moment, for a question about to be asked
   void Post(std::function<void(Screens&, Display&)> f);

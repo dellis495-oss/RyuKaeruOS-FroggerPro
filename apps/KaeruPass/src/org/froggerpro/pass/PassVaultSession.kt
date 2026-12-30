@@ -226,61 +226,67 @@ class PassVaultSession(
     fun syncWithShared(syncDir: File, deviceId: String = "android", done: (String) -> Unit) {
         val current = value ?: return done("Unlock vault first")
         val pass = passphrase
+        val gen = lockGen
         if (isDecoySession) {
             // Never export or merge the real sync stream during a decoy session.
             done("Sync complete · no remote changes.")
             return
         }
         SCOPE.launch {
-            val msg = withContext(Dispatchers.IO) {
-                runCatching {
-                    val backup = if (file.isFile) {
-                        VaultSyncEngine.writePreSyncBackup(file, file.readBytes())
-                    } else null
-                    val ownName = "$deviceId.sync.kpv"
-                    val remotes = VaultSyncEngine.listRemoteSyncFiles(syncDir, ownName)
-                    var mergedRecords = VaultSyncEngine.toSyncRecords(current, deviceId)
-                    var totalAdded = 0
-                    var totalUpdated = 0
-                    var totalDeleted = 0
-                    var readableRemotes = 0
-                    for (rf in remotes) {
-                        val remoteVault = runCatching { PassVaultCodec.decrypt(rf.readBytes(), pass) }.getOrNull()
-                            ?: continue
-                        readableRemotes++
-                        val remoteRecs = VaultSyncEngine.toSyncRecords(remoteVault, rf.nameWithoutExtension)
-                        val res = VaultSyncEngine.mergeRecords(mergedRecords, remoteRecs, vaultName = current.name)
-                        mergedRecords = res.merged
-                        totalAdded += res.added
-                        totalUpdated += res.updated
-                        totalDeleted += res.deleted
-                    }
-                    val mergedVault = PassVault(
-                        name = current.name,
-                        entries = mergedRecords.mapNotNull { if (!it.deleted) it.entry else null },
-                    )
-                    if (readableRemotes > 0) {
-                        val activeOpen = openResult
-                        val prevRaw = rawSnapshot
-                        val updatedBytes = if (activeOpen != null && activeOpen.hasDualSlots && prevRaw != null) {
-                            PassVaultCodec.updateDualSlot(prevRaw, activeOpen, mergedVault, pass)
-                        } else {
-                            PassVaultCodec.encrypt(mergedVault, pass)
+            val msg = WRITES.withLock {
+                if (gen != lockGen) return@withLock "Session locked."
+                val activeOpen = openResult
+                val prevRaw = rawSnapshot
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val backup = if (file.isFile) {
+                            VaultSyncEngine.writePreSyncBackup(file, file.readBytes())
+                        } else null
+                        val ownName = "$deviceId.sync.kpv"
+                        val remotes = VaultSyncEngine.listRemoteSyncFiles(syncDir, ownName)
+                        var mergedRecords = VaultSyncEngine.toSyncRecords(current, deviceId)
+                        var totalAdded = 0
+                        var totalUpdated = 0
+                        var totalDeleted = 0
+                        var readableRemotes = 0
+                        for (rf in remotes) {
+                            val remoteVault = runCatching { PassVaultCodec.decrypt(rf.readBytes(), pass) }.getOrNull()
+                                ?: continue
+                            readableRemotes++
+                            val remoteRecs = VaultSyncEngine.toSyncRecords(remoteVault, rf.nameWithoutExtension)
+                            val res = VaultSyncEngine.mergeRecords(mergedRecords, remoteRecs, vaultName = current.name)
+                            mergedRecords = res.merged
+                            totalAdded += res.added
+                            totalUpdated += res.updated
+                            totalDeleted += res.deleted
                         }
-                        writeVaultAtomic0600(file, updatedBytes)
-                        rawSnapshot = updatedBytes
-                        withContext(Dispatchers.Main) { value = mergedVault }
-                    }
-                    if (syncDir.isDirectory || syncDir.mkdirs()) {
-                        if (!Files.isSymbolicLink(syncDir.toPath())) {
-                            val syncBlob = PassVaultCodec.encrypt(mergedVault, pass)
-                            VaultSyncEngine.writeEncryptedSyncFile(File(syncDir, ownName), syncBlob)
+                        val mergedVault = PassVault(
+                            name = current.name,
+                            entries = mergedRecords.mapNotNull { if (!it.deleted) it.entry else null },
+                        )
+                        if (readableRemotes > 0) {
+                            val updatedBytes = if (activeOpen != null && activeOpen.hasDualSlots && prevRaw != null) {
+                                PassVaultCodec.updateDualSlot(prevRaw, activeOpen, mergedVault, pass)
+                            } else {
+                                PassVaultCodec.encrypt(mergedVault, pass)
+                            }
+                            writeVaultAtomic0600(file, updatedBytes)
+                            if (gen == lockGen) rawSnapshot = updatedBytes
+                            withContext(Dispatchers.Main) {
+                                if (gen == lockGen) value = mergedVault
+                            }
                         }
-                    }
-                    val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing vault file"
-                    if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
-                    else "$bakNote · Merged $readableRemotes/${remotes.size} (+$totalAdded ~$totalUpdated -$totalDeleted)."
-                }.getOrElse { "Sync failed: ${it.message ?: it.javaClass.simpleName}" }
+                        if (syncDir.isDirectory || syncDir.mkdirs()) {
+                            if (!Files.isSymbolicLink(syncDir.toPath())) {
+                                val syncBlob = PassVaultCodec.encrypt(mergedVault, pass)
+                                VaultSyncEngine.writeEncryptedSyncFile(File(syncDir, ownName), syncBlob)
+                            }
+                        }
+                        val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing vault file"
+                        if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
+                        else "$bakNote · Merged $readableRemotes/${remotes.size} (+$totalAdded ~$totalUpdated -$totalDeleted)."
+                    }.getOrElse { "Sync failed: ${it.message ?: it.javaClass.simpleName}" }
+                }
             }
             done(msg)
         }

@@ -494,4 +494,188 @@ else
     pass clip_refuses_oversized
 fi
 
+# --- Wave 4: Cross-OS Encrypted Vault Backup & Snapshot Manager ---
+# 1. Round-trip via stdin and --file, permissions 0600, no content leak
+if printf 'opaque-encrypted-vault-bytes-v1' | run_mounted backup-put --app kaeru-pass --origin android --id snap-001; then
+    if grep -q 'opaque-encrypted' "$T/out" || grep -q 'opaque-encrypted' "$T/err"; then
+        fail backup_put_no_leak "vault bytes leaked in output"
+    else
+        pass backup_put_no_leak
+    fi
+else
+    fail backup_put_stdin "$(cat "$T/err")"
+fi
+check backup_bak_mode "$(stat -c '%a' "$MNT/backups/kaeru-pass/snap-001.bak")" "600"
+check backup_man_mode "$(stat -c '%a' "$MNT/backups/kaeru-pass/snap-001.manifest.json")" "600"
+check backup_key_mode "$(stat -c '%a' "$MNT/backups/.backup.key")" "600"
+
+printf 'opaque-notes-blob-v2' > "$T/src-notes.enc"
+if run_mounted backup-put --app kaeru-notes --origin linux --id snap-n01 --file "$T/src-notes.enc"; then
+    pass backup_put_file
+else
+    fail backup_put_file "$(cat "$T/err")"
+fi
+# Refuse duplicate id overwrite
+if printf 'dup' | run_mounted backup-put --app kaeru-pass --id snap-001; then
+    fail backup_refuses_dup "accepted"
+else
+    pass backup_refuses_dup
+fi
+# Refuse empty snapshot
+if printf '' | run_mounted backup-put --app kaeru-pass --id snap-empty; then
+    fail backup_refuses_empty "accepted"
+else
+    pass backup_refuses_empty
+fi
+
+# 2. List snapshots (filtered and all)
+if run_mounted backup-list --app kaeru-pass; then
+    grep -q '"id":"snap-001"' "$T/out" && ! grep -q '"id":"snap-n01"' "$T/out" \
+        && pass backup_list_filtered || fail backup_list_filtered "$(cat "$T/out")"
+else
+    fail backup_list_filtered "$(cat "$T/err")"
+fi
+if run_mounted backup-list; then
+    grep -q '"id":"snap-001"' "$T/out" && grep -q '"id":"snap-n01"' "$T/out" \
+        && pass backup_list_all || fail backup_list_all "$(cat "$T/out")"
+else
+    fail backup_list_all "$(cat "$T/err")"
+fi
+
+# 3. Verify OK
+if run_mounted backup-verify; then
+    grep -q 'checked=2 ok=2 failed=0' "$T/out" && pass backup_verify_ok || fail backup_verify_ok "$(cat "$T/out")"
+else
+    fail backup_verify_ok "$(cat "$T/out") $(cat "$T/err")"
+fi
+
+# 4. Tamper snapshot SHA-256 -> fail-closed
+printf 'tampered-bytes!' > "$T/tampered-bak"
+cp "$MNT/backups/kaeru-pass/snap-001.bak" "$T/orig-snap-001.bak"
+printf 'opaque-encrypted-vault-bytes-XX' > "$MNT/backups/kaeru-pass/snap-001.bak"
+chmod 0600 "$MNT/backups/kaeru-pass/snap-001.bak"
+if run_mounted backup-verify --app kaeru-pass --id snap-001; then
+    fail backup_tamper_sha "accepted"
+elif grep -q 'sha256_mismatch' "$T/out"; then
+    pass backup_tamper_sha_fails
+else
+    fail backup_tamper_sha_fails "$(cat "$T/out") $(cat "$T/err")"
+fi
+cp "$T/orig-snap-001.bak" "$MNT/backups/kaeru-pass/snap-001.bak"
+chmod 0600 "$MNT/backups/kaeru-pass/snap-001.bak"
+
+# 5. Tamper manifest HMAC -> fail-closed
+cp "$MNT/backups/kaeru-pass/snap-001.manifest.json" "$T/orig-snap-001.man"
+sed -i 's/"origin":"android"/"origin":"linux"/' "$MNT/backups/kaeru-pass/snap-001.manifest.json"
+chmod 0600 "$MNT/backups/kaeru-pass/snap-001.manifest.json"
+if run_mounted backup-verify --app kaeru-pass --id snap-001; then
+    fail backup_tamper_hmac "accepted"
+elif grep -q 'hmac_mismatch' "$T/out"; then
+    pass backup_tamper_hmac_fails
+else
+    fail backup_tamper_hmac_fails "$(cat "$T/out") $(cat "$T/err")"
+fi
+cp "$T/orig-snap-001.man" "$MNT/backups/kaeru-pass/snap-001.manifest.json"
+chmod 0600 "$MNT/backups/kaeru-pass/snap-001.manifest.json"
+
+# 6. Unsafe permissions refused (snapshot, manifest, key)
+chmod 0644 "$MNT/backups/kaeru-pass/snap-001.bak"
+if run_mounted backup-verify --app kaeru-pass --id snap-001; then
+    fail backup_bad_bak_mode "accepted"
+elif grep -q 'unsafe_snapshot_mode' "$T/out"; then
+    pass backup_bad_bak_mode_fails
+else
+    fail backup_bad_bak_mode_fails "$(cat "$T/out")"
+fi
+chmod 0600 "$MNT/backups/kaeru-pass/snap-001.bak"
+
+chmod 0644 "$MNT/backups/.backup.key"
+if run_mounted backup-verify --app kaeru-pass --id snap-001; then
+    fail backup_bad_key_mode "accepted"
+elif grep -q 'unsafe_key_mode' "$T/out"; then
+    pass backup_bad_key_mode_fails
+else
+    fail backup_bad_key_mode_fails "$(cat "$T/out")"
+fi
+chmod 0600 "$MNT/backups/.backup.key"
+
+# 7. Missing key fail-closed
+cp "$MNT/backups/.backup.key" "$T/orig-backup.key"
+rm -f "$MNT/backups/.backup.key"
+if run_mounted backup-verify --app kaeru-pass --id snap-001; then
+    fail backup_missing_key "accepted"
+elif grep -q 'missing_backup_key' "$T/out"; then
+    pass backup_missing_key_fails
+else
+    fail backup_missing_key_fails "$(cat "$T/out")"
+fi
+cp "$T/orig-backup.key" "$MNT/backups/.backup.key"
+chmod 0600 "$MNT/backups/.backup.key"
+
+# 8. Traversal, disallowed apps, and symlinks refused
+for badapp in ../evil kaeru-evil .hidden "bad app" ""; do
+    if printf 'x' | run_mounted backup-put --app "$badapp" --id s1; then
+        fail backup_refuses_bad_app "accepted '$badapp'"
+    else
+        pass backup_refuses_bad_app
+    fi
+done
+for badid in ../evil a/b .hidden "s..1" "bad id" ""; do
+    if printf 'x' | run_mounted backup-put --app vault --id "$badid"; then
+        fail backup_refuses_bad_id "accepted '$badid'"
+    else
+        pass backup_refuses_bad_id
+    fi
+done
+ln -s /etc/passwd "$T/sym-src"
+if run_mounted backup-put --app vault --id symfile --file "$T/sym-src"; then
+    fail backup_refuses_symlink_src "accepted"
+else
+    pass backup_refuses_symlink_src
+fi
+mkdir -p "$MNT/backups/vault"
+ln -s /etc/passwd "$MNT/backups/vault/sym.bak"
+if run_mounted backup-verify --app vault --id sym; then
+    fail backup_refuses_symlink_bak "accepted"
+else
+    pass backup_refuses_symlink_bak
+fi
+rm -f "$MNT/backups/vault/sym.bak"
+
+# 9. Prune retention (4 snapshots, --keep 2 removes 2 oldest and keeps 2 newest)
+for n in 1 2 3 4; do
+    printf 'blob-%s' "$n" | run_mounted backup-put --app kaeru-osint --id "p-00$n" || fail backup_prune_setup "$(cat "$T/err")"
+    # Assign distinct deterministic created_epoch values while keeping valid HMACs.
+    KEY_HEX=$(cat "$MNT/backups/.backup.key")
+    SHA=$(sha256sum "$MNT/backups/kaeru-osint/p-00$n.bak" | awk '{print $1}')
+    BYTES=$(stat -c %s "$MNT/backups/kaeru-osint/p-00$n.bak")
+    EP=$((1700000000 + n * 100))
+    CAT="2026-12-30T00:0$n:00Z"
+    MAC=$(printf '1|kaeru-osint|p-00%s|p-00%s.bak|android|%s|%s|%s|%s' "$n" "$n" "$CAT" "$EP" "$BYTES" "$SHA" \
+        | python3 -I -c 'import hashlib,hmac,sys; k=sys.argv[1].encode(); print(hmac.new(k,sys.stdin.buffer.read(),hashlib.sha256).hexdigest())' "$KEY_HEX")
+    printf '{"v":1,"app":"kaeru-osint","id":"p-00%s","file":"p-00%s.bak","origin":"android","created_at":"%s","created_epoch":%s,"bytes":%s,"sha256":"%s","hmac":"%s"}\n' \
+        "$n" "$n" "$CAT" "$EP" "$BYTES" "$SHA" "$MAC" > "$MNT/backups/kaeru-osint/p-00$n.manifest.json"
+    chmod 0600 "$MNT/backups/kaeru-osint/p-00$n.manifest.json"
+done
+if run_mounted backup-prune --app kaeru-osint --keep 0; then
+    fail backup_prune_refuses_zero "accepted"
+else
+    pass backup_prune_refuses_zero
+fi
+if run_mounted backup-prune --app kaeru-osint --keep 2; then
+    grep -q 'pruned=2 kept=2 app=kaeru-osint' "$T/out" \
+        && [ ! -e "$MNT/backups/kaeru-osint/p-001.bak" ] \
+        && [ ! -e "$MNT/backups/kaeru-osint/p-002.bak" ] \
+        && [ -f "$MNT/backups/kaeru-osint/p-003.bak" ] \
+        && [ -f "$MNT/backups/kaeru-osint/p-004.bak" ] \
+        && pass backup_prune_retention || fail backup_prune_retention "$(cat "$T/out")"
+else
+    fail backup_prune_retention "$(cat "$T/err")"
+fi
+if run_mounted backup-verify --app kaeru-osint; then
+    grep -q 'checked=2 ok=2 failed=0' "$T/out" && pass backup_prune_keeps_valid || fail backup_prune_keeps_valid "$(cat "$T/out")"
+else
+    fail backup_prune_keeps_valid "$(cat "$T/out") $(cat "$T/err")"
+fi
+
 exit $FAILED

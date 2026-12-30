@@ -179,11 +179,19 @@ object CameraHardware {
                 strictMetadataScrub = forensicMode && stripExif,
             )
             val audit = if (forensicMode) ForensicCustody.inspectJpegMetadata(finalBytes) else null
+            val privacyDiff = if (forensicMode) ForensicCustody.privacyScrubDiff(rawJpeg, finalBytes) else null
             val receipt = if (forensicMode) {
                 ForensicCustody.generateReceipt(
                     captureBytes = finalBytes,
                     mediaType = "image/jpeg",
                     lens = lensLabel,
+                    note = privacyDiff?.let {
+                        when {
+                            it.gpsTagRemoved -> "EXIF+GPS stripped"
+                            it.verdict == "CLEAN" -> "privacy clean"
+                            else -> "sensitive meta remaining"
+                        }
+                    },
                 )
             } else null
             val exifOk = audit?.let { it.isValidJpeg && it.exifScrubbed }

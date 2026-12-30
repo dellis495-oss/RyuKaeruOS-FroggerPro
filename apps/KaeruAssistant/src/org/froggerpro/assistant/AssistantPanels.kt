@@ -500,6 +500,7 @@ private enum class OfflineToolSpec(val id: String, val label: String, val summar
     RECON_DIFF("recon_diff", "Recon Diff", "Compare two recon snapshots for added and removed entries."),
     NET_EXPLAIN("net_explain", "Net Explain", "Offline reference for ports, protocols, and IPv4 CIDRs."),
     VOICE_TO_NOTES("voice_to_notes", "Voice Notes", "Turn a transcript into Markdown notes and action items."),
+    IR_RUNBOOK("ir_runbook", "IR Runbook", "Offline containment, preservation, and recovery playbooks."),
 }
 
 /**
@@ -518,6 +519,7 @@ internal fun OfflineToolsDialog(
     var baseline by remember { mutableStateOf("") }
     var current by remember { mutableStateOf("") }
     var topic by remember { mutableStateOf("") }
+    var incident by remember { mutableStateOf(OfflineTools.IR_RUNBOOK_KEYS.first()) }
     var transcript by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<OfflineToolResult?>(null) }
@@ -528,6 +530,7 @@ internal fun OfflineToolsDialog(
             OfflineToolSpec.RECON_DIFF -> mapOf("baseline" to baseline, "current" to current)
             OfflineToolSpec.NET_EXPLAIN -> mapOf("topic" to topic)
             OfflineToolSpec.VOICE_TO_NOTES -> mapOf("transcript" to transcript)
+            OfflineToolSpec.IR_RUNBOOK -> mapOf("incident" to incident)
         }
         val call = OfflineToolCall(selected.id, args)
         running = true
@@ -652,6 +655,21 @@ internal fun OfflineToolsDialog(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    OfflineToolSpec.IR_RUNBOOK -> {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            OfflineTools.IR_RUNBOOK_KEYS.forEach { key ->
+                                FilterChip(
+                                    selected = incident == key,
+                                    onClick = { incident = key },
+                                    colors = obsidianChipColors(KaeruTokens.Amber),
+                                    label = { Text(key, fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
+                                )
+                            }
+                        }
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth(),
@@ -671,7 +689,7 @@ internal fun OfflineToolsDialog(
                                 OfflineToolSpec.RECON_DIFF -> { baseline = ""; current = "" }
                                 OfflineToolSpec.NET_EXPLAIN -> topic = ""
                                 OfflineToolSpec.VOICE_TO_NOTES -> transcript = ""
-                                OfflineToolSpec.RYU_HEALTH -> Unit
+                                OfflineToolSpec.RYU_HEALTH, OfflineToolSpec.IR_RUNBOOK -> Unit
                             }
                         },
                     ) { Text("Clear") }

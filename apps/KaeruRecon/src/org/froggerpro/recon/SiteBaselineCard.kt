@@ -120,6 +120,9 @@ internal fun SiteBaselineCard(
             )
         }
     }
+    val timeline = remember(report) {
+        report?.let { IncidentTimeline.correlate(it) }
+    }
     val highCount = report?.alerts?.count { it.severity == SiteBaseline.Severity.HIGH } ?: 0
     val trackerCount = report?.persistentTrackers?.size ?: 0
     val accent = when {
@@ -264,6 +267,17 @@ internal fun SiteBaselineCard(
                 }
                 if (trackerCount > 0) {
                     StatusPill("$trackerCount TRACKERS", KaeruTokens.Crimson)
+                }
+                if (timeline != null && timeline.totalEvents > 0) {
+                    val tlCol = when (timeline.compositeLevel) {
+                        IncidentTimeline.Level.CRITICAL, IncidentTimeline.Level.HIGH -> KaeruTokens.Crimson
+                        IncidentTimeline.Level.MEDIUM -> KaeruTokens.Amber
+                        IncidentTimeline.Level.LOW -> KaeruTokens.Emerald
+                    }
+                    StatusPill("TL: ${timeline.compositeLevel.label} ${timeline.compositeScore}", tlCol)
+                    if (timeline.recommendedGlyph != "NONE") {
+                        StatusPill("GLYPH: ${timeline.recommendedGlyph}", KaeruTokens.Amber)
+                    }
                 }
             }
             if (report != null && report.alerts.isNotEmpty()) {

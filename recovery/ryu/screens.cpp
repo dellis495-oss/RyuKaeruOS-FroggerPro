@@ -70,6 +70,8 @@ struct Screens::Impl {
 
   Display* display = nullptr;
   int w = 0, h = 0;
+  RecoverySettings settings;
+  AppearancePalette pal = PaletteFor(false);
   std::vector<uint8_t> ttf[2], mono_ttf;
   std::map<int, lv_font_t*> mono_fonts;
   std::map<std::pair<bool, int>, lv_font_t*> fonts;
@@ -153,6 +155,7 @@ struct Screens::Impl {
   // One line, made smaller until it fits, then cut with dots. y is the top of the text.
   lv_obj_t* Line(lv_obj_t* parent, const std::string& text, int size, bool bold, uint32_t color, int x,
                  int y, int max_w) {
+    size = ScaleFontSize(size, settings.font_scale);
     while (size > 32 && Measure(text, Font(size, bold)).x > max_w) size -= 2;
     const lv_font_t* f = Font(size, bold);
     const lv_point_t p = Measure(text, f);
@@ -173,7 +176,7 @@ struct Screens::Impl {
                 int max_h) {
     if (text.empty()) return y;
     const int width = w - 2 * kMargin;
-    const lv_font_t* f = Font(size, bold);
+    const lv_font_t* f = Font(ScaleFontSize(size, settings.font_scale), bold);
     lv_obj_t* l = lv_label_create(parent);
     lv_label_set_text(l, text.c_str());
     lv_obj_set_style_text_font(l, f, 0);
@@ -194,7 +197,7 @@ struct Screens::Impl {
     EndTerm();  // the old keys stay until later, but do nothing without it
     scr = lv_obj_create(nullptr);
     lv_obj_set_scrollable(scr, false);
-    lv_obj_set_style_bg_color(scr, lv_color_hex(kObsidian), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(pal.bg), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_screen_load(scr);
     // The old screen may be the one whose button is being handled right now.
@@ -211,11 +214,11 @@ struct Screens::Impl {
     list_body = nullptr;
     bar = percent = lines = nullptr;
     live = true;
-    battery_pill = Box(scr, 0, 30, 140, 56, kCard, 28);
-    Gradient(battery_pill, kCardTop, kCardBottom);
-    Border(battery_pill, kEdge, 2);
-    battery_dot = Box(battery_pill, 20, 21, 14, 14, kEmerald, 7);
-    battery = Line(battery_pill, " ", 34, false, kText, 44, 0, w - 2 * kMargin - 64);
+    battery_pill = Box(scr, 0, 30, 140, 56, pal.card, 28);
+    Gradient(battery_pill, pal.card_top, pal.card_bottom);
+    Border(battery_pill, pal.edge, pal.border_width);
+    battery_dot = Box(battery_pill, 20, 21, 14, 14, pal.accent, 7);
+    battery = Line(battery_pill, " ", 34, false, pal.text, 44, 0, w - 2 * kMargin - 64);
     ShowBattery();
   }
 
@@ -280,24 +283,28 @@ struct Screens::Impl {
 
   lv_obj_t* Button(lv_obj_t* parent, Rect r, const std::string& name, const std::string& sub,
                    ButtonStyle st, std::function<void()> action, bool once = true, int right = 0) {
-    lv_obj_t* b = Box(parent, r.x, r.y, r.w, r.h, st.fill, kRadius);
-    Border(b, st.border, st.border_width);
+    const uint32_t fill = st.fill == kCard ? pal.card : st.fill == kEmerald ? pal.accent : st.fill;
+    const uint32_t text = st.text == kText ? pal.text : st.text == kOnEmerald ? pal.on_accent : st.text;
+    const uint32_t border = st.border == kEdge ? pal.edge : st.border == kEmeraldGlow ? pal.accent_glow : st.border;
+    const int bw = st.border == kEdge ? pal.border_width : st.border_width;
+    lv_obj_t* b = Box(parent, r.x, r.y, r.w, r.h, fill, kRadius);
+    Border(b, border, bw);
     if (st.fill == kEmerald) {
-      Gradient(b, 0x20D082, kEmeraldDeep);
-      AccentBar(b, 36 - st.border_width, 4, std::max(0, r.w - 72), 4, 0x6FF7BC, LV_OPA_50);
+      Gradient(b, settings.high_contrast ? pal.accent_glow : 0x20D082, settings.high_contrast ? pal.accent : kEmeraldDeep);
+      AccentBar(b, 36 - bw, 4, std::max(0, r.w - 72), 4, 0x6FF7BC, LV_OPA_50);
     } else if (st.fill == kCard) {
-      Gradient(b, kCardTop, kCardBottom);
+      Gradient(b, pal.card_top, pal.card_bottom);
       const bool emerald_edge = st.border == kEmerald || st.border == kEmeraldGlow;
-      AccentBar(b, 36 - st.border_width, 2, std::max(0, r.w - 72), 3,
-                emerald_edge ? kEmeraldGlow : 0xFFFFFF, emerald_edge ? LV_OPA_80 : LV_OPA_10);
+      AccentBar(b, 36 - bw, 2, std::max(0, r.w - 72), 3,
+                emerald_edge ? pal.accent_glow : 0xFFFFFF, emerald_edge ? LV_OPA_80 : LV_OPA_10);
     }
-    const int inner = r.w - 88 - right, x = 44 - st.border_width;
-    lv_obj_t* l = Line(b, name, st.size, true, st.text, x, 0, inner);
+    const int inner = r.w - 88 - right, x = 44 - bw;
+    lv_obj_t* l = Line(b, name, st.size, true, text, x, 0, inner);
     if (sub.empty()) {
       lv_obj_align(l, LV_ALIGN_LEFT_MID, x, 0);
     } else {
       lv_obj_align(l, LV_ALIGN_LEFT_MID, x, -28);
-      lv_obj_t* s = Line(b, sub, 38, false, st.fill == kCard ? kDim : st.text, x, 0, inner);
+      lv_obj_t* s = Line(b, sub, 38, false, st.fill == kCard ? pal.dim : text, x, 0, inner);
       lv_obj_align(s, LV_ALIGN_LEFT_MID, x, 42);
     }
     AddControl(name, b, std::move(action), once);
@@ -1098,6 +1105,14 @@ void Screens::SetBattery(int percent, bool charging) {
   impl_->battery_text = percent < 0 ? "" : std::to_string(percent) + "%" + (charging ? " charging" : "");
   impl_->ShowBattery();
 }
+
+void Screens::SetAppearance(const RecoverySettings& settings) {
+  impl_->settings = settings;
+  impl_->settings.brightness_pct = ClampBrightnessPct(settings.brightness_pct);
+  impl_->pal = PaletteFor(settings.high_contrast);
+}
+
+RecoverySettings Screens::appearance() const { return impl_->settings; }
 
 void Screens::Key(NavKey key, bool down) { impl_->Key(key, down); }
 

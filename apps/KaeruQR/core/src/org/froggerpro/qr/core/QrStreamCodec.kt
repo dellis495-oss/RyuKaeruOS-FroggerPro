@@ -80,6 +80,8 @@ object QrStreamCodec {
     const val PROTOCOL_MAGIC = "KQR1"
     private val ENVELOPE_PLAIN_MAGIC = "KQE0".toByteArray(Charsets.US_ASCII)
     private val ENVELOPE_ENC_MAGIC = "KQE1".toByteArray(Charsets.US_ASCII)
+    private val ARCHIVE_MAGIC = "KQA1".toByteArray(Charsets.US_ASCII)
+    const val MAX_ARCHIVE_FILES = 64
 
     const val MAX_PAYLOAD_BYTES = 256 * 1024
     const val MAX_NAME_BYTES = 200
@@ -535,5 +537,143 @@ object QrStreamCodec {
                 totalChunks = t,
             )
         }
+    }
+
+    // ---------------------------------------------------------------- Multi-file Archive (KQA1)
+
+    data class ArchiveEntry(
+        val name: String,
+        val data: ByteArray,
+        val sha256: String,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is ArchiveEntry && name == other.name && sha256 == other.sha256 && data.contentEquals(other.data))
+
+        override fun hashCode(): Int = 31 * name.hashCode() + sha256.hashCode()
+    }
+
+    fun isArchivePayload(data: ByteArray): Boolean =
+        data.size >= 6 && data.copyOfRange(0, 4).contentEquals(ARCHIVE_MAGIC)
+
+    /**
+     * Pack multiple `(filename, bytes)` entries into a canonical `KQA1` manifest archive:
+     * `"KQA1" + u16be(file_count) + repeated(u16be(name_len) + name_utf8 + u32be(data_len) + sha256(data) + data)`
+     */
+    fun packArchive(files: List<Pair<String, ByteArray>>): ByteArray {
+        if (files.isEmpty()) throw QrStreamException("Archive must contain at least one file")
+        if (files.size > MAX_ARCHIVE_FILES) {
+            throw QrStreamException("Archive exceeds maximum $MAX_ARCHIVE_FILES files")
+        }
+        val seen = HashSet<String>()
+        var totalSize = 6
+        val encodedEntries = ArrayList<Triple<ByteArray, ByteArray, ByteArray>>(files.size)
+        for ((name, raw) in files) {
+            val safeName = validateFilename(name)
+            val normKey = safeName.lowercase()
+            if (!seen.add(normKey)) {
+                throw QrStreamException("Duplicate filename in KQA1 archive: $safeName")
+            }
+            val nameBytes = safeName.toByteArray(Charsets.UTF_8)
+            val entryLen = 2 + nameBytes.size + 4 + 32 + raw.size
+            if (totalSize.toLong() + entryLen.toLong() > MAX_PAYLOAD_BYTES.toLong()) {
+                throw QrStreamException("KQA1 archive exceeds maximum $MAX_PAYLOAD_BYTES bytes")
+            }
+            totalSize += entryLen
+            encodedEntries.add(Triple(nameBytes, sha256Bytes(raw), raw))
+        }
+        val bb = ByteBuffer.allocate(totalSize).order(ByteOrder.BIG_ENDIAN)
+        bb.put(ARCHIVE_MAGIC)
+        bb.putShort(files.size.toShort())
+        for ((nameBytes, digest, raw) in encodedEntries) {
+            bb.putShort(nameBytes.size.toShort())
+            bb.put(nameBytes)
+            bb.putInt(raw.size)
+            bb.put(digest)
+            bb.put(raw)
+        }
+        return bb.array()
+    }
+
+    /** Unpack and strictly verify a canonical `KQA1` multi-file archive. */
+    fun unpackArchive(blob: ByteArray): List<ArchiveEntry> {
+        if (blob.size < 6 || blob.size > MAX_PAYLOAD_BYTES) {
+            throw QrStreamException("KQA1 archive size out of bounds")
+        }
+        if (!blob.copyOfRange(0, 4).contentEquals(ARCHIVE_MAGIC)) {
+            throw QrStreamException("Invalid KQA1 archive magic")
+        }
+        val bb = ByteBuffer.wrap(blob).order(ByteOrder.BIG_ENDIAN)
+        bb.position(4)
+        val count = bb.short.toInt() and 0xFFFF
+        if (count !in 1..MAX_ARCHIVE_FILES) {
+            throw QrStreamException("KQA1 file count $count out of bounds (1..$MAX_ARCHIVE_FILES)")
+        }
+        val seen = HashSet<String>()
+        val entries = ArrayList<ArchiveEntry>(count)
+        for (i in 0 until count) {
+            if (bb.remaining() < 2) throw QrStreamException("Truncated KQA1 entry name length")
+            val nameLen = bb.short.toInt() and 0xFFFF
+            if (nameLen < 1 || nameLen > MAX_NAME_BYTES || bb.remaining() < nameLen + 4 + 32) {
+                throw QrStreamException("Truncated or invalid KQA1 entry header")
+            }
+            val nameBytes = ByteArray(nameLen)
+            bb.get(nameBytes)
+            val safeName = validateFilename(String(nameBytes, Charsets.UTF_8))
+            if (!seen.add(safeName.lowercase())) {
+                throw QrStreamException("Duplicate filename in KQA1 archive: $safeName")
+            }
+            val entryLenLong = bb.int.toLong() and 0xFFFFFFFFL
+            val expectedSha = ByteArray(32)
+            bb.get(expectedSha)
+            if (entryLenLong > MAX_PAYLOAD_BYTES.toLong() || bb.remaining().toLong() < entryLenLong) {
+                throw QrStreamException("Truncated KQA1 entry payload")
+            }
+            val entryData = ByteArray(entryLenLong.toInt())
+            bb.get(entryData)
+            val actualSha = sha256Bytes(entryData)
+            if (!MessageDigest.isEqual(actualSha, expectedSha)) {
+                entryData.fill(0)
+                throw QrStreamException("SHA-256 mismatch for archive entry '$safeName'")
+            }
+            entries.add(
+                ArchiveEntry(
+                    name = safeName,
+                    data = entryData,
+                    sha256 = actualSha.joinToString("") { "%02x".format(it) },
+                ),
+            )
+        }
+        if (bb.hasRemaining()) {
+            throw QrStreamException("Trailing bytes detected in KQA1 archive")
+        }
+        return entries
+    }
+
+    fun encodeArchiveStream(
+        files: List<Pair<String, ByteArray>>,
+        archiveName: String = "bundle.kqa1",
+        chunkBytes: Int = DEFAULT_CHUNK_BYTES,
+        transferId: String? = null,
+        passphrase: String? = null,
+        salt: ByteArray? = null,
+        nonce: ByteArray? = null,
+        iterations: Int = DEFAULT_KDF_ITERATIONS,
+    ): List<String> {
+        val blob = packArchive(files)
+        return encodeStream(
+            data = blob,
+            filename = validateFilename(archiveName),
+            chunkBytes = chunkBytes,
+            transferId = transferId,
+            passphrase = passphrase,
+            salt = salt,
+            nonce = nonce,
+            iterations = iterations,
+        )
+    }
+
+    fun decodeArchiveStream(frames: List<String>, passphrase: String? = null): List<ArchiveEntry> {
+        val payload = decodeStream(frames, passphrase)
+        return unpackArchive(payload.data)
     }
 }

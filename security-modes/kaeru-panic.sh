@@ -3,13 +3,18 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Ryū KaeruOS fail-closed covert duress / panic handler (/system_ext/bin/kaeru-panic).
 #
-# Non-destructive session panic response invoked silently on duress vault unlock or
-# manual panic trigger:
+# Non-destructive session panic response invoked silently on duress vault unlock,
+# dead-man's timeout expiry/tamper, or manual panic trigger:
 #   1. Clears ephemeral caches (zero-overwriting regular files before unlink).
 #   2. Clears ephemeral clipboard bridge files and Android primary clipboard.
 #   3. Clears the ryu_shared handoff queue.
 #   4. Locks open vaults / ryu_shared / dm-crypt mappers safely.
 #   5. Emits a covert Glyph Matrix pulse cue if kaeru-glyph is available.
+#
+# Dead-man's auto-lock timeout policy:
+#   --heartbeat                     record current epoch in state/deadman.ts (0600, atomic, no symlink)
+#   --deadman-status [--timeout-sec N]  read-only status report
+#   --deadman-check --timeout-sec N trigger panic fail-closed if expired or timestamp tampered
 #
 # Supports --root <dir> (host testing), --dry-run, --status, --covert/--quiet.
 # Never logs secret contents, never follows symlinks, never modifies kaeru-burn-wipe.sh.
@@ -22,6 +27,8 @@ COVERT=0
 ROOT="/"
 GLYPH_CUE="duress_covert"
 ROOT_EXPLICIT=0
+TIMEOUT_SEC=""
+DEADMAN_SKEW_SEC=60
 
 log() {
     [ "$COVERT" = 1 ] && return 0
@@ -38,7 +45,7 @@ die() {
 
 usage() {
     cat <<'EOF'
-usage: kaeru-panic [--trigger|--status] [--dry-run] [--covert|--quiet] [--root <dir>] [--glyph-cue <cue>]
+usage: kaeru-panic [--trigger|--status|--heartbeat|--deadman-status|--deadman-check --timeout-sec <N>] [--dry-run] [--covert|--quiet] [--root <dir>] [--glyph-cue <cue>]
 EOF
 }
 
@@ -49,6 +56,23 @@ while [ $# -gt 0 ]; do
             ;;
         --status)
             MODE="status"
+            ;;
+        --heartbeat)
+            MODE="heartbeat"
+            ;;
+        --deadman-status)
+            MODE="deadman-status"
+            ;;
+        --deadman-check)
+            MODE="deadman-check"
+            ;;
+        --timeout-sec)
+            [ $# -ge 2 ] || die "--timeout-sec requires a positive integer"
+            shift
+            TIMEOUT_SEC="$1"
+            ;;
+        --timeout-sec=*)
+            TIMEOUT_SEC="${1#--timeout-sec=}"
             ;;
         --dry-run)
             DRY_RUN=1
@@ -92,6 +116,20 @@ case "$GLYPH_CUE" in
         ;;
 esac
 
+# Validate timeout when provided (or required for --deadman-check).
+if [ -n "$TIMEOUT_SEC" ]; then
+    case "$TIMEOUT_SEC" in
+        ''|*[!0-9]*|0*)
+            die "timeout-sec must be a positive integer"
+            ;;
+    esac
+    if [ "$TIMEOUT_SEC" -gt 31536000 ]; then
+        die "timeout-sec exceeds maximum (31536000)"
+    fi
+elif [ "$MODE" = "deadman-check" ]; then
+    die "--deadman-check requires --timeout-sec <N>"
+fi
+
 # Validate root directory fail-closed: reject empty, symlinks, or non-directories.
 [ -n "$ROOT" ] || die "root directory must not be empty"
 case "$ROOT" in
@@ -109,6 +147,18 @@ if [ "$ROOT_PHYS" = "/" ]; then
 else
     PREFIX="$ROOT_PHYS"
 fi
+
+# Determine current Unix epoch (allow KAERU_NOW_EPOCH override ONLY for explicit --root host tests).
+current_epoch() {
+    if [ "$ROOT_EXPLICIT" = 1 ] && [ -n "${KAERU_NOW_EPOCH:-}" ]; then
+        case "$KAERU_NOW_EPOCH" in
+            ''|*[!0-9]*) die "invalid KAERU_NOW_EPOCH" ;;
+        esac
+        printf '%s' "$KAERU_NOW_EPOCH"
+        return 0
+    fi
+    date -u +%s
+}
 
 # Resolve optional external tool binaries cleanly.
 # When --root is explicitly set for host testing, only invoke tools provided via env overrides
@@ -135,20 +185,8 @@ GLYPH_BIN=$(resolve_bin "${KAERU_GLYPH_BIN:-}" "kaeru-glyph" || true)
 CMD_BIN=$(resolve_bin "${KAERU_CMD_BIN:-}" "cmd" || true)
 CRYPT_BIN=$(resolve_bin "${KAERU_CRYPTSETUP_BIN:-}" "cryptsetup" || true)
 
-CACHE_DIRS="
-$PREFIX/data/local/kaeru/cache
-$PREFIX/data/local/tmp/kaeru-cache
-$PREFIX/tmp/kaeru-ephemeral
-"
-CLIP_DIRS="
-$PREFIX/data/local/ryu-shared/clip
-$PREFIX/mnt/ryu-shared/clip
-$PREFIX/data/local/kaeru/clip
-"
-HANDOFF_DIRS="
-$PREFIX/data/local/ryu-shared/handoff
-$PREFIX/mnt/ryu-shared/handoff
-"
+STATE_DIR="$PREFIX/data/local/kaeru/state"
+DEADMAN_FILE="$STATE_DIR/deadman.ts"
 
 # Verify a path is strictly beneath ROOT_PHYS and contains no symlink ancestor below ROOT_PHYS.
 path_safe_under_root() {
@@ -158,7 +196,6 @@ path_safe_under_root() {
         *) return 1 ;;
     esac
     [ ! -L "$target" ] || return 1
-    # Walk parent components up to PREFIX rejecting symlinks.
     cur="$target"
     while [ "$cur" != "$PREFIX" ] && [ "$cur" != "/" ] && [ -n "$cur" ]; do
         [ ! -L "$cur" ] || return 1
@@ -168,6 +205,119 @@ path_safe_under_root() {
     done
     return 0
 }
+
+# Evaluate dead-man state without modifying anything.
+# Sets globals: dm_configured, dm_last_ts, dm_age_sec, dm_expired, dm_tampered.
+eval_deadman() {
+    now_ts="$1"
+    tmo="${2:-}"
+    dm_configured=0
+    dm_last_ts=""
+    dm_age_sec=""
+    dm_expired=0
+    dm_tampered=0
+
+    # Check parent directory safety first.
+    if [ -L "$STATE_DIR" ]; then
+        dm_tampered=1
+        return 0
+    fi
+    if [ -L "$DEADMAN_FILE" ]; then
+        dm_tampered=1
+        return 0
+    fi
+    if [ ! -e "$DEADMAN_FILE" ]; then
+        return 0
+    fi
+    dm_configured=1
+    if ! path_safe_under_root "$DEADMAN_FILE" || [ ! -f "$DEADMAN_FILE" ]; then
+        dm_tampered=1
+        return 0
+    fi
+    raw_ts=$(tr -d ' \t\r\n' < "$DEADMAN_FILE" 2>/dev/null || echo "")
+    case "$raw_ts" in
+        ''|*[!0-9]*)
+            dm_tampered=1
+            return 0
+            ;;
+    esac
+    dm_last_ts="$raw_ts"
+    # Future timestamp beyond skew tolerance indicates clock rollback or file tamper -> fail closed.
+    skew_limit=$((now_ts + DEADMAN_SKEW_SEC))
+    if [ "$raw_ts" -gt "$skew_limit" ]; then
+        dm_tampered=1
+        return 0
+    fi
+    if [ "$raw_ts" -gt "$now_ts" ]; then
+        dm_age_sec=0
+    else
+        dm_age_sec=$((now_ts - raw_ts))
+    fi
+    if [ -n "$tmo" ] && [ "$dm_age_sec" -ge "$tmo" ]; then
+        dm_expired=1
+    fi
+}
+
+# --heartbeat: atomically record current timestamp in state/deadman.ts (0600, symlink-refused).
+if [ "$MODE" = "heartbeat" ]; then
+    now_ts=$(current_epoch)
+    if [ "$DRY_RUN" = 1 ]; then
+        log "would_write_heartbeat=$now_ts"
+        exit 0
+    fi
+    [ ! -L "$STATE_DIR" ] || die "refusing symlink state directory"
+    if [ ! -d "$STATE_DIR" ]; then
+        mkdir -p "$STATE_DIR" || die "cannot create state directory"
+        chmod 0700 "$STATE_DIR" 2>/dev/null || true
+    fi
+    path_safe_under_root "$STATE_DIR" || die "unsafe state directory path"
+    [ ! -L "$DEADMAN_FILE" ] || die "refusing symlink deadman timestamp file"
+    tmp_file=$(mktemp "$STATE_DIR/.deadman.XXXXXX") || die "cannot create temp heartbeat file"
+    if ! printf '%s\n' "$now_ts" > "$tmp_file"; then
+        rm -f -- "$tmp_file"
+        die "failed to write heartbeat"
+    fi
+    chmod 0600 "$tmp_file" || { rm -f -- "$tmp_file"; die "failed to chmod heartbeat"; }
+    mv -f -- "$tmp_file" "$DEADMAN_FILE" || { rm -f -- "$tmp_file"; die "failed to commit heartbeat"; }
+    log "deadman_heartbeat=$now_ts"
+    exit 0
+fi
+
+# --deadman-status: read-only dead-man's timer inspection.
+if [ "$MODE" = "deadman-status" ]; then
+    now_ts=$(current_epoch)
+    eval_deadman "$now_ts" "$TIMEOUT_SEC"
+    printf 'deadman_configured=%s\n' "$dm_configured"
+    printf 'deadman_last_ts=%s\n' "${dm_last_ts:-0}"
+    printf 'deadman_age_sec=%s\n' "${dm_age_sec:-0}"
+    printf 'deadman_timeout_sec=%s\n' "${TIMEOUT_SEC:-0}"
+    printf 'deadman_expired=%s\n' "$dm_expired"
+    printf 'deadman_tampered=%s\n' "$dm_tampered"
+    exit 0
+fi
+
+# --deadman-check: if not expired and not tampered, exit 0 without touching anything.
+if [ "$MODE" = "deadman-check" ]; then
+    now_ts=$(current_epoch)
+    eval_deadman "$now_ts" "$TIMEOUT_SEC"
+    if [ "$dm_tampered" = 0 ] && [ "$dm_configured" = 0 ]; then
+        log "deadman_configured=0"
+        exit 0
+    fi
+    if [ "$dm_tampered" = 0 ] && [ "$dm_expired" = 0 ]; then
+        log "deadman_ok age_sec=$dm_age_sec timeout_sec=$TIMEOUT_SEC"
+        exit 0
+    fi
+    if [ "$dm_tampered" = 1 ]; then
+        log "deadman_tampered=1"
+    else
+        log "deadman_expired=1 age_sec=$dm_age_sec timeout_sec=$TIMEOUT_SEC"
+    fi
+    if [ "$DRY_RUN" = 1 ]; then
+        log "would_trigger_deadman=1"
+    fi
+    # Fall through to full panic trigger (respecting DRY_RUN and COVERT).
+fi
 
 # Zero-overwrite a regular file (up to 4 MiB) before unlinking it.
 shred_regular_file() {
@@ -188,10 +338,10 @@ shred_regular_file() {
     return 0
 }
 
+# Positional-arg iteration avoids word-splitting bugs when --root contains spaces.
 count_entries_in_dirs() {
-    dir_list="$1"
     total=0
-    for d in $dir_list; do
+    for d in "$@"; do
         [ -n "$d" ] || continue
         if ! path_safe_under_root "$d"; then
             continue
@@ -210,9 +360,9 @@ skipped_symlinks=0
 cleared_count=0
 
 clear_dir_contents() {
-    dir_list="$1"
-    label="$2"
-    for d in $dir_list; do
+    label="$1"
+    shift
+    for d in "$@"; do
         [ -n "$d" ] || continue
         if [ -L "$d" ]; then
             skipped_symlinks=$((skipped_symlinks + 1))
@@ -237,7 +387,6 @@ clear_dir_contents() {
                 continue
             fi
             if [ -d "$entry" ]; then
-                # Remove subdirectories only if they contain no symlinks; fail closed on symlinks inside.
                 if find "$entry" -type l 2>/dev/null | grep -q .; then
                     skipped_symlinks=$((skipped_symlinks + 1))
                     log "skipped dir containing symlink ($label)"
@@ -255,9 +404,9 @@ clear_dir_contents() {
 
 # Status mode: read-only readiness inspection (zero secrets).
 if [ "$MODE" = "status" ]; then
-    cache_n=$(count_entries_in_dirs "$CACHE_DIRS")
-    clip_n=$(count_entries_in_dirs "$CLIP_DIRS")
-    handoff_n=$(count_entries_in_dirs "$HANDOFF_DIRS")
+    cache_n=$(count_entries_in_dirs "$PREFIX/data/local/kaeru/cache" "$PREFIX/data/local/tmp/kaeru-cache" "$PREFIX/tmp/kaeru-ephemeral")
+    clip_n=$(count_entries_in_dirs "$PREFIX/data/local/ryu-shared/clip" "$PREFIX/mnt/ryu-shared/clip" "$PREFIX/data/local/kaeru/clip")
+    handoff_n=$(count_entries_in_dirs "$PREFIX/data/local/ryu-shared/handoff" "$PREFIX/mnt/ryu-shared/handoff")
     printf 'panic_ready=1\n'
     printf 'dry_run=%s\n' "$DRY_RUN"
     printf 'ephemeral_items=%s\n' "$cache_n"
@@ -272,19 +421,19 @@ fi
 # Trigger mode (or dry-run simulation).
 errors=0
 
-cache_before=$(count_entries_in_dirs "$CACHE_DIRS")
-clear_dir_contents "$CACHE_DIRS" "cache"
+cache_before=$(count_entries_in_dirs "$PREFIX/data/local/kaeru/cache" "$PREFIX/data/local/tmp/kaeru-cache" "$PREFIX/tmp/kaeru-ephemeral")
+clear_dir_contents "cache" "$PREFIX/data/local/kaeru/cache" "$PREFIX/data/local/tmp/kaeru-cache" "$PREFIX/tmp/kaeru-ephemeral"
 log "cache_items=$cache_before"
 
-clip_before=$(count_entries_in_dirs "$CLIP_DIRS")
-clear_dir_contents "$CLIP_DIRS" "clip"
+clip_before=$(count_entries_in_dirs "$PREFIX/data/local/ryu-shared/clip" "$PREFIX/mnt/ryu-shared/clip" "$PREFIX/data/local/kaeru/clip")
+clear_dir_contents "clip" "$PREFIX/data/local/ryu-shared/clip" "$PREFIX/mnt/ryu-shared/clip" "$PREFIX/data/local/kaeru/clip"
 if [ "$DRY_RUN" = 0 ] && [ -n "$CMD_BIN" ]; then
     "$CMD_BIN" clipboard clear >/dev/null 2>&1 || true
 fi
 log "clip_items=$clip_before"
 
-handoff_before=$(count_entries_in_dirs "$HANDOFF_DIRS")
-clear_dir_contents "$HANDOFF_DIRS" "handoff"
+handoff_before=$(count_entries_in_dirs "$PREFIX/data/local/ryu-shared/handoff" "$PREFIX/mnt/ryu-shared/handoff")
+clear_dir_contents "handoff" "$PREFIX/data/local/ryu-shared/handoff" "$PREFIX/mnt/ryu-shared/handoff"
 log "handoff_items=$handoff_before"
 
 # Lock open vaults and ryu_shared safely.

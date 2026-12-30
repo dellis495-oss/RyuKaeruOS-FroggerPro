@@ -26,6 +26,105 @@ object OfflineTools {
         "recon_diff",
         "net_explain",
         "voice_to_notes",
+        "ir_runbook",
+    )
+
+    val IR_RUNBOOK_KEYS: List<String> = listOf(
+        "evil_twin",
+        "ble_tracker",
+        "duress_recovery",
+        "usb_rogue",
+        "killswitch_trip",
+    )
+
+    private data class IrRunbook(
+        val title: String,
+        val contain: List<String>,
+        val preserve: List<String>,
+        val recover: List<String>,
+    )
+
+    private val IR_RUNBOOKS: Map<String, IrRunbook> = mapOf(
+        "evil_twin" to IrRunbook(
+            title = "Evil Twin / Rogue AP Response",
+            contain = listOf(
+                "Disconnect Wi-Fi immediately and disable auto-join for the affected SSID.",
+                "Switch to cellular/Tor-strict profile or airplane mode until clear.",
+                "Do not enter credentials, MFA codes, or captive-portal prompts.",
+            ),
+            preserve = listOf(
+                "Export the KaeruRecon anomaly report as an encrypted .kcase bundle.",
+                "Record BSSID, channel, security mode downgrade, and UTC timestamp.",
+            ),
+            recover = listOf(
+                "Rotate any passwords or session tokens used on the network during the window.",
+                "Verify the legitimate AP BSSID and WPA3/WPA2 settings before reconnecting.",
+            ),
+        ),
+        "ble_tracker" to IrRunbook(
+            title = "Persistent BLE Tracker Response",
+            contain = listOf(
+                "Note the tracker fingerprint/name and window count without approaching unfamiliar vehicles/locations.",
+                "Move to a public, well-lit location before stopping if you suspect physical tracking.",
+                "Disable unnecessary Bluetooth advertising / switch to stealth posture.",
+            ),
+            preserve = listOf(
+                "Export KaeruRecon windowed sightings into an encrypted .kcase bundle.",
+                "Keep screenshots/receipts offline without posting live location details.",
+            ),
+            recover = listOf(
+                "Check personal bags, vehicle, and outer pockets for unauthorized tags.",
+                "If an unknown tag is found, follow local safety guidance before resetting or discarding it.",
+            ),
+        ),
+        "duress_recovery" to IrRunbook(
+            title = "Duress / Decoy Session Recovery",
+            contain = listOf(
+                "Confirm you are in a physically safe environment before touching primary credentials.",
+                "Do not re-enter the primary passphrase while observed or on an untrusted device.",
+                "Verify whether covert panic wiped caches, clipboard, or active tokens.",
+            ),
+            preserve = listOf(
+                "Check vault integrity and last known verified backup snapshot hash.",
+                "Inspect KaeruNotes/KaeruPass only after restoring a clean trusted session.",
+            ),
+            recover = listOf(
+                "Rotate compromised primary passphrases, recovery codes, and hardware keys.",
+                "Re-enroll YubiKey/Shamir recovery shares and build a fresh decoy vault if exposed.",
+            ),
+        ),
+        "usb_rogue" to IrRunbook(
+            title = "Rogue USB / BadUSB Response",
+            contain = listOf(
+                "Unplug the untrusted USB device immediately and lock the screen.",
+                "Disable USB debugging (ADB) and restrict USB gadget/data modes in RyuHeart.",
+                "Switch to charge-only or USB lock mode while moving away.",
+            ),
+            preserve = listOf(
+                "Capture device/kernel logs (kaeru-doctor / dmesg) locally without connecting to untrusted networks.",
+                "Record timestamp and physical source of the cable or dongle.",
+            ),
+            recover = listOf(
+                "Audit recently created users, SSH keys, autorun scripts, and clipboard contents.",
+                "Reboot into a verified boot state and run kaeru-doctor integrity audit.",
+            ),
+        ),
+        "killswitch_trip" to IrRunbook(
+            title = "Network Killswitch Trip Response",
+            contain = listOf(
+                "Leave the killswitch engaged — do not disable firewall drop rules blindly.",
+                "Verify why egress was dropped (VPN tunnel down, Tor circuit stall, or DNS leak attempt).",
+                "Pause sensitive transfers until tunnel/Tor health is re-established.",
+            ),
+            preserve = listOf(
+                "Inspect KaeruNet flows and PCAP leak report for plaintext DNS/HTTP attempts.",
+                "Export incident timeline/evidence to encrypted .kcase if unexpected egress occurred.",
+            ),
+            recover = listOf(
+                "Validate WireGuard config (AllowedIPs, DNS, PostUp/PostDown) or restart Tor cleanly.",
+                "Confirm zero non-tunnel leaks before resuming normal operations.",
+            ),
+        ),
     )
 
     private val PORT_EXPLANATIONS = mapOf(
@@ -60,13 +159,14 @@ object OfflineTools {
     private val ACTION_RE = Regex("""(?i)\b(todo|follow[- ]?up|check|verify|rotate|disable|enable|block|investigate|need to|should|must|remember)\b""")
     private val IOC_RE = Regex("""(?i)(?:\b\d{1,3}(?:\.\d{1,3}){3}\b|https?://[^\s<>"']+)""")
 
-    /** Concise prompt schema describing the 4 read-only offline tools for local models. */
+    /** Concise prompt schema describing the 5 read-only offline tools for local models. */
     fun toolPromptSchema(): String = """
-        You have 4 read-only offline tools. Respond with JSON {"tool":"<name>","args":{...}} only when calling one:
+        You have 5 read-only offline tools. Respond with JSON {"tool":"<name>","args":{...}} only when calling one:
         - ryu_health {}: summarize local device battery, thermal, RAM, storage, and display status.
         - recon_diff {"baseline":"...","current":"..."}: diff two recon snapshots for added/removed items.
         - net_explain {"topic":"<port|protocol|cidr|status>"}: offline explanation of a port, protocol, or CIDR.
         - voice_to_notes {"transcript":"..."}: convert a transcript into structured Markdown notes & action items.
+        - ir_runbook {"incident":"<evil_twin|ble_tracker|duress_recovery|usb_rogue|killswitch_trip>"}: offline IR containment/preservation playbook.
     """.trimIndent()
 
     /** Parses a local-LLM JSON tool call strictly against [ALLOWED_TOOLS]. */
@@ -97,6 +197,7 @@ object OfflineTools {
             "recon_diff" -> runReconDiff(call.args["baseline"].orEmpty(), call.args["current"].orEmpty())
             "net_explain" -> runNetExplain(call.args["topic"].orEmpty())
             "voice_to_notes" -> runVoiceToNotes(call.args["transcript"].orEmpty())
+            "ir_runbook" -> runIrRunbook(call.args["incident"].orEmpty().ifBlank { call.args["topic"].orEmpty() })
             else -> return OfflineToolResult(call.tool, false, "Unsupported tool.")
         }
         val safe = ReportRedactor.redact(raw).let {
@@ -188,6 +289,24 @@ object OfflineTools {
         val lower = clean.lowercase()
         PROTO_EXPLANATIONS[lower]?.let { return "${clean.uppercase()}: $it" }
         return "No offline reference entry for '$clean'. Try a port (22, 443, 9050), protocol (dns, tls, ssh, tor, wireguard), or IPv4 CIDR."
+    }
+
+    private fun runIrRunbook(incident: String): String {
+        val key = incident.trim().lowercase()
+        val rb = IR_RUNBOOKS[key]
+            ?: return "Unknown incident runbook '$key'. Valid runbooks: ${IR_RUNBOOK_KEYS.joinToString(", ")}."
+        return buildString {
+            appendLine("## ${rb.title}")
+            appendLine()
+            appendLine("### Contain")
+            rb.contain.forEach { appendLine("- $it") }
+            appendLine()
+            appendLine("### Preserve")
+            rb.preserve.forEach { appendLine("- $it") }
+            appendLine()
+            appendLine("### Recover")
+            rb.recover.forEach { appendLine("- $it") }
+        }.trim()
     }
 
     private fun runVoiceToNotes(transcript: String): String {

@@ -57,6 +57,7 @@ cc_library_static {
         "ryu_recovery_defaults",
     ],
     srcs: [
+        "boot_backup.cpp",
         "boot_check.cpp",
         "console.cpp",
         "display.cpp",
@@ -68,6 +69,7 @@ cc_library_static {
         "ryu_device.cpp",
         "ryu_ui.cpp",
         "screens.cpp",
+        "settings.cpp",
         "shell.cpp",
         "sink_minui.cpp",
         "slots.cpp",

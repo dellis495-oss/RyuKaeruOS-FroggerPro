@@ -577,3 +577,14 @@ TEST_F(ScreensTest, HomeShowsStage2Subtitles) {
   EXPECT_TRUE(Shows("Logs, safe mode"));
   EXPECT_TRUE(Shows("Files, flash, checks"));
 }
+
+TEST_F(ScreensTest, AppearanceSettingsApplyFontScaleAndHighContrast) {
+  RecoverySettings cfg{ FontScale::kLarge, 75, true };
+  s->SetAppearance(cfg);
+  EXPECT_EQ(FontScale::kLarge, s->appearance().font_scale);
+  EXPECT_EQ(75, s->appearance().brightness_pct);
+  EXPECT_TRUE(s->appearance().high_contrast);
+  s->Home(Dual(), [](HomeChoice) {});
+  CheckLayout("home-high-contrast");
+  s->SetAppearance(RecoverySettings{});
+}

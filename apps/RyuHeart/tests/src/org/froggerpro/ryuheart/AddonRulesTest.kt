@@ -154,4 +154,52 @@ class AddonRulesTest {
         assertFalse(missing.available)
         assertEquals("UNKNOWN", missing.level)
     }
+
+    @Test fun backupValidationListAndVerify() {
+        assertNull(AddonRules.validateBackupApp("kaeru-pass"))
+        assertNull(AddonRules.validateBackupApp("vault"))
+        assertNotNull(AddonRules.validateBackupApp("kaeru-evil"))
+        assertNotNull(AddonRules.validateBackupApp("../etc"))
+
+        assertNull(AddonRules.validateBackupId("20261230T164000Z-a1b2c3d4"))
+        assertNotNull(AddonRules.validateBackupId("../evil"))
+        assertNotNull(AddonRules.validateBackupId("a..b"))
+        assertNotNull(AddonRules.validateBackupId(""))
+
+        assertEquals(5, AddonRules.validateBackupKeep("5"))
+        assertNull(AddonRules.validateBackupKeep("0"))
+        assertNull(AddonRules.validateBackupKeep("1001"))
+        assertNull(AddonRules.validateBackupKeep("abc"))
+
+        assertNull(AddonRules.validateBackupSourcePath("/data/local/tmp/pass.kpv2"))
+        assertNotNull(AddonRules.validateBackupSourcePath("relative.kpv2"))
+        assertNotNull(AddonRules.validateBackupSourcePath("/data/../evil.kpv2"))
+
+        val sha = "aa".repeat(32)
+        val mac = "bb".repeat(32)
+        val listOut = """
+            {"v":1,"app":"kaeru-pass","id":"s-1","file":"s-1.bak","origin":"android","created_at":"2026-12-30T00:01:00Z","created_epoch":1000,"bytes":42,"sha256":"$sha","hmac":"$mac"}
+            {"v":1,"app":"kaeru-pass","id":"s-2","file":"s-2.bak","origin":"linux","created_at":"2026-12-30T00:02:00Z","created_epoch":2000,"bytes":99,"sha256":"$sha","hmac":"$mac"}
+        """.trimIndent()
+        val parsed = AddonRules.parseBackupList(listOut)
+        assertEquals(2, parsed.size)
+        // Newest first
+        assertEquals("s-2", parsed[0].id)
+        assertEquals("s-1", parsed[1].id)
+
+        val ok = AddonRules.parseBackupVerify("OK app=kaeru-pass id=s-1 bytes=42\nchecked=1 ok=1 failed=0\n", exitCode = 0)
+        assertEquals("OK", ok.statusLevel)
+        assertEquals(1, ok.okCount)
+        assertEquals(0, ok.failCount)
+
+        val fail = AddonRules.parseBackupVerify("FAIL app=kaeru-pass id=s-1 reason=sha256_mismatch\nchecked=1 ok=0 failed=1\n", exitCode = 1)
+        assertEquals("FAIL", fail.statusLevel)
+        assertEquals(1, fail.failCount)
+
+        val empty = AddonRules.parseBackupVerify("checked=0 ok=0 failed=0\n", exitCode = 0)
+        assertEquals("EMPTY", empty.statusLevel)
+
+        val failExit = AddonRules.parseBackupVerify("ERROR: missing key\n", exitCode = 1)
+        assertEquals("FAIL", failExit.statusLevel)
+    }
 }

@@ -132,7 +132,50 @@ fun main() {
 
     // 5. History / sensitive check
     assertTrue(QrStreamCodec.isQrStreamFrame(vecPlainFrames[0]), "stream frame detected")
-    assertTrue(!QrStreamCodec.isQrStreamFrame("https://example.com"), "url not stream frame")
+    assertTrue(!QrStreamCodec.isQrStreamFrame("plain text payload"), "plain text not stream frame")
+
+    // 6. KQA1 multi-file archive cross-OS vector + validation
+    val kqaFiles = listOf(
+        "alpha.txt" to "Ryū KQA1 entry 1\n".toByteArray(Charsets.UTF_8),
+        "beta.bin" to byteArrayOf(0x00, 0x01, 0x7F, 0x80.toByte(), 0xFE.toByte(), 0xFF.toByte()),
+    )
+    val kqaBlob = QrStreamCodec.packArchive(kqaFiles)
+    assertTrue(QrStreamCodec.isArchivePayload(kqaBlob), "KQA1 magic check")
+    assertEq(
+        QrStreamCodec.sha256Hex(kqaBlob),
+        "a115e959f5f7a3f7b8b9c28219312e6c318ef8644cd5b13192cdb791e6bb53eb",
+        "KQA1 archive sha256 mismatch Python vector",
+    )
+    val kqaExpectedFrames = listOf(
+        "KQR1|1122334455667788|1/2|1981ef0d|2ce2dd0964a2f133|S1FFMAAJcGFjay5rcWExAAAAe6EV6Vn196P3uLnCghkxLmwxjvhkTNWxMZLNt5Hmu1PrS1FBMQACAAlhbHBoYS50eHQAAAAS_MGJu6GjSUxGOC-wFVBXmbeA1p-W_uf2",
+        "KQR1|1122334455667788|2/2|d9b9c650|2ce2dd0964a2f133|fKi1kay8-CZSecWrIEtRQTEgZW50cnkgMQoACGJldGEuYmluAAAABqHYdI0NvgyfT2dpNG57FPjFfL1jbvQN1AohuW1-eKo5AAF_gP7_",
+    )
+    val kqaFrames = QrStreamCodec.encodeArchiveStream(
+        files = kqaFiles,
+        archiveName = "pack.kqa1",
+        chunkBytes = 96,
+        transferId = "1122334455667788",
+    )
+    assertEq(kqaFrames, kqaExpectedFrames, "KQA1 KQR1 frames mismatch Python vector")
+    val unpacked = QrStreamCodec.decodeArchiveStream(kqaFrames.reversed())
+    assertEq(unpacked.size, 2, "KQA1 entry count")
+    assertEq(unpacked[0].name, "alpha.txt", "KQA1 entry 0 name")
+    assertTrue(unpacked[0].data.contentEquals(kqaFiles[0].second), "KQA1 entry 0 bytes")
+    assertEq(unpacked[0].sha256, "fcc189bba1a3494c46382fb015505799b780d69f96fee7f67ca8b591acbcf826", "KQA1 entry 0 sha")
+    assertEq(unpacked[1].name, "beta.bin", "KQA1 entry 1 name")
+    assertTrue(unpacked[1].data.contentEquals(kqaFiles[1].second), "KQA1 entry 1 bytes")
+    assertEq(unpacked[1].sha256, "a1d8748d0dbe0c9f4f6769346e7b14f8c57cbd636ef40dd40a21b96d7e78aa39", "KQA1 entry 1 sha")
+
+    assertTrue(runCatching { QrStreamCodec.packArchive(emptyList()) }.isFailure, "empty archive rejected")
+    assertTrue(runCatching { QrStreamCodec.packArchive(listOf("a.txt" to byteArrayOf(1), "A.txt" to byteArrayOf(2))) }.isFailure, "duplicate rejected")
+    assertTrue(runCatching { QrStreamCodec.packArchive(listOf("../evil" to byteArrayOf(1))) }.isFailure, "traversal rejected")
+    assertTrue(runCatching { QrStreamCodec.packArchive((0..64).map { "f$it.txt" to byteArrayOf(1) }) }.isFailure, ">64 files rejected")
+    assertTrue(runCatching { QrStreamCodec.packArchive(listOf("big.bin" to ByteArray(QrStreamCodec.MAX_PAYLOAD_BYTES))) }.isFailure, "oversized archive rejected")
+    val badKqa = kqaBlob.copyOf()
+    badKqa[badKqa.lastIndex] = (badKqa[badKqa.lastIndex].toInt() xor 1).toByte()
+    assertTrue(runCatching { QrStreamCodec.unpackArchive(badKqa) }.isFailure, "tampered KQA1 rejected")
+    assertTrue(runCatching { QrStreamCodec.unpackArchive(kqaBlob.copyOf(kqaBlob.size - 1)) }.isFailure, "truncated KQA1 rejected")
+    assertTrue(runCatching { QrStreamCodec.unpackArchive(kqaBlob + byteArrayOf(0)) }.isFailure, "trailing KQA1 byte rejected")
 
     println("QrStreamCodecTest: all checks passed")
 }
