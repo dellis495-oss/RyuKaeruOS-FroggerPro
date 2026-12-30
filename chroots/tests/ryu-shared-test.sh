@@ -4,6 +4,7 @@
 # Offline host tests for ryu-shared.sh and ba-common.sh shared image resolution.
 #   sh ryu-shared-test.sh <path/to/chroots>
 SRCDIR="$1"
+export BA_IN_GLOBAL_NS=1   # no root here, so no move into init's mount namespace
 [ -f "$SRCDIR/ryu-shared.sh" ] || { echo "usage: $0 <chroots dir>" >&2; exit 2; }
 T=$(mktemp -d) || exit 2
 T=$(cd "$T" && pwd -P)
@@ -684,6 +685,40 @@ if run_mounted backup-verify --app kaeru-osint; then
     grep -q 'checked=2 ok=2 failed=0' "$T/out" && pass backup_prune_keeps_valid || fail backup_prune_keeps_valid "$(cat "$T/out")"
 else
     fail backup_prune_keeps_valid "$(cat "$T/out") $(cat "$T/err")"
+fi
+
+# --- The same with only the tools the phone has: toybox and one-true-awk, no openssl or python3 ---
+TOOLS="$(cd "$SRCDIR/../../../../prebuilts/build-tools/linux-x86/bin" 2>/dev/null && pwd)"
+if [ -x "$TOOLS/toybox" ] && [ -x "$TOOLS/one-true-awk" ]; then
+    P="$T/phone-bin"
+    mkdir -p "$P"
+    for _t in $("$TOOLS/toybox"); do ln -sf "$TOOLS/toybox" "$P/$_t"; done
+    ln -sf "$TOOLS/one-true-awk" "$P/awk"
+    ln -sf "$(command -v base64)" "$P/base64"   # on the phone, but not in this toybox
+    printf '#!/bin/sh\necho 0\n' > "$P/id.new" && chmod 755 "$P/id.new" && mv -f "$P/id.new" "$P/id"
+    # The script puts Android's folders first on its PATH; here they would be this computer's.
+    cp -r "$T/hscripts" "$T/phone-scripts"
+    sed -i 's|^PATH=.*|PATH="$PATH"|' "$T/phone-scripts/ryu-shared.sh"
+    phone() {
+        env PATH="$P" RYU_LINUX_DEV="$DEV" RYU_SHARED_MNT="$MNT" RYU_CRYPTSETUP="$CS" \
+            /bin/sh "$T/phone-scripts/ryu-shared.sh" "$@" >"$T/out" 2>"$T/err"
+    }
+    rm -rf "$MNT/handoff" "$MNT/backups"
+    if printf 'phone secret' | phone clip-put --slot ph --ttl 60; then pass phone_clip_put; else fail phone_clip_put "$(cat "$T/err")"; fi
+    F="$MNT/handoff/clip-ph.json"
+    f() { sed -nE "s/.*\"$1\":\"?([^\",}]*).*/\1/p" "$F"; }
+    check phone_clip_hmac "$(f hmac)" "$(printf '1|android|snippet|0|%s|60|%s|%s' "$(f created_at)" "$(f nonce)" "$(f data_b64)" |
+        python3 -I -c 'import hashlib,hmac,sys; print(hmac.new(open(sys.argv[1],"rb").read().strip(),sys.stdin.buffer.read(),hashlib.sha256).hexdigest())' "$MNT/handoff/.clip.key")"
+    phone clip-get --slot ph --raw; check phone_clip_get "$(cat "$T/out")" "phone secret"
+    if phone boot-intent-set linux dark pass && phone boot-intent-read; then pass phone_boot_intent; else fail phone_boot_intent "$(cat "$T/err")"; fi
+    if phone boot-intent-set linux dark pass; then
+        rm -f "$MNT/handoff/.intent.key"
+        if phone boot-intent-read; then fail phone_boot_intent_without_key accepted; else pass phone_boot_intent_without_key; fi
+    fi
+    if printf 'blob' | phone backup-put --app vault --id p1 && phone backup-verify --app vault; then pass phone_backup; else fail phone_backup "$(cat "$T/out" "$T/err")"; fi
+    if phone backup-prune --app vault --keep 1; then pass phone_backup_prune; else fail phone_backup_prune "$(cat "$T/err")"; fi
+else
+    echo "SKIP phone tools not found"
 fi
 
 exit $FAILED

@@ -100,7 +100,7 @@ std::vector<std::string> ListRegularFiles(const std::string& dir_path) {
 
 std::string KernelSuSafeModeGuide() {
   return "KernelSU / module safe mode\n\n"
-         "Root modules live on /data, which Ryu Recovery Stage 1/2 never mounts or reads.\n\n"
+         "Root modules live on /data, which Ryu Recovery never mounts or reads.\n\n"
          "To boot Android once with all KernelSU modules disabled:\n"
          "1. Choose Start Android (or restart the phone).\n"
          "2. As soon as the boot splash appears, press Volume Down 3 times or hold Volume Down "

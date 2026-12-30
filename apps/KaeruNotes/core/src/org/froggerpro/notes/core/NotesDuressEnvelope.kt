@@ -39,7 +39,7 @@ object NotesDuressEnvelope {
     const val TAG_LEN = 16
     const val INNER_HEADER_LEN = 5
     const val SLOT_BLOCK_SIZE = 512
-    const val MIN_SLOT_PLAINTEXT = 4096
+    const val MIN_SLOT_PLAINTEXT = 65_536
     const val MAX_HEADER_BYTES = 65_536
     const val MAX_SLOT_BYTES = 64 * 1024 * 1024
     const val DEFAULT_ITERATIONS = 600_000
@@ -58,7 +58,8 @@ object NotesDuressEnvelope {
 
     private fun paddedInnerLen(lenA: Int, lenB: Int = 0): Int {
         val raw = maxOf(lenA, lenB) + INNER_HEADER_LEN
-        val target = maxOf(raw, MIN_SLOT_PLAINTEXT)
+        // A slot cannot grow later without the other passphrase, so leave room for twice the content.
+        val target = maxOf(raw, minOf(raw.toLong() * 2, MAX_SLOT_BYTES.toLong()).toInt(), MIN_SLOT_PLAINTEXT)
         val rem = target % SLOT_BLOCK_SIZE
         return if (rem == 0) target else target + (SLOT_BLOCK_SIZE - rem)
     }

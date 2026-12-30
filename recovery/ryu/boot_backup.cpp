@@ -4,9 +4,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <linux/fs.h>
 #include <openssl/evp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -17,6 +19,7 @@
 #include <cctype>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <set>
 
 namespace ryu {
@@ -418,6 +421,36 @@ bool ParseManifestJson(const std::string& text, BackupManifest* out, std::string
 
 }  // namespace
 
+bool ResolvePartitionPath(const std::string& link, const std::string& name, const std::string& sys_block,
+                          std::string* out, std::string* err) {
+  struct stat st = {};
+  if (lstat(link.c_str(), &st) != 0) {
+    if (err != nullptr) *err = "Partition not found: " + name;
+    return false;
+  }
+  if (S_ISREG(st.st_mode) || S_ISBLK(st.st_mode)) {
+    *out = link;
+    return true;
+  }
+  // On the phone /dev/block/by-name holds links. Follow one only to a block device that the
+  // kernel itself calls by this name.
+  char real[PATH_MAX];
+  if (!S_ISLNK(st.st_mode) || realpath(link.c_str(), real) == nullptr || stat(real, &st) != 0 || !S_ISBLK(st.st_mode)) {
+    if (err != nullptr) *err = "Not a partition: " + name;
+    return false;
+  }
+  const std::string node = real;
+  std::ifstream uevent(sys_block + "/" + node.substr(node.rfind('/') + 1) + "/uevent");
+  for (std::string line; std::getline(uevent, line);) {
+    if (line == "PARTNAME=" + name) {
+      *out = node;
+      return true;
+    }
+  }
+  if (err != nullptr) *err = "The link for " + name + " leads to another partition.";
+  return false;
+}
+
 const std::vector<std::string>& AllowedBackupPartitions() {
   static const std::vector<std::string> kAllowed = { "boot", "init_boot", "vendor_boot", "dtbo", "recovery" };
   return kAllowed;
@@ -486,8 +519,14 @@ BackupResult ExportBootBackup(const BackupOptions& opts) {
 
   // Compute total required size before writing anything.
   uint64_t total_needed = 0;
+  std::vector<std::string> sources;
   for (const std::string& part : parts) {
-    const std::string src = opts.by_name_dir + "/" + part + opts.slot;
+    std::string src;
+    if (!ResolvePartitionPath(opts.by_name_dir + "/" + part + opts.slot, part + opts.slot, opts.sys_block_dir, &src,
+                              &res.error)) {
+      return res;
+    }
+    sources.push_back(src);
     const uint64_t sz = SourceSizeBytes(src, &res.error);
     if (sz == 0) return res;
     if (total_needed > UINT64_MAX - sz) {
@@ -530,12 +569,13 @@ BackupResult ExportBootBackup(const BackupOptions& opts) {
   manifest.slot = opts.slot;
   manifest.created_utc = opts.created_utc.empty() ? UtcNowIso() : opts.created_utc;
 
-  for (const std::string& part : parts) {
+  for (size_t i = 0; i < parts.size(); ++i) {
+    const std::string& part = parts[i];
     BackupEntry e;
     e.name = part;
     e.slot = opts.slot;
     e.file = part + opts.slot + ".img";
-    const std::string src = opts.by_name_dir + "/" + part + opts.slot;
+    const std::string& src = sources[i];
     const std::string dst = opts.backup_dir + "/" + e.file;
     if (!CopyAndHashAtomic(src, dst, opts.verify_readback, &e.bytes, &e.sha256, &res.error)) {
       return res;

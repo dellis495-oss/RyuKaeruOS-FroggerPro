@@ -245,21 +245,33 @@ close_vault() {
             fi
         done
     fi
+    # The device node goes a moment after the mapping itself.
+    for _try in 1 2 3 4 5 6 7 8 9 10; do
+        [ -e "/dev/mapper/$mapper" ] || [ -e "/dev/block/mapper/$mapper" ] || break
+        sleep 0.1
+    done
+    if is_mounted "$mnt" || [ -e "/dev/mapper/$mapper" ] || [ -e "/dev/block/mapper/$mapper" ]; then
+        echo "[kaeru-vault] ERROR: vault '$name' is still open (in use)" >&2
+        return 1
+    fi
     log "Vault '$name' locked."
 }
 
+# Tries every vault, and fails if any of them is still open.
 close_all() {
+    still_open=0
     for d in "$MNT_BASE"/*; do
         [ -d "$d" ] || continue
         n=$(basename "$d")
-        is_mounted "$d" && close_vault "$n"
+        ! is_mounted "$d" || close_vault "$n" || still_open=1
     done
     for m in /dev/mapper/kaeru_vault_* /dev/block/mapper/kaeru_vault_*; do
         [ -e "$m" ] || continue
         n=$(basename "$m")
         n=${n#kaeru_vault_}
-        close_vault "$n"
+        close_vault "$n" || still_open=1
     done
+    return "$still_open"
 }
 
 shred_vault() {

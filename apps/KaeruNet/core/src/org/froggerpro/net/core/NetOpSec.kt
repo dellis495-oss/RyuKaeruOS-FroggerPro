@@ -404,134 +404,131 @@ object NetOpSec {
         return if (be == "nftables") genNft(profile, iface, torUid, allowLan) else genIptables(profile, iface, torUid, allowLan)
     }
 
+    private val KS_LAN = listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+
+    // Android marks sockets that may bypass the VPN with this bit; WireGuard's own encrypted packets carry it.
+    private const val VPN_BYPASS_MARK = "0x20000"
+
+    private fun torNote(uid: Int) =
+        "# Tor must run as uid $uid. Change that number if yours is different, or nothing gets out."
+
     private fun genNft(profile: OpSecProfileKey, wgIface: String?, torUid: Int?, allowLan: Boolean): String {
-        val lines = mutableListOf(
-            "# KaeruNet OpSec killswitch (${profile.key}) — generated offline",
-            "table inet kaeru_killswitch {",
-            "    chain input {",
-            "        type filter hook input priority 0; policy drop;",
-            "        iifname \"lo\" accept",
-        )
-        if (profile != OpSecProfileKey.AIRGAP_HARDENED) {
-            lines.add("        ct state established,related accept")
-        }
-        if (allowLan && profile != OpSecProfileKey.AIRGAP_HARDENED) {
-            lines.add("        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept")
-        }
-        lines.add("        counter drop")
-        lines.add("    }")
-        lines.add("    chain forward {")
-        lines.add("        type filter hook forward priority 0; policy drop;")
-        lines.add("        counter drop")
-        lines.add("    }")
-        lines.add("    chain output {")
-        when (profile) {
-            OpSecProfileKey.NORMAL -> {
-                lines.add("        type filter hook output priority 0; policy accept;")
-                lines.add("        oifname \"lo\" accept")
-                if (wgIface != null) lines.add("        # Advisory WireGuard interface: $wgIface")
+        val airgap = profile == OpSecProfileKey.AIRGAP_HARDENED
+        val lan = "{ ${KS_LAN.joinToString(", ")} }"
+        val nd = "icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept"
+        val uid = torUid ?: 9001
+        return buildList {
+            add("# KaeruNet OpSec killswitch (${profile.key}) — generated offline")
+            if (profile == OpSecProfileKey.TOR_STRICT) add(torNote(uid))
+            add("# Undo: nft delete table inet kaeru_killswitch")
+            add("add table inet kaeru_killswitch")
+            add("delete table inet kaeru_killswitch")
+            add("table inet kaeru_killswitch {")
+            add("    chain input {")
+            add("        type filter hook input priority 0; policy drop;")
+            add("        iifname \"lo\" accept")
+            if (!airgap) {
+                add("        ct state established,related accept")
+                if (profile != OpSecProfileKey.TOR_STRICT) add("        $nd")
+                if (allowLan) add("        ip saddr $lan accept")
             }
-            OpSecProfileKey.STEALTH -> {
-                lines.add("        type filter hook output priority 0; policy drop;")
-                lines.add("        oifname \"lo\" accept")
-                lines.add("        ct state established,related accept")
-                lines.add("        udp dport 53 counter reject comment \"block plaintext DNS leak\"")
-                lines.add("        tcp dport 53 counter reject comment \"block plaintext DNS leak\"")
-                if (wgIface != null) {
-                    lines.add("        oifname \"$wgIface\" accept comment \"allow WireGuard tunnel\"")
-                } else {
-                    lines.add("        tcp dport 853 accept comment \"allow DNS-over-TLS\"")
-                    lines.add("        tcp dport 443 accept comment \"allow HTTPS\"")
+            add("        counter drop")
+            add("    }")
+            add("    chain forward {")
+            add("        type filter hook forward priority 0; policy drop;")
+            add("        counter drop")
+            add("    }")
+            add("    chain output {")
+            add("        type filter hook output priority 0; policy ${if (profile == OpSecProfileKey.NORMAL) "accept" else "drop"};")
+            add("        oifname \"lo\" accept")
+            when (profile) {
+                OpSecProfileKey.NORMAL -> if (wgIface != null) add("        # Advisory WireGuard interface: $wgIface")
+                OpSecProfileKey.STEALTH -> {
+                    if (wgIface != null) {
+                        add("        oifname \"$wgIface\" accept comment \"allow WireGuard tunnel\"")
+                        add("        meta l4proto udp meta mark & $VPN_BYPASS_MARK == $VPN_BYPASS_MARK accept comment \"WireGuard's own packets\"")
+                    }
+                    add("        udp dport 53 counter reject comment \"block plaintext DNS leak\"")
+                    add("        tcp dport 53 counter reject comment \"block plaintext DNS leak\"")
+                    if (wgIface == null) {
+                        add("        tcp dport 853 accept comment \"allow DNS-over-TLS\"")
+                        add("        tcp dport 443 accept comment \"allow HTTPS\"")
+                    }
+                    add("        $nd")
+                    if (allowLan) add("        ip daddr $lan accept")
+                    add("        counter drop")
                 }
-                if (allowLan) lines.add("        ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept")
-                lines.add("        counter drop")
+                OpSecProfileKey.TOR_STRICT -> {
+                    add("        meta skuid $uid accept comment \"allow Tor daemon egress\"")
+                    if (allowLan) add("        ip daddr $lan accept")
+                    add("        counter reject comment \"drop all non-Tor egress\"")
+                }
+                OpSecProfileKey.AIRGAP_HARDENED -> add("        counter drop comment \"airgap loopback only\"")
             }
-            OpSecProfileKey.TOR_STRICT -> {
-                val uid = torUid ?: 9001
-                lines.add("        type filter hook output priority 0; policy drop;")
-                lines.add("        oifname \"lo\" accept")
-                lines.add("        ct state established,related accept")
-                lines.add("        meta skuid $uid accept comment \"allow Tor daemon egress\"")
-                lines.add("        tcp dport { 9040, 9050 } ip daddr 127.0.0.1 accept")
-                lines.add("        udp dport 9053 ip daddr 127.0.0.1 accept")
-                if (allowLan) lines.add("        ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept")
-                lines.add("        counter reject comment \"drop all non-Tor egress\"")
-            }
-            OpSecProfileKey.AIRGAP_HARDENED -> {
-                lines.add("        type filter hook output priority 0; policy drop;")
-                lines.add("        oifname \"lo\" accept")
-                lines.add("        counter drop comment \"airgap loopback only\"")
-            }
-        }
-        lines.add("    }")
-        lines.add("}")
-        return lines.joinToString("\n") + "\n"
+            add("    }")
+            add("}")
+        }.joinToString("\n") + "\n"
     }
 
+    /**
+     * Rules live in chains of their own, so Android's per-app firewall stays in place and undo is simple.
+     * Allowed packets RETURN to the rules that were there before; everything else is dropped here.
+     */
     private fun genIptables(profile: OpSecProfileKey, wgIface: String?, torUid: Int?, allowLan: Boolean): String {
-        val lines = mutableListOf(
-            "# KaeruNet OpSec killswitch (${profile.key}) — iptables/ip6tables",
-            "iptables -w -F OUTPUT",
-            "ip6tables -w -F OUTPUT",
-            "iptables -w -P INPUT DROP",
-            "ip6tables -w -P INPUT DROP",
-            "iptables -w -P FORWARD DROP",
-            "ip6tables -w -P FORWARD DROP",
-        )
-        when (profile) {
-            OpSecProfileKey.NORMAL -> {
-                lines.add("iptables -w -P OUTPUT ACCEPT")
-                lines.add("ip6tables -w -P OUTPUT ACCEPT")
-                lines.add("iptables -w -A OUTPUT -o lo -j ACCEPT")
-                lines.add("ip6tables -w -A OUTPUT -o lo -j ACCEPT")
-            }
-            OpSecProfileKey.STEALTH -> {
-                lines.add("iptables -w -P OUTPUT DROP")
-                lines.add("ip6tables -w -P OUTPUT DROP")
-                lines.add("iptables -w -A OUTPUT -o lo -j ACCEPT")
-                lines.add("ip6tables -w -A OUTPUT -o lo -j ACCEPT")
-                lines.add("iptables -w -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT")
-                lines.add("iptables -w -A OUTPUT -p udp --dport 53 -j REJECT")
-                lines.add("iptables -w -A OUTPUT -p tcp --dport 53 -j REJECT")
-                lines.add("ip6tables -w -A OUTPUT -p udp --dport 53 -j REJECT")
-                lines.add("ip6tables -w -A OUTPUT -p tcp --dport 53 -j REJECT")
-                if (wgIface != null) {
-                    lines.add("iptables -w -A OUTPUT -o $wgIface -j ACCEPT")
-                    lines.add("ip6tables -w -A OUTPUT -o $wgIface -j ACCEPT")
-                } else {
-                    lines.add("iptables -w -A OUTPUT -p tcp --dport 853 -j ACCEPT")
-                    lines.add("iptables -w -A OUTPUT -p tcp --dport 443 -j ACCEPT")
+        val airgap = profile == OpSecProfileKey.AIRGAP_HARDENED
+        val tor = profile == OpSecProfileKey.TOR_STRICT
+        val normal = profile == OpSecProfileKey.NORMAL
+        val uid = torUid ?: 9001
+        val chains = listOf("INPUT" to "KAERU_KS_IN", "FORWARD" to "KAERU_KS_FWD") +
+            if (normal) emptyList() else listOf("OUTPUT" to "KAERU_KS_OUT")
+        val lines = mutableListOf("# KaeruNet OpSec killswitch (${profile.key}) — iptables/ip6tables")
+        if (tor) lines.add(torNote(uid))
+        for ((hook, chain) in chains) {
+            lines.add("# Undo: iptables -w -D $hook -j $chain; ip6tables -w -D $hook -j $chain")
+        }
+        for (tool in listOf("iptables", "ip6tables")) {
+            val v4 = tool == "iptables"
+            val nd = if (v4) emptyList() else listOf(133, 134, 135, 136).map { "-p icmpv6 --icmpv6-type $it -j RETURN" }
+            val lan = if (v4 && allowLan) KS_LAN else emptyList()
+            val inbound = buildList {
+                add("-i lo -j RETURN")
+                if (!airgap) {
+                    add("-m conntrack --ctstate ESTABLISHED,RELATED -j RETURN")
+                    if (!tor) addAll(nd)
+                    lan.forEach { add("-s $it -j RETURN") }
                 }
-                if (allowLan) {
-                    lines.add("iptables -w -A OUTPUT -d 192.168.0.0/16 -j ACCEPT")
-                    lines.add("iptables -w -A OUTPUT -d 10.0.0.0/8 -j ACCEPT")
+                add("-j DROP")
+            }
+            val outbound = buildList {
+                add("-o lo -j RETURN")
+                if (profile == OpSecProfileKey.STEALTH) {
+                    if (wgIface != null) {
+                        add("-o $wgIface -j RETURN")
+                        add("-p udp -m mark --mark $VPN_BYPASS_MARK/$VPN_BYPASS_MARK -j RETURN")
+                    }
+                    add("-p udp --dport 53 -j REJECT")
+                    add("-p tcp --dport 53 -j REJECT")
+                    if (wgIface == null) {
+                        add("-p tcp --dport 853 -j RETURN")
+                        add("-p tcp --dport 443 -j RETURN")
+                    }
+                    addAll(nd)
                 }
+                if (tor) add("-m owner --uid-owner $uid -j RETURN")
+                if (!airgap) lan.forEach { add("-d $it -j RETURN") }
+                add(if (tor) "-j REJECT" else "-j DROP")
             }
-            OpSecProfileKey.TOR_STRICT -> {
-                val uid = torUid ?: 9001
-                lines.add("iptables -w -P OUTPUT DROP")
-                lines.add("ip6tables -w -P OUTPUT DROP")
-                lines.add("iptables -w -A OUTPUT -o lo -j ACCEPT")
-                lines.add("ip6tables -w -A OUTPUT -o lo -j ACCEPT")
-                lines.add("iptables -w -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT")
-                lines.add("iptables -w -A OUTPUT -m owner --uid-owner $uid -j ACCEPT")
-                lines.add("iptables -w -A OUTPUT -d 127.0.0.1 -p tcp -m multiport --dports 9040,9050 -j ACCEPT")
-                lines.add("iptables -w -A OUTPUT -d 127.0.0.1 -p udp --dport 9053 -j ACCEPT")
-                if (allowLan) {
-                    lines.add("iptables -w -A OUTPUT -d 192.168.0.0/16 -j ACCEPT")
-                    lines.add("iptables -w -A OUTPUT -d 10.0.0.0/8 -j ACCEPT")
+            for ((hook, chain) in chains) {
+                val rules = when (hook) {
+                    "INPUT" -> inbound
+                    "OUTPUT" -> outbound
+                    else -> listOf("-j DROP")
                 }
-                lines.add("iptables -w -A OUTPUT -j REJECT")
-                lines.add("ip6tables -w -A OUTPUT -j REJECT")
+                lines.add("$tool -w -N $chain 2>/dev/null || $tool -w -F $chain")
+                rules.forEach { lines.add("$tool -w -A $chain $it") }
+                lines.add("$tool -w -C $hook -j $chain 2>/dev/null || $tool -w -I $hook 1 -j $chain")
             }
-            OpSecProfileKey.AIRGAP_HARDENED -> {
-                lines.add("iptables -w -P OUTPUT DROP")
-                lines.add("ip6tables -w -P OUTPUT DROP")
-                lines.add("iptables -w -A OUTPUT -o lo -j ACCEPT")
-                lines.add("ip6tables -w -A OUTPUT -o lo -j ACCEPT")
-                lines.add("iptables -w -A OUTPUT -j DROP")
-                lines.add("ip6tables -w -A OUTPUT -j DROP")
-            }
+            if (normal) lines.add("$tool -w -D OUTPUT -j KAERU_KS_OUT 2>/dev/null || true")
         }
         return lines.joinToString("\n") + "\n"
     }

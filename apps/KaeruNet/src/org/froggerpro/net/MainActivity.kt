@@ -83,7 +83,6 @@ import org.froggerpro.common.SparklineChart
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.copyText as copySensitiveText
 import org.froggerpro.net.core.EndpointClass
-import org.froggerpro.net.core.KillswitchState
 import org.froggerpro.net.core.NetFlow
 import org.froggerpro.net.core.NetFlowParser
 import org.froggerpro.net.core.NetOpSec
@@ -402,10 +401,6 @@ private fun FirewallTab(
     val ksRules = remember(selectedProfile, ksBackend, wgIface) {
         runCatching { NetOpSec.generateKillswitchRules(selectedProfile, backend = ksBackend, wgInterface = wgIface) }
     }
-    val ksStatus = remember(selectedProfile) {
-        NetOpSec.evaluateKillswitchStatus(selectedProfile, outputDrop = false, inputDrop = false)
-    }
-
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -414,13 +409,8 @@ private fun FirewallTab(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("OPSEC PROFILE & KILLSWITCH", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 StatusPill(
-                    ksStatus.state.name,
-                    when (ksStatus.state) {
-                        KillswitchState.ACTIVE -> KaeruTokens.EmeraldGlow
-                        KillswitchState.NOT_REQUIRED -> KaeruTokens.Cyan
-                        KillswitchState.PARTIAL -> KaeruTokens.Amber
-                        KillswitchState.INACTIVE -> KaeruTokens.Crimson
-                    },
+                    if (selectedProfile.requiresKillswitch) "NOT CHECKED" else "NOT REQUIRED",
+                    if (selectedProfile.requiresKillswitch) KaeruTokens.Amber else KaeruTokens.Cyan,
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -431,7 +421,11 @@ private fun FirewallTab(
             }
             Spacer(Modifier.height(6.dp))
             Text(selectedProfile.summary, color = KaeruTokens.TextSecondary, fontSize = 12.sp)
-            Text(ksStatus.summary, color = KaeruTokens.TextSecondary, fontSize = 11.5.sp)
+            Text(
+                "This page only writes the rules. Copy them into a root shell to use them; it does not check whether they are active.",
+                color = KaeruTokens.TextSecondary,
+                fontSize = 11.5.sp,
+            )
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("iptables", "nftables").forEach { be ->

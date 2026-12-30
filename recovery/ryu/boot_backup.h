@@ -30,6 +30,7 @@ struct BackupManifest {
 
 struct BackupOptions {
   std::string by_name_dir;            // e.g. /dev/block/by-name (or fake dir in tests)
+  std::string sys_block_dir = "/sys/class/block";
   std::string backup_dir;             // destination folder (must not be under forbidden data prefix)
   std::string slot;                   // "_a" or "_b"
   std::vector<std::string> parts;     // empty => all 5 allowlisted partitions
@@ -58,6 +59,11 @@ struct VerifyBackupResult {
 std::string FormatBackupManifestJson(const BackupManifest& manifest);
 
 // Backs up allowlisted partitions for |opts.slot| into |opts.backup_dir| and writes manifest.json.
+// Turns a by-name link into its block device, but only if the kernel gives it that name too.
+// A plain file or block device is used as it is; any other link is refused.
+bool ResolvePartitionPath(const std::string& link, const std::string& name, const std::string& sys_block,
+                          std::string* out, std::string* err);
+
 BackupResult ExportBootBackup(const BackupOptions& opts);
 
 // Re-hashes every entry in <backup_dir>/manifest.json and fails closed on any mismatch/tamper.

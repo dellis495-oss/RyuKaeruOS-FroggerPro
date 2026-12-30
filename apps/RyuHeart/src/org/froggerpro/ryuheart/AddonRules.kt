@@ -269,7 +269,8 @@ internal object AddonRules {
         require(a == null || a in BOOT_APPS) { "Disallowed app id: $app" }
         require(ttlSec in 1L..3600L) { "Invalid boot intent TTL: $ttlSec" }
         require(HEX_RE.matches(nonce)) { "Invalid nonce" }
-        val canonical = "1|$target|${p.orEmpty()}|${a.orEmpty()}|$nowSec|$ttlSec|$nonce"
+        // Both ryu-shared scripts sign a missing value as the word null.
+        val canonical = "1|$target|${p ?: "null"}|${a ?: "null"}|$nowSec|$ttlSec|$nonce"
         val hmac = computeBootIntentHmac(hmacKey, canonical)
         return buildString {
             append("{\"v\":1,\"target_os\":\"").append(target)
@@ -365,7 +366,8 @@ internal object AddonRules {
         val upper = joined.uppercase()
         val isDryRun = "DRY-RUN" in upper || "DRY RUN" in upper || "DRY_RUN" in upper
         val failWord = exitCode != 0 || "ERROR" in upper || "FAILED" in upper || "FAIL:" in upper || "[FAIL]" in upper
-        val warnWord = "WARN" in upper || "MISSING" in upper || "NOT ARMED" in upper || "PARTIAL" in upper
+        val warnWord = "WARN" in upper || "MISSING" in upper || "NOT ARMED" in upper || "PARTIAL" in upper ||
+            lines.any { it.endsWith("_bin_present=0") }
         val dryRunPassed: Boolean? = if (isDryRun) !failWord else null
         val stateLabel = when {
             exitCode == 127 || "NOT INSTALLED" in upper -> "NOT INSTALLED"

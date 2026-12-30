@@ -140,6 +140,30 @@ TEST_F(BootBackupTest, RefusesForbiddenPartitionsFreeSpaceAndSymlinkSource) {
   EXPECT_FALSE(VerifyBackupManifest(bad_prefix + "/local/tmp/backup").ok);
 }
 
+// The phone's by-name entries are links to block devices.
+TEST_F(BootBackupTest, FollowsALinkOnlyToTheRightBlockDevice) {
+  std::string node;
+  for (const auto& e : fs::directory_iterator("/dev")) {
+    std::error_code ec;
+    if (fs::is_block_file(e.symlink_status(ec))) node = e.path();
+  }
+  if (node.empty()) GTEST_SKIP() << "no block device on this computer";
+  const std::string sys = dir + "/sys", link = by_name + "/boot_b";
+  fs::create_symlink(node, link);
+  const std::string uevent = sys + "/" + fs::path(node).filename().string();
+  fs::create_directories(uevent);
+
+  std::string got, err;
+  EXPECT_FALSE(ResolvePartitionPath(link, "boot_b", sys, &got, &err));  // the kernel says nothing
+  Put(uevent + "/uevent", "DEVTYPE=partition\nPARTNAME=boot_a\n");
+  EXPECT_FALSE(ResolvePartitionPath(link, "boot_b", sys, &got, &err));
+  Put(uevent + "/uevent", "DEVTYPE=partition\nPARTNAME=boot_b\n");
+  ASSERT_TRUE(ResolvePartitionPath(link, "boot_b", sys, &got, &err)) << err;
+  EXPECT_EQ(node, got);
+
+  EXPECT_FALSE(ResolvePartitionPath(by_name + "/missing_b", "missing_b", sys, &got, &err));
+}
+
 TEST_F(BootBackupTest, RejectsManifestWithTraversalOrForbiddenPartition) {
   fs::create_directories(out);
   Put(out + "/manifest.json",

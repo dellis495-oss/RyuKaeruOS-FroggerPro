@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.CovertPanic
 import org.froggerpro.common.bridge.BridgeAction
 
 /** Process-wide scope for bridge work that must outlive the (NoDisplay) activity, e.g. Burn. */
@@ -98,6 +99,19 @@ class KaeruBridgeActivity : Activity() {
 
 class FavoritesProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
+
+    /** A decoy vault was opened in KaeruPass or KaeruNotes: run kaeru-panic as root, without a trace on screen. */
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val ctx = context ?: return null
+        if (method != CovertPanic.METHOD) return null
+        // The system checks the provider's permission for query(), but leaves call() to us. The
+        // name differs between the ROM and standalone builds, so take it from the manifest.
+        ctx.enforceCallingPermission(readPermission ?: return null, "KAERU_BRIDGE")
+        BridgeScope.launch {
+            runCatching { Root.run("for p in /system_ext/bin /system/bin; do [ -f \$p/kaeru-panic ] && exec sh \$p/kaeru-panic --covert; done", 60) }
+        }
+        return Bundle()
+    }
 
     override fun query(
         uri: Uri,

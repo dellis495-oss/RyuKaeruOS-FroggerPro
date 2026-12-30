@@ -4,6 +4,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.froggerpro.notes">
 
+    <!-- Lets RyuHeart close all vaults when the decoy vault is opened (signature permission). -->
+    <uses-permission android:name="org.froggerpro.permission.KAERU_BRIDGE" />
+
     <queries>
         <package android:name="org.froggerpro.voice" />
         <package android:name="org.froggerpro.pass" />

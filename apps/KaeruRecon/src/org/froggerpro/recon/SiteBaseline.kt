@@ -457,7 +457,8 @@ object SiteBaseline {
                 '\n' -> append("\\n")
                 '\r' -> append("\\r")
                 '\t' -> append("\\t")
-                else -> append(c)
+                // Anyone nearby can put control characters in a network name.
+                else -> if (c.code < 0x20) append("\\u%04x".format(c.code)) else append(c)
             }
         }
     }
@@ -468,6 +469,12 @@ object SiteBaseline {
             val c = s[i]
             if (c == '\\' && i + 1 < s.length) {
                 val n = s[i + 1]
+                val code = if (n == 'u' && i + 6 <= s.length) s.substring(i + 2, i + 6).toIntOrNull(16) else null
+                if (code != null) {
+                    append(code.toChar())
+                    i += 6
+                    continue
+                }
                 append(
                     when (n) {
                         '\\' -> '\\'

@@ -6,8 +6,11 @@
 #include <android-base/properties.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <recovery_ui/device.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <unistd.h>
 
@@ -126,6 +129,26 @@ bool WriteSingleImage(const std::string& image_path, const std::string& block_pa
   }
   if (n < 0 || written != expected_size || fsync(out.get()) != 0) {
     if (err != nullptr) *err = "Image write did not complete cleanly.";
+    return false;
+  }
+
+  // Read it back from the storage, not from memory.
+  android::base::unique_fd check(open(block_path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (check.get() < 0 || lseek(in.get(), 0, SEEK_SET) != 0) {
+    if (err != nullptr) *err = "The image was written but could not be read back.";
+    return false;
+  }
+  ioctl(check.get(), BLKFLSBUF, 0);
+  char back[sizeof(buf)];
+  while ((n = read(in.get(), buf, sizeof(buf))) > 0) {
+    if (!android::base::ReadFully(check.get(), back, static_cast<size_t>(n)) ||
+        memcmp(buf, back, static_cast<size_t>(n)) != 0) {
+      if (err != nullptr) *err = "What was written differs from the image.";
+      return false;
+    }
+  }
+  if (n < 0) {
+    if (err != nullptr) *err = "The image could not be read again to check it.";
     return false;
   }
   return true;
@@ -419,7 +442,7 @@ class RyuDevice : public Device {
     in_tools_ = true;
     for (int last = 0;;) {
       last = Pick("Tools", "",
-                  { "Browse files (USB / /tmp)", "Flash single image", "In-place Android update",
+                  { "Browse files (USB / /tmp)", "Flash single image", "In-place update check",
                     "Backup boot partitions", "Verify boot backup", "Appearance & accessibility",
                     "Hardware", "Check boot partitions", "Checksums", "Save logs to a USB drive",
                     "Eject the USB drive", "Terminal" },
@@ -658,9 +681,12 @@ class RyuDevice : public Device {
       file_name = entries[i].name;
     }
 
-    const std::string block_path = std::string(kByName) + "/" + part + slot;
+    std::string block_path, probe_err;
     ImageProbe probe;
-    std::string probe_err;
+    if (!ResolvePartitionPath(std::string(kByName) + "/" + part + slot, part + slot, "/sys/class/block", &block_path,
+                              &probe_err)) {
+      return Say("Flash refused", "Nothing was written", probe_err);
+    }
     if (!ProbeImageFile(image_path, block_path, &probe, &probe_err)) {
       return Say("Flash refused", "Cannot verify image", probe_err);
     }
@@ -686,7 +712,7 @@ class RyuDevice : public Device {
     if (!WriteSingleImage(image_path, block_path, probe.image_size, &write_err)) {
       return Say("Flash failed", part + slot + " may be incomplete", write_err);
     }
-    Say("Image flashed", part + slot + " was written",
+    Say("Image flashed", part + slot + " was written and read back",
         "Check boot partitions in Tools before restarting.",
         { { "Partition", part + slot }, { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) } });
   }
@@ -695,8 +721,8 @@ class RyuDevice : public Device {
     const SlotKind kind_a = ReadSlotKind("_a");
     const SlotKind kind_b = ReadSlotKind("_b");
     const std::string linux_name = LinuxNameNow();
-    const int s = Pick("In-place Android update",
-                       "Dual-boot-safe update guard. Select the Android slot to update in place.",
+    const int s = Pick("In-place update check",
+                       "Checks whether the Android slot could be updated in place. It installs nothing.",
                        { FormatSlotLabel("_a", kind_a, linux_name), FormatSlotLabel("_b", kind_b, linux_name) });
     if (s < 0) return;
     const std::string slot = s == 0 ? "_a" : "_b";
@@ -705,21 +731,14 @@ class RyuDevice : public Device {
         OrderInPlacePartitions({ "boot", "init_boot", "vendor_boot", "dtbo", "system", "recovery", "vbmeta" });
     const InPlaceUpdateCheck check = CheckInPlaceUpdate(slot, target_kind, ui_->battery(), plan, linux_name);
     if (!check.ok()) {
-      return Say("Update refused", "Guard blocked in-place update", check.reason + "\n\n" + check.warning,
+      return Say("In-place update check", "An in-place update would be refused", check.reason,
                  { { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
                    { "Battery", check.battery_note } });
     }
-    const bool ok = ConfirmRows(
-        "In-place Android update", "Dual-boot update guard passed", check.warning,
+    // Only the checks exist so far; nothing here may sound as if an update had started.
+    Say("In-place update check", "This phone meets the conditions", "This page only checks. Nothing was changed.",
         { { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
-          { "Battery", ui_->battery() < 0 ? "Unknown (charge!)" : std::to_string(ui_->battery()) + "%" },
-          { "Flash last", "recovery, vbmeta" },
-          { "Linux slot", "Protected" } },
-        "Acknowledge", true);
-    if (ok) {
-      Say("In-place Android update", "Ready for Stage 2b package proof",
-          "All dual-boot, battery, and write-order guards passed.\n\nNo partitions were modified.");
-    }
+          { "Battery", check.battery_note } });
   }
 
   void HardwarePage() {

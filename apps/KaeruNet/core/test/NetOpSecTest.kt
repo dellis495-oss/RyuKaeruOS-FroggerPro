@@ -65,6 +65,19 @@ fun main() {
     assertTrue(runCatching { NetOpSec.generateKillswitchRules(OpSecProfileKey.STEALTH, wgInterface = "wg0;reboot") }.isFailure, "reject shell injection")
     assertTrue(runCatching { NetOpSec.generateKillswitchRules(OpSecProfileKey.STEALTH, wgInterface = "-j") }.isFailure, "reject leading dash flag")
 
+    val stealthNft = NetOpSec.generateKillswitchRules(OpSecProfileKey.STEALTH, "nftables", wgInterface = "wg0").substringAfter("chain output")
+    assertTrue(stealthNft.indexOf("oifname \"wg0\" accept") in 0 until stealthNft.indexOf("udp dport 53"), "DNS inside the tunnel must work")
+    assertTrue("meta mark & 0x20000 == 0x20000 accept" in stealthNft, "WireGuard's own packets must get out")
+    assertTrue("established" !in stealthNft, "old connections must not keep leaking")
+    val stealthIpt = NetOpSec.generateKillswitchRules(OpSecProfileKey.STEALTH, "iptables", wgInterface = "wg0")
+    assertTrue("iptables -w -A KAERU_KS_IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN" in stealthIpt, "replies must come in")
+    assertTrue("-F OUTPUT" !in stealthIpt && "-P " !in stealthIpt, "Android's own firewall rules must stay")
+    System.getenv("KS_DUMP")?.let { dir ->
+        for (p in OpSecProfileKey.entries) for (b in listOf("nftables", "iptables")) for (wg in listOf(null, "wg0")) {
+            java.io.File(dir, "kt-${p.key}-$b-${wg ?: "none"}").writeText(NetOpSec.generateKillswitchRules(p, b, wgInterface = wg, torUid = 0))
+        }
+    }
+
     // 3. Killswitch status
     assertTrue(NetOpSec.evaluateKillswitchStatus(OpSecProfileKey.NORMAL, false, false).state == KillswitchState.NOT_REQUIRED, "normal ks")
     assertTrue(NetOpSec.evaluateKillswitchStatus(OpSecProfileKey.TOR_STRICT, false, false).state == KillswitchState.INACTIVE, "inactive ks")
