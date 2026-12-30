@@ -38,6 +38,7 @@ enum class SingleImageVerdict {
   kRefuseNotAllowlisted,
   kRefuseInvalidSlot,
   kRefuseLinuxSlot,
+  kRefuseUnknownSlot,
   kRefuseEmptyImage,
   kRefuseTooLarge,
   kRefuseBadMagic,
