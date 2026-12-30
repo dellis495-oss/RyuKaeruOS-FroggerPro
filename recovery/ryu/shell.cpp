@@ -210,6 +210,7 @@ void Shell::ScanInput() {
     Input in{ fd, nullptr };
     if (has(abs, ABS_MT_POSITION_X) && has(abs, ABS_MT_POSITION_Y)) {
       in.touch = std::make_unique<TouchReader>(display_->width(), display_->height(), [this](int x, int y, bool down) {
+        if (opt_.on_touch) opt_.on_touch();
         if (!Swallow(down, &swallow_touch_)) display_->Touch(x, y, down);
       });
       input_absinfo ax = {}, ay = {};

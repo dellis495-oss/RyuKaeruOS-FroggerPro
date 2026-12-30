@@ -10,6 +10,8 @@ package org.froggerpro.recon
 object SiteBaseline {
     const val SCHEMA_VERSION = 1
     const val DEFAULT_NEW_BLE_THRESHOLD = 3
+    const val DEFAULT_TRACKER_MIN_WINDOWS = 3
+    const val DEFAULT_TRACKER_WINDOW_MS = 300_000L
 
     data class WifiEntry(
         val bssid: String,
@@ -41,6 +43,39 @@ object SiteBaseline {
         SECURITY_DOWNGRADE("Encryption Downgrade"),
         HIDDEN_SSID("Hidden SSID"),
         NEW_BLE("New Bluetooth device"),
+        PERSISTENT_TRACKER("Persistent BLE tracker"),
+    }
+
+    data class BleWindowSighting(
+        val address: String,
+        val name: String = "",
+        val fingerprint: String = "",
+        val rssi: Int = -90,
+        val windowId: String = "",
+        val timestampMs: Long = 0L,
+    )
+
+    data class PersistentTracker(
+        val key: String,
+        val address: String,
+        val name: String,
+        val distinctWindows: List<String>,
+        val windowCount: Int,
+        val sightingCount: Int,
+        val firstSeenMs: Long,
+        val lastSeenMs: Long,
+        val maxRssi: Int,
+    )
+
+    data class AnomalyReport(
+        val site: String,
+        val generatedAtUtc: String,
+        val baselineWifiCount: Int,
+        val baselineBleCount: Int,
+        val alerts: List<DiffAlert>,
+        val persistentTrackers: List<PersistentTracker>,
+    ) {
+        val clean: Boolean get() = alerts.isEmpty() && persistentTrackers.isEmpty()
     }
 
     enum class Severity(val label: String) { HIGH("HIGH"), WARN("WARN"), INFO("INFO") }
@@ -147,13 +182,18 @@ object SiteBaseline {
             }
             if (prev == null) {
                 newBssids += ap
-                val ssidMatch = ap.ssid.trim().lowercase().takeIf { it.isNotEmpty() } in baseSsids
+                val normSsid = ap.ssid.trim().lowercase().takeIf { it.isNotEmpty() }
+                val ssidMatch = normSsid != null && normSsid in baseSsids
                 if (ssidMatch) {
+                    val baseSameSsid = baseline.wifi.filter { it.ssid.trim().lowercase() == normSsid }
+                    val bestBaseSec = baseSameSsid.maxByOrNull { securityRank(it.security) }?.security
+                    val downgraded = bestBaseSec != null && securityRank(ap.security) < securityRank(bestBaseSec)
+                    val extra = if (downgraded) " [DOWNGRADE vs baseline $bestBaseSec]" else ""
                     alerts += DiffAlert(
                         AlertKind.ROGUE_AP,
                         Severity.HIGH,
                         key,
-                        "Evil-twin candidate: '${ap.ssid}' from new BSSID ${ap.bssid} (${ap.security})",
+                        "Evil-twin candidate: '${ap.ssid}' from new BSSID ${ap.bssid} (${ap.security})$extra",
                     )
                 } else {
                     alerts += DiffAlert(
@@ -200,6 +240,148 @@ object SiteBaseline {
             newBle = newBle,
             alerts = sortedAlerts,
         )
+    }
+
+    /** Build a stable tracker fingerprint from advertised name, services, and tracker type (survives MAC rotation). */
+    fun bleFingerprint(name: String, services: List<String>, trackerAlert: String? = null): String {
+        val normName = name.trim().lowercase().takeIf { it.isNotEmpty() && it != "<unnamed ble>" }
+        val normSvc = services.map { it.trim().uppercase() }.filter { it.isNotEmpty() }.sorted().distinct()
+        val normAlert = trackerAlert?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (normAlert == null && normName == null && normSvc.isEmpty()) return ""
+        return listOfNotNull(
+            normAlert?.let { "alert:$it" },
+            normName?.let { "name:$it" },
+            normSvc.takeIf { it.isNotEmpty() }?.let { "svc:${it.joinToString(",")}" },
+        ).joinToString("|")
+    }
+
+    /**
+     * Sliding/windowed persistent BLE tracker detector.
+     * Groups sightings by normalized fingerprint (when present) or MAC address and flags devices
+     * observed across at least [minWindows] distinct time/location windows.
+     */
+    fun detectPersistentTrackers(
+        sightings: List<BleWindowSighting>,
+        baselineBleAddresses: Set<String> = emptySet(),
+        minWindows: Int = DEFAULT_TRACKER_MIN_WINDOWS,
+        windowDurationMs: Long = DEFAULT_TRACKER_WINDOW_MS,
+    ): List<PersistentTracker> {
+        require(minWindows >= 2) { "minWindows must be >= 2" }
+        require(windowDurationMs > 0L) { "windowDurationMs must be > 0" }
+        val baselineUpper = baselineBleAddresses.map { it.uppercase() }.toSet()
+        val groups = LinkedHashMap<String, MutableList<BleWindowSighting>>()
+        for (s in sightings) {
+            val addr = s.address.trim().uppercase()
+            if (addr in baselineUpper) continue
+            val fp = s.fingerprint.trim()
+            val key = if (fp.isNotEmpty()) "fp:$fp" else if (addr.isNotEmpty()) "mac:$addr" else continue
+            groups.getOrPut(key) { mutableListOf() }.add(s.copy(address = addr))
+        }
+        val out = mutableListOf<PersistentTracker>()
+        for ((key, items) in groups) {
+            if (items.any { it.address in baselineUpper }) continue
+            val windows = items.map { s ->
+                s.windowId.trim().ifEmpty { "t${s.timestampMs / windowDurationMs}" }
+            }.distinct().sorted()
+            if (windows.size < minWindows) continue
+            val latest = items.maxByOrNull { it.timestampMs } ?: items.last()
+            out += PersistentTracker(
+                key = key,
+                address = latest.address,
+                name = items.firstOrNull { it.name.isNotBlank() && it.name != "<Unnamed BLE>" }?.name.orEmpty(),
+                distinctWindows = windows,
+                windowCount = windows.size,
+                sightingCount = items.size,
+                firstSeenMs = items.minOf { it.timestampMs },
+                lastSeenMs = items.maxOf { it.timestampMs },
+                maxRssi = items.maxOf { it.rssi },
+            )
+        }
+        return out.sortedWith(compareByDescending<PersistentTracker> { it.windowCount }.thenByDescending { it.maxRssi })
+    }
+
+    /**
+     * Tactical Anomaly Watch: continuous baseline diffing (Evil Twin, security downgrade,
+     * hidden/rogue AP, new BLE) combined with windowed persistent BLE tracker correlation.
+     */
+    fun watch(
+        baseline: Snapshot,
+        currentWifi: List<WifiEntry>,
+        currentBle: List<BleEntry>,
+        bleSightings: List<BleWindowSighting> = emptyList(),
+        newBleThreshold: Int = DEFAULT_NEW_BLE_THRESHOLD,
+        minTrackerWindows: Int = DEFAULT_TRACKER_MIN_WINDOWS,
+        windowDurationMs: Long = DEFAULT_TRACKER_WINDOW_MS,
+        generatedAtUtc: String = "",
+    ): AnomalyReport {
+        val diffResult = diff(baseline, currentWifi, currentBle, newBleThreshold)
+        val baseBleAddrs = baseline.ble.map { it.address.uppercase() }.toSet()
+        val trackers = detectPersistentTrackers(
+            sightings = bleSightings,
+            baselineBleAddresses = baseBleAddrs,
+            minWindows = minTrackerWindows,
+            windowDurationMs = windowDurationMs,
+        )
+        val allAlerts = diffResult.alerts.toMutableList()
+        for (t in trackers) {
+            val label = t.name.ifBlank { t.address.ifBlank { t.key } }
+            allAlerts += DiffAlert(
+                kind = AlertKind.PERSISTENT_TRACKER,
+                severity = Severity.HIGH,
+                identifier = t.address.ifBlank { t.key },
+                summary = "$label seen across ${t.windowCount} distinct windows (${t.sightingCount} hits, peak ${t.maxRssi} dBm)",
+            )
+        }
+        return AnomalyReport(
+            site = baseline.site,
+            generatedAtUtc = generatedAtUtc,
+            baselineWifiCount = baseline.wifi.size,
+            baselineBleCount = baseline.ble.size,
+            alerts = allAlerts.sortedBy { it.severity.ordinal },
+            persistentTrackers = trackers,
+        )
+    }
+
+    /** Encode an AnomalyReport into deterministic JSON for `.kcase` export (`recon/anomalies.json`). */
+    fun anomalyReportToJson(report: AnomalyReport): String = buildString {
+        append("{\n")
+        append("  \"version\": ").append(SCHEMA_VERSION).append(",\n")
+        append("  \"site\": \"").append(esc(report.site)).append("\",\n")
+        append("  \"generated_at_utc\": \"").append(esc(report.generatedAtUtc)).append("\",\n")
+        append("  \"baseline_wifi_count\": ").append(report.baselineWifiCount).append(",\n")
+        append("  \"baseline_ble_count\": ").append(report.baselineBleCount).append(",\n")
+        append("  \"anomaly_count\": ").append(report.alerts.size).append(",\n")
+        append("  \"alerts\": [\n")
+        report.alerts.forEachIndexed { idx, a ->
+            append("    {\"kind\": \"").append(esc(a.kind.name)).append("\", ")
+            append("\"severity\": \"").append(esc(a.severity.name)).append("\", ")
+            append("\"identifier\": \"").append(esc(a.identifier)).append("\", ")
+            append("\"summary\": \"").append(esc(a.summary)).append("\"}")
+            if (idx < report.alerts.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ],\n")
+        append("  \"persistent_trackers\": [\n")
+        report.persistentTrackers.forEachIndexed { idx, t ->
+            append("    {\"key\": \"").append(esc(t.key)).append("\", ")
+            append("\"address\": \"").append(esc(t.address)).append("\", ")
+            append("\"name\": \"").append(esc(t.name)).append("\", ")
+            append("\"window_count\": ").append(t.windowCount).append(", ")
+            append("\"sighting_count\": ").append(t.sightingCount).append(", ")
+            append("\"first_seen_ms\": ").append(t.firstSeenMs).append(", ")
+            append("\"last_seen_ms\": ").append(t.lastSeenMs).append(", ")
+            append("\"max_rssi\": ").append(t.maxRssi).append(", ")
+            append("\"windows\": [")
+            t.distinctWindows.forEachIndexed { wi, w ->
+                if (wi > 0) append(", ")
+                append("\"").append(esc(w)).append("\"")
+            }
+            append("]}")
+            if (idx < report.persistentTrackers.lastIndex) append(",")
+            append("\n")
+        }
+        append("  ]\n")
+        append("}")
     }
 
     /** Encode snapshot to canonical JSON compatible with Linux `kaeru-recon`. */

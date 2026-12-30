@@ -10,13 +10,17 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,19 +34,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,11 +68,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,13 +95,18 @@ import org.froggerpro.common.LanAccessCard
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionCard
 import org.froggerpro.common.StatusPill
+import org.froggerpro.sdr.core.BandCategory
 import org.froggerpro.sdr.core.BandPreset
 import org.froggerpro.sdr.core.Bookmark
 import org.froggerpro.sdr.core.BookmarkText
 import org.froggerpro.sdr.core.Peak
 import org.froggerpro.sdr.core.RadioAddress
+import org.froggerpro.sdr.core.RfAnomalyDetector
+import org.froggerpro.sdr.core.RfAnomalySummary
 import org.froggerpro.sdr.core.RtlTcpSource
+import org.froggerpro.sdr.core.ScannerProfile
 import org.froggerpro.sdr.core.SdrDsp
+import org.froggerpro.sdr.core.SdrKcaseBundle
 import org.froggerpro.sdr.core.SdrPresets
 import org.froggerpro.sdr.core.WaterfallBuffer
 
@@ -127,10 +147,14 @@ private fun wfColor(norm: Float): Color {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SdrApp() {
     var tab by remember { mutableIntStateOf(0) }
     var preset by remember { mutableStateOf(SdrPresets.ALL.first()) }
+    var activeProfile by remember { mutableStateOf<ScannerProfile?>(null) }
+    var autoScan by remember { mutableStateOf(false) }
+    var bandCategoryFilter by remember { mutableStateOf<BandCategory?>(null) }
     var running by remember { mutableStateOf(true) }
     var frameIdx by remember { mutableIntStateOf(0) }
     // null: the demo signal. Everything drawn starts empty when this changes, so the demo and
@@ -140,6 +164,13 @@ private fun SdrApp() {
     var psd by remember(preset, radio) { mutableStateOf(FloatArray(512) { -120f }) }
     var wfRows by remember(preset, radio) { mutableStateOf(emptyList<FloatArray>()) }
     var peaks by remember(preset, radio) { mutableStateOf(emptyList<Peak>()) }
+    var spikeThresholdDb by remember { mutableFloatStateOf(RfAnomalyDetector.DEFAULT_SPIKE_THRESHOLD_DB) }
+    val anomalyDetector = remember { RfAnomalyDetector(spikeThresholdDb = RfAnomalyDetector.DEFAULT_SPIKE_THRESHOLD_DB) }
+    var anomalySummary by remember { mutableStateOf(anomalyDetector.summary()) }
+    var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
+    var exportPassphrase by remember { mutableStateOf("") }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val prefs = ctx.getSharedPreferences("bookmarks", Context.MODE_PRIVATE)
     val radioPrefs = ctx.getSharedPreferences("radio", Context.MODE_PRIVATE)
@@ -148,6 +179,16 @@ private fun SdrApp() {
     var radioNote by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            exportPassphrase = ""
+            exportError = null
+            pendingExportUri = uri
+        }
+    }
 
     fun disconnect(note: String) {
         connecting?.cancel()
@@ -214,6 +255,23 @@ private fun SdrApp() {
     }
     var bmLabel by remember { mutableStateOf("") }
 
+    LaunchedEffect(spikeThresholdDb) {
+        anomalyDetector.setThreshold(spikeThresholdDb)
+    }
+
+    LaunchedEffect(autoScan, activeProfile, running) {
+        val prof = activeProfile
+        if (!autoScan || prof == null || !running) return@LaunchedEffect
+        val list = SdrPresets.presetsForProfile(prof)
+        if (list.isEmpty()) return@LaunchedEffect
+        var idx = list.indexOfFirst { it.id == preset.id }.coerceAtLeast(0)
+        while (autoScan && running) {
+            delay(prof.dwellMs)
+            idx = (idx + 1) % list.size
+            preset = list[idx]
+        }
+    }
+
     LaunchedEffect(radio, preset) {
         val src = radio ?: return@LaunchedEffect
         try {
@@ -250,9 +308,120 @@ private fun SdrApp() {
             psd = next
             wfRows = wf.matrix()
             peaks = SdrDsp.detectPeaks(next, preset.centerHz.toDouble(), preset.sampleRateHz.toDouble(), 10f)
+            anomalyDetector.analyze(
+                binsDb = next,
+                centerHz = preset.centerHz.toDouble(),
+                sampleRateHz = preset.sampleRateHz.toDouble(),
+                timestampMs = System.currentTimeMillis(),
+                bandId = preset.id,
+            )
+            anomalySummary = anomalyDetector.summary()
             frameIdx += 1
             delay(180)
         }
+    }
+
+    val exportUri = pendingExportUri
+    if (exportUri != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!exporting) {
+                    exportPassphrase = ""
+                    exportError = null
+                    pendingExportUri = null
+                }
+            },
+            title = { Text("Export RF Capture (.kcase)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Encrypts current ${preset.name} spectrum and ${anomalySummary.burstCount} burst event(s) into a KCASE1 bundle (AES-256-GCM, PBKDF2-HMAC-SHA256 210k).",
+                        fontSize = 12.sp,
+                        color = KaeruTokens.TextSecondary,
+                    )
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = {
+                            exportPassphrase = it
+                            exportError = null
+                        },
+                        label = { Text("Bundle passphrase") },
+                        singleLine = true,
+                        enabled = !exporting,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    exportError?.let {
+                        Text(it, color = KaeruTokens.Crimson, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !exporting,
+                    onClick = {
+                        val pwChars = exportPassphrase.toCharArray()
+                        exportPassphrase = ""
+                        if (pwChars.isEmpty()) {
+                            pwChars.fill('\u0000')
+                            exportError = "Passphrase must not be empty"
+                            return@Button
+                        }
+                        exporting = true
+                        exportError = null
+                        val binsSnapshot = psd.clone()
+                        val presetSnap = preset
+                        val isLive = radio != null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                try {
+                                    val json = anomalyDetector.exportCaptureJson(
+                                        bandId = presetSnap.id,
+                                        bandName = presetSnap.name,
+                                        centerHz = presetSnap.centerHz,
+                                        sampleRateHz = presetSnap.sampleRateHz,
+                                        modulation = presetSnap.modulation,
+                                        liveRadio = isLive,
+                                        binsDb = binsSnapshot,
+                                        capturedAtUtc = SdrKcaseBundle.utcIsoNow(),
+                                    )
+                                    val blob = SdrKcaseBundle.packCapture(
+                                        captureJson = json,
+                                        passphrase = pwChars,
+                                        caseId = "sdr-${presetSnap.id}-${System.currentTimeMillis() / 1000}",
+                                    )
+                                    val os = ctx.contentResolver.openOutputStream(exportUri, "wt")
+                                        ?: error("Could not open destination file")
+                                    os.use { it.write(blob) }
+                                    Result.success(blob.size)
+                                } catch (e: Exception) {
+                                    Result.failure(e)
+                                } finally {
+                                    pwChars.fill('\u0000')
+                                }
+                            }
+                            exporting = false
+                            res.onSuccess { size ->
+                                pendingExportUri = null
+                                Toast.makeText(ctx, "Exported .kcase ($size B)", Toast.LENGTH_SHORT).show()
+                            }.onFailure { e ->
+                                exportError = e.message ?: "Export failed"
+                            }
+                        }
+                    },
+                ) { Text(if (exporting) "Encrypting…" else "Encrypt & Save") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !exporting,
+                    onClick = {
+                        exportPassphrase = ""
+                        exportError = null
+                        pendingExportUri = null
+                    },
+                ) { Text("Cancel") }
+            },
+        )
     }
 
     val navItems = remember {
@@ -365,19 +534,106 @@ private fun SdrApp() {
                             }
                         }
                     }
+                    AnomalyWatchCard(
+                        summary = anomalySummary,
+                        thresholdDb = spikeThresholdDb,
+                        activeProfile = activeProfile,
+                        autoScan = autoScan,
+                        onThresholdChange = { spikeThresholdDb = it },
+                        onToggleAutoScan = { autoScan = !autoScan },
+                        onClear = {
+                            anomalyDetector.clear()
+                            anomalySummary = anomalyDetector.summary()
+                        },
+                        onExportKcase = {
+                            exportLauncher.launch("sdr-capture-${preset.id}.kcase")
+                        },
+                    )
                 }
                 1 -> {
-                    for (p in SdrPresets.ALL) {
+                    SectionCard("Scanner Profiles", Icons.Rounded.Tune, trailing = {
+                        if (autoScan && activeProfile != null) StatusPill("SCANNING", KaeruTokens.EmeraldGlow)
+                    }) {
+                        Text(
+                            "Select a tactical sweep profile covering ISM, Sub-GHz, Aviation, or Emergency guard bands.",
+                            fontSize = 12.sp,
+                            color = KaeruTokens.TextSecondary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (prof in SdrPresets.SCANNER_PROFILES) {
+                                FilterChip(
+                                    selected = activeProfile?.id == prof.id,
+                                    onClick = {
+                                        activeProfile = prof
+                                        bandCategoryFilter = prof.category
+                                        SdrPresets.presetsForProfile(prof).firstOrNull()?.let { preset = it }
+                                    },
+                                    label = { Text(prof.name) },
+                                )
+                            }
+                        }
+                        activeProfile?.let { prof ->
+                            Spacer(Modifier.height(6.dp))
+                            Text(prof.description, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                            Spacer(Modifier.height(6.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        autoScan = !autoScan
+                                        if (autoScan) tab = 0
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (autoScan) KaeruTokens.Amber else KaeruTokens.Emerald,
+                                        contentColor = Color(0xFF040E09),
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(if (autoScan) "Stop Sweep" else "Start Sweep")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        autoScan = false
+                                        activeProfile = null
+                                        bandCategoryFilter = null
+                                    },
+                                ) { Text("All Bands") }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = bandCategoryFilter == null,
+                            onClick = { bandCategoryFilter = null },
+                            label = { Text("All") },
+                        )
+                        for (cat in BandCategory.entries) {
+                            FilterChip(
+                                selected = bandCategoryFilter == cat,
+                                onClick = { bandCategoryFilter = cat },
+                                label = { Text(cat.label) },
+                            )
+                        }
+                    }
+                    val visiblePresets = bandCategoryFilter?.let { SdrPresets.presetsByCategory(it) } ?: SdrPresets.ALL
+                    for (p in visiblePresets) {
                         KaeruCard(
                             accent = if (p.id == preset.id) KaeruTokens.EmeraldGlow else null,
                             onClick = {
+                                autoScan = false
                                 preset = p
                                 tab = 0
                             },
                         ) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(p.name, fontWeight = FontWeight.Bold, color = KaeruTokens.TextPrimary)
-                                StatusPill(p.modulation, KaeruTokens.EmeraldGlow)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    StatusPill(p.category.label, KaeruTokens.Cyan)
+                                    StatusPill(p.modulation, KaeruTokens.EmeraldGlow)
+                                }
                             }
                             Text(
                                 "${SdrPresets.formatFreqMhz(p.centerHz.toDouble())} · ${p.description}",
@@ -500,6 +756,91 @@ private fun RadioCard(
     }
     if (!connected && address != null && !address.onThisPhone) {
         LanAccessCard("Kaeru SDR needs this to reach a radio on another device in your network.")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AnomalyWatchCard(
+    summary: RfAnomalySummary,
+    thresholdDb: Float,
+    activeProfile: ScannerProfile?,
+    autoScan: Boolean,
+    onThresholdChange: (Float) -> Unit,
+    onToggleAutoScan: () -> Unit,
+    onClear: () -> Unit,
+    onExportKcase: () -> Unit,
+) {
+    val hasBursts = summary.burstCount > 0
+    val accent = if (hasBursts) KaeruTokens.Crimson else KaeruTokens.EmeraldGlow
+    val timeFmt = remember {
+        SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    }
+    SectionCard(
+        "RF Anomaly Watch",
+        Icons.Rounded.Warning,
+        trailing = {
+            StatusPill(
+                if (hasBursts) "${summary.burstCount} BURSTS" else "CLEAN",
+                accent,
+            )
+        },
+    ) {
+        Text(
+            "Median noise floor: ${summary.noiseFloorDb} dBFS · Threshold: +${thresholdDb.toInt()} dB" +
+                if (hasBursts) " · Max SNR: +${summary.maxSnrDb} dB" else "",
+            fontSize = 12.sp,
+            color = KaeruTokens.TextSecondary,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (thr in listOf(12f, 15f, 20f, 25f)) {
+                FilterChip(
+                    selected = thresholdDb == thr,
+                    onClick = { onThresholdChange(thr) },
+                    label = { Text("+${thr.toInt()} dB", fontSize = 12.sp) },
+                )
+            }
+            if (activeProfile != null) {
+                FilterChip(
+                    selected = autoScan,
+                    onClick = onToggleAutoScan,
+                    label = { Text(if (autoScan) "Sweep ON" else "Sweep OFF", fontSize = 12.sp) },
+                )
+            }
+        }
+        if (summary.events.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            for (ev in summary.events.take(5)) {
+                val ts = timeFmt.format(Date(ev.timestampMs))
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "$ts · ${SdrPresets.formatFreqMhz(ev.freqHz)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = KaeruTokens.TextPrimary,
+                    )
+                    Text(
+                        "${ev.powerDb} dBFS (+${ev.snrDb} dB)",
+                        fontSize = 12.sp,
+                        color = KaeruTokens.Crimson,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onExportKcase,
+                colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = Color(0xFF040E09)),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Export .kcase")
+            }
+            OutlinedButton(onClick = onClear, enabled = hasBursts) {
+                Text("Clear")
+            }
+        }
     }
 }
 

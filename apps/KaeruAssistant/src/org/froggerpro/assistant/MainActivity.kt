@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
@@ -254,6 +255,7 @@ private enum class Mode { Local, Cloud, System }
     var setup by remember { mutableStateOf(false) }
     var showTuning by remember { mutableStateOf(false) }
     var showWorkflows by remember { mutableStateOf(false) }
+    var showOfflineTools by remember { mutableStateOf(false) }
     var inferenceConfig by remember {
         mutableStateOf(
             InferenceConfig(
@@ -487,6 +489,7 @@ private enum class Mode { Local, Cloud, System }
             confirm = false
             showTuning = false
             showWorkflows = false
+            showOfflineTools = false
         }
     }
     fun transfer(uri: Uri, secret: String, all: Boolean, rom: Boolean) {
@@ -641,6 +644,15 @@ private enum class Mode { Local, Cloud, System }
                 hasAttachment = file != null,
                 onPick = { picked -> draft = picked },
                 onDismiss = { showWorkflows = false },
+            )
+        }
+        if (showOfflineTools && !busy) {
+            OfflineToolsDialog(
+                onInsert = { output ->
+                    draft = if (draft.isBlank()) output.take(8000)
+                    else (draft.trimEnd() + "\n\n" + output).take(8000)
+                },
+                onDismiss = { showOfflineTools = false },
             )
         }
         backupFile?.let { uri ->
@@ -882,12 +894,20 @@ private enum class Mode { Local, Cloud, System }
                 )
             }
             if (mode == Mode.Local) {
-                AssistChip(
-                    enabled = !busy,
-                    onClick = { showTuning = true },
-                    label = { Text("Tune", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(
+                        enabled = !busy,
+                        onClick = { showOfflineTools = true },
+                        label = { Text("Tools", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    )
+                    AssistChip(
+                        enabled = !busy,
+                        onClick = { showTuning = true },
+                        label = { Text("Tune", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    )
+                }
             }
         }
         if (mode == Mode.Local && lastLocalTelemetry.isNotEmpty()) {
@@ -1105,6 +1125,9 @@ private enum class Mode { Local, Cloud, System }
                 }) { Icon(Icons.Filled.Mic, contentDescription = "Dictate", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 IconButton(enabled = !busy, onClick = { showWorkflows = true }) {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = "Workflows", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(enabled = !busy, onClick = { showOfflineTools = true }) {
+                    Icon(Icons.Filled.Build, contentDescription = "Offline tools", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             IconButton(enabled = !busy && messages.isNotEmpty(), onClick = { clearRequested = true }) {

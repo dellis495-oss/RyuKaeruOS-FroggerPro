@@ -26,6 +26,7 @@ class RyuRecoveryUI : public ScreenRecoveryUI {
   bool Init(const std::string& locale) override;
   void SetBackground(Icon icon) override;
   void ShowFile(const std::string& filename) override;
+  void SetEnableReboot(bool enabled) override;
 
   size_t ShowMenu(const std::vector<std::string>& headers, const std::vector<std::string>& items,
                   size_t initial_selection, bool menu_only, const std::function<int(int, bool)>& key_handler,
@@ -46,6 +47,9 @@ class RyuRecoveryUI : public ScreenRecoveryUI {
   void SetHomeItems(const std::vector<std::string>* items) { home_items_ = items; }
   void NoteRefusal(const std::string& reason);
   void NoteDataWiped();
+  void SetWipeActive(bool active) { power_guard_.SetWipeActive(active); }
+  void MarkRebootConfirmed() { reboot_confirmed_ = true; }
+  bool ConsumeRebootConfirmed() { return reboot_confirmed_.exchange(false); }
   int battery() const { return batt_known_ ? batt_capacity_ : -1; }  // -1: unknown
   bool charging() const { return charging_; }
   Work TakeWork();  // what happened since the last call
@@ -62,6 +66,9 @@ class RyuRecoveryUI : public ScreenRecoveryUI {
   std::unique_ptr<Shell> owner_;
   std::atomic<Shell*> shell_{ nullptr };
   std::atomic<bool> own_screen_{ false };  // nothing else may draw
+  std::atomic<bool> sideload_screen_live_{ false };
+  std::atomic<bool> reboot_confirmed_{ false };
+  PowerRebootGuard power_guard_;
   const std::vector<std::string>* home_items_ = nullptr;
   int shown_battery_ = -1;
   bool shown_charging_ = false;
@@ -69,6 +76,8 @@ class RyuRecoveryUI : public ScreenRecoveryUI {
   std::mutex work_mutex_;
   Work work_;
   std::string partial_line_;
+  bool sideload_received_ = false;
+  bool sideload_ended_ = false;
 };
 
 }  // namespace ryu

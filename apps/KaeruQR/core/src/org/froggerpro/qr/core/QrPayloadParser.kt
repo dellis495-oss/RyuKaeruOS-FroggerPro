@@ -13,6 +13,7 @@ enum class QrPayloadKind(val label: String) {
     CONTACT("Contact Card"),
     CRYPTO("Crypto Address"),
     RECOVERY("LUKS2 Recovery"),
+    AIRGAP("Air-Gap Stream"),
     EMAIL("Email"),
     PHONE("Phone Number"),
     SMS("SMS Message"),
@@ -93,6 +94,7 @@ object QrPayloadParser {
             upper.startsWith("WIFI:") -> parseWifi(text, formatLabel)
             upper.startsWith("OTPAUTH://") -> parseOtp(text, formatLabel)
             upper.startsWith("RYU-LUKS-RECOVERY://") -> parseRecovery(text, formatLabel)
+            QrStreamCodec.isQrStreamFrame(text) -> parseAirGapFrame(text, formatLabel)
             upper.startsWith("BEGIN:VCARD") -> parseVCard(text, formatLabel)
             upper.startsWith("MECARD:") -> parseMeCard(text, formatLabel)
             upper.startsWith("BEGIN:VEVENT") -> parseEvent(text, formatLabel)
@@ -258,6 +260,40 @@ object QrPayloadParser {
             wifiPassword = pass,
             wifiSecurity = sec,
             wifiHidden = hidden,
+        )
+    }
+
+    private fun parseAirGapFrame(raw: String, formatLabel: String): ParsedQrPayload {
+        val frame = runCatching { QrStreamCodec.parseFrame(raw) }.getOrElse { err ->
+            return ParsedQrPayload(
+                raw = raw,
+                formatLabel = formatLabel,
+                kind = QrPayloadKind.AIRGAP,
+                title = "Invalid Air-Gap Frame",
+                summary = err.message ?: "CRC or KQR1 format error",
+                fields = listOf(QrField("Frame", raw, sensitive = true)),
+                warnings = listOf(
+                    "KQR1 air-gap frame failed validation (${err.message ?: "invalid"}).",
+                    "Excluded from persistent history.",
+                ),
+                risk = QrRiskLevel.HIGH,
+            )
+        }
+        return ParsedQrPayload(
+            raw = raw,
+            formatLabel = formatLabel,
+            kind = QrPayloadKind.AIRGAP,
+            title = "Air-Gap Chunk ${frame.index}/${frame.total}",
+            summary = "Transfer ${frame.transferId.take(8)}… · CRC ${frame.crc32Hex} (no history)",
+            fields = listOf(
+                QrField("Transfer ID", frame.transferId),
+                QrField("Chunk", "${frame.index} / ${frame.total}"),
+                QrField("CRC-32", frame.crc32Hex),
+                QrField("SHA-256 Prefix", frame.sha256Prefix),
+                QrField("Chunk Data", "${frame.data.size} bytes", sensitive = true),
+            ),
+            warnings = listOf("Air-gapped KQR1 stream frame — excluded from persistent history."),
+            risk = QrRiskLevel.SAFE,
         )
     }
 

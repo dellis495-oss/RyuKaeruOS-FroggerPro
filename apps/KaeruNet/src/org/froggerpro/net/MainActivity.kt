@@ -79,9 +79,15 @@ import org.froggerpro.common.OutputConsoleCard
 import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.SparklineChart
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.copyText as copySensitiveText
 import org.froggerpro.net.core.EndpointClass
+import org.froggerpro.net.core.KillswitchState
 import org.froggerpro.net.core.NetFlow
 import org.froggerpro.net.core.NetFlowParser
+import org.froggerpro.net.core.NetOpSec
+import org.froggerpro.net.core.OpSecProfileKey
+import org.froggerpro.net.core.OpSecRisk
+import org.froggerpro.net.core.WireGuardValidation
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -130,6 +136,11 @@ private fun KaeruNetApp(incoming: String) {
     var blockIp by remember { mutableStateOf("") }
     var blockPort by remember { mutableStateOf("") }
     var selectedMode by remember { mutableStateOf("hardened") }
+    var selectedProfile by remember { mutableStateOf(OpSecProfileKey.STEALTH) }
+    var ksBackend by remember { mutableStateOf("iptables") }
+    var wgIface by remember { mutableStateOf("") }
+    var wgConfigText by remember { mutableStateOf("") }
+    var wgValidation by remember { mutableStateOf<WireGuardValidation?>(null) }
     var exportStatus by remember { mutableStateOf("Nothing exported yet.") }
 
     var problem by remember { mutableStateOf("") }
@@ -219,10 +230,20 @@ private fun KaeruNetApp(incoming: String) {
                     blockIp = blockIp,
                     blockPort = blockPort,
                     selectedMode = selectedMode,
+                    selectedProfile = selectedProfile,
+                    ksBackend = ksBackend,
+                    wgIface = wgIface,
+                    wgConfigText = wgConfigText,
+                    wgValidation = wgValidation,
                     onIpChange = { blockIp = it },
                     onPortChange = { blockPort = it },
                     onModeSelect = { selectedMode = it },
-                    onCopy = { text -> copyText(ctx, text) },
+                    onProfileSelect = { selectedProfile = it },
+                    onBackendSelect = { ksBackend = it },
+                    onWgIfaceChange = { wgIface = it },
+                    onWgConfigChange = { wgConfigText = it },
+                    onValidateWg = { wgValidation = NetOpSec.validateWireGuardConfig(wgConfigText) },
+                    onCopy = { text -> copySensitive(ctx, text) },
                 )
                 else -> ExportTab(
                     flowCount = flows?.size ?: 0,
@@ -350,9 +371,19 @@ private fun FirewallTab(
     blockIp: String,
     blockPort: String,
     selectedMode: String,
+    selectedProfile: OpSecProfileKey,
+    ksBackend: String,
+    wgIface: String,
+    wgConfigText: String,
+    wgValidation: WireGuardValidation?,
     onIpChange: (String) -> Unit,
     onPortChange: (String) -> Unit,
     onModeSelect: (String) -> Unit,
+    onProfileSelect: (OpSecProfileKey) -> Unit,
+    onBackendSelect: (String) -> Unit,
+    onWgIfaceChange: (String) -> Unit,
+    onWgConfigChange: (String) -> Unit,
+    onValidateWg: () -> Unit,
     onCopy: (String) -> Unit,
 ) {
     val mode = NetFlowParser.MODES.first { it.key == selectedMode }
@@ -363,11 +394,106 @@ private fun FirewallTab(
             NetFlowParser.generateBlockRule(blockIp, port.toIntOrNull())
         }
     }
+    val ksRules = remember(selectedProfile, ksBackend, wgIface) {
+        runCatching { NetOpSec.generateKillswitchRules(selectedProfile, backend = ksBackend, wgInterface = wgIface) }
+    }
+    val ksStatus = remember(selectedProfile) {
+        NetOpSec.evaluateKillswitchStatus(selectedProfile, outputDrop = false, inputDrop = false)
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        KaeruCard {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("OPSEC PROFILE & KILLSWITCH", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                StatusPill(
+                    ksStatus.state.name,
+                    when (ksStatus.state) {
+                        KillswitchState.ACTIVE -> KaeruTokens.EmeraldGlow
+                        KillswitchState.NOT_REQUIRED -> KaeruTokens.Cyan
+                        KillswitchState.PARTIAL -> KaeruTokens.Amber
+                        KillswitchState.INACTIVE -> KaeruTokens.Crimson
+                    },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OpSecProfileKey.entries.forEach { p ->
+                    FilterChip(selected = selectedProfile == p, onClick = { onProfileSelect(p) }, label = { Text(p.label) })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(selectedProfile.summary, color = KaeruTokens.TextSecondary, fontSize = 12.sp)
+            Text(ksStatus.summary, color = KaeruTokens.TextSecondary, fontSize = 11.5.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("iptables", "nftables").forEach { be ->
+                    FilterChip(selected = ksBackend == be, onClick = { onBackendSelect(be) }, label = { Text(be) })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = wgIface,
+                onValueChange = onWgIfaceChange,
+                label = { Text("WireGuard interface (optional, e.g. wg0)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutputConsoleCard(
+                title = "Generated killswitch ($ksBackend)",
+                output = ksRules.getOrElse { it.message.orEmpty() }.trim(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Button(
+                onClick = { onCopy(ksRules.getOrThrow()) },
+                enabled = ksRules.isSuccess,
+                colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = KaeruTokens.Obsidian),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Copy killswitch ruleset") }
+        }
+        KaeruCard {
+            Text("WIREGUARD CONFIG VALIDATOR", color = KaeruTokens.Cyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = wgConfigText,
+                onValueChange = onWgConfigChange,
+                label = { Text("Paste wg0.conf (PrivateKey is never logged)") },
+                minLines = 3,
+                maxLines = 7,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Button(onClick = onValidateWg, modifier = Modifier.fillMaxWidth()) {
+                Text("Validate WireGuard config")
+            }
+            wgValidation?.let { res ->
+                Spacer(Modifier.height(8.dp))
+                val riskColor = when (res.risk) {
+                    OpSecRisk.SAFE -> KaeruTokens.EmeraldGlow
+                    OpSecRisk.CAUTION -> KaeruTokens.Amber
+                    OpSecRisk.HIGH -> KaeruTokens.Crimson
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill("RISK: ${res.risk.name}", riskColor)
+                    StatusPill(if (res.hasKillswitchHook) "KS HOOK OK" else "NO KS HOOK", if (res.hasKillswitchHook) KaeruTokens.EmeraldGlow else KaeruTokens.Crimson)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    buildString {
+                        appendLine("Valid structure: ${res.valid} · Peers: ${res.peerCount}")
+                        appendLine("PrivateKey: ${if (res.hasPrivateKey) "present" else "missing"} (${if (res.privateKeyValid) "valid" else "invalid"}) — redacted")
+                        appendLine("Full tunnel: IPv4=${res.fullTunnelV4} IPv6=${res.fullTunnelV6}")
+                        res.issues.forEach { appendLine("• $it") }
+                    }.trim(),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    color = KaeruTokens.TextPrimary,
+                )
+            }
+        }
         KaeruCard {
             Text("SECURITY MODES", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
@@ -434,10 +560,9 @@ private fun ExportTab(flowCount: Int, status: String, onExport: () -> Unit) {
     }
 }
 
-private fun copyText(ctx: Context, text: String) {
-    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("KaeruNet", text))
-    Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+private fun copySensitive(ctx: Context, text: String) {
+    copySensitiveText(ctx, "KaeruNet", text)
+    Toast.makeText(ctx, "Copied (sensitive)", Toast.LENGTH_SHORT).show()
 }
 
 private fun exportToShared(ctx: Context, flows: List<NetFlow>): String {

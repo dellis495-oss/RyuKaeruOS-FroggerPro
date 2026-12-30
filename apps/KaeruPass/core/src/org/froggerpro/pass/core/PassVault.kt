@@ -219,9 +219,12 @@ object PassVaultCodec {
         return aad + ct
     }
 
-    /** Decrypts a KPV2 YubiKey-protected vault (or falls back to KPV1 if [blob] has no YubiKey header). */
+    /** Decrypts a KPV2 YubiKey-protected vault, dual-slot KPV2, or legacy KPV1. */
     @Suppress("UNCHECKED_CAST")
     fun decryptWithYubiKey(blob: ByteArray, passphrase: String, hmacResponse: ByteArray?): PassVault {
+        if (DuressEnvelope.isDualSlot(blob, MAGIC_YK)) {
+            return decryptOpen(blob, passphrase, hmacResponse).vault
+        }
         if (blob.size >= 4 && (0 until 4).all { blob[it] == MAGIC[it] }) {
             return decrypt(blob, passphrase)
         }
@@ -263,7 +266,131 @@ object PassVaultCodec {
         }
     }
 
+    fun hasDualSlots(blob: ByteArray): Boolean = DuressEnvelope.isDualSlot(blob, MAGIC_YK)
+
+    /** Seals real and decoy vaults into an indistinguishable dual-slot KPV2 envelope. */
+    fun encryptWithDuress(
+        vault: PassVault,
+        passphrase: String,
+        decoyVault: PassVault,
+        decoyPassphrase: String,
+        iterations: Int = DEFAULT_ITERATIONS,
+        yubikey: YubiKeyVaultHeader? = null,
+        hmacResponse: ByteArray? = null,
+        swap: Boolean? = null,
+        salt0: ByteArray? = null,
+        nonce0: ByteArray? = null,
+        salt1: ByteArray? = null,
+        nonce1: ByteArray? = null,
+    ): ByteArray {
+        val primaryBytes = MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
+        val decoyBytes = MiniJson.stringify(toMap(decoyVault)).toByteArray(StandardCharsets.UTF_8)
+        return try {
+            DuressEnvelope.sealDualSlot(
+                MAGIC_YK,
+                primaryBytes,
+                passphrase,
+                decoyBytes,
+                decoyPassphrase,
+                iterations = iterations,
+                yubikeyHeader = yubikey,
+                hmacResponse = hmacResponse,
+                swap = swap,
+                salt0 = salt0,
+                nonce0 = nonce0,
+                salt1 = salt1,
+                nonce1 = nonce1,
+            )
+        } finally {
+            primaryBytes.fill(0)
+            decoyBytes.fill(0)
+        }
+    }
+
+    /** Seals a real vault alongside random chaff in an indistinguishable dual-slot KPV2 envelope. */
+    fun encryptWithChaff(
+        vault: PassVault,
+        passphrase: String,
+        iterations: Int = DEFAULT_ITERATIONS,
+        yubikey: YubiKeyVaultHeader? = null,
+        hmacResponse: ByteArray? = null,
+        swap: Boolean? = null,
+        salt0: ByteArray? = null,
+        nonce0: ByteArray? = null,
+        salt1: ByteArray? = null,
+        nonce1: ByteArray? = null,
+        chaffBytes: ByteArray? = null,
+    ): ByteArray {
+        val primaryBytes = MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
+        return try {
+            DuressEnvelope.sealChaffSlot(
+                MAGIC_YK,
+                primaryBytes,
+                passphrase,
+                iterations = iterations,
+                yubikeyHeader = yubikey,
+                hmacResponse = hmacResponse,
+                swap = swap,
+                salt0 = salt0,
+                nonce0 = nonce0,
+                salt1 = salt1,
+                nonce1 = nonce1,
+                chaffBytes = chaffBytes,
+            )
+        } finally {
+            primaryBytes.fill(0)
+        }
+    }
+
+    /** Opens KPV1, single-slot KPV2, or dual-slot KPV2 and returns [PassVaultOpenResult]. */
+    @Suppress("UNCHECKED_CAST")
+    fun decryptOpen(blob: ByteArray, passphrase: String, hmacResponse: ByteArray? = null): PassVaultOpenResult {
+        require(blob.size >= 4) { "Vault file is too short or truncated" }
+        if (DuressEnvelope.isDualSlot(blob, MAGIC_YK)) {
+            val res = DuressEnvelope.openDualSlot(blob, MAGIC_YK, passphrase, hmacResponse)
+            return try {
+                val map = MiniJson.parse(String(res.payload, StandardCharsets.UTF_8)) as? Map<String, Any?>
+                    ?: error("Malformed vault payload")
+                PassVaultOpenResult(
+                    vault = fromMap(map),
+                    isDuress = res.isDuress,
+                    hasDualSlots = true,
+                    format = "KPV2",
+                    slotIndex = res.slotIndex,
+                )
+            } finally {
+                res.payload.fill(0)
+            }
+        }
+        val isV2 = (0 until 4).all { blob[it] == MAGIC_YK[it] }
+        val vault = if (isV2) decryptWithYubiKey(blob, passphrase, hmacResponse) else decrypt(blob, passphrase)
+        return PassVaultOpenResult(vault = vault, isDuress = false, hasDualSlots = false, format = if (isV2) "KPV2" else "KPV1")
+    }
+
+    /** Updates ONLY the unlocked slot in a dual-slot KPV2 blob, preserving the sibling untouched. */
+    fun updateDualSlot(
+        blob: ByteArray,
+        openResult: PassVaultOpenResult,
+        updatedVault: PassVault,
+        passphrase: String,
+        hmacResponse: ByteArray? = null,
+        newNonce: ByteArray? = null,
+    ): ByteArray {
+        val slotIdx = openResult.slotIndex ?: error("Vault is not a dual-slot KPV2 envelope")
+        require(openResult.hasDualSlots) { "Vault is not a dual-slot KPV2 envelope" }
+        val role = if (openResult.isDuress) DuressEnvelope.ROLE_DECOY else DuressEnvelope.ROLE_PRIMARY
+        val payload = MiniJson.stringify(toMap(updatedVault)).toByteArray(StandardCharsets.UTF_8)
+        return try {
+            DuressEnvelope.updateSlot(blob, MAGIC_YK, slotIdx, role, payload, passphrase, hmacResponse, newNonce)
+        } finally {
+            payload.fill(0)
+        }
+    }
+
     fun decrypt(blob: ByteArray, passphrase: String): PassVault {
+        if (DuressEnvelope.isDualSlot(blob, MAGIC_YK)) {
+            return decryptOpen(blob, passphrase, null).vault
+        }
         require(blob.size >= HEADER_LEN + 16) { "Vault file is too short or truncated" }
         for (i in 0 until 4) {
             require(blob[i] == MAGIC[i]) { "Not a KPV1 KaeruPass vault" }

@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <openssl/evp.h>
 #include <stdio.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -13,9 +14,149 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cstring>
 #include <sstream>
 
 namespace ryu {
+namespace {
+
+bool IsAllowedSegment(const std::string& seg) {
+  return !seg.empty() && seg != "." && seg != "..";
+}
+
+std::string NormalizeAbsolutePrefix(const std::string& path) {
+  std::string out;
+  for (size_t i = 0; i < path.size(); ++i) {
+    if (path[i] == '/' && !out.empty() && out.back() == '/') continue;
+    out.push_back(path[i]);
+  }
+  while (out.size() > 1 && out.back() == '/') out.pop_back();
+  return out;
+}
+
+}  // namespace
+
+unsigned long UsbMountFlags(bool write) {
+  unsigned long flags = MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME;
+  if (!write) flags |= MS_RDONLY;
+  return flags;
+}
+
+const char* UsbMountOptions(const char* fstype) {
+  return (fstype != nullptr && std::strcmp(fstype, "vfat") == 0) ? "utf8=1" : "";
+}
+
+bool IsForbiddenDataPath(const std::string& path) {
+  if (path.empty()) return false;
+  if (path.find('\0') != std::string::npos) return true;
+  static const std::string kData = std::string(1, '/') + "data";
+  const std::string norm = NormalizeAbsolutePrefix(path);
+  return norm == kData || norm.rfind(kData + "/", 0) == 0 || norm == "/userdata" || norm.rfind("/userdata/", 0) == 0 ||
+         norm == "/data_mirror" || norm.rfind("/data_mirror/", 0) == 0;
+}
+
+bool ResolveSafeBrowsePath(const std::string& root, const std::string& rel_path, std::string* out_path,
+                           std::string* error) {
+  if (out_path == nullptr) return false;
+  if (root.empty() || root.find('\0') != std::string::npos || rel_path.find('\0') != std::string::npos) {
+    if (error != nullptr) *error = "Invalid path.";
+    return false;
+  }
+  if (IsForbiddenDataPath(root)) {
+    if (error != nullptr) *error = "Access to /data is not allowed in Ryu Recovery.";
+    return false;
+  }
+  if (!rel_path.empty() && rel_path[0] == '/') {
+    if (error != nullptr) *error = "Relative path must not start with '/'.";
+    return false;
+  }
+
+  const std::string clean_root = NormalizeAbsolutePrefix(root);
+  std::string joined = clean_root;
+  size_t pos = 0;
+  while (pos < rel_path.size()) {
+    const size_t slash = rel_path.find('/', pos);
+    const std::string seg = rel_path.substr(pos, slash == std::string::npos ? std::string::npos : slash - pos);
+    if (!seg.empty()) {
+      if (!IsAllowedSegment(seg)) {
+        if (error != nullptr) *error = "Path traversal is not allowed.";
+        return false;
+      }
+      joined += (joined == "/" ? "" : "/") + seg;
+    }
+    if (slash == std::string::npos) break;
+    pos = slash + 1;
+  }
+
+  if (IsForbiddenDataPath(joined)) {
+    if (error != nullptr) *error = "Access to /data is not allowed in Ryu Recovery.";
+    return false;
+  }
+  *out_path = joined;
+  return true;
+}
+
+std::string ComputeFileSha256(const std::string& path, uint64_t* out_size) {
+  if (out_size != nullptr) *out_size = 0;
+  if (path.empty() || IsForbiddenDataPath(path)) return "";
+
+  const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) return "";
+  struct stat st = {};
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+    close(fd);
+    return "";
+  }
+
+  EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+  if (ctx == nullptr) {
+    close(fd);
+    return "";
+  }
+  bool ok = EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1;
+  char buf[65536];
+  uint64_t total = 0;
+  ssize_t n = 0;
+  while (ok && (n = read(fd, buf, sizeof(buf))) > 0) {
+    ok = EVP_DigestUpdate(ctx, buf, static_cast<size_t>(n)) == 1;
+    total += static_cast<uint64_t>(n);
+  }
+  close(fd);
+  if (!ok || n < 0) {
+    EVP_MD_CTX_free(ctx);
+    return "";
+  }
+
+  unsigned char digest[EVP_MAX_MD_SIZE];
+  unsigned int digest_len = 0;
+  ok = EVP_DigestFinal_ex(ctx, digest, &digest_len) == 1 && digest_len == 32;
+  EVP_MD_CTX_free(ctx);
+  if (!ok) return "";
+
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string hex;
+  hex.reserve(64);
+  for (unsigned int i = 0; i < digest_len; ++i) {
+    hex.push_back(kHex[(digest[i] >> 4) & 0xf]);
+    hex.push_back(kHex[digest[i] & 0xf]);
+  }
+  if (out_size != nullptr) *out_size = total;
+  return hex;
+}
+
+std::string FormatByteSize(uint64_t bytes) {
+  char buf[64];
+  if (bytes < 1024) {
+    snprintf(buf, sizeof(buf), "%llu B", static_cast<unsigned long long>(bytes));
+  } else if (bytes < 1024ULL * 1024ULL) {
+    snprintf(buf, sizeof(buf), "%.1f KB", static_cast<double>(bytes) / 1024.0);
+  } else if (bytes < 1024ULL * 1024ULL * 1024ULL) {
+    snprintf(buf, sizeof(buf), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+  } else {
+    snprintf(buf, sizeof(buf), "%.2f GB", static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0));
+  }
+  return buf;
+}
 
 std::vector<std::string> FindUsbBlocks(const std::string& class_block) {
   std::vector<std::string> parts, disks;
@@ -46,13 +187,12 @@ std::vector<std::string> MountedAt(const std::string& mounts, const std::vector<
 }
 
 UsbDrive::UsbDrive(const std::string& folder, bool write) : folder_(folder) {
-  unsigned long flags = MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME;
-  if (!write) flags |= MS_RDONLY;
+  const unsigned long flags = UsbMountFlags(write);
   mkdir(folder.c_str(), 0755);
   for (const std::string& block : FindUsbBlocks()) {
     state_ = State::kUnreadable;
     for (const char* type : { "vfat", "exfat" }) {
-      if (mount(("/dev/block/" + block).c_str(), folder.c_str(), type, flags, type[0] == 'v' ? "utf8=1" : "") == 0) {
+      if (mount(("/dev/block/" + block).c_str(), folder.c_str(), type, flags, UsbMountOptions(type)) == 0) {
         state_ = State::kMounted;
         return;
       }
@@ -151,6 +291,42 @@ std::vector<Entry> ListFolder(const std::string& path) {
   closedir(dir);
   std::sort(all.begin(), all.end(), [](const Entry& a, const Entry& b) {
     return a.folder != b.folder ? a.folder : a.name < b.name;
+  });
+  return all;
+}
+
+std::vector<BrowseEntry> BrowseFolder(const std::string& root, const std::string& rel_path, std::string* error) {
+  std::vector<BrowseEntry> all;
+  std::string dir_path;
+  if (!ResolveSafeBrowsePath(root, rel_path, &dir_path, error)) return all;
+
+  const int dfd = open(dir_path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (dfd < 0) {
+    if (error != nullptr) *error = std::string("Cannot open folder: ") + std::strerror(errno);
+    return all;
+  }
+  DIR* dir = fdopendir(dfd);
+  if (dir == nullptr) {
+    close(dfd);
+    if (error != nullptr) *error = "Cannot read folder.";
+    return all;
+  }
+  while (const dirent* e = readdir(dir)) {
+    const std::string name = e->d_name;
+    if (name.empty() || name[0] == '.') continue;
+    const std::string full = dir_path + (dir_path == "/" ? "" : "/") + name;
+    struct stat st = {};
+    // lstat skips symlinks so they cannot escape to /data or elsewhere.
+    if (lstat(full.c_str(), &st) != 0) continue;
+    if (S_ISLNK(st.st_mode)) continue;
+    if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) continue;
+    const std::string child_rel = rel_path.empty() ? name : (rel_path + "/" + name);
+    all.push_back({ name, child_rel, S_ISREG(st.st_mode) ? static_cast<uint64_t>(st.st_size) : 0,
+                    S_ISDIR(st.st_mode) });
+  }
+  closedir(dir);
+  std::sort(all.begin(), all.end(), [](const BrowseEntry& a, const BrowseEntry& b) {
+    return a.is_dir != b.is_dir ? a.is_dir : a.name < b.name;
   });
   return all;
 }

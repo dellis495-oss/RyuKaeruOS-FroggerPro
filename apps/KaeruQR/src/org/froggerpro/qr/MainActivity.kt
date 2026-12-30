@@ -155,11 +155,13 @@ import org.froggerpro.common.SuiteSendChip
 import org.froggerpro.common.TabRequest
 import org.froggerpro.common.copyText
 import org.froggerpro.qr.core.ParsedQrPayload
+import org.froggerpro.qr.core.FrameAddStatus
 import org.froggerpro.qr.core.QrHistoryCodec
 import org.froggerpro.qr.core.QrHistoryEntry
 import org.froggerpro.qr.core.QrPayloadKind
 import org.froggerpro.qr.core.QrPayloadParser
 import org.froggerpro.qr.core.QrRiskLevel
+import org.froggerpro.qr.core.QrStreamCodec
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -169,6 +171,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 private enum class QrTab { SCAN, GENERATE, HISTORY }
 private enum class GenKind(val label: String) {
     TEXT_URL("Text / URL"),
+    STREAM("Air-Gap KQR1"),
     WIFI("Wi-Fi"),
     CONTACT("Contact"),
     EMAIL("Email"),
@@ -294,6 +297,66 @@ private fun KaeruQrApp(
         prefs.edit().putString("history", QrHistoryCodec.encode(next)).apply()
     }
 
+    // Air-gap KQR1 receiver state (in-memory only, never written to persistent history).
+    var streamActive by remember { mutableStateOf(false) }
+    val streamAssembler = remember { QrStreamCodec.StreamReassembler() }
+    var streamPassphrase by remember { mutableStateOf("") }
+    var streamState by remember { mutableStateOf(QrStreamRecvState()) }
+
+    fun tryAssembleStream() {
+        if (!streamAssembler.isComplete) return
+        runCatching { streamAssembler.assemble(streamPassphrase.ifEmpty { null }) }
+            .onSuccess { verified ->
+                streamState = streamState.copy(
+                    status = "Verified ${verified.filename} (${verified.data.size} B)",
+                    isError = false,
+                    complete = true,
+                    verifiedPayload = verified,
+                )
+                hapticTick(ctx)
+            }
+            .onFailure { err ->
+                streamState = streamState.copy(
+                    status = err.message ?: "Passphrase required or verification failed",
+                    isError = true,
+                    complete = true,
+                    verifiedPayload = null,
+                )
+            }
+    }
+
+    fun recordInStream(decoded: DecodedBarcode) {
+        if (!QrStreamCodec.isQrStreamFrame(decoded.text)) return
+        runCatching { streamAssembler.addFrame(decoded.text) }
+            .onSuccess { res ->
+                if (res.status == FrameAddStatus.ACCEPTED) hapticTick(ctx)
+                val base = QrStreamRecvState(
+                    transferId = res.transferId,
+                    received = res.received,
+                    total = res.total,
+                    missing = streamAssembler.missingIndices,
+                    status = if (res.complete) "All chunks received. Verifying…" else "Chunk ${res.received}/${res.total} (${res.status.name.lowercase()})",
+                    isError = false,
+                    complete = res.complete,
+                    verifiedPayload = streamState.verifiedPayload,
+                )
+                streamState = base
+                if (res.complete && streamState.verifiedPayload == null) tryAssembleStream()
+            }
+            .onFailure { err ->
+                streamState = streamState.copy(
+                    status = err.message ?: "Rejected invalid KQR1 frame",
+                    isError = true,
+                )
+            }
+    }
+
+    fun resetStream() {
+        streamAssembler.reset()
+        streamPassphrase = ""
+        streamState = QrStreamRecvState()
+    }
+
     fun recordScan(decoded: DecodedBarcode, notify: Boolean = true) {
         val parsed = QrPayloadParser.parse(decoded.text, decoded.formatLabel)
         activeDecoded = parsed to decoded
@@ -301,7 +364,7 @@ private fun KaeruQrApp(
             hapticTick(ctx)
             KaeruSuite.sendGlyphCue(ctx, "frog")
         }
-        if (!ephemeralMode && parsed.kind != QrPayloadKind.RECOVERY) {
+        if (!ephemeralMode && parsed.kind != QrPayloadKind.RECOVERY && parsed.kind != QrPayloadKind.AIRGAP) {
             val entry = QrHistoryEntry(
                 id = "${System.currentTimeMillis()}-${decoded.text.hashCode()}",
                 timestampMs = System.currentTimeMillis(),
@@ -392,9 +455,30 @@ private fun KaeruQrApp(
                 QrTab.SCAN -> ScanTab(
                     activeDecoded = activeDecoded,
                     onClearDecoded = { activeDecoded = null },
-                    onDecoded = { decoded -> if (batch != null) recordInBatch(decoded) else recordScan(decoded) },
+                    onDecoded = { decoded ->
+                        when {
+                            streamActive -> recordInStream(decoded)
+                            batch != null -> recordInBatch(decoded)
+                            else -> recordScan(decoded)
+                        }
+                    },
                     batch = batch,
-                    onBatchChange = { batch = it; activeDecoded = null },
+                    onBatchChange = { batch = it; if (it != null) streamActive = false; activeDecoded = null },
+                    streamActive = streamActive,
+                    streamState = streamState,
+                    streamPassphrase = streamPassphrase,
+                    onToggleStream = { on ->
+                        streamActive = on
+                        if (on) {
+                            batch = null
+                            activeDecoded = null
+                        } else {
+                            resetStream()
+                        }
+                    },
+                    onStreamPassphraseChange = { streamPassphrase = it },
+                    onStreamAssemble = { tryAssembleStream() },
+                    onStreamReset = { resetStream() },
                 )
                 QrTab.GENERATE -> GenerateTab(initialText = genPrefill)
                 QrTab.HISTORY -> HistoryTab(
@@ -425,6 +509,13 @@ private fun ScanTab(
     onDecoded: (DecodedBarcode) -> Unit,
     batch: QrBatch?,
     onBatchChange: (QrBatch?) -> Unit,
+    streamActive: Boolean,
+    streamState: QrStreamRecvState,
+    streamPassphrase: String,
+    onToggleStream: (Boolean) -> Unit,
+    onStreamPassphraseChange: (String) -> Unit,
+    onStreamAssemble: () -> Unit,
+    onStreamReset: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -485,6 +576,14 @@ private fun ScanTab(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FilterChip(
+                selected = streamActive,
+                onClick = {
+                    paused = false
+                    onToggleStream(!streamActive)
+                },
+                label = { Text("Air-Gap KQR1", fontSize = 14.sp) },
+            )
+            FilterChip(
                 selected = batch != null,
                 onClick = {
                     when {
@@ -541,11 +640,11 @@ private fun ScanTab(
             ) {
                 LiveQrCameraPreview(
                     paused = paused || activeDecoded != null,
-                    continuous = batch != null,
-                    filter = formatFilter,
+                    continuous = batch != null || streamActive,
+                    filter = if (streamActive) ScanFormatFilter.QR_ONLY else formatFilter,
                     onCameraBound = { boundCamera = it },
                     onBarcodeDetected = { decoded ->
-                        if (batch == null) paused = true
+                        if (batch == null && !streamActive) paused = true
                         onDecoded(decoded)
                     },
                 )
@@ -668,7 +767,16 @@ private fun ScanTab(
             }
         }
 
-        if (batch != null) {
+        if (streamActive) {
+            QrStreamReceiverCard(
+                state = streamState,
+                passphrase = streamPassphrase,
+                onPassphraseChange = onStreamPassphraseChange,
+                onAssembleWithPassphrase = onStreamAssemble,
+                onReset = onStreamReset,
+                onEnd = { onToggleStream(false) },
+            )
+        } else if (batch != null) {
             BatchCard(batch, onChange = onBatchChange, onEnd = { if (batch.items.isEmpty()) onBatchChange(null) else askEndBatch = true })
         } else if (activeDecoded != null) {
             DecodedPayloadInspector(
@@ -763,6 +871,7 @@ private fun payloadStyle(kind: QrPayloadKind): Pair<ImageVector, Color> = when (
     QrPayloadKind.CONTACT -> Icons.Filled.Person to KaeruTokens.Violet
     QrPayloadKind.CRYPTO -> Icons.Filled.CurrencyBitcoin to KaeruTokens.Amber
     QrPayloadKind.RECOVERY -> Icons.Filled.Key to KaeruTokens.Crimson
+    QrPayloadKind.AIRGAP -> Icons.Filled.QrCode2 to KaeruTokens.Cyan
     QrPayloadKind.EMAIL -> Icons.Filled.Email to KaeruTokens.Cyan
     QrPayloadKind.PHONE -> Icons.Filled.Phone to KaeruTokens.Emerald
     QrPayloadKind.SMS -> Icons.Filled.Sms to KaeruTokens.Emerald
@@ -1000,6 +1109,7 @@ private fun GenerateTab(initialText: String) {
     ) {
         when (kind) {
             GenKind.TEXT_URL -> textInput.trim()
+            GenKind.STREAM -> ""
             GenKind.WIFI -> if (wifiSsid.isBlank()) "" else QrHistoryCodec.buildWifiQr(wifiSsid, wifiPass, wifiSec, wifiHidden)
             GenKind.CONTACT -> if (contactName.isBlank()) "" else QrHistoryCodec.buildVCardQr(contactName, contactPhone, contactEmail, contactOrg)
             GenKind.EMAIL -> if (emailTo.isBlank()) "" else QrHistoryCodec.buildEmailQr(emailTo, emailSub)
@@ -1029,8 +1139,14 @@ private fun GenerateTab(initialText: String) {
             }
         }
 
+        if (kind == GenKind.STREAM) {
+            QrStreamSenderCard(initialText = textInput)
+            return@Column
+        }
+
         KaeruCard(accent = KaeruTokens.Cyan) {
             when (kind) {
+                GenKind.STREAM -> Unit
                 GenKind.TEXT_URL -> OutlinedTextField(
                     value = textInput,
                     onValueChange = { textInput = it },

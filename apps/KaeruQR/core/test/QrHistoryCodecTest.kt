@@ -31,4 +31,11 @@ fun main() {
     check(!injectedMail.contains("bcc=")) { "mailto injection: $injectedMail" }
     val injectedSms = QrHistoryCodec.buildSmsQr("123:456\r\n789", "hi")
     check(injectedSms == "SMSTO:123456789:hi") { "sms injection: $injectedSms" }
+
+    // KQR1 air-gap frames are excluded from persistent history on both encode and decode
+    val kqrFrame = "KQR1|0123456789abcdef|1/1|049a7b8a|8bf6f203c112fe84|S1FF"
+    val mixed = entries + QrHistoryEntry("3", 1797347000000L, "QR_CODE", "Air-Gap Stream", "Chunk", kqrFrame)
+    val encMixed = QrHistoryCodec.encode(mixed)
+    check(!encMixed.contains("KQR1")) { "KQR1 must never persist in history" }
+    check(QrHistoryCodec.decode(encMixed).size == 2)
 }

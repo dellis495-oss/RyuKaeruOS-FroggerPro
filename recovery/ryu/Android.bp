@@ -63,6 +63,7 @@ cc_library_static {
         "hardware.cpp",
         "install_policy.cpp",
         "recovery_text.cpp",
+        "rescue.cpp",
         "run_tool.cpp",
         "ryu_device.cpp",
         "ryu_ui.cpp",

@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.froggerpro.camera.core.CameraMath
 import org.froggerpro.camera.core.ClassifiedLens
+import org.froggerpro.camera.core.CustodyReceipt
+import org.froggerpro.camera.core.ForensicCustody
 import org.froggerpro.camera.core.LensFacing
 import org.froggerpro.camera.core.RawLensSpec
 import java.text.SimpleDateFormat
@@ -60,6 +62,8 @@ data class SavedCapture(
     val isVideo: Boolean,
     val exifStripped: Boolean,
     val byteSize: Long,
+    val custodyReceipt: CustodyReceipt? = null,
+    val exifVerified: Boolean? = null,
 )
 
 object CameraHardware {
@@ -136,8 +140,17 @@ object CameraHardware {
     }
 
     /** The photo as it is stored, in memory only. Fails instead of keeping metadata that should be gone. */
-    fun prepareJpeg(rawJpeg: ByteArray, rotationDegrees: Int, stripExif: Boolean): ByteArray {
+    fun prepareJpeg(
+        rawJpeg: ByteArray,
+        rotationDegrees: Int,
+        stripExif: Boolean,
+        strictMetadataScrub: Boolean = false,
+    ): ByteArray {
         if (!stripExif) return rawJpeg
+        if (strictMetadataScrub) {
+            return ForensicCustody.stripAndVerifyJpeg(rawJpeg)
+                ?: error("Could not verify strict metadata removal")
+        }
         val clean = CameraMath.stripJpegMetadata(rawJpeg) ?: error("Could not remove the photo's metadata")
         val orientation = rotationToExifOrientation(rotationDegrees)
         return if (orientation == ExifInterface.ORIENTATION_NORMAL) clean else CameraMath.withOrientation(clean, orientation)
@@ -146,7 +159,8 @@ object CameraHardware {
     /**
      * Saves a captured JPEG photo. When [stripExif] is true (default), losslessly removes all
      * APP1 (EXIF/GPS/XMP), APP13 (IPTC), and COM segments first, then writes ONLY the single
-     * orientation tag if needed so photos display upright with zero metadata leakage.
+     * orientation tag if needed (unless [forensicMode] is true, in which case zero APP1/APP13/COM
+     * segments remain and a canonical [CustodyReceipt] is generated and attached).
      */
     suspend fun saveJpegPhoto(
         ctx: Context,
@@ -154,18 +168,48 @@ object CameraHardware {
         rotationDegrees: Int,
         stripExif: Boolean,
         externalOutputUri: Uri? = null,
+        forensicMode: Boolean = false,
+        lensLabel: String? = null,
     ): Result<SavedCapture> = withContext(Dispatchers.IO) {
         runCatching {
-            val finalBytes = prepareJpeg(rawJpeg, rotationDegrees, stripExif)
+            val finalBytes = prepareJpeg(
+                rawJpeg = rawJpeg,
+                rotationDegrees = rotationDegrees,
+                stripExif = stripExif,
+                strictMetadataScrub = forensicMode && stripExif,
+            )
+            val audit = if (forensicMode) ForensicCustody.inspectJpegMetadata(finalBytes) else null
+            val receipt = if (forensicMode) {
+                ForensicCustody.generateReceipt(
+                    captureBytes = finalBytes,
+                    mediaType = "image/jpeg",
+                    lens = lensLabel,
+                )
+            } else null
+            val exifOk = audit?.let { it.isValidJpeg && it.exifScrubbed }
 
             val resolver = ctx.contentResolver
             if (externalOutputUri != null) {
                 resolver.openOutputStream(externalOutputUri)?.use { it.write(finalBytes) }
                     ?: error("Could not write to caller output URI")
-                return@runCatching SavedCapture(externalOutputUri, isVideo = false, exifStripped = stripExif, byteSize = finalBytes.size.toLong())
+                return@runCatching SavedCapture(
+                    uri = externalOutputUri,
+                    isVideo = false,
+                    exifStripped = stripExif,
+                    byteSize = finalBytes.size.toLong(),
+                    custodyReceipt = receipt,
+                    exifVerified = exifOk,
+                )
             }
 
-            SavedCapture(insertPhoto(ctx, finalBytes), isVideo = false, exifStripped = stripExif, byteSize = finalBytes.size.toLong())
+            SavedCapture(
+                uri = insertPhoto(ctx, finalBytes),
+                isVideo = false,
+                exifStripped = stripExif,
+                byteSize = finalBytes.size.toLong(),
+                custodyReceipt = receipt,
+                exifVerified = exifOk,
+            )
         }
     }
 

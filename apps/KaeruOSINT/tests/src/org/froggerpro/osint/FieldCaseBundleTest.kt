@@ -3,6 +3,7 @@
 package org.froggerpro.osint
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -95,5 +96,49 @@ class FieldCaseBundleTest {
         val ref = MbTilesRef.fromLatLon("sf.mbtiles", 37.7749, -122.4194, 12)
         assertEquals(655, ref.tileX)
         assertEquals(1583, ref.tileY)
+    }
+
+    @Test
+    fun fieldCaseHelperExportImportAndWipe() {
+        assertEquals("case-evil.kcase", FieldCaseHelper.defaultFileName("../case/evil"))
+        val inputs = FieldCaseHelper.buildExportInputs(
+            notes = "Target observed at port 443.",
+            target = "example.org",
+            createdAtIso = "2026-12-30T12:00:00Z",
+        )
+        assertEquals(2, inputs.size)
+        val extra = inputs + CaseBundleInput("voice_note", "voice/note.bin", byteArrayOf(0, 1, 2, 3))
+        val blob = FieldCaseBundle.pack(
+            caseId = "case-helper-1",
+            createdAt = "2026-12-30T12:00:00Z",
+            origin = "android",
+            inputs = extra,
+            passphrase = "helper-test-pass".toCharArray(),
+            iterations = 1000,
+        )
+        val unpacked = FieldCaseBundle.unpackAndVerify(blob, "helper-test-pass".toCharArray(), iterations = 1000)
+        val osintItems = FieldCaseHelper.extractOsintItems(unpacked)
+        assertEquals(2, osintItems.size)
+        val formatted = FieldCaseHelper.formatOsintImport(unpacked)
+        assertTrue(formatted.contains("Imported .kcase: case-helper-1"))
+        assertTrue(formatted.contains("Target observed at port 443."))
+        assertTrue(formatted.contains("example.org"))
+        FieldCaseHelper.wipeBundle(unpacked)
+        assertTrue(unpacked.files.values.all { bytes -> bytes.all { it == 0.toByte() } })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun readBoundedRejectsOversizedStream() {
+        FieldCaseHelper.readBounded(ByteArrayInputStream(ByteArray(32)), maxBytes = 16)
+    }
+
+    @Test
+    fun acceptsNumericCreatedAtFromLinuxCasebook() {
+        val manifestJson = """{"case_id":"linux-01","created_at":1798648000,"origin":"linux","items":[{"kind":"osint","path":"osint/note.txt","sha256":"${"a".repeat(64)}"}]}"""
+        val m = FieldCaseBundle.decodeManifest(manifestJson)
+        assertEquals("linux-01", m.caseId)
+        assertEquals("1798648000", m.createdAt)
+        assertEquals("linux", m.origin)
+        assertEquals(1, m.items.size)
     }
 }

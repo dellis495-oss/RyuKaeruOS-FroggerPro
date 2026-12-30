@@ -494,6 +494,8 @@ inbox_file() {
 HANDOFF_MAX_BYTES=65536
 HANDOFF_DEFAULT_TTL=300
 INTENT_DEFAULT_TTL=600
+CLIP_MAX_BYTES=65536
+CLIP_DEFAULT_TTL=120
 
 ensure_handoff_dir() {
     check_no_symlinks
@@ -611,7 +613,6 @@ cmd_handoff_get() {
     fi
     printf '%s\n' "$_content"
 }
-
 cmd_handoff_clear() {
     ensure_handoff_dir
     _hf="$MNT/handoff/pending.json"
@@ -659,7 +660,8 @@ cmd_boot_intent_set() {
         mv -f "$_ktmp" "$_kf" || { rm -f "$_ktmp"; die "cannot save HMAC key"; }
     fi
     _now=$(date +%s)
-    _nonce=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \t\r\n')
+    _nonce=$(gen_rand_hex 16) || { shred_and_rm "$_tmp"; die "failed generating nonce"; }
+    case "$_nonce" in ""|*[!0-9a-f]*) shred_and_rm "$_tmp"; die "invalid nonce generated" ;; esac
     _pjson="null"; [ "$_posture" = "null" ] || _pjson="\"$_posture\""
     _ajson="null"; [ "$_app" = "null" ] || _ajson="\"$_app\""
     _mac_in="1|$_os|$_posture|$_app|$_now|$INTENT_DEFAULT_TTL|$_nonce"
@@ -708,6 +710,312 @@ cmd_boot_intent_read() {
     printf '%s\n' "$_content"
 }
 
+# --- Cross-OS Ephemeral Encrypted/Authenticated Clipboard Bridge (Wave 3) --------------------
+# Stores an HMAC-SHA256-authenticated, TTL-bounded, base64-encoded snippet under
+# $MNT/handoff/clip-<slot>.json with 0600 permissions and fail-closed verification.
+# Never logs snippet contents or passes snippet/key material in argv.
+
+valid_clip_slot() {
+    case "${1:-}" in
+        ""|.*|*[!A-Za-z0-9_-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 32 ]
+}
+
+valid_clip_label() {
+    case "${1:-}" in
+        ""|*[!A-Za-z0-9._\ -]*) return 1 ;;
+    esac
+    [ "${#1}" -le 64 ]
+}
+
+valid_hex64_lower() {
+    case "${1:-}" in
+        *[!0-9a-f]*) return 1 ;;
+    esac
+    [ "${#1}" -eq 64 ]
+}
+
+clip_path_for_slot() {
+    _cp_slot="$1"
+    valid_clip_slot "$_cp_slot" || die "invalid clipboard slot '$_cp_slot'"
+    _cp_file="$MNT/handoff/clip-$_cp_slot.json"
+    [ ! -L "$_cp_file" ] || die "refusing symlink at $_cp_file"
+    case "$_cp_file" in
+        "$MNT/handoff/clip-"*.json) ;;
+        *) die "clipboard path escaped handoff dir" ;;
+    esac
+    echo "$_cp_file"
+}
+
+gen_rand_hex() {
+    _nbytes="$1"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -I -c 'import secrets,sys; print(secrets.token_hex(int(sys.argv[1])))' "$_nbytes"
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl rand -hex "$_nbytes"
+    else
+        od -An -N"$_nbytes" -tx1 /dev/urandom 2>/dev/null | tr -d ' \t\r\n'
+    fi
+}
+
+ensure_clip_key() {
+    _ckf="$MNT/handoff/.clip.key"
+    [ ! -L "$_ckf" ] || die "refusing symlink at $_ckf"
+    if [ ! -f "$_ckf" ]; then
+        _ktmp=$(mktemp "$MNT/handoff/.clipkey.XXXXXX") || die "cannot create clipboard HMAC key"
+        chmod 0600 "$_ktmp" || { rm -f "$_ktmp"; die "cannot chmod clipboard HMAC key"; }
+        gen_rand_hex 32 > "$_ktmp" \
+            || { rm -f "$_ktmp"; die "cannot generate clipboard HMAC key"; }
+        _khex=$(tr -d ' \t\r\n' < "$_ktmp")
+        if ! valid_hex64_lower "$_khex"; then
+            shred_and_rm "$_ktmp"
+            die "failed to generate valid 32-byte clipboard HMAC key"
+        fi
+        printf '%s\n' "$_khex" > "$_ktmp" || { shred_and_rm "$_ktmp"; die "cannot write clipboard HMAC key"; }
+        mv -f "$_ktmp" "$_ckf" || { shred_and_rm "$_ktmp"; die "cannot save clipboard HMAC key"; }
+    fi
+    _kmode=$(stat -c '%a' "$_ckf" 2>/dev/null || echo "")
+    [ "$_kmode" = "600" ] || die "refusing clipboard HMAC key with unsafe mode '${_kmode:-unknown}' (expected 600)"
+    echo "$_ckf"
+}
+
+# Computes HMAC-SHA256 hex digest reading canonical payload from stdin (zero argv leakage).
+hmac_sha256_stdin() {
+    _key_file="$1"
+    [ ! -L "$_key_file" ] && [ -f "$_key_file" ] || die "missing clipboard HMAC key"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -I -c '
+import hashlib, hmac, sys
+key = open(sys.argv[1], "rb").read().strip()
+if len(key) != 64:
+    sys.exit(1)
+msg = sys.stdin.buffer.read()
+print(hmac.new(key, msg, hashlib.sha256).hexdigest())
+' "$_key_file"
+    elif command -v openssl >/dev/null 2>&1; then
+        _key_hex=$(tr -d ' \t\r\n' < "$_key_file")
+        valid_hex64_lower "$_key_hex" || die "invalid clipboard HMAC key"
+        # Pass ASCII key bytes via hex-encoded key string using openssl -macopt key:...
+        _ascii_hex=$(printf '%s' "$_key_hex" | od -An -tx1 | tr -d ' \t\r\n')
+        openssl dgst -sha256 -mac HMAC -macopt "hexkey:$_ascii_hex" | awk '{print $NF}'
+    else
+        die "need python3 or openssl for clipboard HMAC"
+    fi
+}
+
+hmac_equal() {
+    _a="$1"
+    _b="$2"
+    valid_hex64_lower "$_a" || return 1
+    valid_hex64_lower "$_b" || return 1
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -I -c 'import hmac,sys; sys.exit(0 if hmac.compare_digest(sys.argv[1], sys.argv[2]) else 1)' "$_a" "$_b"
+    else
+        [ "$_a" = "$_b" ]
+    fi
+}
+
+b64_encode_file() {
+    if command -v base64 >/dev/null 2>&1; then
+        base64 < "$1" | tr -d '\r\n '
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -I -c 'import base64,sys; sys.stdout.write(base64.b64encode(open(sys.argv[1],"rb").read()).decode("ascii"))' "$1"
+    else
+        die "need base64 or python3 for clipboard encoding"
+    fi
+}
+
+b64_decode_stdout() {
+    _b64="$1"
+    if command -v base64 >/dev/null 2>&1; then
+        printf '%s' "$_b64" | base64 -d
+    elif command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$_b64" | python3 -I -c 'import base64,sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read().strip(), validate=True))'
+    else
+        die "need base64 or python3 for clipboard decoding"
+    fi
+}
+
+json_bool_field() {
+    sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p" "$1" | head -n 1
+}
+
+cmd_clip_put() {
+    _slot="default"
+    _ttl="$CLIP_DEFAULT_TTL"
+    _once=0
+    _origin="android"
+    _label="snippet"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --slot)
+                [ $# -ge 2 ] || die "--slot requires a value"
+                _slot="$2"; shift 2 ;;
+            --ttl)
+                [ $# -ge 2 ] || die "--ttl requires seconds"
+                _ttl="$2"; shift 2 ;;
+            --once)
+                _once=1; shift ;;
+            --origin)
+                [ $# -ge 2 ] || die "--origin requires android or linux"
+                _origin="$2"; shift 2 ;;
+            --label)
+                [ $# -ge 2 ] || die "--label requires a value"
+                _label="$2"; shift 2 ;;
+            *)
+                die "usage: $0 clip-put [--slot <name>] [--ttl <sec>] [--once] [--origin <android|linux>] [--label <label>]   (data on stdin)" ;;
+        esac
+    done
+    valid_clip_slot "$_slot" || die "invalid clipboard slot '$_slot'"
+    case "$_ttl" in
+        ""|*[!0-9]*) die "invalid ttl '$_ttl'" ;;
+    esac
+    [ "$_ttl" -ge 1 ] && [ "$_ttl" -le 3600 ] || die "ttl must be 1..3600 seconds"
+    case "$_origin" in
+        android|linux) ;;
+        *) die "invalid origin '$_origin'" ;;
+    esac
+    valid_clip_label "$_label" || die "invalid clipboard label"
+
+    ensure_handoff_dir
+    _cf=$(clip_path_for_slot "$_slot") || exit 1
+    _kf=$(ensure_clip_key) || exit 1
+    _raw=$(mktemp "$MNT/handoff/.clipraw.XXXXXX") || die "cannot create temp clipboard file"
+    _tmp=$(mktemp "$MNT/handoff/.clip.XXXXXX") || { shred_and_rm "$_raw"; die "cannot create temp clipboard file"; }
+    chmod 0600 "$_raw" "$_tmp" || { shred_and_rm "$_raw"; shred_and_rm "$_tmp"; die "cannot chmod temp clipboard file"; }
+    if ! cat > "$_raw"; then
+        shred_and_rm "$_raw"; shred_and_rm "$_tmp"
+        die "failed reading clipboard stdin"
+    fi
+    _bytes=$(stat -c %s "$_raw" 2>/dev/null || echo 0)
+    if [ "$_bytes" -gt "$CLIP_MAX_BYTES" ]; then
+        shred_and_rm "$_raw"; shred_and_rm "$_tmp"
+        die "clipboard snippet exceeds $CLIP_MAX_BYTES bytes"
+    fi
+    _b64=$(b64_encode_file "$_raw") || { shred_and_rm "$_raw"; shred_and_rm "$_tmp"; die "failed encoding clipboard snippet"; }
+    shred_and_rm "$_raw"
+    _now=$(date +%s)
+    _nonce=$(gen_rand_hex 16) || { shred_and_rm "$_tmp"; die "failed generating nonce"; }
+    case "$_nonce" in ""|*[!0-9a-f]*) shred_and_rm "$_tmp"; die "invalid nonce generated" ;; esac
+    _once_json="false"; [ "$_once" = 1 ] && _once_json="true"
+    _hmac=$(printf '1|%s|%s|%s|%s|%s|%s|%s' \
+        "$_origin" "$_label" "$_once" "$_now" "$_ttl" "$_nonce" "$_b64" | hmac_sha256_stdin "$_kf") \
+        || { shred_and_rm "$_tmp"; die "failed computing clipboard HMAC"; }
+    valid_hex64_lower "$_hmac" || { shred_and_rm "$_tmp"; die "invalid clipboard HMAC output"; }
+    if ! printf '{"v":1,"origin":"%s","label":"%s","once":%s,"created_at":%s,"ttl_sec":%s,"nonce":"%s","data_b64":"%s","hmac":"%s"}\n' \
+            "$_origin" "$_label" "$_once_json" "$_now" "$_ttl" "$_nonce" "$_b64" "$_hmac" > "$_tmp" ||
+        ! chmod 0600 "$_tmp" ||
+        ! mv -f "$_tmp" "$_cf"; then
+        shred_and_rm "$_tmp"
+        die "cannot write $_cf"
+    fi
+    echo "clip=stored slot=$_slot once=$_once_json ttl=$_ttl bytes=$_bytes"
+}
+
+cmd_clip_get() {
+    _slot="default"
+    _force_once=0
+    _raw_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --slot)
+                [ $# -ge 2 ] || die "--slot requires a value"
+                _slot="$2"; shift 2 ;;
+            --once)
+                _force_once=1; shift ;;
+            --raw)
+                _raw_out=1; shift ;;
+            *)
+                die "usage: $0 clip-get [--slot <name>] [--once] [--raw]" ;;
+        esac
+    done
+    valid_clip_slot "$_slot" || die "invalid clipboard slot '$_slot'"
+    ensure_handoff_dir
+    _cf=$(clip_path_for_slot "$_slot") || exit 1
+    _kf="$MNT/handoff/.clip.key"
+    [ ! -L "$_kf" ] || die "refusing symlink at $_kf"
+    [ -f "$_cf" ] || exit 1
+    _cmode=$(stat -c '%a' "$_cf" 2>/dev/null || echo "")
+    if [ "$_cmode" != "600" ]; then
+        die "refusing clipboard snippet with unsafe mode '${_cmode:-unknown}' (expected 600)"
+    fi
+    if [ ! -f "$_kf" ]; then
+        shred_and_rm "$_cf"
+        die "missing clipboard HMAC key (fail-closed; snippet removed)"
+    fi
+    _kmode=$(stat -c '%a' "$_kf" 2>/dev/null || echo "")
+    [ "$_kmode" = "600" ] || die "refusing clipboard HMAC key with unsafe mode '${_kmode:-unknown}' (expected 600)"
+
+    _ver=$(json_num_field "$_cf" v)
+    _origin=$(json_str_field "$_cf" origin)
+    _label=$(json_str_field "$_cf" label)
+    _once_json=$(json_bool_field "$_cf" once)
+    _created=$(json_num_field "$_cf" created_at)
+    _ttl=$(json_num_field "$_cf" ttl_sec)
+    _nonce=$(json_str_field "$_cf" nonce)
+    _b64=$(json_str_field "$_cf" data_b64)
+    _got_hmac=$(json_str_field "$_cf" hmac)
+    _content=$(cat "$_cf")
+
+    _once_num=0
+    case "$_once_json" in
+        true) _once_num=1 ;;
+        false) _once_num=0 ;;
+        *) shred_and_rm "$_cf"; die "malformed clipboard once flag (removed)" ;;
+    esac
+    [ "$_ver" = "1" ] || { shred_and_rm "$_cf"; die "unsupported clipboard version (removed)"; }
+    case "$_origin" in android|linux) ;; *) shred_and_rm "$_cf"; die "invalid clipboard origin (removed)" ;; esac
+    valid_clip_label "$_label" || { shred_and_rm "$_cf"; die "invalid clipboard label (removed)"; }
+    case "$_created:$_ttl" in [0-9]*:[0-9]*) ;; *) shred_and_rm "$_cf"; die "malformed clipboard timestamp (removed)" ;; esac
+    [ "$_ttl" -ge 1 ] && [ "$_ttl" -le 3600 ] || { shred_and_rm "$_cf"; die "invalid clipboard ttl (removed)"; }
+    case "$_nonce" in ""|*[!0-9a-f]*) shred_and_rm "$_cf"; die "invalid clipboard nonce (removed)" ;; esac
+    case "$_b64" in *[!A-Za-z0-9+/=]*) shred_and_rm "$_cf"; die "invalid clipboard encoding (removed)" ;; esac
+    valid_hex64_lower "$_got_hmac" || { shred_and_rm "$_cf"; die "invalid clipboard HMAC format (removed)"; }
+
+    _want_hmac=$(printf '1|%s|%s|%s|%s|%s|%s|%s' \
+        "$_origin" "$_label" "$_once_num" "$_created" "$_ttl" "$_nonce" "$_b64" | hmac_sha256_stdin "$_kf") \
+        || { shred_and_rm "$_cf"; die "clipboard HMAC verification error (removed)"; }
+    if ! hmac_equal "$_got_hmac" "$_want_hmac"; then
+        shred_and_rm "$_cf"
+        die "clipboard HMAC mismatch (removed)"
+    fi
+
+    _now=$(date +%s)
+    if [ "$_now" -gt $((_created + _ttl)) ]; then
+        shred_and_rm "$_cf"
+        die "clipboard snippet expired (removed)"
+    fi
+
+    if [ "$_once_num" = 1 ] || [ "$_force_once" = 1 ]; then
+        shred_and_rm "$_cf"
+    fi
+
+    if [ "$_raw_out" = 1 ]; then
+        b64_decode_stdout "$_b64" || die "clipboard base64 decode failed"
+    else
+        printf '%s\n' "$_content"
+    fi
+}
+
+cmd_clip_clear() {
+    _slot="default"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --slot)
+                [ $# -ge 2 ] || die "--slot requires a value"
+                _slot="$2"; shift 2 ;;
+            *)
+                die "usage: $0 clip-clear [--slot <name>]" ;;
+        esac
+    done
+    valid_clip_slot "$_slot" || die "invalid clipboard slot '$_slot'"
+    ensure_handoff_dir
+    _cf=$(clip_path_for_slot "$_slot") || exit 1
+    shred_and_rm "$_cf"
+    echo "clip=cleared slot=$_slot"
+}
+
 if [ "${1:-}" = "--stdin" ]; then
     PASS_STDIN=1
     shift
@@ -734,7 +1042,10 @@ case "$CMD" in
     handoff-put)     cmd_handoff_put "$@" ;;
     handoff-get)     cmd_handoff_get "$@" ;;
     handoff-clear)   cmd_handoff_clear "$@" ;;
+    clip-put)        cmd_clip_put "$@" ;;
+    clip-get)        cmd_clip_get "$@" ;;
+    clip-clear)      cmd_clip_clear "$@" ;;
     boot-intent-set) cmd_boot_intent_set "$@" ;;
     boot-intent-read) cmd_boot_intent_read "$@" ;;
-    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]|put <id>|commit <id> <bytes> <name>|inbox|fetch <name>|drop <name>|handoff-put|handoff-get|handoff-clear|boot-intent-set|boot-intent-read>" ;;
+    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]|put <id>|commit <id> <bytes> <name>|inbox|fetch <name>|drop <name>|handoff-put|handoff-get|handoff-clear|clip-put|clip-get|clip-clear|boot-intent-set|boot-intent-read>" ;;
 esac

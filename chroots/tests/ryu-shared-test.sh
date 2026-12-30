@@ -333,4 +333,165 @@ sed -i 's/"hardened"/"dark"/' "$MNT/handoff/boot-intent.json"
 if run_mounted boot-intent-read; then fail boot_intent_tamper_rejected "accepted"; else pass boot_intent_tamper_rejected; fi
 if [ ! -e "$MNT/handoff/boot-intent.json" ]; then pass boot_intent_tamper_deleted; else fail boot_intent_tamper_deleted "still present"; fi
 
+# --- Wave 3: Ephemeral HMAC-SHA256 Clipboard / Snippet Bridge ---
+CLIP_SECRET='clip-secret-"quotes"-line1
+line2	tab'
+# 1. Valid round-trip (multi-read when --once not set) + no secret leak in output
+if printf '%s' "$CLIP_SECRET" | run_mounted clip-put --slot work --ttl 120 --origin android --label token; then
+    if grep -q 'clip-secret' "$T/out" || grep -q 'clip-secret' "$T/err"; then
+        fail clip_put_no_leak "secret leaked in output"
+    else
+        pass clip_put_no_leak
+    fi
+else
+    fail clip_put "$(cat "$T/err")"
+fi
+check clip_file_mode "$(stat -c '%a' "$MNT/handoff/clip-work.json")" "600"
+check clip_key_mode "$(stat -c '%a' "$MNT/handoff/.clip.key")" "600"
+if run_mounted clip-get --slot work; then
+    grep -q '"origin":"android"' "$T/out" && grep -q '"label":"token"' "$T/out" && grep -q '"once":false' "$T/out" \
+        && grep -q '"hmac":"' "$T/out" && ! grep -q 'clip-secret' "$T/out" \
+        && pass clip_get_json || fail clip_get_json "$(cat "$T/out")"
+else
+    fail clip_get_json "$(cat "$T/err")"
+fi
+if [ -f "$MNT/handoff/clip-work.json" ]; then pass clip_kept_without_once; else fail clip_kept_without_once "removed unexpectedly"; fi
+if run_mounted clip-get --slot work --raw; then
+    check clip_get_raw "$(cat "$T/out")" "$CLIP_SECRET"
+else
+    fail clip_get_raw "$(cat "$T/err")"
+fi
+# 2. clip-get --once wipes even a snippet stored without --once
+if run_mounted clip-get --slot work --once --raw; then
+    check clip_get_force_once_val "$(cat "$T/out")" "$CLIP_SECRET"
+else
+    fail clip_get_force_once_val "$(cat "$T/err")"
+fi
+if [ ! -e "$MNT/handoff/clip-work.json" ]; then pass clip_get_force_once_wiped; else fail clip_get_force_once_wiped "still present"; fi
+
+# 3. clip-put --once auto-wipes on first read
+if printf 'ephemeral-one-shot' | run_mounted clip-put --once --ttl 60; then
+    pass clip_put_once
+else
+    fail clip_put_once "$(cat "$T/err")"
+fi
+if run_mounted clip-get --raw; then
+    check clip_put_once_read "$(cat "$T/out")" "ephemeral-one-shot"
+else
+    fail clip_put_once_read "$(cat "$T/err")"
+fi
+if [ ! -e "$MNT/handoff/clip-default.json" ]; then pass clip_put_once_wiped; else fail clip_put_once_wiped "still present"; fi
+if run_mounted clip-get; then fail clip_put_once_second_get "accepted"; else pass clip_put_once_second_get; fi
+
+# 4. clip-clear removes stored snippet
+if printf 'clear-me' | run_mounted clip-put --slot clearme; then
+    if run_mounted clip-clear --slot clearme && [ ! -e "$MNT/handoff/clip-clearme.json" ]; then
+        pass clip_clear
+    else
+        fail clip_clear "$(cat "$T/err")"
+    fi
+else
+    fail clip_clear_setup "$(cat "$T/err")"
+fi
+
+# 5. TTL expiry refusal and auto-delete (signed payload with created_at=1, ttl_sec=10)
+if printf 'expired-secret' | run_mounted clip-put --slot exp --ttl 10; then
+    KEY_HEX=$(cat "$MNT/handoff/.clip.key")
+    B64=$(printf 'expired-secret' | base64 | tr -d '\r\n ')
+    NONCE="00112233445566778899aabbccddeeff"
+    MAC=$(printf '1|android|snippet|0|1|10|%s|%s' "$NONCE" "$B64" | python3 -I -c 'import hashlib,hmac,sys; k=sys.argv[1].encode(); print(hmac.new(k,sys.stdin.buffer.read(),hashlib.sha256).hexdigest())' "$KEY_HEX")
+    printf '{"v":1,"origin":"android","label":"snippet","once":false,"created_at":1,"ttl_sec":10,"nonce":"%s","data_b64":"%s","hmac":"%s"}\n' \
+        "$NONCE" "$B64" "$MAC" > "$MNT/handoff/clip-exp.json"
+    chmod 0600 "$MNT/handoff/clip-exp.json"
+    if run_mounted clip-get --slot exp; then
+        fail clip_ttl_expired "accepted"
+    elif grep -q 'expired' "$T/err" && [ ! -e "$MNT/handoff/clip-exp.json" ]; then
+        pass clip_ttl_expired_and_deleted
+    else
+        fail clip_ttl_expired_and_deleted "$(cat "$T/err")"
+    fi
+else
+    fail clip_ttl_setup "$(cat "$T/err")"
+fi
+
+# 6. Tamper HMAC refusal and auto-delete (data tampering and metadata tampering)
+if printf 'tamper-me' | run_mounted clip-put --slot tamp --ttl 300; then
+    GOOD_B64=$(printf 'tamper-me' | base64 | tr -d '\r\n ')
+    EVIL_B64=$(printf 'tamper-XX' | base64 | tr -d '\r\n ')
+    sed -i "s|$GOOD_B64|$EVIL_B64|" "$MNT/handoff/clip-tamp.json"
+    if run_mounted clip-get --slot tamp; then
+        fail clip_tamper_data "accepted"
+    elif grep -q 'HMAC mismatch' "$T/err" && [ ! -e "$MNT/handoff/clip-tamp.json" ]; then
+        pass clip_tamper_data_rejected_and_deleted
+    else
+        fail clip_tamper_data_rejected_and_deleted "$(cat "$T/err")"
+    fi
+else
+    fail clip_tamper_setup "$(cat "$T/err")"
+fi
+
+# 7. Missing HMAC key fails closed and deletes snippet
+if printf 'nokey' | run_mounted clip-put --slot nokey --ttl 300; then
+    rm -f "$MNT/handoff/.clip.key"
+    if run_mounted clip-get --slot nokey; then
+        fail clip_missing_key "accepted"
+    elif grep -q 'missing clipboard HMAC key' "$T/err" && [ ! -e "$MNT/handoff/clip-nokey.json" ]; then
+        pass clip_missing_key_fail_closed
+    else
+        fail clip_missing_key_fail_closed "$(cat "$T/err")"
+    fi
+else
+    fail clip_missing_key_setup "$(cat "$T/err")"
+fi
+
+# 8. Unsafe permissions refused (fail closed)
+if printf 'perms' | run_mounted clip-put --slot perm --ttl 300; then
+    chmod 0644 "$MNT/handoff/clip-perm.json"
+    if run_mounted clip-get --slot perm; then
+        fail clip_bad_mode "accepted"
+    elif grep -q 'unsafe mode' "$T/err"; then
+        pass clip_bad_mode_refused
+    else
+        fail clip_bad_mode_refused "$(cat "$T/err")"
+    fi
+    rm -f "$MNT/handoff/clip-perm.json"
+else
+    fail clip_bad_mode_setup "$(cat "$T/err")"
+fi
+
+# 9. Path traversal & symlink refusal
+for badslot in ../evil ../../etc/passwd a/b .hidden "bad slot" ""; do
+    if printf 'x' | run_mounted clip-put --slot "$badslot"; then
+        fail clip_put_refuses_traversal "accepted '$badslot'"
+    else
+        pass clip_put_refuses_traversal
+    fi
+    if run_mounted clip-get --slot "$badslot"; then
+        fail clip_get_refuses_traversal "accepted '$badslot'"
+    else
+        pass clip_get_refuses_traversal
+    fi
+    if run_mounted clip-clear --slot "$badslot"; then
+        fail clip_clear_refuses_traversal "accepted '$badslot'"
+    else
+        pass clip_clear_refuses_traversal
+    fi
+done
+ln -s /etc/passwd "$MNT/handoff/clip-sym.json"
+if run_mounted clip-get --slot sym; then fail clip_refuses_symlink_file "accepted"; else pass clip_refuses_symlink_file; fi
+if printf 'x' | run_mounted clip-put --slot sym; then fail clip_put_refuses_symlink_file "accepted"; else pass clip_put_refuses_symlink_file; fi
+rm -f "$MNT/handoff/clip-sym.json"
+rm -f "$MNT/handoff/.clip.key"
+ln -s /etc/passwd "$MNT/handoff/.clip.key"
+if printf 'x' | run_mounted clip-put --slot symkey; then fail clip_put_refuses_symlink_key "accepted"; else pass clip_put_refuses_symlink_key; fi
+if run_mounted clip-get --slot symkey; then fail clip_get_refuses_symlink_key "accepted"; else pass clip_get_refuses_symlink_key; fi
+rm -f "$MNT/handoff/.clip.key"
+
+# 10. Oversized snippet refused (>65536 bytes)
+if head -c 65537 /dev/zero | run_mounted clip-put --slot big; then
+    fail clip_refuses_oversized "accepted"
+else
+    pass clip_refuses_oversized
+fi
+
 exit $FAILED

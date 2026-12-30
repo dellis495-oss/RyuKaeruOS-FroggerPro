@@ -69,12 +69,34 @@ MenuText DescribeMenu(const std::vector<std::string>& headers, const std::vector
   return m;
 }
 
+bool IsFailedUpdateRebootPrompt(const MenuText& menu) {
+  return menu.kind == MenuText::Kind::kConfirm && menu.items.size() == 2 &&
+         menu.items[1] == "Reboot system now" &&
+         menu.body.find("Previous installation has failed") != std::string::npos;
+}
+
 std::vector<std::string> LastLines(const std::vector<std::string>& lines, size_t n) {
   std::vector<std::string> out;
   for (auto it = lines.rbegin(); it != lines.rend() && out.size() < n; ++it)
     if (const std::string t = Trim(*it); !t.empty()) out.push_back(t);
   std::reverse(out.begin(), out.end());
   return out;
+}
+
+static std::string ParseInstallStatus(const std::vector<std::string>& lines) {
+  // Normal menu: "Install completed with status 0."
+  // --sideload:  "Install from ADB complete (status: 0)."
+  const std::string menu_mark = "Install completed with status ";
+  const std::string adb_mark = "Install from ADB complete (status: ";
+  std::string status;
+  for (const std::string& l : lines) {
+    if (const size_t at = l.find(menu_mark); at != std::string::npos) {
+      status = l.substr(at + menu_mark.size(), 1);
+    } else if (const size_t adb_at = l.find(adb_mark); adb_at != std::string::npos) {
+      status = l.substr(adb_at + adb_mark.size(), 1);
+    }
+  }
+  return status;
 }
 
 std::optional<ResultText> DescribeResult(const Work& w) {
@@ -86,17 +108,52 @@ std::optional<ResultText> DescribeResult(const Work& w) {
   }
   if (!w.refusal.empty()) return ResultText{ "Update stopped", w.refusal, "" };
 
-  // recovery.cpp prints how it ended. 0 is success and 3 is "nothing was installed".
-  std::string status;
-  const std::string mark = "Install completed with status ";
-  for (const std::string& l : w.lines)
-    if (const size_t at = l.find(mark); at != std::string::npos) status = l.substr(at + mark.size(), 1);
+  const std::string status = ParseInstallStatus(w.lines);
   if (status == "0" && !w.error) return ResultText{ "Update installed", "Start Android to use it.", "" };
   if (!w.error && (status.empty() || status == "3")) return std::nullopt;
+  const std::string menu_mark = "Install completed with status ";
+  const std::string adb_mark = "Install from ADB complete (status: ";
   std::vector<std::string> why;
-  for (const std::string& l : w.lines)
-    if (l.find(mark) == std::string::npos && !Starts(l, "Installation aborted")) why.push_back(l);
+  for (const std::string& l : w.lines) {
+    if (l.find(menu_mark) == std::string::npos && l.find(adb_mark) == std::string::npos &&
+        !Starts(l, "Installation aborted")) {
+      why.push_back(l);
+    }
+  }
   return ResultText{ "Update failed", "The update was not installed.", Join(LastLines(why, 6), "\n") };
+}
+
+bool UpdateInProgressAfter(bool before, const Work& work) {
+  if (work.kind != Work::Kind::kInstall || !work.refusal.empty()) return before;
+  const std::string status = ParseInstallStatus(work.lines);
+  if (status == "0" && !work.error) return false;
+  if (status == "3" && !work.error) return before;
+  if (work.error || (!status.empty() && status != "0")) return true;
+  return before;
+}
+
+std::string DescribeSideloadStatus(const std::vector<std::string>& lines, bool package_received,
+                                   bool service_ended) {
+  const std::string status = ParseInstallStatus(lines);
+  if (!status.empty()) {
+    return status == "0" ? "Sideload finished. The update was installed."
+                         : "Sideload ended without installing (status " + status + ").";
+  }
+  for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+    if (it->find("Timed out waiting for fuse") != std::string::npos) {
+      return "Sideload timed out waiting for the PC.\n\nPress Cancel to go back.";
+    }
+    if (it->find("adbd status") != std::string::npos || it->find("adb 1.0.32 or newer") != std::string::npos) {
+      return "Sideload service ended:\n\n" + Trim(*it) + "\n\nPress Cancel to go back.";
+    }
+  }
+  if (service_ended) {
+    return "Sideload service ended.\n\nPress Cancel to go back.";
+  }
+  if (package_received) {
+    return "Package received from the PC. Starting installation...";
+  }
+  return "Waiting for the PC. On the PC, run:\n\nadb sideload <file>";
 }
 
 std::string Tail(const std::string& text, size_t max) {

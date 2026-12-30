@@ -149,7 +149,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import org.froggerpro.camera.core.CameraCaseBundle
 import org.froggerpro.camera.core.CameraMath
+import org.froggerpro.camera.core.ForensicCustody
 import org.froggerpro.camera.core.LensFacing
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruSuite
@@ -354,6 +356,7 @@ private fun KaeruCameraApp(
     // Persistent settings
     var stripExif by remember { mutableStateOf(prefs.getBoolean("strip_exif", true)) }
     var directToVault by remember { mutableStateOf(prefs.getBoolean("direct_to_vault", false)) }
+    var forensicMode by remember { mutableStateOf(prefs.getBoolean("forensic_mode", false)) }
     var glyphCue by remember { mutableStateOf(prefs.getBoolean("glyph_cue", true)) }
     var showLevel by remember { mutableStateOf(prefs.getBoolean("show_level", true)) }
     var recordAudio by remember { mutableStateOf(prefs.getBoolean("record_audio", true)) }
@@ -399,8 +402,58 @@ private fun KaeruCameraApp(
     var rollDeg by remember { mutableFloatStateOf(0f) }
     var hideIn by remember(captureEpoch) { mutableStateOf<Uri?>(null) }
     var showVault by remember(vaultEpoch) { mutableStateOf(false) }
+    var showReviewKcasePrompt by remember { mutableStateOf(false) }
+    var pendingReviewKcasePass by remember { mutableStateOf<CharArray?>(null) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) hideIn = uri
+    }
+    val reviewKcaseLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val pw = pendingReviewKcasePass
+        pendingReviewKcasePass = null
+        val cap = reviewCapture
+        val cr = cap?.custodyReceipt
+        if (uri == null || pw == null || cap == null || cr == null) {
+            pw?.fill('\u0000')
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val res = try {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val photoBytes = ctx.contentResolver.openInputStream(cap.uri)?.use { it.readBytes() }
+                            ?: error("Could not read captured photo")
+                        try {
+                            val verifiedReceipt = ForensicCustody.generateReceipt(
+                                captureBytes = photoBytes,
+                                mediaType = cr.mediaType,
+                                timestampUtc = cr.timestampUtc,
+                                lens = cr.lens,
+                                note = cr.note,
+                            )
+                            val blob = CameraCaseBundle.packCapture(
+                                caseId = "case-cam-${verifiedReceipt.captureSha256.take(12)}",
+                                photoBytes = photoBytes,
+                                receipt = verifiedReceipt,
+                                passphrase = pw,
+                            )
+                            ctx.contentResolver.openOutputStream(uri)?.use { it.write(blob) }
+                                ?: error("Could not write .kcase destination")
+                        } finally {
+                            photoBytes.fill(0)
+                        }
+                    }
+                }
+            } finally {
+                pw.fill('\u0000')
+            }
+            res.onSuccess {
+                Toast.makeText(ctx, "Encrypted .kcase exported", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(ctx, "Export failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // A camera intent delivered to the running activity selects its mode, unless a recording is in progress
@@ -597,11 +650,26 @@ private fun KaeruCameraApp(
                         }
                         if (directToVault && !isExternalImageCapture) {
                             val vaultResult = withContext(Dispatchers.IO) {
-                                runCatching { VaultStore.save(ctx, bytes, rot, stripExif) }
+                                runCatching {
+                                    VaultStore.save(
+                                        ctx = ctx,
+                                        rawJpeg = bytes,
+                                        rotationDegrees = rot,
+                                        stripExif = stripExif,
+                                        forensicMode = forensicMode,
+                                        lensLabel = activeLens?.spec?.label,
+                                    )
+                                }
                             }
                             capturing = false
-                            vaultResult.onSuccess {
-                                Toast.makeText(ctx, "Photo is in the vault", Toast.LENGTH_SHORT).show()
+                            vaultResult.onSuccess { (_, custody) ->
+                                val msg = if (custody != null) {
+                                    val exifTag = if (custody.exifScrubbed) "EXIF OK" else "EXIF PRESENT"
+                                    "Vaulted · $exifTag · ${custody.captureSha256.take(10)}…"
+                                } else {
+                                    "Photo is in the vault"
+                                }
+                                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
                                 Toast.makeText(ctx, "Not saved: ${err.message}", Toast.LENGTH_LONG).show()
                             }
@@ -613,6 +681,8 @@ private fun KaeruCameraApp(
                             rotationDegrees = rot,
                             stripExif = stripExif,
                             externalOutputUri = externalOutputUri,
+                            forensicMode = forensicMode,
+                            lensLabel = activeLens?.spec?.label,
                         )
                         capturing = false
                         saved.onSuccess { cap ->
@@ -1025,25 +1095,58 @@ private fun KaeruCameraApp(
                 selectedContainerColor = Color(0xFF0F3524),
                 selectedLabelColor = KaeruTokens.Emerald,
             )
-            if (mode == CaptureMode.PHOTO && (activeLens?.supportedExtensions?.size ?: 0) > 1) {
+            if (mode == CaptureMode.PHOTO) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    activeLens?.supportedExtensions?.forEach { m ->
-                        val isSel = extMode == m
-                        FilterChip(
-                            selected = isSel,
-                            onClick = { extMode = m },
-                            colors = camChipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
+                    FilterChip(
+                        selected = forensicMode,
+                        onClick = {
+                            val next = !forensicMode
+                            forensicMode = next
+                            prefs.edit().putBoolean("forensic_mode", next).apply()
+                            if (next && !stripExif) {
+                                stripExif = true
+                                prefs.edit().putBoolean("strip_exif", true).apply()
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color(0x9916161C),
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = Color(0xFF0E2F3A),
+                            selectedLabelColor = KaeruTokens.Cyan,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = forensicMode,
+                            borderColor = KaeruTokens.BorderSubtle,
+                            selectedBorderColor = KaeruTokens.Cyan.copy(alpha = 0.60f),
+                        ),
+                        label = {
+                            Text(
+                                if (forensicMode) "FORENSIC ON" else "Forensic",
+                                fontSize = 12.sp,
+                                fontWeight = if (forensicMode) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        },
+                    )
+                    if ((activeLens?.supportedExtensions?.size ?: 0) > 1) {
+                        activeLens?.supportedExtensions?.forEach { m ->
+                            val isSel = extMode == m
+                            FilterChip(
                                 selected = isSel,
-                                borderColor = KaeruTokens.BorderSubtle,
-                                selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
-                            ),
-                            label = { Text(m.label, fontSize = 13.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
-                        )
+                                onClick = { extMode = m },
+                                colors = camChipColors,
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isSel,
+                                    borderColor = KaeruTokens.BorderSubtle,
+                                    selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.55f),
+                                ),
+                                label = { Text(m.label, fontSize = 13.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium) },
+                            )
+                        }
                     }
                 }
             } else if (mode == CaptureMode.VIDEO && activeRecording == null) {
@@ -1360,6 +1463,21 @@ private fun KaeruCameraApp(
                     HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Forensic chain-of-custody", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("Verifies zero APP1/APP13/COM metadata, emits SHA-256 receipt JSON & enables encrypted .kcase export.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = forensicMode, onCheckedChange = {
+                            forensicMode = it
+                            prefs.edit().putBoolean("forensic_mode", it).apply()
+                            if (it && !stripExif) {
+                                stripExif = true
+                                prefs.edit().putBoolean("strip_exif", true).apply()
+                            }
+                        })
+                    }
+                    HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Glyph shutter & timer cue", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             Text("Pulse Nothing Glyph Matrix on capture & countdown.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -1451,10 +1569,36 @@ private fun KaeruCameraApp(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             StatusPill(if (cap.isVideo) "VIDEO" else "PHOTO", KaeruTokens.Cyan)
                             if (!cap.isVideo) {
-                                StatusPill(if (cap.exifStripped) "EXIF SCRUBBED" else "EXIF PRESENT", if (cap.exifStripped) KaeruTokens.Emerald else KaeruTokens.Amber)
+                                val exifOk = cap.exifVerified ?: cap.exifStripped
+                                StatusPill(
+                                    when {
+                                        cap.custodyReceipt != null && exifOk -> "EXIF VERIFIED"
+                                        cap.exifStripped -> "EXIF SCRUBBED"
+                                        else -> "EXIF PRESENT"
+                                    },
+                                    if (exifOk) KaeruTokens.Emerald else KaeruTokens.Amber,
+                                )
+                                if (cap.custodyReceipt != null) {
+                                    StatusPill("CUSTODY", KaeruTokens.Cyan)
+                                }
                             }
                         }
                         IconButton(onClick = { reviewCapture = null }) { Icon(Icons.Filled.Close, "Close") }
+                    }
+                    cap.custodyReceipt?.let { cr ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF0B141A))
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                "SHA-256 ${cr.captureSha256.take(18)}… · ${cr.byteLength} B · ${cr.timestampUtc}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = KaeruTokens.Cyan,
+                            )
+                        }
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
                     Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
@@ -1482,6 +1626,12 @@ private fun KaeruCameraApp(
                             modifier = Modifier.weight(1f),
                         ) { Text("Gallery", fontSize = 14.sp) }
                         if (!cap.isVideo) {
+                            if (cap.custodyReceipt != null) {
+                                OutlinedButton(
+                                    onClick = { showReviewKcasePrompt = true },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(".kcase", fontSize = 14.sp, color = KaeruTokens.Cyan) }
+                            }
                             if (Build.VERSION.SDK_INT >= 29) Button(onClick = { hideIn = cap.uri; reviewCapture = null }, modifier = Modifier.weight(1f)) { Text("Hide parts", fontSize = 14.sp) }
                             OutlinedButton(
                                 onClick = {
@@ -1510,5 +1660,17 @@ private fun KaeruCameraApp(
                 }
             }
         }
+    }
+    if (showReviewKcasePrompt && reviewCapture?.custodyReceipt != null) {
+        KcasePassphraseDialog(
+            onDismiss = { showReviewKcasePrompt = false },
+            onConfirm = { chars ->
+                showReviewKcasePrompt = false
+                pendingReviewKcasePass?.fill('\u0000')
+                pendingReviewKcasePass = chars
+                val shortSha = reviewCapture?.custodyReceipt?.captureSha256?.take(10) ?: "capture"
+                reviewKcaseLauncher.launch("kaeru-$shortSha.kcase")
+            },
+        )
     }
 }

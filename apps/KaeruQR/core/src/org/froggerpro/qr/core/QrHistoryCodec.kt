@@ -22,7 +22,7 @@ object QrHistoryCodec {
 
     fun encode(items: List<QrHistoryEntry>): String =
         items
-            .filterNot { RecoveryQrCard.isRecoveryUri(it.raw) || it.kindName.equals(QrPayloadKind.RECOVERY.label, ignoreCase = true) }
+            .filterNot { isExcludedFromHistory(it.raw, it.kindName) }
             .take(MAX_ITEMS)
             .joinToString("\n") { e ->
             listOf(
@@ -46,12 +46,18 @@ object QrHistoryCodec {
             val kind = unb64(cols[3]) ?: continue
             val title = unb64(cols[4]) ?: continue
             val raw = unb64(cols[5]) ?: continue
-            if (RecoveryQrCard.isRecoveryUri(raw) || kind.equals(QrPayloadKind.RECOVERY.label, ignoreCase = true)) continue
+            if (isExcludedFromHistory(raw, kind)) continue
             out += QrHistoryEntry(cols[0], ts, fmt, kind, title, raw)
             if (out.size >= MAX_ITEMS) break
         }
         return out
     }
+
+    private fun isExcludedFromHistory(raw: String, kind: String): Boolean =
+        RecoveryQrCard.isRecoveryUri(raw) ||
+            kind.equals(QrPayloadKind.RECOVERY.label, ignoreCase = true) ||
+            QrStreamCodec.isQrStreamFrame(raw) ||
+            kind.equals(QrPayloadKind.AIRGAP.label, ignoreCase = true)
 
     private fun stripCrlf(v: String): String = v.replace("\r", "").replace("\n", "")
 
