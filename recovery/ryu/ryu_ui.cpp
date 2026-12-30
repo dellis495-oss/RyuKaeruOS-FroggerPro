@@ -66,6 +66,7 @@ bool RyuRecoveryUI::Init(const std::string& locale) {
     Redraw();
     return true;
   }
+  ApplyAppearance(LoadSettings());
   std::lock_guard<std::mutex> lock(updateMutex);
   PushState();
   return true;
@@ -74,6 +75,11 @@ bool RyuRecoveryUI::Init(const std::string& locale) {
 void RyuRecoveryUI::SetEnableReboot(bool enabled) {
   power_guard_.SetEnabled(enabled);
   ScreenRecoveryUI::SetEnableReboot(enabled);
+}
+
+void RyuRecoveryUI::ApplyAppearance(const RecoverySettings& settings) {
+  if (Shell* s = shell_) s->SetAppearance(settings);
+  ApplyBrightnessPct(settings.brightness_pct, brightness_file_);
 }
 
 void RyuRecoveryUI::draw_screen_locked() {

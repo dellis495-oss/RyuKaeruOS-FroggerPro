@@ -39,5 +39,13 @@ fun main() {
     )
     check(notesRes.ok && "## Action Items" in notesRes.output && "rotate the SSH key" in notesRes.output) { "voice_to_notes" }
 
+    // 6. ir_runbook covers all 5 incident playbooks offline
+    for (key in OfflineTools.IR_RUNBOOK_KEYS) {
+        val rb = OfflineTools.dispatch(OfflineToolCall("ir_runbook", mapOf("incident" to key)))
+        check(rb.ok && "### Contain" in rb.output && "### Preserve" in rb.output && "### Recover" in rb.output) { "ir_runbook $key" }
+    }
+    val unknownRb = OfflineTools.dispatch(OfflineToolCall("ir_runbook", mapOf("incident" to "nope")))
+    check(unknownRb.ok && "Valid runbooks:" in unknownRb.output) { "unknown ir_runbook" }
+
     println("OfflineToolsTest PASS")
 }

@@ -21,6 +21,10 @@ internal object AddonRules {
     val USB_GADGET_PROFILES = listOf("lockdown", "ncm", "hid", "mass-storage-ro", "adb")
     val YUBIKEY_MODES = listOf("hmac-sha1-composite", "hmac-sha1-only")
     val CLIP_TTL_OPTIONS = listOf(60L, 120L, 300L, 600L)
+    val BACKUP_APPS = listOf(
+        "kaeru-pass", "kaeru-notes", "kaeru-osint", "kaeru-camera",
+        "kaeru-recon", "kaeru-sdr", "vault",
+    )
 
     const val HANDOFF_TTL_SEC = 300L
     const val BOOT_INTENT_TTL_SEC = 600L
@@ -120,6 +124,32 @@ internal object AddonRules {
         val dryRunPassed: Boolean?,
         val lines: List<String>,
     )
+
+    data class BackupSnapshot(
+        val app: String,
+        val id: String,
+        val file: String,
+        val origin: String,
+        val createdAt: String,
+        val createdEpoch: Long,
+        val bytes: Long,
+        val sha256: String,
+        val hmac: String,
+    )
+
+    data class BackupVerifyResult(
+        val checked: Int,
+        val okCount: Int,
+        val failCount: Int,
+        val lines: List<String>,
+    ) {
+        val statusLevel: String
+            get() = when {
+                failCount > 0 -> "FAIL"
+                checked == 0 -> "EMPTY"
+                else -> "OK"
+            }
+    }
 
     private fun jsonEsc(s: String): String = buildString(s.length + 4) {
         for (c in s) {
@@ -541,6 +571,96 @@ internal object AddonRules {
     private val YK_SERIAL_RE = Regex("^[0-9]{1,16}$")
     private val YK_CHALLENGE_RE = Regex("^[0-9a-fA-F]{64}$")
     private val VAULT_NAME_RE = Regex("^[A-Za-z0-9_-]{1,64}$")
+    private val BACKUP_ID_RE = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
     private val KV_KEY_RE = Regex("^[a-z0-9_]+$")
     private val SAFE_PATH_RE = Regex("^/[A-Za-z0-9._/\\-]+$")
+
+    /** Validates a backup target app name against the `ryu-shared.sh` allowlist. */
+    fun validateBackupApp(app: String): String? {
+        val a = app.trim()
+        return if (a in BACKUP_APPS) null else "Unsupported backup app: $app"
+    }
+
+    /** Validates a backup snapshot id against traversal and shell metacharacters. */
+    fun validateBackupId(id: String): String? {
+        val s = id.trim()
+        if (!BACKUP_ID_RE.matches(s) || ".." in s) return "Snapshot id must be 1-64 safe chars without '..'"
+        return null
+    }
+
+    /** Validates backup retention count (1..1000). */
+    fun validateBackupKeep(raw: String): Int? {
+        val n = raw.trim().toIntOrNull() ?: return null
+        return if (n in 1..1000) n else null
+    }
+
+    /** Validates an absolute source path for `ryu-shared.sh backup-put --file`. */
+    fun validateBackupSourcePath(path: String): String? {
+        val p = path.trim()
+        if (p.isEmpty()) return "Provide an absolute encrypted file path"
+        if (!p.startsWith("/") || ".." in p) return "Path must be absolute and contain no '..'"
+        if (!SAFE_PATH_RE.matches(p)) return "Path contains unsupported characters"
+        return null
+    }
+
+    /** Parses `ryu-shared.sh backup-list` JSON-lines output strictly. */
+    fun parseBackupList(output: String): List<BackupSnapshot> {
+        val out = mutableListOf<BackupSnapshot>()
+        for (rawLine in output.lines()) {
+            val line = rawLine.trim()
+            if (!line.startsWith("{") || !line.endsWith("}")) continue
+            val v = extractLongField(line, "v") ?: continue
+            if (v != 1L) continue
+            val app = extractStringField(line, "app") ?: continue
+            if (app !in BACKUP_APPS) continue
+            val id = extractStringField(line, "id") ?: continue
+            if (!BACKUP_ID_RE.matches(id) || ".." in id) continue
+            val file = extractStringField(line, "file") ?: continue
+            val origin = extractStringField(line, "origin") ?: continue
+            if (origin != "android" && origin != "linux") continue
+            val createdAt = extractStringField(line, "created_at") ?: continue
+            val createdEpoch = extractLongField(line, "created_epoch") ?: continue
+            val bytes = extractLongField(line, "bytes") ?: continue
+            val sha256 = extractStringField(line, "sha256") ?: continue
+            val hmac = extractStringField(line, "hmac") ?: continue
+            if (!HMAC_HEX_RE.matches(sha256) || !HMAC_HEX_RE.matches(hmac)) continue
+            out += BackupSnapshot(app, id, file, origin, createdAt, createdEpoch, bytes, sha256, hmac)
+        }
+        return out.sortedWith(compareByDescending<BackupSnapshot> { it.createdEpoch }.thenByDescending { it.id })
+    }
+
+    /** Parses `ryu-shared.sh backup-verify` output into counts and fail-closed status. */
+    fun parseBackupVerify(output: String, exitCode: Int = 0): BackupVerifyResult {
+        val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        var checked = 0
+        var ok = 0
+        var fail = 0
+        var sawSummary = false
+        for (line in lines) {
+            if (line.startsWith("checked=")) {
+                val kv = parseKvTokens(line)
+                kv["checked"]?.toIntOrNull()?.let { checked = it }
+                kv["ok"]?.toIntOrNull()?.let { ok = it }
+                kv["failed"]?.toIntOrNull()?.let { fail = it }
+                sawSummary = true
+            } else if (!sawSummary) {
+                when {
+                    line.startsWith("OK ") -> { ok++; checked++ }
+                    line.startsWith("FAIL ") -> { fail++; checked++ }
+                }
+            }
+        }
+        if (exitCode != 0 && fail == 0) {
+            fail = 1
+            if (checked == 0) checked = 1
+        }
+        return BackupVerifyResult(checked, ok, fail, lines)
+    }
+
+    private fun parseKvTokens(line: String): Map<String, String> = buildMap {
+        for (tok in line.split(Regex("\\s+"))) {
+            val eq = tok.indexOf('=')
+            if (eq > 0) put(tok.substring(0, eq), tok.substring(eq + 1))
+        }
+    }
 }

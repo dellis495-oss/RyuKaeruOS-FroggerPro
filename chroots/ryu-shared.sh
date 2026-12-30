@@ -496,6 +496,8 @@ HANDOFF_DEFAULT_TTL=300
 INTENT_DEFAULT_TTL=600
 CLIP_MAX_BYTES=65536
 CLIP_DEFAULT_TTL=120
+BACKUP_MAX_BYTES=67108864
+BACKUP_APPS="kaeru-pass kaeru-notes kaeru-osint kaeru-camera kaeru-recon kaeru-sdr vault"
 
 ensure_handoff_dir() {
     check_no_symlinks
@@ -805,14 +807,14 @@ print(hmac.new(key, msg, hashlib.sha256).hexdigest())
 }
 
 hmac_equal() {
-    _a="$1"
-    _b="$2"
-    valid_hex64_lower "$_a" || return 1
-    valid_hex64_lower "$_b" || return 1
+    _he_a="$1"
+    _he_b="$2"
+    valid_hex64_lower "$_he_a" || return 1
+    valid_hex64_lower "$_he_b" || return 1
     if command -v python3 >/dev/null 2>&1; then
-        python3 -I -c 'import hmac,sys; sys.exit(0 if hmac.compare_digest(sys.argv[1], sys.argv[2]) else 1)' "$_a" "$_b"
+        python3 -I -c 'import hmac,sys; sys.exit(0 if hmac.compare_digest(sys.argv[1], sys.argv[2]) else 1)' "$_he_a" "$_he_b"
     else
-        [ "$_a" = "$_b" ]
+        [ "$_he_a" = "$_he_b" ]
     fi
 }
 
@@ -1016,6 +1018,428 @@ cmd_clip_clear() {
     echo "clip=cleared slot=$_slot"
 }
 
+# --- Cross-OS Encrypted Vault Backup & Snapshot Manager (Wave 4) -----------------------------
+# Stores encrypted snapshot blobs verbatim under $MNT/backups/<app>/<id>.bak (mode 0600) with
+# HMAC-SHA256-authenticated companion manifests <id>.manifest.json (mode 0600) keyed by
+# $MNT/backups/.backup.key (mode 0600). Never decrypts or logs vault contents.
+
+valid_backup_app() {
+    case "${1:-}" in
+        kaeru-pass|kaeru-notes|kaeru-osint|kaeru-camera|kaeru-recon|kaeru-sdr|vault) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+valid_backup_id() {
+    case "${1:-}" in
+        ""|.*|*..*|*[!A-Za-z0-9._-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 64 ]
+}
+
+ensure_backup_dir() {
+    check_no_symlinks
+    ba_is_mounted "$MNT" || die "shared vault is locked; unlock it first"
+    _broot="$MNT/backups"
+    [ ! -L "$_broot" ] || die "refusing symlink at $_broot"
+    mkdir -p "$_broot" || die "cannot create $_broot"
+    chmod 0700 "$_broot" 2>/dev/null || true
+}
+
+ensure_backup_app_dir() {
+    _bapp="$1"
+    valid_backup_app "$_bapp" || die "disallowed backup app '$_bapp'"
+    ensure_backup_dir
+    _badir="$MNT/backups/$_bapp"
+    [ ! -L "$_badir" ] || die "refusing symlink at $_badir"
+    mkdir -p "$_badir" || die "cannot create $_badir"
+    chmod 0700 "$_badir" 2>/dev/null || true
+    case "$_badir" in
+        "$MNT/backups/"*) ;;
+        *) die "backup path escaped backups root" ;;
+    esac
+    echo "$_badir"
+}
+
+ensure_backup_key() {
+    ensure_backup_dir
+    _bkf="$MNT/backups/.backup.key"
+    [ ! -L "$_bkf" ] || die "refusing symlink at $_bkf"
+    if [ ! -f "$_bkf" ]; then
+        _bktmp=$(mktemp "$MNT/backups/.backupkey.XXXXXX") || die "cannot create backup HMAC key"
+        chmod 0600 "$_bktmp" || { rm -f "$_bktmp"; die "cannot chmod backup HMAC key"; }
+        gen_rand_hex 32 > "$_bktmp" || { rm -f "$_bktmp"; die "cannot generate backup HMAC key"; }
+        _bkhex=$(tr -d ' \t\r\n' < "$_bktmp")
+        if ! valid_hex64_lower "$_bkhex"; then
+            shred_and_rm "$_bktmp"
+            die "failed to generate valid 32-byte backup HMAC key"
+        fi
+        printf '%s\n' "$_bkhex" > "$_bktmp" || { shred_and_rm "$_bktmp"; die "cannot write backup HMAC key"; }
+        mv -f "$_bktmp" "$_bkf" || { shred_and_rm "$_bktmp"; die "cannot save backup HMAC key"; }
+    fi
+    _bkmode=$(stat -c '%a' "$_bkf" 2>/dev/null || echo "")
+    [ "$_bkmode" = "600" ] || die "refusing backup HMAC key with unsafe mode '${_bkmode:-unknown}' (expected 600)"
+    echo "$_bkf"
+}
+
+sha256_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -I -c 'import hashlib,sys; h=hashlib.sha256()
+with open(sys.argv[1],"rb") as f:
+    for c in iter(lambda:f.read(65536),b""): h.update(c)
+print(h.hexdigest())' "$1"
+    else
+        die "need sha256sum or python3 for backup checksums"
+    fi
+}
+
+shred_or_rm() {
+    _sor="$1"
+    [ -e "$_sor" ] && [ ! -L "$_sor" ] || return 0
+    if command -v shred >/dev/null 2>&1; then
+        shred -u -n 1 "$_sor" 2>/dev/null && return 0
+    fi
+    shred_and_rm "$_sor"
+}
+
+cmd_backup_put() {
+    _app=""
+    _origin="android"
+    _id=""
+    _id_set=0
+    _src_file=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --app)
+                [ $# -ge 2 ] || die "--app requires a value"
+                _app="$2"; shift 2 ;;
+            --origin)
+                [ $# -ge 2 ] || die "--origin requires android or linux"
+                _origin="$2"; shift 2 ;;
+            --id)
+                [ $# -ge 2 ] || die "--id requires a value"
+                _id="$2"; _id_set=1; shift 2 ;;
+            --file)
+                [ $# -ge 2 ] || die "--file requires a path"
+                _src_file="$2"; shift 2 ;;
+            *)
+                die "usage: $0 backup-put --app <app> [--origin <android|linux>] [--id <id>] [--file <path>]   (blob on stdin if --file omitted)" ;;
+        esac
+    done
+    valid_backup_app "$_app" || die "disallowed backup app '$_app'"
+    case "$_origin" in android|linux) ;; *) die "invalid origin '$_origin'" ;; esac
+    if [ "$_id_set" = 0 ]; then
+        _ts_id=$(date -u +%Y%m%dT%H%M%SZ)
+        _rand_id=$(gen_rand_hex 4) || die "failed generating backup id"
+        _id="${_ts_id}-${_rand_id}"
+    fi
+    valid_backup_id "$_id" || die "invalid backup id '$_id'"
+
+    _adir=$(ensure_backup_app_dir "$_app") || exit 1
+    _kf=$(ensure_backup_key) || exit 1
+    _fname="${_id}.bak"
+    _bak="$_adir/$_fname"
+    _man="$_adir/${_id}.manifest.json"
+    [ ! -L "$_bak" ] || die "refusing symlink at $_bak"
+    [ ! -L "$_man" ] || die "refusing symlink at $_man"
+    [ ! -e "$_bak" ] && [ ! -e "$_man" ] || die "backup id '$_id' already exists for $_app"
+
+    _btmp=$(mktemp "$_adir/.bak.XXXXXX") || die "cannot create temp snapshot file"
+    _mtmp=$(mktemp "$_adir/.man.XXXXXX") || { shred_or_rm "$_btmp"; die "cannot create temp manifest file"; }
+    chmod 0600 "$_btmp" "$_mtmp" || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "cannot chmod temp backup files"; }
+
+    _limit=$((BACKUP_MAX_BYTES + 1))
+    if [ -n "$_src_file" ]; then
+        case "$_src_file" in
+            /*) ;;
+            *) shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "backup source file must be an absolute path" ;;
+        esac
+        case "$_src_file" in
+            *..*) shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "refusing '..' in backup source path" ;;
+        esac
+        [ ! -L "$_src_file" ] || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "refusing symlink source file"; }
+        [ -f "$_src_file" ] || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "backup source file not found"; }
+        head -c "$_limit" "$_src_file" > "$_btmp" || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "failed reading backup source file"; }
+    else
+        head -c "$_limit" > "$_btmp" || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "failed reading backup stdin"; }
+    fi
+
+    _bytes=$(stat -c %s "$_btmp" 2>/dev/null || echo 0)
+    if [ "$_bytes" -le 0 ] 2>/dev/null; then
+        shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"
+        die "refusing empty backup snapshot"
+    fi
+    if [ "$_bytes" -gt "$BACKUP_MAX_BYTES" ] 2>/dev/null; then
+        shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"
+        die "backup snapshot exceeds $BACKUP_MAX_BYTES bytes"
+    fi
+
+    _sha=$(sha256_file "$_btmp") || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "failed hashing snapshot"; }
+    valid_hex64_lower "$_sha" || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "invalid sha256 output"; }
+    _created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    _created_epoch=$(date +%s)
+    _hmac=$(printf '1|%s|%s|%s|%s|%s|%s|%s|%s' \
+        "$_app" "$_id" "$_fname" "$_origin" "$_created_at" "$_created_epoch" "$_bytes" "$_sha" | hmac_sha256_stdin "$_kf") \
+        || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "failed computing backup HMAC"; }
+    valid_hex64_lower "$_hmac" || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "invalid backup HMAC output"; }
+
+    if ! printf '{"v":1,"app":"%s","id":"%s","file":"%s","origin":"%s","created_at":"%s","created_epoch":%s,"bytes":%s,"sha256":"%s","hmac":"%s"}\n' \
+            "$_app" "$_id" "$_fname" "$_origin" "$_created_at" "$_created_epoch" "$_bytes" "$_sha" "$_hmac" > "$_mtmp" ||
+        ! chmod 0600 "$_btmp" "$_mtmp" ||
+        ! mv -f "$_btmp" "$_bak"; then
+        shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"
+        die "cannot save backup snapshot"
+    fi
+    if ! mv -f "$_mtmp" "$_man"; then
+        shred_or_rm "$_mtmp"
+        shred_or_rm "$_bak"
+        die "cannot save backup manifest"
+    fi
+    echo "backup=stored app=$_app id=$_id bytes=$_bytes sha256=$_sha"
+}
+
+cmd_backup_list() {
+    _filter_app=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --app)
+                [ $# -ge 2 ] || die "--app requires a value"
+                _filter_app="$2"; shift 2 ;;
+            *)
+                die "usage: $0 backup-list [--app <app>]" ;;
+        esac
+    done
+    ensure_backup_dir
+    if [ -n "$_filter_app" ]; then
+        valid_backup_app "$_filter_app" || die "disallowed backup app '$_filter_app'"
+        _apps="$_filter_app"
+    else
+        _apps="$BACKUP_APPS"
+    fi
+    for _a in $_apps; do
+        _adir="$MNT/backups/$_a"
+        [ ! -L "$_adir" ] || die "refusing symlink at $_adir"
+        [ -d "$_adir" ] || continue
+        for _mf in "$_adir"/*.manifest.json; do
+            [ -e "$_mf" ] || [ -L "$_mf" ] || continue
+            [ ! -L "$_mf" ] || die "refusing symlink at $_mf"
+            [ -f "$_mf" ] || continue
+            cat "$_mf"
+        done
+    done
+}
+
+cmd_backup_verify() {
+    _filter_app=""
+    _filter_id=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --app)
+                [ $# -ge 2 ] || die "--app requires a value"
+                _filter_app="$2"; shift 2 ;;
+            --id)
+                [ $# -ge 2 ] || die "--id requires a value"
+                _filter_id="$2"; shift 2 ;;
+            *)
+                die "usage: $0 backup-verify [--app <app>] [--id <id>]" ;;
+        esac
+    done
+    if [ -n "$_filter_app" ]; then
+        valid_backup_app "$_filter_app" || die "disallowed backup app '$_filter_app'"
+        _apps="$_filter_app"
+    else
+        _apps="$BACKUP_APPS"
+    fi
+    if [ -n "$_filter_id" ]; then
+        valid_backup_id "$_filter_id" || die "invalid backup id '$_filter_id'"
+        [ -n "$_filter_app" ] || die "--id requires --app"
+    fi
+
+    ensure_backup_dir
+    _kf="$MNT/backups/.backup.key"
+    [ ! -L "$_kf" ] || die "refusing symlink at $_kf"
+    _checked=0
+    _ok=0
+    _failed=0
+
+    _key_ok=1
+    if [ ! -f "$_kf" ]; then
+        _key_ok=0
+        _key_err="missing_backup_key"
+    else
+        _kmode=$(stat -c '%a' "$_kf" 2>/dev/null || echo "")
+        if [ "$_kmode" != "600" ]; then
+            _key_ok=0
+            _key_err="unsafe_key_mode_${_kmode:-unknown}"
+        fi
+    fi
+
+    for _vapp in $_apps; do
+        _adir="$MNT/backups/$_vapp"
+        [ ! -L "$_adir" ] || { echo "FAIL app=$_vapp id=- reason=symlink_app_dir"; _failed=$((_failed + 1)); continue; }
+        [ -d "$_adir" ] || continue
+
+        # Verify each manifest (or only --id when requested).
+        if [ -n "$_filter_id" ]; then
+            _mfiles="$_adir/${_filter_id}.manifest.json"
+            if [ ! -e "$_mfiles" ] && [ ! -L "$_mfiles" ]; then
+                echo "FAIL app=$_vapp id=$_filter_id reason=missing_manifest"
+                _checked=$((_checked + 1))
+                _failed=$((_failed + 1))
+                continue
+            fi
+        else
+            _mfiles="$_adir"/*.manifest.json
+        fi
+
+        for _mf in $_mfiles; do
+            [ -e "$_mf" ] || [ -L "$_mf" ] || continue
+            _base=$(basename "$_mf" .manifest.json)
+            _checked=$((_checked + 1))
+            if [ -L "$_mf" ]; then
+                echo "FAIL app=$_vapp id=$_base reason=symlink_manifest"
+                _failed=$((_failed + 1)); continue
+            fi
+            if [ "$_key_ok" != 1 ]; then
+                echo "FAIL app=$_vapp id=$_base reason=$_key_err"
+                _failed=$((_failed + 1)); continue
+            fi
+            _mmode=$(stat -c '%a' "$_mf" 2>/dev/null || echo "")
+            if [ "$_mmode" != "600" ]; then
+                echo "FAIL app=$_vapp id=$_base reason=unsafe_manifest_mode_${_mmode:-unknown}"
+                _failed=$((_failed + 1)); continue
+            fi
+            _ver=$(json_num_field "$_mf" v)
+            _mapp=$(json_str_field "$_mf" app)
+            _mid=$(json_str_field "$_mf" id)
+            _mfile=$(json_str_field "$_mf" file)
+            _morig=$(json_str_field "$_mf" origin)
+            _mcat=$(json_str_field "$_mf" created_at)
+            _mep=$(json_num_field "$_mf" created_epoch)
+            _mbytes=$(json_num_field "$_mf" bytes)
+            _msha=$(json_str_field "$_mf" sha256)
+            _mhmac=$(json_str_field "$_mf" hmac)
+
+            if [ "$_ver" != "1" ] || [ "$_mapp" != "$_vapp" ] || [ "$_mid" != "$_base" ] || [ "$_mfile" != "${_base}.bak" ]; then
+                echo "FAIL app=$_vapp id=$_base reason=malformed_manifest"
+                _failed=$((_failed + 1)); continue
+            fi
+            case "$_morig" in android|linux) ;; *) echo "FAIL app=$_vapp id=$_base reason=invalid_origin"; _failed=$((_failed + 1)); continue ;; esac
+            if ! valid_backup_id "$_mid" || ! valid_hex64_lower "$_msha" || ! valid_hex64_lower "$_mhmac"; then
+                echo "FAIL app=$_vapp id=$_base reason=invalid_manifest_fields"
+                _failed=$((_failed + 1)); continue
+            fi
+            case "$_mep:$_mbytes" in [0-9]*:[0-9]*) ;; *) echo "FAIL app=$_vapp id=$_base reason=invalid_manifest_numbers"; _failed=$((_failed + 1)); continue ;; esac
+
+            _want_hmac=$(printf '1|%s|%s|%s|%s|%s|%s|%s|%s' \
+                "$_mapp" "$_mid" "$_mfile" "$_morig" "$_mcat" "$_mep" "$_mbytes" "$_msha" | hmac_sha256_stdin "$_kf") \
+                || { echo "FAIL app=$_vapp id=$_base reason=hmac_error"; _failed=$((_failed + 1)); continue; }
+            if ! hmac_equal "$_mhmac" "$_want_hmac"; then
+                echo "FAIL app=$_vapp id=$_base reason=hmac_mismatch"
+                _failed=$((_failed + 1)); continue
+            fi
+
+            _bf="$_adir/$_mfile"
+            if [ -L "$_bf" ]; then
+                echo "FAIL app=$_vapp id=$_base reason=symlink_snapshot"
+                _failed=$((_failed + 1)); continue
+            fi
+            if [ ! -f "$_bf" ]; then
+                echo "FAIL app=$_vapp id=$_base reason=missing_snapshot"
+                _failed=$((_failed + 1)); continue
+            fi
+            _bmode=$(stat -c '%a' "$_bf" 2>/dev/null || echo "")
+            if [ "$_bmode" != "600" ]; then
+                echo "FAIL app=$_vapp id=$_base reason=unsafe_snapshot_mode_${_bmode:-unknown}"
+                _failed=$((_failed + 1)); continue
+            fi
+            _actual_bytes=$(stat -c %s "$_bf" 2>/dev/null || echo -1)
+            if [ "$_actual_bytes" != "$_mbytes" ]; then
+                echo "FAIL app=$_vapp id=$_base reason=size_mismatch"
+                _failed=$((_failed + 1)); continue
+            fi
+            _actual_sha=$(sha256_file "$_bf") || { echo "FAIL app=$_vapp id=$_base reason=sha256_error"; _failed=$((_failed + 1)); continue; }
+            if ! hmac_equal "$_actual_sha" "$_msha"; then
+                echo "FAIL app=$_vapp id=$_base reason=sha256_mismatch"
+                _failed=$((_failed + 1)); continue
+            fi
+            echo "OK app=$_vapp id=$_base bytes=$_actual_bytes"
+            _ok=$((_ok + 1))
+        done
+
+        # Detect orphaned .bak files without a manifest (only in full app scan).
+        if [ -z "$_filter_id" ]; then
+            for _bf in "$_adir"/*.bak; do
+                [ -e "$_bf" ] || [ -L "$_bf" ] || continue
+                _base=$(basename "$_bf" .bak)
+                if [ ! -e "$_adir/${_base}.manifest.json" ]; then
+                    echo "FAIL app=$_vapp id=$_base reason=orphan_snapshot"
+                    _checked=$((_checked + 1))
+                    _failed=$((_failed + 1))
+                fi
+            done
+        fi
+    done
+
+    echo "checked=$_checked ok=$_ok failed=$_failed"
+    [ "$_failed" -eq 0 ]
+}
+
+cmd_backup_prune() {
+    _app=""
+    _keep=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --app)
+                [ $# -ge 2 ] || die "--app requires a value"
+                _app="$2"; shift 2 ;;
+            --keep)
+                [ $# -ge 2 ] || die "--keep requires an integer >= 1"
+                _keep="$2"; shift 2 ;;
+            *)
+                die "usage: $0 backup-prune --app <app> --keep <N>" ;;
+        esac
+    done
+    valid_backup_app "$_app" || die "disallowed backup app '$_app'"
+    case "$_keep" in ""|*[!0-9]*) die "invalid --keep value '$_keep'" ;; esac
+    [ "$_keep" -ge 1 ] && [ "$_keep" -le 1000 ] || die "--keep must be 1..1000"
+
+    ensure_backup_dir
+    _adir="$MNT/backups/$_app"
+    [ ! -L "$_adir" ] || die "refusing symlink at $_adir"
+    if [ ! -d "$_adir" ]; then
+        echo "pruned=0 kept=0 app=$_app"
+        return 0
+    fi
+
+    _list_tmp=$(mktemp "$MNT/backups/.prune.XXXXXX") || die "cannot create temp prune list"
+    chmod 0600 "$_list_tmp"
+    for _mf in "$_adir"/*.manifest.json; do
+        [ -f "$_mf" ] && [ ! -L "$_mf" ] || continue
+        _id=$(basename "$_mf" .manifest.json)
+        valid_backup_id "$_id" || continue
+        _ep=$(json_num_field "$_mf" created_epoch)
+        case "$_ep" in ""|*[!0-9]*) _ep=0 ;; esac
+        printf '%012d %s\n' "$_ep" "$_id" >> "$_list_tmp"
+    done
+    _total=$(wc -l < "$_list_tmp" | tr -d '[:space:]')
+    _pruned=0
+    if [ "$_total" -gt "$_keep" ]; then
+        _drop=$((_total - _keep))
+        sort "$_list_tmp" | head -n "$_drop" | while IFS=' ' read -r _ep _id; do
+            [ -n "$_id" ] || continue
+            shred_or_rm "$_adir/${_id}.bak"
+            shred_or_rm "$_adir/${_id}.manifest.json"
+        done
+        _pruned="$_drop"
+    fi
+    rm -f "$_list_tmp"
+    _kept=$((_total - _pruned))
+    echo "pruned=$_pruned kept=$_kept app=$_app"
+}
+
 if [ "${1:-}" = "--stdin" ]; then
     PASS_STDIN=1
     shift
@@ -1045,7 +1469,11 @@ case "$CMD" in
     clip-put)        cmd_clip_put "$@" ;;
     clip-get)        cmd_clip_get "$@" ;;
     clip-clear)      cmd_clip_clear "$@" ;;
+    backup-put)      cmd_backup_put "$@" ;;
+    backup-list)     cmd_backup_list "$@" ;;
+    backup-verify)   cmd_backup_verify "$@" ;;
+    backup-prune)    cmd_backup_prune "$@" ;;
     boot-intent-set) cmd_boot_intent_set "$@" ;;
     boot-intent-read) cmd_boot_intent_read "$@" ;;
-    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]|put <id>|commit <id> <bytes> <name>|inbox|fetch <name>|drop <name>|handoff-put|handoff-get|handoff-clear|clip-put|clip-get|clip-clear|boot-intent-set|boot-intent-read>" ;;
+    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]|put <id>|commit <id> <bytes> <name>|inbox|fetch <name>|drop <name>|handoff-put|handoff-get|handoff-clear|clip-put|clip-get|clip-clear|backup-put|backup-list|backup-verify|backup-prune|boot-intent-set|boot-intent-read>" ;;
 esac

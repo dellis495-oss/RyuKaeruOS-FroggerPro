@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Verified raw boot-partition backup and SHA-256 manifest exporter/verifier (USB or staging).
+// Strictly allowlists boot, init_boot, vendor_boot, dtbo, recovery only. Never touches /data.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ryu {
+
+const std::vector<std::string>& AllowedBackupPartitions();
+bool IsAllowedBackupPartition(const std::string& name);
+
+struct BackupEntry {
+  std::string name;    // bare partition name, e.g. "boot"
+  std::string slot;    // "_a" or "_b"
+  std::string file;    // filename inside backup directory, e.g. "boot_a.img"
+  uint64_t bytes = 0;
+  std::string sha256;  // 64-char lowercase hex
+};
+
+struct BackupManifest {
+  std::string format = "ryu-boot-backup-v1";
+  std::string slot;
+  std::string created_utc;
+  std::vector<BackupEntry> partitions;
+};
+
+struct BackupOptions {
+  std::string by_name_dir;            // e.g. /dev/block/by-name (or fake dir in tests)
+  std::string backup_dir;             // destination folder (must not be under forbidden data prefix)
+  std::string slot;                   // "_a" or "_b"
+  std::vector<std::string> parts;     // empty => all 5 allowlisted partitions
+  bool verify_readback = true;        // re-read & re-hash after write
+  uint64_t free_bytes_override = 0;   // 0 => query statvfs on backup_dir parent
+  bool enforce_free_override = false; // true => use free_bytes_override directly (host tests)
+  std::string created_utc;            // optional deterministic timestamp for tests
+};
+
+struct BackupResult {
+  bool ok = false;
+  BackupManifest manifest;
+  std::string manifest_path;
+  std::string error;
+};
+
+struct VerifyBackupResult {
+  bool ok = false;
+  BackupManifest manifest;
+  std::vector<std::string> verified;
+  std::vector<std::string> failed;
+  std::string error;
+};
+
+// Serializes manifest deterministically (sorted keys).
+std::string FormatBackupManifestJson(const BackupManifest& manifest);
+
+// Backs up allowlisted partitions for |opts.slot| into |opts.backup_dir| and writes manifest.json.
+BackupResult ExportBootBackup(const BackupOptions& opts);
+
+// Re-hashes every entry in <backup_dir>/manifest.json and fails closed on any mismatch/tamper.
+VerifyBackupResult VerifyBackupManifest(const std::string& backup_dir);
+
+}  // namespace ryu

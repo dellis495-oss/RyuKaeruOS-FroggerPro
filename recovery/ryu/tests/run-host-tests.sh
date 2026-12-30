@@ -16,7 +16,7 @@ export OTA_GUARD=$src/../../ota-guard/kaeru-ota-guard.sh
 [ -f "$build/gmain.o" ] || "$CXX" -std=c++20 -O1 -I"$gt/include" -c "$gt/src/gtest_main.cc" -o "$build/gmain.o"
 
 core() {
-    "$CXX" "${flags[@]}" "$src"/{slots,install_policy,recovery_text,rescue,run_tool}.cpp "$here"/{slots,install_policy,recovery_text,rescue,run_tool}_test.cpp \
+    "$CXX" "${flags[@]}" "$src"/{slots,install_policy,recovery_text,rescue,run_tool,settings}.cpp "$here"/{slots,install_policy,recovery_text,rescue,run_tool,settings}_test.cpp \
         "$build"/{gtest,gmain}.o -lpthread -o "$build/core"
     "$build/core" --gtest_brief=1
 }
@@ -46,7 +46,7 @@ tools() {
         objs+=("$build/avb-$(basename "$f").o")
         [ -f "${objs[-1]}" ] || "$CC" -O2 -w -DAVB_COMPILATION -I"$avb" -I"$avb/libavb" -I"$avb/libavb/crypto" -c "$f" -o "${objs[-1]}"
     done
-    "$CXX" "${flags[@]}" -isystem "$avb" "$src"/{boot_check,console,usb_drive,hardware}.cpp "$here/tools_test.cpp" "${objs[@]}" \
+    "$CXX" "${flags[@]}" -isystem "$avb" "$src"/{boot_backup,boot_check,console,usb_drive,hardware}.cpp "$here"/{tools,boot_backup}_test.cpp "${objs[@]}" \
         "$build"/{gtest,gmain}.o -lcrypto -lpthread -o "$build/tools"
     RYU_AVB=$build/avb "$build/tools" --gtest_brief=1
 }
@@ -77,7 +77,7 @@ shards() {
 ui() {
     lvgl
     local f objs=() pids=()
-    for f in "$src"/{display,touch_reader,screens,shell}.cpp "$here"/{display,screens,shell}_test.cpp; do
+    for f in "$src"/{display,touch_reader,screens,settings,shell}.cpp "$here"/{display,screens,shell}_test.cpp; do
         objs+=("$build/$(basename "$f").o")
         [ -z "$(find "$src" "$here" -maxdepth 1 \( -name '*.h' -o -name "${f##*/}" -o -name run-host-tests.sh \) -newer "${objs[-1]}" 2>&1)" ] && continue
         "$CXX" "${flags[@]}" -DLV_CONF_INCLUDE_SIMPLE -isystem "$src/third_party/lvgl" -c "$f" -o "${objs[-1]}" & pids+=($!)

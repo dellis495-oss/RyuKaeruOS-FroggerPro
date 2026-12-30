@@ -216,6 +216,7 @@ private fun KaeruPassApp(
     var ykStatusMsg by remember { mutableStateOf("") }
     var syncStatusMsg by remember { mutableStateOf("") }
     var showDuressDialog by remember { mutableStateOf(false) }
+    var showShamirDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(tab, vault) {
         if (tab == 2) {
@@ -669,6 +670,24 @@ private fun KaeruPassApp(
                     }
 
                     KaeruCard {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Recovery Split (M-of-N)", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                            StatusPill("KSS1 · GF(256)", KaeruTokens.Cyan)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Split or reconstruct recovery passphrases with threshold Shamir shares. Byte-compatible with Linux kaeru_shamir.",
+                            fontSize = 12.sp,
+                            color = KaeruTokens.TextSecondary,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { showShamirDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Split / Combine Shares") }
+                    }
+
+                    KaeruCard {
                         Text("SSH Key Fingerprint Inspector", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
                         OutlinedTextField(
@@ -769,6 +788,13 @@ private fun KaeruPassApp(
                     }
                 }
             },
+        )
+    }
+
+    if (showShamirDialog) {
+        ShamirRecoveryDialog(
+            onCopySecret = { lbl, sec -> copySecret(lbl, sec) },
+            onDismiss = { showShamirDialog = false },
         )
     }
 }

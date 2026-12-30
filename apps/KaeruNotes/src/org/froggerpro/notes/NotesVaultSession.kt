@@ -230,67 +230,73 @@ class NotesVaultSession(
     fun syncWithShared(syncDir: File, deviceId: String = "android", done: (String) -> Unit) {
         val current = value ?: return done("Unlock notebook first")
         val pass = passphrase
+        val gen = lockGen
         if (isDecoySession) {
             done("Sync complete · no remote changes.")
             return
         }
         SCOPE.launch {
-            val msg = withContext(Dispatchers.IO) {
-                runCatching {
-                    val backup = if (file.isFile) {
-                        NotesSync.writeEncryptedPreSyncBackup(file)
-                    } else null
-                    val ownName = "$deviceId.sync.knv"
-                    val remotes = if (syncDir.isDirectory && !Files.isSymbolicLink(syncDir.toPath())) {
-                        syncDir.listFiles().orEmpty().filter { f ->
-                            !Files.isSymbolicLink(f.toPath()) &&
-                                Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                                f.name.endsWith(".knv") &&
-                                f.name != ownName
-                        }.sortedBy { it.name }
-                    } else {
-                        emptyList()
-                    }
-                    var mergedRecords = NotesSync.toRecords(current, deviceId)
-                    var updatedFromRemote = 0
-                    var conflictsResolved = 0
-                    var readableRemotes = 0
-                    for (rf in remotes) {
-                        val remoteVault = runCatching { NotesYubiKey.decryptAuto(rf.readBytes(), pass) }.getOrNull()
-                            ?: continue
-                        readableRemotes++
-                        val remoteRecs = NotesSync.toRecords(remoteVault, rf.nameWithoutExtension)
-                        val res = NotesSync.mergeRecords(mergedRecords, remoteRecs, vaultName = current.name)
-                        mergedRecords = res.mergedRecords
-                        updatedFromRemote += res.updatedFromRemote
-                        conflictsResolved += res.conflictsResolved
-                    }
-                    val mergedVault = NotesVault(
-                        name = current.name,
-                        notes = mergedRecords.mapNotNull { if (!it.deleted) it.entry else null },
-                    )
-                    if (readableRemotes > 0) {
-                        val activeOpen = openResult
-                        val prevRaw = rawSnapshot
-                        val updatedBytes = if (activeOpen != null && activeOpen.hasDualSlots && prevRaw != null) {
-                            NotesYubiKey.updateDualSlot(prevRaw, activeOpen, mergedVault, pass)
+            val msg = WRITES.withLock {
+                if (gen != lockGen) return@withLock "Session locked."
+                val activeOpen = openResult
+                val prevRaw = rawSnapshot
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val backup = if (file.isFile) {
+                            NotesSync.writeEncryptedPreSyncBackup(file)
+                        } else null
+                        val ownName = "$deviceId.sync.knv"
+                        val remotes = if (syncDir.isDirectory && !Files.isSymbolicLink(syncDir.toPath())) {
+                            syncDir.listFiles().orEmpty().filter { f ->
+                                !Files.isSymbolicLink(f.toPath()) &&
+                                    Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                                    f.name.endsWith(".knv") &&
+                                    f.name != ownName
+                            }.sortedBy { it.name }
                         } else {
-                            NotesVaultCodec.encrypt(mergedVault, pass)
+                            emptyList()
                         }
-                        writeNotesAtomic0600(file, updatedBytes)
-                        rawSnapshot = updatedBytes
-                        withContext(Dispatchers.Main) { value = mergedVault }
-                    }
-                    if (syncDir.isDirectory || syncDir.mkdirs()) {
-                        if (!Files.isSymbolicLink(syncDir.toPath())) {
-                            val syncBlob = NotesVaultCodec.encrypt(mergedVault, pass)
-                            writeNotesAtomic0600(File(syncDir, ownName), syncBlob)
+                        var mergedRecords = NotesSync.toRecords(current, deviceId)
+                        var updatedFromRemote = 0
+                        var conflictsResolved = 0
+                        var readableRemotes = 0
+                        for (rf in remotes) {
+                            val remoteVault = runCatching { NotesYubiKey.decryptAuto(rf.readBytes(), pass) }.getOrNull()
+                                ?: continue
+                            readableRemotes++
+                            val remoteRecs = NotesSync.toRecords(remoteVault, rf.nameWithoutExtension)
+                            val res = NotesSync.mergeRecords(mergedRecords, remoteRecs, vaultName = current.name)
+                            mergedRecords = res.mergedRecords
+                            updatedFromRemote += res.updatedFromRemote
+                            conflictsResolved += res.conflictsResolved
                         }
-                    }
-                    val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing notebook file"
-                    if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
-                    else "$bakNote · Merged $readableRemotes/${remotes.size} (+$updatedFromRemote, $conflictsResolved conflicts)."
-                }.getOrElse { "Sync failed: ${it.message ?: it.javaClass.simpleName}" }
+                        val mergedVault = NotesVault(
+                            name = current.name,
+                            notes = mergedRecords.mapNotNull { if (!it.deleted) it.entry else null },
+                        )
+                        if (readableRemotes > 0) {
+                            val updatedBytes = if (activeOpen != null && activeOpen.hasDualSlots && prevRaw != null) {
+                                NotesYubiKey.updateDualSlot(prevRaw, activeOpen, mergedVault, pass)
+                            } else {
+                                NotesVaultCodec.encrypt(mergedVault, pass)
+                            }
+                            writeNotesAtomic0600(file, updatedBytes)
+                            if (gen == lockGen) rawSnapshot = updatedBytes
+                            withContext(Dispatchers.Main) {
+                                if (gen == lockGen) value = mergedVault
+                            }
+                        }
+                        if (syncDir.isDirectory || syncDir.mkdirs()) {
+                            if (!Files.isSymbolicLink(syncDir.toPath())) {
+                                val syncBlob = NotesVaultCodec.encrypt(mergedVault, pass)
+                                writeNotesAtomic0600(File(syncDir, ownName), syncBlob)
+                            }
+                        }
+                        val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing notebook file"
+                        if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
+                        else "$bakNote · Merged $readableRemotes/${remotes.size} (+$updatedFromRemote, $conflictsResolved conflicts)."
+                    }.getOrElse { "Sync failed: ${it.message ?: it.javaClass.simpleName}" }
+                }
             }
             done(msg)
         }

@@ -278,4 +278,45 @@ fun main() {
 
     // Zeroize password test buffer
     pw.fill('\u0000')
+
+    // Privacy audit & pre/post scrub diff (TIFF GPS IFD pointer 0x8825, XMP, ICC, COM, SOF0)
+    val tiff = byteArrayOf('I'.code.toByte(), 'I'.code.toByte(), 42, 0, 8, 0, 0, 0)
+    val ifd0 = byteArrayOf(1, 0, 0x25, 0x88.toByte(), 4, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0, 0, 0, 0)
+    val exifPayload = "Exif\u0000\u0000".toByteArray(StandardCharsets.US_ASCII) + tiff + ifd0 + "SECRET_GPS".toByteArray(StandardCharsets.US_ASCII)
+    val xmpPayload = "http://ns.adobe.com/xap/1.0/\u0000<xmp/>".toByteArray(StandardCharsets.US_ASCII)
+    val iccPayload = "ICC_PROFILE\u0000\u0001\u0001ok".toByteArray(StandardCharsets.US_ASCII)
+    val comPayload = "Serial=99".toByteArray(StandardCharsets.US_ASCII)
+    val sof0Payload = byteArrayOf(8, 0, 48, 0, 64, 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1)
+    fun seg(marker: Int, payload: ByteArray): ByteArray {
+        val len = payload.size + 2
+        return byteArrayOf(0xFF.toByte(), marker.toByte(), (len shr 8).toByte(), (len and 0xFF).toByte()) + payload
+    }
+    val beforeGps = ByteArrayOutputStream().use { bos ->
+        bos.write(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+        bos.write(seg(0xE1, exifPayload))
+        bos.write(seg(0xE1, xmpPayload))
+        bos.write(seg(0xE2, iccPayload))
+        bos.write(seg(0xFE, comPayload))
+        bos.write(seg(0xC0, sof0Payload))
+        bos.write(seg(0xDA, byteArrayOf(1, 1, 0, 0, 0x3F, 0)))
+        bos.write(byteArrayOf(0, 1, 2, 0xFF.toByte(), 0xD9.toByte()))
+        bos.toByteArray()
+    }
+    val auditBefore = ForensicCustody.auditJpegPrivacy(beforeGps)
+    check(auditBefore.isValidJpeg && auditBefore.width == 64 && auditBefore.height == 48)
+    check(auditBefore.hasExif && auditBefore.hasXmp && auditBefore.hasGpsTag && auditBefore.hasIcc && auditBefore.hasComment)
+    check(!auditBefore.privacyClean)
+    check(!auditBefore.toString().contains("SECRET_GPS"))
+
+    val afterGps = ForensicCustody.stripAndVerifyJpeg(beforeGps) ?: error("stripAndVerifyJpeg failed")
+    val diffClean = ForensicCustody.privacyScrubDiff(beforeGps, afterGps)
+    check(diffClean.verdict == "CLEAN")
+    check(diffClean.gpsTagRemoved)
+    check(diffClean.dimensionsPreserved)
+    check(diffClean.remainingSensitive.isEmpty())
+    check(diffClean.bytesRemoved > 0)
+    check(diffClean.after.hasIcc)
+
+    check(ForensicCustody.privacyScrubDiff(beforeGps, beforeGps).verdict == "SENSITIVE_REMAINING")
+    check(ForensicCustody.privacyScrubDiff("nope".toByteArray(), afterGps).verdict == "INVALID_INPUT")
 }

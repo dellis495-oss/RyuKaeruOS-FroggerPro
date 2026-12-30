@@ -32,6 +32,41 @@ data class JpegMetadataAudit(
     val error: String? = null,
 )
 
+data class JpegSegmentInfo(
+    val marker: String,
+    val name: String,
+    val kind: String,
+    val bytes: Int,
+    val hasGpsTag: Boolean = false,
+)
+
+data class JpegPrivacyAudit(
+    val isValidJpeg: Boolean,
+    val width: Int? = null,
+    val height: Int? = null,
+    val segments: List<JpegSegmentInfo> = emptyList(),
+    val hasExif: Boolean = false,
+    val hasXmp: Boolean = false,
+    val hasGpsTag: Boolean = false,
+    val hasIptc: Boolean = false,
+    val hasComment: Boolean = false,
+    val hasIcc: Boolean = false,
+    val exifScrubbed: Boolean = false,
+    val privacyClean: Boolean = false,
+    val error: String? = null,
+)
+
+data class PrivacyScrubDiff(
+    val verdict: String, // "CLEAN" | "SENSITIVE_REMAINING" | "INVALID_INPUT"
+    val before: JpegPrivacyAudit,
+    val after: JpegPrivacyAudit,
+    val removedSegments: List<JpegSegmentInfo>,
+    val remainingSensitive: List<JpegSegmentInfo>,
+    val bytesRemoved: Int,
+    val gpsTagRemoved: Boolean,
+    val dimensionsPreserved: Boolean,
+)
+
 /**
  * Canonical forensic custody receipt (no GPS, IMEI, or device identifiers).
  * JSON keys are serialized compactly in strict alphabetical order:
@@ -180,6 +215,171 @@ object ForensicCustody {
         val stripped = CameraMath.stripJpegMetadata(jpeg) ?: return null
         val audit = inspectJpegMetadata(stripped)
         return if (audit.isValidJpeg && audit.exifScrubbed) stripped else null
+    }
+
+    /**
+     * Checks whether an APP1 Exif payload contains TIFF tag 0x8825 (GPSInfoIFDPointer).
+     * Strictly returns a boolean — never extracts, decodes, or logs raw GPS coordinates.
+     */
+    private fun exifHasGpsIfd(bytes: ByteArray, start: Int, len: Int): Boolean {
+        if (len < 14) return false
+        if (bytes[start].toInt() != 'E'.code || bytes[start + 1].toInt() != 'x'.code ||
+            bytes[start + 2].toInt() != 'i'.code || bytes[start + 3].toInt() != 'f'.code ||
+            bytes[start + 4].toInt() != 0 || bytes[start + 5].toInt() != 0
+        ) return false
+        val tiff = start + 6
+        val tiffLen = len - 6
+        val littleEndian = when {
+            bytes[tiff].toInt() == 'I'.code && bytes[tiff + 1].toInt() == 'I'.code -> true
+            bytes[tiff].toInt() == 'M'.code && bytes[tiff + 1].toInt() == 'M'.code -> false
+            else -> return false
+        }
+        fun u16(off: Int): Int {
+            val b0 = bytes[tiff + off].toInt() and 0xFF
+            val b1 = bytes[tiff + off + 1].toInt() and 0xFF
+            return if (littleEndian) b0 or (b1 shl 8) else (b0 shl 8) or b1
+        }
+        fun u32(off: Int): Long {
+            val b0 = bytes[tiff + off].toLong() and 0xFF
+            val b1 = bytes[tiff + off + 1].toLong() and 0xFF
+            val b2 = bytes[tiff + off + 2].toLong() and 0xFF
+            val b3 = bytes[tiff + off + 3].toLong() and 0xFF
+            return if (littleEndian) b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+            else (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+        }
+        if (u16(2) != 42) return false
+        val ifdOff = u32(4)
+        if (ifdOff < 8L || ifdOff + 2L > tiffLen) return false
+        val count = u16(ifdOff.toInt()).coerceAtMost(256)
+        var pos = ifdOff.toInt() + 2
+        for (i in 0 until count) {
+            if (pos + 12 > tiffLen) return false
+            if (u16(pos) == 0x8825) return true
+            pos += 12
+        }
+        return false
+    }
+
+    private fun startsWithAscii(bytes: ByteArray, start: Int, len: Int, prefix: String): Boolean {
+        if (len < prefix.length) return false
+        for (i in prefix.indices) {
+            if ((bytes[start + i].toInt() and 0xFF) != prefix[i].code) return false
+        }
+        return true
+    }
+
+    /** Classifies JPEG segments for privacy auditing (never extracts raw GPS coordinates). */
+    fun auditJpegPrivacy(bytes: ByteArray): JpegPrivacyAudit {
+        if (bytes.size < 4 || (bytes[0].toInt() and 0xFF) != 0xFF || (bytes[1].toInt() and 0xFF) != MARKER_SOI) {
+            return JpegPrivacyAudit(isValidJpeg = false, error = "Missing JPEG SOI marker")
+        }
+        val segments = ArrayList<JpegSegmentInfo>()
+        var width: Int? = null
+        var height: Int? = null
+        var hasExif = false
+        var hasXmp = false
+        var hasGps = false
+        var hasIptc = false
+        var hasComment = false
+        var hasIcc = false
+        var pos = 2
+        while (pos < bytes.size) {
+            if ((bytes[pos].toInt() and 0xFF) != 0xFF) {
+                return JpegPrivacyAudit(isValidJpeg = false, segments = segments, error = "Malformed marker stream at $pos")
+            }
+            while (pos < bytes.size && (bytes[pos].toInt() and 0xFF) == 0xFF) pos++
+            if (pos >= bytes.size) {
+                return JpegPrivacyAudit(isValidJpeg = false, segments = segments, error = "Truncated JPEG marker")
+            }
+            val marker = bytes[pos].toInt() and 0xFF
+            pos++
+            if (marker == MARKER_EOI || marker == MARKER_SOS) {
+                val sensitivePresent = segments.any { it.marker == "0xFFE1" || it.marker == "0xFFED" || it.marker == "0xFFFE" }
+                return JpegPrivacyAudit(
+                    isValidJpeg = true,
+                    width = width,
+                    height = height,
+                    segments = segments,
+                    hasExif = hasExif,
+                    hasXmp = hasXmp,
+                    hasGpsTag = hasGps,
+                    hasIptc = hasIptc,
+                    hasComment = hasComment,
+                    hasIcc = hasIcc,
+                    exifScrubbed = !sensitivePresent,
+                    privacyClean = !sensitivePresent,
+                )
+            }
+            if (marker in 0xD0..0xD7 || marker == MARKER_TEM) continue
+            if (pos + 2 > bytes.size) {
+                return JpegPrivacyAudit(isValidJpeg = false, segments = segments, error = "Truncated segment length at $pos")
+            }
+            val segLen = ((bytes[pos].toInt() and 0xFF) shl 8) or (bytes[pos + 1].toInt() and 0xFF)
+            if (segLen < 2 || pos + segLen > bytes.size) {
+                return JpegPrivacyAudit(isValidJpeg = false, segments = segments, error = "Invalid segment length at $pos")
+            }
+            val payStart = pos + 2
+            val payLen = segLen - 2
+            when (marker) {
+                0xC0, 0xC1, 0xC2 -> if (payLen >= 5) {
+                    height = ((bytes[payStart + 1].toInt() and 0xFF) shl 8) or (bytes[payStart + 2].toInt() and 0xFF)
+                    width = ((bytes[payStart + 3].toInt() and 0xFF) shl 8) or (bytes[payStart + 4].toInt() and 0xFF)
+                }
+                0xE0 -> segments.add(JpegSegmentInfo("0xFFE0", "APP0", "jfif", segLen))
+                MARKER_APP1 -> when {
+                    startsWithAscii(bytes, payStart, payLen, "Exif\u0000\u0000") -> {
+                        val gpsFlag = exifHasGpsIfd(bytes, payStart, payLen)
+                        hasExif = true
+                        hasGps = hasGps || gpsFlag
+                        segments.add(JpegSegmentInfo("0xFFE1", "APP1", "exif", segLen, gpsFlag))
+                    }
+                    startsWithAscii(bytes, payStart, payLen, "http://ns.adobe.com/xap/1.0/") -> {
+                        hasXmp = true
+                        segments.add(JpegSegmentInfo("0xFFE1", "APP1", "xmp", segLen))
+                    }
+                    else -> segments.add(JpegSegmentInfo("0xFFE1", "APP1", "other", segLen))
+                }
+                0xE2 -> {
+                    val icc = startsWithAscii(bytes, payStart, payLen, "ICC_PROFILE\u0000")
+                    if (icc) hasIcc = true
+                    segments.add(JpegSegmentInfo("0xFFE2", "APP2", if (icc) "icc" else "other", segLen))
+                }
+                MARKER_APP13 -> {
+                    hasIptc = true
+                    segments.add(JpegSegmentInfo("0xFFED", "APP13", "iptc", segLen))
+                }
+                MARKER_COM -> {
+                    hasComment = true
+                    segments.add(JpegSegmentInfo("0xFFFE", "COM", "com", segLen))
+                }
+            }
+            pos += segLen
+        }
+        return JpegPrivacyAudit(isValidJpeg = false, width = width, height = height, segments = segments, error = "Missing SOS/EOI")
+    }
+
+    /** Lossless pre/post scrub privacy diff (never exposes raw GPS coordinates). */
+    fun privacyScrubDiff(beforeBytes: ByteArray, afterBytes: ByteArray): PrivacyScrubDiff {
+        val before = auditJpegPrivacy(beforeBytes)
+        val after = auditJpegPrivacy(afterBytes)
+        if (!before.isValidJpeg || !after.isValidJpeg) {
+            return PrivacyScrubDiff("INVALID_INPUT", before, after, emptyList(), emptyList(), 0, false, false)
+        }
+        val sensitive = setOf("0xFFE1", "0xFFED", "0xFFFE")
+        val afterKeys = after.segments.map { it.marker to it.kind }.toSet()
+        val removed = before.segments.filter { (it.marker to it.kind) !in afterKeys || it.marker in sensitive }
+        val remaining = after.segments.filter { it.marker in sensitive }
+        val verdict = if (remaining.isEmpty()) "CLEAN" else "SENSITIVE_REMAINING"
+        return PrivacyScrubDiff(
+            verdict = verdict,
+            before = before,
+            after = after,
+            removedSegments = removed,
+            remainingSensitive = remaining,
+            bytesRemoved = (beforeBytes.size - afterBytes.size).coerceAtLeast(0),
+            gpsTagRemoved = before.hasGpsTag && !after.hasGpsTag,
+            dimensionsPreserved = before.width == after.width && before.height == after.height,
+        )
     }
 
     /**

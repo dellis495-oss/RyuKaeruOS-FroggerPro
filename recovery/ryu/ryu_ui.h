@@ -15,6 +15,7 @@
 #include <recovery_ui/screen_ui.h>
 
 #include "recovery_text.h"
+#include "settings.h"
 #include "shell.h"
 
 namespace ryu {
@@ -52,6 +53,7 @@ class RyuRecoveryUI : public ScreenRecoveryUI {
   bool ConsumeRebootConfirmed() { return reboot_confirmed_.exchange(false); }
   int battery() const { return batt_known_ ? batt_capacity_ : -1; }  // -1: unknown
   bool charging() const { return charging_; }
+  void ApplyAppearance(const RecoverySettings& settings);
   Work TakeWork();  // what happened since the last call
 
  protected:

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Warning
@@ -764,5 +765,165 @@ internal fun KaeruAddonsSection(model: AppModel) {
                 }
             }
         }
+    }
+
+    // --- 6. Cross-OS Encrypted Vault Backup & Snapshot Manager ---
+    VaultBackupsCard(isRoot = isRoot)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VaultBackupsCard(isRoot: Boolean) {
+    val scope = rememberCoroutineScope()
+    var backupApp by remember { mutableStateOf("kaeru-pass") }
+    var srcPath by remember { mutableStateOf("") }
+    var keepText by remember { mutableStateOf("5") }
+    var snapshots by remember { mutableStateOf<List<AddonRules.BackupSnapshot>>(emptyList()) }
+    var verifyResult by remember { mutableStateOf<AddonRules.BackupVerifyResult?>(null) }
+    var backupMsg by remember { mutableStateOf("") }
+    var backupBusy by remember { mutableStateOf(false) }
+    var confirmPrune by remember { mutableStateOf(false) }
+
+    Panel(
+        "Vault Backups & Snapshots",
+        "HMAC-SHA256 authenticated encrypted snapshots in ryu_shared/backups (0600)",
+        icon = Icons.Default.Storage,
+        action = {
+            val vr = verifyResult
+            if (vr != null) {
+                val (label, col) = when (vr.statusLevel) {
+                    "FAIL" -> "${vr.failCount} FAIL" to KaeruTokens.Crimson
+                    "EMPTY" -> "Empty" to KaeruTokens.SlateMuted
+                    else -> "${vr.okCount} OK" to KaeruTokens.Emerald
+                }
+                StatusPill(label, col)
+            }
+        },
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AddonRules.BACKUP_APPS.forEach { app ->
+                FilterChip(
+                    selected = backupApp == app,
+                    onClick = { backupApp = app; verifyResult = null; snapshots = emptyList() },
+                    label = { Text(app.removePrefix("kaeru-")) },
+                )
+            }
+        }
+        OutlinedTextField(
+            value = srcPath,
+            onValueChange = { srcPath = it },
+            label = { Text("Encrypted snapshot source file (absolute path)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button(
+                enabled = !backupBusy && isRoot,
+                onClick = {
+                    val appErr = AddonRules.validateBackupApp(backupApp)
+                    val pathErr = AddonRules.validateBackupSourcePath(srcPath)
+                    if (appErr != null || pathErr != null) {
+                        backupMsg = appErr ?: pathErr.orEmpty()
+                        return@Button
+                    }
+                    val app = backupApp
+                    val path = srcPath.trim()
+                    scope.launch {
+                        backupBusy = true
+                        val r = withContext(Dispatchers.IO) {
+                            Root.run("${FIND_SHARED}sh \"\$RS\" backup-put --app ${Root.q(app)} --origin android --file ${Root.q(path)}", 45)
+                        }
+                        backupMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Snapshot saved." else "Snapshot failed (${r.code})" }
+                        if (r.ok) {
+                            val lr = withContext(Dispatchers.IO) { Root.run("${FIND_SHARED}sh \"\$RS\" backup-list --app ${Root.q(app)}", 20) }
+                            if (lr.ok) snapshots = AddonRules.parseBackupList(lr.out)
+                        }
+                        backupBusy = false
+                    }
+                },
+            ) { Text("Create Snapshot") }
+            OutlinedButton(
+                enabled = !backupBusy && isRoot,
+                onClick = {
+                    val app = backupApp
+                    scope.launch {
+                        backupBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_SHARED}sh \"\$RS\" backup-list --app ${Root.q(app)}", 20) }
+                        if (r.ok) {
+                            snapshots = AddonRules.parseBackupList(r.out)
+                            backupMsg = "Found ${snapshots.size} snapshot(s) for $app."
+                        } else {
+                            backupMsg = (r.err + "\n" + r.out).trim().ifBlank { "List failed (${r.code})" }
+                        }
+                        backupBusy = false
+                    }
+                },
+            ) { Text("List") }
+            OutlinedButton(
+                enabled = !backupBusy && isRoot,
+                onClick = {
+                    val app = backupApp
+                    scope.launch {
+                        backupBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_SHARED}sh \"\$RS\" backup-verify --app ${Root.q(app)}", 45) }
+                        val vr = AddonRules.parseBackupVerify((r.out + "\n" + r.err).trim(), r.code)
+                        verifyResult = vr
+                        backupMsg = vr.lines.takeLast(3).joinToString("\n")
+                        backupBusy = false
+                    }
+                },
+            ) { Text("Verify All") }
+        }
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value = keepText,
+            onValueChange = { keepText = it.filter(Char::isDigit).take(4) },
+            label = { Text("Retain newest N snapshots (1-1000)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedButton(
+            enabled = !backupBusy && isRoot && AddonRules.validateBackupKeep(keepText) != null,
+            onClick = { confirmPrune = true },
+        ) { Text("Prune Old Snapshots") }
+        if (snapshots.isNotEmpty()) {
+            Text(
+                snapshots.take(8).joinToString("\n") { s ->
+                    "${s.id} | ${s.origin} | ${s.bytes}B | ${s.sha256.take(12)}… | ${s.createdAt}"
+                },
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+            )
+        }
+        if (backupMsg.isNotBlank()) Text(backupMsg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        if (!isRoot) Hint("Needs root to access ryu_shared/backups.")
+    }
+
+    if (confirmPrune) {
+        val keepN = AddonRules.validateBackupKeep(keepText) ?: 1
+        AlertDialog(
+            onDismissRequest = { confirmPrune = false },
+            title = { Text("Prune $backupApp snapshots?") },
+            text = { Text("Keeps the newest $keepN snapshot(s) and shreds/deletes any older ones for $backupApp.") },
+            confirmButton = {
+                Button(onClick = {
+                    confirmPrune = false
+                    val app = backupApp
+                    scope.launch {
+                        backupBusy = true
+                        val r = withContext(Dispatchers.IO) {
+                            Root.run("${FIND_SHARED}sh \"\$RS\" backup-prune --app ${Root.q(app)} --keep $keepN", 30)
+                        }
+                        backupMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Pruned." else "Prune failed (${r.code})" }
+                        if (r.ok) {
+                            val lr = withContext(Dispatchers.IO) { Root.run("${FIND_SHARED}sh \"\$RS\" backup-list --app ${Root.q(app)}", 20) }
+                            if (lr.ok) snapshots = AddonRules.parseBackupList(lr.out)
+                        }
+                        backupBusy = false
+                    }
+                }) { Text("Prune") }
+            },
+            dismissButton = { TextButton(onClick = { confirmPrune = false }) { Text("Cancel") } },
+        )
     }
 }

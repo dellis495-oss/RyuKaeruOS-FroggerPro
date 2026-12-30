@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 # SPDX-License-Identifier: GPL-3.0-only
-# Host tests for kaeru-panic.sh (fail-closed covert duress/panic handler).
+# Host tests for kaeru-panic.sh (fail-closed covert duress/panic handler + dead-man auto-lock).
 # Run through run-host-tests.sh.
 set -u
 fails=0
@@ -93,7 +93,7 @@ check "mapper closed" "$(grep -c '^close kaeru_test$' "$T/crypt.calls")" "1"
 check "cmd clipboard cleared" "$(grep -c '^clipboard clear$' "$T/cmd.calls")" "1"
 check "glyph covert cue sent" "$(grep -c '^cue duress_covert$' "$T/glyph.calls")" "1"
 
-# 4. Fail-closed validation: symlink --root, traversal --root, bad glyph cue
+# 4. Fail-closed validation: symlink --root, traversal --root, bad glyph cue, bad timeout-sec
 ln -s "$T/root" "$T/root-link"
 sh "$PANIC" --status --root "$T/root-link" >/dev/null 2>&1
 check "symlink root refused" "$([ $? -ne 0 ] && echo ok || echo bad)" "ok"
@@ -101,11 +101,86 @@ sh "$PANIC" --status --root "$T/root/../root" >/dev/null 2>&1
 check "traversal root refused" "$([ $? -ne 0 ] && echo ok || echo bad)" "ok"
 sh "$PANIC" --status --root "$T/root" --glyph-cue "bad;cue" >/dev/null 2>&1
 check "invalid glyph cue refused" "$([ $? -ne 0 ] && echo ok || echo bad)" "ok"
+sh "$PANIC" --deadman-check --root "$T/root" >/dev/null 2>&1
+check "deadman-check without timeout refused" "$([ $? -ne 0 ] && echo ok || echo bad)" "ok"
+sh "$PANIC" --deadman-check --timeout-sec 0 --root "$T/root" >/dev/null 2>&1
+check "deadman-check zero timeout refused" "$([ $? -ne 0 ] && echo ok || echo bad)" "ok"
 
 # 5. Symlink cache directory itself is skipped without touching outside target
 rm -rf "$T/root/data/local/kaeru/cache"
 ln -s "$T/outside" "$T/root/data/local/kaeru/cache"
 sh "$PANIC" --covert --root "$T/root" >/dev/null 2>&1
 check "symlink cache dir target untouched" "$(cat "$T/outside/keep.txt")" "KEEP_OUTSIDE"
+
+# 6. Spaces in --root path handled cleanly (fixes #34 word-splitting note)
+SP="$T/root with spaces"
+mkdir -p "$SP/data/local/kaeru/cache"
+printf 'SPACE_SECRET' > "$SP/data/local/kaeru/cache/s.tmp"
+out=$(sh "$PANIC" --status --root "$SP")
+check "spaces root status counts item" "$(printf '%s\n' "$out" | sed -n 's/^ephemeral_items=//p')" "1"
+sh "$PANIC" --covert --root "$SP" >/dev/null 2>&1
+check "spaces root clears item" "$([ -e "$SP/data/local/kaeru/cache/s.tmp" ] && echo no || echo yes)" "yes"
+
+# 7. Dead-man's auto-lock timeout policy: heartbeat, status, fresh OK, dry-run expired, live expired, future tamper, corrupt tamper, symlink tamper
+DM="$T/deadman"
+mkdir -p "$DM/data/local/kaeru/cache"
+printf 'DM_SECRET' > "$DM/data/local/kaeru/cache/c.tmp"
+
+# Unconfigured check is a safe no-op
+: > "$T/vault.calls"
+KAERU_NOW_EPOCH=1000000 sh "$PANIC" --deadman-check --timeout-sec 300 --root "$DM" >/dev/null 2>&1
+check "deadman unconfigured does not trigger" "$(grep -c '^lock$' "$T/vault.calls")" "0"
+
+# Heartbeat creates state/deadman.ts with mode 0600
+KAERU_NOW_EPOCH=1000000 sh "$PANIC" --heartbeat --root "$DM" >/dev/null 2>&1
+check "deadman heartbeat created" "$([ -f "$DM/data/local/kaeru/state/deadman.ts" ] && echo yes || echo no)" "yes"
+check "deadman heartbeat mode 0600" "$(stat -c '%a' "$DM/data/local/kaeru/state/deadman.ts")" "600"
+
+# Status while fresh
+out=$(KAERU_NOW_EPOCH=1000100 sh "$PANIC" --deadman-status --timeout-sec 300 --root "$DM")
+check "deadman status configured" "$(printf '%s\n' "$out" | sed -n 's/^deadman_configured=//p')" "1"
+check "deadman status age" "$(printf '%s\n' "$out" | sed -n 's/^deadman_age_sec=//p')" "100"
+check "deadman status not expired" "$(printf '%s\n' "$out" | sed -n 's/^deadman_expired=//p')" "0"
+check "deadman status not tampered" "$(printf '%s\n' "$out" | sed -n 's/^deadman_tampered=//p')" "0"
+
+# Check while fresh does NOT trigger panic
+: > "$T/vault.calls"
+KAERU_NOW_EPOCH=1000299 sh "$PANIC" --deadman-check --timeout-sec 300 --root "$DM" >/dev/null 2>&1
+check "deadman fresh check does not trigger" "$(grep -c '^lock$' "$T/vault.calls")" "0"
+
+# Dry-run when expired reports plan without deleting
+: > "$T/vault.calls"
+out=$(KAERU_NOW_EPOCH=1000300 sh "$PANIC" --deadman-check --timeout-sec 300 --dry-run --root "$DM")
+check "deadman dry-run expired plans trigger" "$(printf '%s\n' "$out" | grep -c 'would_trigger_deadman=1')" "1"
+check "deadman dry-run preserves file" "$([ -f "$DM/data/local/kaeru/cache/c.tmp" ] && echo yes || echo no)" "yes"
+check "deadman dry-run calls no vault lock" "$(grep -c '^lock$' "$T/vault.calls")" "0"
+
+# Live expired check triggers full panic cleanup
+: > "$T/vault.calls"
+KAERU_NOW_EPOCH=1000300 sh "$PANIC" --deadman-check --timeout-sec 300 --covert --root "$DM" >/dev/null 2>&1
+check "deadman expired clears cache" "$([ -e "$DM/data/local/kaeru/cache/c.tmp" ] && echo no || echo yes)" "yes"
+check "deadman expired locks vault" "$(grep -c '^lock$' "$T/vault.calls")" "1"
+
+# Future timestamp tamper triggers fail-closed
+printf 'DM_FUTURE' > "$DM/data/local/kaeru/cache/f.tmp"
+printf '1005000\n' > "$DM/data/local/kaeru/state/deadman.ts"
+out=$(KAERU_NOW_EPOCH=1000000 sh "$PANIC" --deadman-status --timeout-sec 300 --root "$DM")
+check "deadman future tamper detected" "$(printf '%s\n' "$out" | sed -n 's/^deadman_tampered=//p')" "1"
+KAERU_NOW_EPOCH=1000000 sh "$PANIC" --deadman-check --timeout-sec 300 --covert --root "$DM" >/dev/null 2>&1
+check "deadman future tamper triggers cleanup" "$([ -e "$DM/data/local/kaeru/cache/f.tmp" ] && echo no || echo yes)" "yes"
+
+# Corrupt non-numeric timestamp triggers fail-closed
+printf 'DM_BAD' > "$DM/data/local/kaeru/cache/b.tmp"
+printf 'not-a-timestamp\n' > "$DM/data/local/kaeru/state/deadman.ts"
+KAERU_NOW_EPOCH=1000000 sh "$PANIC" --deadman-check --timeout-sec 300 --covert --root "$DM" >/dev/null 2>&1
+check "deadman corrupt tamper triggers cleanup" "$([ -e "$DM/data/local/kaeru/cache/b.tmp" ] && echo no || echo yes)" "yes"
+
+# Symlink deadman.ts triggers fail-closed without touching symlink target
+rm -f "$DM/data/local/kaeru/state/deadman.ts"
+ln -s "$T/outside/keep.txt" "$DM/data/local/kaeru/state/deadman.ts"
+printf 'DM_LINK' > "$DM/data/local/kaeru/cache/l.tmp"
+KAERU_NOW_EPOCH=1000000 sh "$PANIC" --deadman-check --timeout-sec 300 --covert --root "$DM" >/dev/null 2>&1
+check "deadman symlink triggers cleanup" "$([ -e "$DM/data/local/kaeru/cache/l.tmp" ] && echo no || echo yes)" "yes"
+check "deadman symlink target untouched" "$(cat "$T/outside/keep.txt")" "KEEP_OUTSIDE"
 
 [ "$fails" = 0 ] && echo "PASS: panic" || { echo "FAILED: $fails panic check(s)"; exit 1; }

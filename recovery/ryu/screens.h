@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "display.h"
+#include "settings.h"
 
 namespace ryu {
 
@@ -64,6 +65,8 @@ class Screens {
   Rect TerminalKeyBox(const std::string& key) const;
 
   void SetBattery(int percent, bool charging);
+  void SetAppearance(const RecoverySettings& settings);
+  RecoverySettings appearance() const;
   void Key(NavKey key, bool down);
   void ReleaseKeys();  // lets go of a held key without pressing anything
   void Toast(const std::string& text, int ms = 4000);  // over any screen; "" removes it

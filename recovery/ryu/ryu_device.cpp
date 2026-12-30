@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "boot_backup.h"
 #include "boot_check.h"
 #include "console.h"
 #include "hardware.h"
@@ -25,6 +26,7 @@
 #include "rescue.h"
 #include "run_tool.h"
 #include "ryu_ui.h"
+#include "settings.h"
 #include "slots.h"
 #include "usb_drive.h"
 
@@ -417,22 +419,131 @@ class RyuDevice : public Device {
     in_tools_ = true;
     for (int last = 0;;) {
       last = Pick("Tools", "",
-                  { "Browse files (USB / /tmp)", "Flash single image", "In-place Android update", "Hardware",
-                    "Check boot partitions", "Checksums", "Save logs to a USB drive", "Eject the USB drive",
-                    "Terminal" },
+                  { "Browse files (USB / /tmp)", "Flash single image", "In-place Android update",
+                    "Backup boot partitions", "Verify boot backup", "Appearance & accessibility",
+                    "Hardware", "Check boot partitions", "Checksums", "Save logs to a USB drive",
+                    "Eject the USB drive", "Terminal" },
                   last);
       switch (last) {
         case 0: BrowseFilesPage(); break;
         case 1: FlashSingleImagePage(); break;
         case 2: InPlaceUpdatePage(); break;
-        case 3: HardwarePage(); break;
-        case 4: BootCheckPage(); break;
-        case 5: ChecksumPage(); break;
-        case 6: SaveLogsPage(); break;
-        case 7: EjectPage(); break;
-        case 8: TerminalPage(); break;
+        case 3: BackupBootPage(); break;
+        case 4: VerifyBackupPage(); break;
+        case 5: AppearancePage(); break;
+        case 6: HardwarePage(); break;
+        case 7: BootCheckPage(); break;
+        case 8: ChecksumPage(); break;
+        case 9: SaveLogsPage(); break;
+        case 10: EjectPage(); break;
+        case 11: TerminalPage(); break;
         default: in_tools_ = false; return;
       }
+    }
+  }
+
+  void BackupBootPage() {
+    const SlotKind kind_a = ReadSlotKind("_a");
+    const SlotKind kind_b = ReadSlotKind("_b");
+    const std::string linux_name = LinuxNameNow();
+    const int s = Pick("Backup boot partitions",
+                       "Exports boot, init_boot, vendor_boot, dtbo, and recovery with SHA-256 manifest.json to a USB "
+                       "drive. persist, modem, firmware, and ryu_linux are never read here.",
+                       { FormatSlotLabel("_a", kind_a, linux_name), FormatSlotLabel("_b", kind_b, linux_name) });
+    if (s < 0) return;
+    const std::string slot = s == 0 ? "_a" : "_b";
+    UsbDrive usb(kUsbFolder, true);
+    if (!HaveDrive(usb, "Backup boot partitions")) return;
+
+    const std::string base_dir = usb.folder() + "/KaeruOS";
+    mkdir(base_dir.c_str(), 0700);
+    std::string backup_dir;
+    for (int i = 1; i <= 99; ++i) {
+      char name[64];
+      snprintf(name, sizeof(name), "boot-backup%s-%02d", slot.c_str(), i);
+      const std::string candidate = base_dir + "/" + name;
+      struct stat st = {};
+      if (lstat(candidate.c_str(), &st) != 0) {
+        backup_dir = candidate;
+        break;
+      }
+    }
+    if (backup_dir.empty()) {
+      return Say("Backup failed", "No free backup folder name", "Remove old backups under KaeruOS/ and try again.");
+    }
+    shell()->ShowProgress({ "Backing up", "Slot " + std::string(slot == "_a" ? "A" : "B") + " boot images", -1, "" });
+    BackupOptions opts;
+    opts.by_name_dir = kByName;
+    opts.backup_dir = backup_dir;
+    opts.slot = slot;
+    opts.verify_readback = true;
+    const BackupResult r = ExportBootBackup(opts);
+    const bool released = usb.Release();
+    if (!r.ok || !released) {
+      return Say("Backup failed", "Backup did not finish cleanly",
+                 r.ok ? "The USB drive did not sync cleanly." : r.error);
+    }
+    Say("Backup verified", std::to_string(r.manifest.partitions.size()) + " partitions saved",
+        "Saved to " + backup_dir.substr(usb.folder().size() + 1) + " with SHA-256 manifest.json.\n"
+        "Every file passed read-back verification.");
+  }
+
+  void VerifyBackupPage() {
+    UsbDrive usb(kUsbFolder, false);
+    if (!HaveDrive(usb, "Verify boot backup")) return;
+    std::string err;
+    std::vector<BrowseEntry> folders = BrowseFolder(usb.folder(), "KaeruOS", &err);
+    std::vector<std::string> names;
+    std::vector<std::string> rels;
+    for (const BrowseEntry& e : folders) {
+      if (e.is_dir && e.name.rfind("boot-backup", 0) == 0) {
+        names.push_back(e.name);
+        rels.push_back(e.rel_path);
+      }
+    }
+    if (names.empty()) {
+      return Say("Verify boot backup", "No backups found", "Expected folders under KaeruOS/boot-backup-*.");
+    }
+    const int pick = Pick("Verify boot backup", "Select a backup folder to re-hash against manifest.json.", names);
+    if (pick < 0) return;
+    std::string full_dir;
+    if (!ResolveSafeBrowsePath(usb.folder(), rels[static_cast<size_t>(pick)], &full_dir, &err)) {
+      return Say("Verify boot backup", "Refused", err);
+    }
+    shell()->ShowProgress({ "Verifying", names[static_cast<size_t>(pick)], -1, "" });
+    const VerifyBackupResult vr = VerifyBackupManifest(full_dir);
+    if (vr.ok) {
+      Say("Backup OK", std::to_string(vr.verified.size()) + " files verified",
+          "All SHA-256 checksums match manifest.json.");
+    } else {
+      Say("Backup invalid", "Verification failed",
+          vr.error + (vr.failed.empty() ? "" : "\nFailed: " + vr.failed.front()));
+    }
+  }
+
+  void AppearancePage() {
+    RecoverySettings settings = LoadSettings();
+    for (int last = 0;;) {
+      const std::vector<std::string> items = {
+        std::string("Font scale: ") + FontScaleLabel(settings.font_scale),
+        "Brightness: " + std::to_string(settings.brightness_pct) + "% (+15%)",
+        "Brightness: " + std::to_string(settings.brightness_pct) + "% (-15%)",
+        std::string("High contrast: ") + (settings.high_contrast ? "On" : "Off"),
+        "Reset defaults",
+      };
+      last = Pick("Appearance & accessibility",
+                  "Saved in /tmp only (resets on reboot).",
+                  items, last);
+      switch (last) {
+        case 0: settings.font_scale = NextFontScale(settings.font_scale); break;
+        case 1: settings.brightness_pct = ClampBrightnessPct(settings.brightness_pct + 15); break;
+        case 2: settings.brightness_pct = ClampBrightnessPct(settings.brightness_pct - 15); break;
+        case 3: settings.high_contrast = !settings.high_contrast; break;
+        case 4: settings = RecoverySettings{}; break;
+        default: return;
+      }
+      SaveSettings(settings);
+      if (ui_ != nullptr) ui_->ApplyAppearance(settings);
     }
   }
 
@@ -763,8 +874,8 @@ class RyuDevice : public Device {
   BuiltinAction AdvancedPage() {
     const bool usb = UsbDebuggingOn();
     const std::vector<std::string> items = { usb ? "Turn USB debugging off" : "Turn USB debugging on",
-                                             "Fastbootd", "Bootloader", "Restart recovery", "Restart the phone",
-                                             "Recovery log", "Power off" };
+                                             "Appearance & accessibility", "Fastbootd", "Bootloader",
+                                             "Restart recovery", "Restart the phone", "Recovery log", "Power off" };
     const auto i =
         shell()->Ask<int>([=](Screens& s, std::function<void(int)> done) { s.List("Advanced", "", items, 0, std::move(done)); });
     if (!i) return KEY_INTERRUPTED;
@@ -773,17 +884,20 @@ class RyuDevice : public Device {
         ToggleUsbDebugging(!usb);
         return NO_ACTION;
       case 1:
-        return ENTER_FASTBOOT;
+        AppearancePage();
+        return NO_ACTION;
       case 2:
-        return REBOOT_BOOTLOADER;
+        return ENTER_FASTBOOT;
       case 3:
-        return REBOOT_RECOVERY;
+        return REBOOT_BOOTLOADER;
       case 4:
-        return REBOOT;
+        return REBOOT_RECOVERY;
       case 5:
+        return REBOOT;
+      case 6:
         GetUI()->ShowFile(kRecoveryLog);
         return NO_ACTION;
-      case 6:
+      case 7:
         return SHUTDOWN;
       default:
         return NO_ACTION;

@@ -10,7 +10,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -87,6 +89,8 @@ import org.froggerpro.net.core.NetFlowParser
 import org.froggerpro.net.core.NetOpSec
 import org.froggerpro.net.core.OpSecProfileKey
 import org.froggerpro.net.core.OpSecRisk
+import org.froggerpro.net.core.PcapLeakInspector
+import org.froggerpro.net.core.PcapLeakReport
 import org.froggerpro.net.core.WireGuardValidation
 import java.io.File
 import java.text.SimpleDateFormat
@@ -255,6 +259,7 @@ private fun KaeruNetApp(incoming: String) {
                             }
                         }
                     },
+                    onCopySensitive = { text -> copySensitive(ctx, text) },
                 )
             }
         }
@@ -535,11 +540,94 @@ private fun FirewallTab(
 }
 
 @Composable
-private fun ExportTab(flowCount: Int, status: String, onExport: () -> Unit) {
+private fun ExportTab(flowCount: Int, status: String, onExport: () -> Unit, onCopySensitive: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var leakReport by remember { mutableStateOf<PcapLeakReport?>(null) }
+    var leakError by remember { mutableStateOf<String?>(null) }
+
+    val pcapPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            if (out.size() + n > PcapLeakInspector.MAX_PCAP_BYTES) {
+                                error("Capture exceeds 16 MiB limit")
+                            }
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    } ?: error("Could not read capture file")
+                    PcapLeakInspector.inspect(bytes)
+                }
+            }
+            res.onSuccess { rep ->
+                leakReport = rep
+                leakError = null
+            }.onFailure { err ->
+                leakReport = null
+                leakError = err.message ?: "Failed to parse capture"
+            }
+        }
+    }
+
     Column(
-        Modifier.fillMaxSize().padding(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        KaeruCard {
+            Text("OFFLINE PCAP / PCAPNG LEAK INSPECTOR", color = KaeruTokens.Cyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Inspect a local .pcap or .pcapng file (max 16 MiB) for plaintext DNS queries, cleartext HTTP/legacy ports, and non-Tor destinations. Zero root, zero network.",
+                color = KaeruTokens.TextSecondary,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { pcapPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Inspect capture file")
+            }
+            leakError?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = KaeruTokens.Crimson, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            }
+            leakReport?.let { rep ->
+                Spacer(Modifier.height(8.dp))
+                val riskColor = when (rep.level) {
+                    "HIGH" -> KaeruTokens.Crimson
+                    "MEDIUM" -> KaeruTokens.Amber
+                    else -> KaeruTokens.EmeraldGlow
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill("${rep.level} ${rep.score}/100", riskColor)
+                    StatusPill("${rep.format.uppercase()} · ${rep.parsedIpPackets} IP", KaeruTokens.Cyan)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    buildString {
+                        appendLine("DNS queries (${rep.dnsQueries.size}): ${rep.dnsQueries.take(8).joinToString(", ").ifEmpty { "none" }}")
+                        appendLine("Cleartext HTTP: ${rep.httpRequests.size}")
+                        appendLine("Cleartext ports: ${rep.cleartextPorts.joinToString(", ").ifEmpty { "none" }}")
+                        appendLine("Non-Tor public IPs: ${rep.nonTorDestinations.size}")
+                    }.trim(),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    color = KaeruTokens.TextPrimary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = { onCopySensitive(rep.toJson()) },
+                    colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.SurfaceHighest, contentColor = KaeruTokens.TextPrimary),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Copy JSON report (sensitive)") }
+            }
+        }
         HeroPanel(
             eyebrow = "OFFLINE SNAPSHOT",
             title = "Export the socket list",
