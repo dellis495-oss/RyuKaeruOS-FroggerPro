@@ -9,6 +9,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.log10
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -156,7 +157,7 @@ object SdrDsp {
             }
         }
         fftRadix2(re, im)
-        val norm = (winSum * 0.5).coerceAtLeast(1e-9)
+        val norm = winSum.coerceAtLeast(1e-9)     // a full-scale carrier reads 0 dBFS
         val half = fftSize / 2
         val psd = FloatArray(fftSize)
         for (i in 0 until fftSize) {
@@ -166,6 +167,19 @@ object SdrDsp {
             psd[i] = db.coerceIn(-120.0, 0.0).toFloat()
         }
         return psd
+    }
+
+    /** Average power of all whole blocks. Steadier than one block, which is mostly random. */
+    fun averagePsdDb(iqRe: FloatArray, iqIm: FloatArray, fftSize: Int = 512): FloatArray {
+        val blocks = min(iqRe.size, iqIm.size) / fftSize
+        if (blocks < 2) return computePsdDb(iqRe, iqIm, fftSize)
+        val power = DoubleArray(fftSize)
+        for (b in 0 until blocks) {
+            val from = b * fftSize
+            val db = computePsdDb(iqRe.copyOfRange(from, from + fftSize), iqIm.copyOfRange(from, from + fftSize), fftSize)
+            for (i in power.indices) power[i] += 10.0.pow(db[i] / 10.0)
+        }
+        return FloatArray(fftSize) { (10.0 * log10(power[it] / blocks)).coerceIn(-120.0, 0.0).toFloat() }
     }
 
     fun detectPeaks(

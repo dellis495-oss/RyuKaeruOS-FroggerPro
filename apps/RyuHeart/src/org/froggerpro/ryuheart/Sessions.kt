@@ -133,14 +133,14 @@ object Sessions {
     }
 
     /** Start a non-root local shell (e.g. PRoot Linux or rootless bootstrap) in a new terminal tab. */
-    fun openLocal(title: String, command: String): TermSession {
+    fun openLocal(title: String, command: String, more: List<String> = emptyList()): TermSession {
         val home = app.filesDir.absolutePath
         val env = arrayOf(
             "TERM=xterm-256color",
             "PATH=/product/bin:/apex/com.android.runtime/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin",
             "HOME=$home",
             "LANG=C.UTF-8",
-        )
+        ) + more
         val ts = TerminalSession(
             "/system/bin/sh", home,
             arrayOf("sh", "-c", command),
@@ -152,6 +152,18 @@ object Sessions {
         SessionService.update(app)
         return t
     }
+
+    /** A live shell with ADB rights, through App access. */
+    fun openAdb(): TermSession =
+        openLocal("ADB shell", AccessCommand.shell(app.applicationInfo.sourceDir, app.packageName), androidEnvironment())
+
+    /** The phone's own shell, as this app's user. */
+    fun openAndroid(): TermSession = openLocal("Android shell", "exec /system/bin/sh", androidEnvironment())
+
+    /** Without these, app_process and so every Android command written in Java ends without a word. */
+    private fun androidEnvironment(): List<String> = System.getenv()
+        .filterKeys { it.startsWith("ANDROID_") && !it.startsWith("ANDROID_SOCKET_") || it.endsWith("CLASSPATH") && it != "CLASSPATH" || it == "EXTERNAL_STORAGE" }
+        .map { "${it.key}=${it.value}" }
 
     fun close(t: TermSession) {
         finish(t)
@@ -176,6 +188,7 @@ object Sessions {
         if (pid > 1) {
             if (t.isRoot) {
                 killRootProcessTree(pid)
+                runCatching { t.session.finishIfRunning() }
                 return
             }
             // The terminal's native PTY launcher calls setsid(), making pid the process-group ID.
@@ -206,9 +219,17 @@ object Sessions {
                     kill -KILL -"$pid" 2>/dev/null || true
                     kill_tree "$pid" KILL
                 """.trimIndent()
-                val proc = ProcessBuilder("su", "-c", Root.global(cmd)).start()
-                proc.waitFor(5, TimeUnit.SECONDS)
-                proc.destroyForcibly()
+                val devNull = java.io.File("/dev/null")
+                val proc = ProcessBuilder("su", "-c", Root.global(cmd))
+                    .redirectOutput(ProcessBuilder.Redirect.to(devNull))
+                    .redirectError(ProcessBuilder.Redirect.to(devNull))
+                    .start()
+                try {
+                    runCatching { proc.outputStream.close() }
+                    proc.waitFor(5, TimeUnit.SECONDS)
+                } finally {
+                    if (proc.isAlive) proc.destroyForcibly()
+                }
             }
         }.apply { isDaemon = true; start() }
     }
@@ -273,9 +294,17 @@ class SessionService : Service() {
             done
         """.trimIndent()
         runCatching {
-            val proc = ProcessBuilder("su", "-c", Root.global(cmd)).start()
-            proc.waitFor(10, TimeUnit.SECONDS)
-            proc.destroyForcibly()
+            val devNull = java.io.File("/dev/null")
+            val proc = ProcessBuilder("su", "-c", Root.global(cmd))
+                .redirectOutput(ProcessBuilder.Redirect.to(devNull))
+                .redirectError(ProcessBuilder.Redirect.to(devNull))
+                .start()
+            try {
+                runCatching { proc.outputStream.close() }
+                proc.waitFor(10, TimeUnit.SECONDS)
+            } finally {
+                if (proc.isAlive) proc.destroyForcibly()
+            }
         }
     }
 
@@ -351,7 +380,7 @@ class SessionService : Service() {
             val total = Sessions.sessions.size
             val running = Sessions.running
             return Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_tile)
                 .setContentTitle("RyuHeart")
                 .setContentText("$running running, $total open terminal session" + if (total == 1) "" else "s")
                 .setContentIntent(open)

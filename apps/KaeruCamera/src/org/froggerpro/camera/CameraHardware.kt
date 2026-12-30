@@ -27,7 +27,6 @@ import org.froggerpro.camera.core.CameraMath
 import org.froggerpro.camera.core.ClassifiedLens
 import org.froggerpro.camera.core.LensFacing
 import org.froggerpro.camera.core.RawLensSpec
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -136,6 +135,14 @@ object CameraHardware {
         }.getOrDefault(lens.selector)
     }
 
+    /** The photo as it is stored, in memory only. Fails instead of keeping metadata that should be gone. */
+    fun prepareJpeg(rawJpeg: ByteArray, rotationDegrees: Int, stripExif: Boolean): ByteArray {
+        if (!stripExif) return rawJpeg
+        val clean = CameraMath.stripJpegMetadata(rawJpeg) ?: error("Could not remove the photo's metadata")
+        val orientation = rotationToExifOrientation(rotationDegrees)
+        return if (orientation == ExifInterface.ORIENTATION_NORMAL) clean else CameraMath.withOrientation(clean, orientation)
+    }
+
     /**
      * Saves a captured JPEG photo. When [stripExif] is true (default), losslessly removes all
      * APP1 (EXIF/GPS/XMP), APP13 (IPTC), and COM segments first, then writes ONLY the single
@@ -149,26 +156,7 @@ object CameraHardware {
         externalOutputUri: Uri? = null,
     ): Result<SavedCapture> = withContext(Dispatchers.IO) {
         runCatching {
-            val finalBytes: ByteArray = if (stripExif) {
-                val clean = CameraMath.stripJpegMetadata(rawJpeg) ?: rawJpeg
-                val orientTag = rotationToExifOrientation(rotationDegrees)
-                if (orientTag != ExifInterface.ORIENTATION_NORMAL) {
-                    val tmp = File.createTempFile("kaeru_cam_", ".jpg", ctx.cacheDir)
-                    try {
-                        tmp.writeBytes(clean)
-                        val exif = ExifInterface(tmp.absolutePath)
-                        exif.setAttribute(ExifInterface.TAG_ORIENTATION, orientTag.toString())
-                        exif.saveAttributes()
-                        tmp.readBytes()
-                    } finally {
-                        tmp.delete()
-                    }
-                } else {
-                    clean
-                }
-            } else {
-                rawJpeg
-            }
+            val finalBytes = prepareJpeg(rawJpeg, rotationDegrees, stripExif)
 
             val resolver = ctx.contentResolver
             if (externalOutputUri != null) {
@@ -177,31 +165,37 @@ object CameraHardware {
                 return@runCatching SavedCapture(externalOutputUri, isVideo = false, exifStripped = stripExif, byteSize = finalBytes.size.toLong())
             }
 
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
-            val name = "KAERU_${stamp}.jpg"
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                if (Build.VERSION.SDK_INT >= 29) {
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/KaeruCamera")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
+            SavedCapture(insertPhoto(ctx, finalBytes), isVideo = false, exifStripped = stripExif, byteSize = finalBytes.size.toLong())
+        }
+    }
+
+    /** Writes a new photo to DCIM/KaeruCamera. */
+    fun insertPhoto(ctx: Context, finalBytes: ByteArray): Uri {
+        val resolver = ctx.contentResolver
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val name = "KAERU_${stamp}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/KaeruCamera")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("MediaStore photo insert failed")
-            try {
-                resolver.openOutputStream(uri)?.use { it.write(finalBytes) }
-                    ?: error("Could not open photo output stream")
-                if (Build.VERSION.SDK_INT >= 29) {
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                }
-                SavedCapture(uri, isVideo = false, exifStripped = stripExif, byteSize = finalBytes.size.toLong())
-            } catch (e: Exception) {
-                resolver.delete(uri, null, null)
-                throw e
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: error("MediaStore photo insert failed")
+        try {
+            resolver.openOutputStream(uri)?.use { it.write(finalBytes) }
+                ?: error("Could not open photo output stream")
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
             }
+            return uri
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
         }
     }
 

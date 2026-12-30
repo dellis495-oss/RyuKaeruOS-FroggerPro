@@ -46,7 +46,7 @@ private const val KEY_ACTIVE_BASELINE = "active_baseline_json"
 
 /**
  * Obsidian tactical card for saving a cross-OS Site Baseline (`version=1`) and diffing live
- * Wi-Fi APs / BLE devices for rogue APs, encryption downgrades, hidden SSIDs, and trackers.
+ * Wi-Fi APs / BLE devices for rogue APs, encryption downgrades, hidden SSIDs, and new Bluetooth devices.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,7 +102,7 @@ internal fun SiteBaselineCard(
             accent = accent,
         )
         Text(
-            "Save a baseline JSON compatible with Linux kaeru-recon to flag rogue APs, encryption downgrades, hidden SSIDs, and persistent BLE trackers (≥3 scans).",
+            "Save a baseline JSON compatible with Linux kaeru-recon to flag rogue APs, encryption downgrades, hidden SSIDs and Bluetooth devices that are new here. The Wi-Fi and Bluetooth pages share one baseline.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -118,7 +118,8 @@ internal fun SiteBaselineCard(
             Button(
                 enabled = currentWifi.isNotEmpty() || currentBle.isNotEmpty(),
                 onClick = {
-                    val snap = SiteBaseline.capture(siteName, wifiAps, bleDevices, bleSeenCounts)
+                    val saved = SiteBaseline.fromJson(prefs.getString(KEY_ACTIVE_BASELINE, null))
+                    val snap = SiteBaseline.merge(saved, SiteBaseline.capture(siteName, wifiAps, bleDevices, bleSeenCounts))
                     prefs.edit().putString(KEY_ACTIVE_BASELINE, SiteBaseline.toJson(snap)).apply()
                     baseline = snap
                     Toast.makeText(ctx, "Baseline saved: ${snap.site}", Toast.LENGTH_SHORT).show()

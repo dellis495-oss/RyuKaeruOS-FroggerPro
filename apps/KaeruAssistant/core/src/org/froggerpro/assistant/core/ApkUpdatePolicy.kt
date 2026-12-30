@@ -30,16 +30,22 @@ object ApkUpdatePolicy {
         data class Rejected(val reason: String) : Verdict()
     }
 
-    fun isFirstPartyRomPackage(packageName: String): Boolean {
+    private const val STANDALONE = ".standalone"
+
+    /** ROM packages, or with [standalone] the apps for other phones. Never both: they have different signers. */
+    fun isFirstPartyPackage(packageName: String, standalone: Boolean = false): Boolean {
         if (!packageName.startsWith(FIRST_PARTY_PREFIX)) return false
-        if (packageName.endsWith(".standalone")) return false
-        val suffix = packageName.removePrefix(FIRST_PARTY_PREFIX)
+        if (packageName.endsWith(STANDALONE) != standalone) return false
+        val suffix = packageName.removePrefix(FIRST_PARTY_PREFIX).removeSuffix(STANDALONE)
         return suffix.isNotEmpty() && suffix.all { it in 'a'..'z' || it in '0'..'9' || it == '_' }
     }
 
-    fun verify(installed: InstalledPackage?, candidate: CandidateApk): Verdict {
-        if (!isFirstPartyRomPackage(candidate.packageName)) {
-            return Verdict.Rejected("Only ROM-bundled org.froggerpro.* packages are supported here.")
+    fun verify(installed: InstalledPackage?, candidate: CandidateApk, standalone: Boolean = false): Verdict {
+        if (!isFirstPartyPackage(candidate.packageName, standalone)) {
+            return Verdict.Rejected(
+                if (standalone) "Only standalone Kaeru apps are supported here."
+                else "Only ROM-bundled org.froggerpro.* packages are supported here.",
+            )
         }
         if (candidate.debuggable) {
             return Verdict.Rejected("Rejected: candidate APK has debuggable enabled.")
@@ -54,7 +60,7 @@ object ApkUpdatePolicy {
             return Verdict.Rejected("Rejected: package mismatch (${candidate.packageName} != ${installed.packageName}).")
         }
         if (installed.signerDigests.isEmpty() || installed.signerDigests != candidate.signerDigests) {
-            return Verdict.Rejected("Rejected: signing certificate does not match the installed ROM package.")
+            return Verdict.Rejected("Rejected: signing certificate does not match the installed app.")
         }
         if (candidate.versionCode <= installed.versionCode) {
             return Verdict.Rejected(

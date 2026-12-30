@@ -81,7 +81,7 @@ data class PassVault(
 object PassVaultCodec {
     val MAGIC: ByteArray = "KPV1".toByteArray(StandardCharsets.US_ASCII)
     const val VERSION = 1
-    const val DEFAULT_ITERATIONS = 200_000
+    const val DEFAULT_ITERATIONS = 600_000
     const val MIN_ITERATIONS = 1_000
     const val SALT_LEN = 16
     const val NONCE_LEN = 12
@@ -98,8 +98,14 @@ object PassVaultCodec {
     fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int = DEFAULT_ITERATIONS): ByteArray {
         require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
         require(iterations >= MIN_ITERATIONS) { "PBKDF2 iterations must be >= $MIN_ITERATIONS" }
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256)
-        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val chars = passphrase.toCharArray()
+        val spec = PBEKeySpec(chars, salt, iterations, 256)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+            chars.fill('\u0000')
+        }
     }
 
     fun encrypt(
@@ -125,11 +131,15 @@ object PassVaultCodec {
 
         val key = deriveKey(passphrase, useSalt, iterations)
         val plaintext = MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, useNonce))
-        cipher.updateAAD(header)
-        val ct = cipher.doFinal(plaintext)
-        key.fill(0)
+        val ct = try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, useNonce))
+            cipher.updateAAD(header)
+            cipher.doFinal(plaintext)
+        } finally {
+            plaintext.fill(0)
+            key.fill(0)
+        }
         return header + ct
     }
 
@@ -159,10 +169,14 @@ object PassVaultCodec {
         } finally {
             key.fill(0)
         }
-        @Suppress("UNCHECKED_CAST")
-        val map = MiniJson.parse(String(plaintext, StandardCharsets.UTF_8)) as? Map<String, Any?>
-            ?: error("Malformed vault payload")
-        return fromMap(map)
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = MiniJson.parse(String(plaintext, StandardCharsets.UTF_8)) as? Map<String, Any?>
+                ?: error("Malformed vault payload")
+            fromMap(map)
+        } finally {
+            plaintext.fill(0)
+        }
     }
 
     private fun toMap(vault: PassVault): Map<String, Any?> = linkedMapOf(
@@ -320,12 +334,19 @@ object PassVaultCodec {
 
     // ------------------------------------------------------------ KeePass 2.x XML export/import
 
-    private fun xmlEscape(s: String): String = s
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&apos;")
+    private fun xmlEscape(s: String): String = buildString(s.length) {
+        for (ch in s) {
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&apos;")
+                '\t', '\n', '\r' -> append(ch)
+                else -> if (ch.code >= 0x20) append(ch)
+            }
+        }
+    }
 
     fun exportKeePassXml(vault: PassVault): String = buildString {
         append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
@@ -359,10 +380,18 @@ object PassVaultCodec {
     }
 
     fun importKeePassXml(xml: String): List<PassEntry> {
+        // KeePass never writes a DOCTYPE; one could pull in other files. Android's parser does not
+        // know the features below and throws, so the text check has to be the real guard.
+        require(!xml.contains("<!DOCTYPE", ignoreCase = true) && !xml.contains("<!ENTITY", ignoreCase = true)) {
+            "This XML file is not a KeePass export"
+        }
         val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            for ((feature, on) in listOf(
+                "http://apache.org/xml/features/disallow-doctype-decl" to true,
+                "http://xml.org/sax/features/external-general-entities" to false,
+                "http://xml.org/sax/features/external-parameter-entities" to false,
+            )) runCatching { setFeature(feature, on) }
+            runCatching { isXIncludeAware = false }
             isExpandEntityReferences = false
         }
         val doc = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))

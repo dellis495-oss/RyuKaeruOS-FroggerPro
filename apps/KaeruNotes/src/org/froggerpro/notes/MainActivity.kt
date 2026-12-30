@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -58,14 +59,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
+import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import org.froggerpro.common.AutoLock
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
@@ -75,23 +75,37 @@ import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.VaultSession
+import org.froggerpro.common.VaultUnlockCard
 import org.froggerpro.notes.core.NoteEntry
 import org.froggerpro.notes.core.NotesVault
 import org.froggerpro.notes.core.NotesVaultCodec
-import java.io.File
 
 class MainActivity : ComponentActivity() {
+    /** Shared text that waits until the notebook is open. */
+    private var incoming by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    private fun take(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (!text.isNullOrBlank()) incoming = text.take(MAX_INCOMING)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val sharedText = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            intent.getStringExtra(Intent.EXTRA_TEXT)
-        } else null
+        if (savedInstanceState == null) take(intent)
         setContent {
             KaeruTheme {
                 KaeruNotesApp(
-                    sharedText = sharedText,
+                    incoming = incoming,
+                    onIncomingTaken = { incoming = null },
                     onFlagSecureChanged = { enabled ->
                         if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -102,12 +116,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val MAX_INCOMING = 200_000
+
 private fun resolveNotesFile(context: Context): File {
     val shared = File("/data/local/ryu-shared/notes/kaerunotes.knv")
-    if (shared.parentFile?.parentFile?.exists() == true) {
-        shared.parentFile?.mkdirs()
-        return shared
-    }
+    if (shared.canWrite() || shared.parentFile?.canWrite() == true) return shared
     val local = File(context.filesDir, "notes/kaerunotes.knv")
     local.parentFile?.mkdirs()
     return local
@@ -116,7 +129,8 @@ private fun resolveNotesFile(context: Context): File {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KaeruNotesApp(
-    sharedText: String?,
+    incoming: String?,
+    onIncomingTaken: () -> Unit,
     onFlagSecureChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -126,51 +140,53 @@ private fun KaeruNotesApp(
 
     var flagSecure by remember { mutableStateOf(true) }
     var tab by remember { mutableIntStateOf(0) }
-    var vault by remember { mutableStateOf<NotesVault?>(null) }
-    var masterPass by remember { mutableStateOf("") }
-    var unlockInput by remember { mutableStateOf("") }
-    var unlockError by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    val session = remember {
+        VaultSession(vaultFile, { v: NotesVault, pw -> NotesVaultCodec.encrypt(v, pw) }, NotesVaultCodec::decrypt, { NotesVault() })
+    }
+    val vault = session.value
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedTag by remember { mutableStateOf("All") }
     var editingNote by remember { mutableStateOf<NoteEntry?>(null) }
     var showEditor by remember { mutableStateOf(false) }
-    var pendingImport by remember { mutableStateOf(sharedText) }
+    /** What the open editor holds, so locking the notebook does not lose it. */
+    var draft by remember { mutableStateOf<NoteEntry?>(null) }
 
-    fun saveVault(next: NotesVault, message: String) {
-        val pw = masterPass
-        if (pw.isEmpty()) return
-        busy = true
-        scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                runCatching {
-                    val bytes = NotesVaultCodec.encrypt(next, pw)
-                    vaultFile.parentFile?.mkdirs()
-                    val tmp = File(vaultFile.parentFile, vaultFile.name + ".tmp")
-                    tmp.writeBytes(bytes)
-                    if (!tmp.renameTo(vaultFile)) {
-                        vaultFile.writeBytes(bytes)
-                        NotesVaultCodec.shredFile(tmp)
-                    }
-                }
-            }
-            busy = false
-            res.onSuccess {
-                vault = next
-                snackbar.showSnackbar(message)
-            }.onFailure {
-                snackbar.showSnackbar(it.message ?: "Save failed")
-            }
+    fun change(message: String, edit: (NotesVault) -> NotesVault) =
+        session.update(edit) { failure -> scope.launch { snackbar.showSnackbar(failure ?: message) } }
+
+    fun edit(note: NoteEntry) {
+        editingNote = note
+        draft = null
+        showEditor = true
+    }
+
+    fun lock() {
+        draft?.takeIf { showEditor }?.let { note -> change("Your open note was saved before locking") { it.upsert(note) } }
+        session.lock()
+        showEditor = false
+        editingNote = null
+        draft = null
+        searchQuery = ""
+        selectedTag = "All"
+    }
+    AutoLock(active = vault != null) { lock() }
+
+    LaunchedEffect(incoming, vault != null) {
+        if (incoming != null && vault != null) {
+            edit(NotesVaultCodec.buildTranscriptNote("Shared Import", incoming, source = "KaeruSuite"))
+            onIncomingTaken()
         }
     }
 
-    LaunchedEffect(pendingImport, vault) {
-        val incoming = pendingImport
-        if (incoming != null && vault != null) {
-            pendingImport = null
-            editingNote = NotesVaultCodec.buildTranscriptNote("Shared Import", incoming, source = "KaeruSuite")
-            showEditor = true
+    // Also refreshes the remaining time on screen.
+    var nowEpoch by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+    LaunchedEffect(vault != null) {
+        while (vault != null) {
+            nowEpoch = System.currentTimeMillis() / 1000L
+            val burned = session.value?.pruneExpired(nowEpoch)?.second.orEmpty()
+            if (burned.isNotEmpty()) change("Burned ${burned.size} expired note(s)") { it.pruneExpired(nowEpoch).first }
+            delay(10_000L)
         }
     }
 
@@ -189,7 +205,7 @@ private fun KaeruNotesApp(
         topBar = {
             KaeruTopBar(
                 title = "KaeruNotes",
-                subtitle = if (vault == null) "KNV1 Notebook Locked" else "${vault!!.notes.size} encrypted notes",
+                subtitle = if (vault == null) "KNV1 Notebook Locked" else "${vault.notes.size} encrypted notes",
                 icon = Icons.Filled.Description,
                 liveDot = vault != null,
                 flagSecure = flagSecure,
@@ -200,16 +216,11 @@ private fun KaeruNotesApp(
                 actions = {
                     if (vault != null) {
                         IconButton(onClick = {
-                            editingNote = NotesVaultCodec.newFromTemplate("quick")
-                            showEditor = true
+                            edit(NotesVaultCodec.newFromTemplate("quick"))
                         }) {
                             Icon(Icons.Filled.NoteAdd, contentDescription = "New note", tint = KaeruTokens.EmeraldGlow)
                         }
-                        IconButton(onClick = {
-                            vault = null
-                            masterPass = ""
-                            unlockInput = ""
-                        }) {
+                        IconButton(onClick = { lock() }) {
                             Icon(Icons.Filled.Lock, contentDescription = "Lock notebook", tint = KaeruTokens.TextSecondary)
                         }
                     }
@@ -237,72 +248,12 @@ private fun KaeruNotesApp(
                 0 -> {
                     val active = vault
                     if (active == null) {
-                        val exists = vaultFile.isFile
                         HeroPanel(
                             eyebrow = "ZERO-NETWORK KNV1",
-                            title = if (exists) "Unlock Field Notebook" else "Create Shared Notebook",
+                            title = if (session.exists) "Unlock Field Notebook" else "Create Notebook",
                             body = "Encrypted Markdown notes with Burn timers. Cross-compatible with Linux kaeru-notes.",
                         )
-                        KaeruCard {
-                            Text("Notebook Passphrase", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = unlockInput,
-                                onValueChange = {
-                                    unlockInput = it
-                                    unlockError = ""
-                                },
-                                label = { Text("Passphrase") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            if (unlockError.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(unlockError, color = KaeruTokens.Crimson, fontSize = 12.sp)
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Button(
-                                enabled = !busy && unlockInput.isNotEmpty(),
-                                onClick = {
-                                    val pw = unlockInput
-                                    busy = true
-                                    scope.launch {
-                                        val res = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                if (vaultFile.isFile) {
-                                                    NotesVaultCodec.decrypt(vaultFile.readBytes(), pw)
-                                                } else {
-                                                    val fresh = NotesVault(name = "Field Notebook")
-                                                    vaultFile.writeBytes(NotesVaultCodec.encrypt(fresh, pw))
-                                                    fresh
-                                                }
-                                            }
-                                        }
-                                        busy = false
-                                        res.onSuccess { opened ->
-                                            val (pruned, burned) = opened.pruneExpired()
-                                            vault = pruned
-                                            masterPass = pw
-                                            unlockInput = ""
-                                            if (burned.isNotEmpty()) {
-                                                saveVault(pruned, "Burned ${burned.size} expired note(s)")
-                                            }
-                                        }.onFailure {
-                                            unlockError = it.message ?: "Failed to unlock notebook"
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text(if (exists) "Unlock" else "Create Notebook") }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                vaultFile.absolutePath,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = KaeruTokens.TextMuted,
-                            )
-                        }
+                        VaultUnlockCard(session, "Notebook Passphrase", "Create Notebook")
                     } else {
                         val burnCount = active.notes.count { it.burnAtEpoch > 0L }
                         HeroPanel(
@@ -336,14 +287,13 @@ private fun KaeruNotesApp(
                                 KaeruCard(
                                     accent = if (isBurn) KaeruTokens.Crimson else null,
                                     onClick = {
-                                        editingNote = note
-                                        showEditor = true
+                                        edit(note)
                                     },
                                 ) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text(note.title, color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                                         if (isBurn) {
-                                            StatusPill(NotesVaultCodec.formatRemaining(note.remainingSeconds()), KaeruTokens.Crimson)
+                                            StatusPill(NotesVaultCodec.formatRemaining(note.remainingSeconds(nowEpoch)), KaeruTokens.Crimson)
                                         }
                                     }
                                     Spacer(Modifier.height(4.dp))
@@ -377,8 +327,7 @@ private fun KaeruNotesApp(
                                 if (vault == null) {
                                     scope.launch { snackbar.showSnackbar("Unlock notebook first") }
                                 } else {
-                                    editingNote = NotesVaultCodec.newFromTemplate(tpl.key)
-                                    showEditor = true
+                                    edit(NotesVaultCodec.newFromTemplate(tpl.key))
                                 }
                             },
                         ) {
@@ -404,8 +353,7 @@ private fun KaeruNotesApp(
                             enabled = vault != null,
                             colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Crimson),
                             onClick = {
-                                editingNote = NotesVaultCodec.newFromTemplate("quick", title = "Burn Note", burnSeconds = 3600L)
-                                showEditor = true
+                                edit(NotesVaultCodec.newFromTemplate("quick", title = "Burn Note", burnSeconds = 3600L))
                             },
                             modifier = Modifier.weight(1f),
                         ) {
@@ -416,8 +364,8 @@ private fun KaeruNotesApp(
                         OutlinedButton(
                             enabled = vault != null,
                             onClick = {
-                                val (pruned, burned) = vault!!.pruneExpired()
-                                if (burned.isNotEmpty()) saveVault(pruned, "Burned ${burned.size} note(s)")
+                                val burned = vault?.pruneExpired()?.second.orEmpty()
+                                if (burned.isNotEmpty()) change("Burned ${burned.size} note(s)") { it.pruneExpired().first }
                                 else scope.launch { snackbar.showSnackbar("No expired notes") }
                             },
                             modifier = Modifier.weight(1f),
@@ -433,12 +381,11 @@ private fun KaeruNotesApp(
                     } else {
                         burnNotes.forEach { n ->
                             KaeruCard(accent = KaeruTokens.Crimson, onClick = {
-                                editingNote = n
-                                showEditor = true
+                                edit(n)
                             }) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(n.title, color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
-                                    StatusPill(NotesVaultCodec.formatRemaining(n.remainingSeconds()), KaeruTokens.Crimson)
+                                    StatusPill(NotesVaultCodec.formatRemaining(n.remainingSeconds(nowEpoch)), KaeruTokens.Crimson)
                                 }
                             }
                         }
@@ -453,11 +400,12 @@ private fun KaeruNotesApp(
             initial = editingNote!!,
             onDismiss = { showEditor = false },
             onSave = { updated ->
-                saveVault(vault!!.upsert(updated), "Note saved")
+                change("Note saved") { it.upsert(updated) }
                 showEditor = false
             },
+            onDraft = { draft = it },
             onBurn = { id ->
-                saveVault(vault!!.delete(id), "Note burned")
+                change("Note burned") { it.delete(id) }
                 showEditor = false
             },
         )
@@ -470,12 +418,23 @@ private fun NoteEditorDialog(
     initial: NoteEntry,
     onDismiss: () -> Unit,
     onSave: (NoteEntry) -> Unit,
+    /** The edited note, or null while nothing was changed. */
+    onDraft: (NoteEntry?) -> Unit,
     onBurn: (String) -> Unit,
 ) {
     var title by remember { mutableStateOf(initial.title) }
     var body by remember { mutableStateOf(initial.body) }
     var tags by remember { mutableStateOf(initial.tags.joinToString(", ")) }
     var burnAt by remember { mutableLongStateOf(initial.burnAtEpoch) }
+    var burnChoice by remember { mutableLongStateOf(if (initial.burnAtEpoch == 0L) 0L else -1L) }
+    var confirmBurn by remember { mutableStateOf(false) }
+    val edited = initial.copy(
+        title = title.trim().ifEmpty { "Untitled Note" },
+        body = body,
+        tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+        burnAtEpoch = burnAt,
+    )
+    SideEffect { onDraft(edited.takeIf { it != initial }) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -489,8 +448,9 @@ private fun NoteEditorDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     NotesVaultCodec.BURN_PRESETS.forEach { (label, secs) ->
                         FilterChip(
-                            selected = (secs == 0L && burnAt == 0L) || (secs > 0L && burnAt > 0L),
+                            selected = burnChoice == secs,
                             onClick = {
+                                burnChoice = secs
                                 burnAt = if (secs == 0L) 0L else (System.currentTimeMillis() / 1000L) + secs
                             },
                             label = { Text(label) },
@@ -508,23 +468,14 @@ private fun NoteEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onSave(
-                        initial.copy(
-                            title = title.trim().ifEmpty { "Untitled Note" },
-                            body = body,
-                            tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-                            burnAtEpoch = burnAt,
-                        ),
-                    )
-                },
+                onClick = { onSave(edited) },
             ) { Text("Save") }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { onBurn(initial.id) }) {
+                TextButton(onClick = { if (confirmBurn) onBurn(initial.id) else confirmBurn = true }) {
                     Icon(Icons.Filled.Delete, contentDescription = null, tint = KaeruTokens.Crimson, modifier = Modifier.size(16.dp))
-                    Text("Burn", color = KaeruTokens.Crimson)
+                    Text(if (confirmBurn) "Tap again to burn" else "Burn", color = KaeruTokens.Crimson)
                 }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }

@@ -129,13 +129,19 @@ object QrPayloadParser {
         val port = uri?.port ?: -1
         val userInfo = uri?.rawUserInfo
 
+        val rawAuthority = raw.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#')
+        val hasBackslashInAuthority = '\\' in rawAuthority
+        if (hasBackslashInAuthority) {
+            warnings += "URL authority contains backslash (\\) — common browser-normalization phishing trick."
+        }
         if (scheme == "http") warnings += "Unencrypted HTTP link (cleartext traffic)."
         if (!userInfo.isNullOrBlank()) warnings += "URL contains embedded credentials/user-info (@) — common phishing trick."
+        val isLiteralIp = host.isNotEmpty() && (IPV4_RE.matches(host) || host.startsWith("["))
         if (host.isNotEmpty()) {
             if (host.startsWith("xn--") || host.contains(".xn--")) {
                 warnings += "Punycode / internationalized domain (IDN) — inspect carefully for lookalike characters."
             }
-            if (IPV4_RE.matches(host) || host.startsWith("[")) {
+            if (isLiteralIp) {
                 warnings += "Direct IP-address URL instead of a domain name."
             }
             if (host in URL_SHORTENERS || URL_SHORTENERS.any { host.endsWith(".$it") }) {
@@ -154,7 +160,8 @@ object QrPayloadParser {
 
         val (cleanUrl, stripped) = stripTrackingParams(raw)
         val risk = when {
-            !userInfo.isNullOrBlank() || host.contains("xn--") || IPV4_RE.matches(host) -> QrRiskLevel.HIGH
+            hasBackslashInAuthority || uri == null || host.isEmpty() ||
+                !userInfo.isNullOrBlank() || host.contains("xn--") || isLiteralIp -> QrRiskLevel.HIGH
             warnings.isNotEmpty() -> QrRiskLevel.CAUTION
             else -> QrRiskLevel.SAFE
         }

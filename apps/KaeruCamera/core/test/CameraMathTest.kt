@@ -15,7 +15,19 @@ fun main() {
 
     val stripped = CameraMath.stripJpegMetadata(rawJpeg)
     check(stripped != null && stripped.contentEquals(expected)) { "JPEG strip mismatch" }
+    // Orientation goes back in alone: after JFIF when there is one, and it is all a second strip removes.
+    val upright = CameraMath.withOrientation(stripped!!, 6)
+    check(upright.size == stripped.size + 36)
+    check(CameraMath.stripJpegMetadata(upright)!!.contentEquals(stripped))
+    val jfif = byteArrayOf(-1, 0xD8.toByte(), -1, 0xE0.toByte(), 0, 4, 1, 1, -1, 0xD9.toByte())
+    val withJfif = CameraMath.withOrientation(jfif, 8)
+    check(withJfif[8] == (-1).toByte() && withJfif[9] == 0xE1.toByte() && withJfif[8 + 29] == 8.toByte())
+    check(CameraMath.stripJpegMetadata(withJfif)!!.contentEquals(jfif))
     check(CameraMath.stripJpegMetadata(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)) == null)
+    // Truncated APP0 segment length must not throw ArrayIndexOutOfBoundsException.
+    val badApp0 = byteArrayOf(-1, 0xD8.toByte(), -1, 0xE0.toByte(), 0x7F, 0xFF.toByte(), 1, 2)
+    val safeBad = CameraMath.withOrientation(badApp0, 6)
+    check(safeBad.size == badApp0.size + 36)
 
     // 2. FroggerPro 5-camera classification (logical main + UW + 3.5x tele + dup physical main + front)
     val froggerLenses = listOf(

@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-<!-- Tactical RF Spectrum & Waterfall Viewer: zero INTERNET/LOCATION permissions (offline IQ/file/synthetic). -->
+<!-- Spectrum and waterfall viewer. Network access is only for the rtl_tcp address the user connects to
+     (sockets on this phone need INTERNET too). No location, contacts or storage. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.froggerpro.sdr">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 

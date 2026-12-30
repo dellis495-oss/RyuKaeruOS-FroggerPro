@@ -248,6 +248,7 @@ fun TerminalScreen(model: AppModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val current = Sessions.current.value
+    val ownAccess = ShizukuBridge.revision.value.let { ShizukuBridge.isOwn() }
     val mods = remember { Modifiers() }
     var viewRef by remember { mutableStateOf<TerminalView?>(null) }
     var fontSize by remember { mutableIntStateOf(28) }
@@ -478,8 +479,12 @@ fun TerminalScreen(model: AppModel) {
                         onClick = {
                             newMenu = false
                             if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
-                            else Sessions.openLocal("Android shell", "exec /system/bin/sh")
+                            else Sessions.openAndroid()
                         },
+                    )
+                    if (ownAccess) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.adb_shell)) },
+                        onClick = { newMenu = false; Sessions.openAdb() },
                     )
                     DropdownMenuItem(
                         text = { Text(if (model.stoppingSessions.value) "Stopping sessions…" else "Kill all sessions") },
@@ -522,8 +527,9 @@ fun TerminalScreen(model: AppModel) {
                             for (c in Chroot.values()) Button(onClick = { model.shell(c) }) { Text(c.label) }
                             OutlinedButton(onClick = {
                                 if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
-                                else Sessions.openLocal("Android shell", "exec /system/bin/sh")
+                                else Sessions.openAndroid()
                             }) { Text(stringResource(R.string.host)) }
+                            if (ownAccess) OutlinedButton(onClick = { Sessions.openAdb() }) { Text(stringResource(R.string.adb_shell)) }
                         }
                     }
                 }

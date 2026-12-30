@@ -64,6 +64,10 @@ object SdrPresets {
         BandPreset("adsb", "ADS-B 1090", 1_090_000_000L, 2_000_000, 2_000_000L, "PPM", "Aircraft Mode-S transponders"),
     )
 
+    /** A bookmark as a band: the preset it was saved from, or a standard width around it. */
+    fun forBookmark(b: Bookmark): BandPreset = ALL.firstOrNull { it.centerHz == b.freqHz }
+        ?: BandPreset("bookmark-${b.freqHz}", b.label, b.freqHz, 2_048_000, 2_048_000L, b.modulation, b.note)
+
     fun formatFreqMhz(freqHz: Double): String = String.format("%.3f MHz", freqHz / 1_000_000.0)
 
     fun buildRtlTcpCmd(cmdByte: Int, param: Int): ByteArray =
@@ -94,4 +98,18 @@ object SdrPresets {
     }
 
     fun parseHackRfSweepCsv(text: String): List<SpectrumFrame> = parseRtlPowerCsv(text)
+}
+
+/** Bookmarks as one line each: frequency, modulation and label, separated by tabs. */
+object BookmarkText {
+    fun write(list: List<Bookmark>): String =
+        list.joinToString("\n") { "${it.freqHz}\t${clean(it.modulation)}\t${clean(it.label)}" }
+
+    fun read(text: String): List<Bookmark> = text.lines().mapNotNull { line ->
+        val parts = line.split('\t')
+        val freq = parts[0].toLongOrNull()
+        if (parts.size == 3 && freq != null) Bookmark(parts[2], freq, parts[1]) else null
+    }
+
+    private fun clean(text: String) = text.replace(Regex("[\\t\\r\\n]"), " ")
 }

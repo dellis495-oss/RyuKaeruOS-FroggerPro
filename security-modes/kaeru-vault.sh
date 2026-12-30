@@ -378,6 +378,9 @@ vault_import() {
     dest_dir=$(vault_resolve_path "$vname" "$rel_dir") || exit 1
     [ -d "$dest_dir" ] && [ ! -L "$dest_dir" ] || die "destination folder not found in vault: $rel_dir"
     base=$(basename "$src")
+    case "$base" in
+        ""|.|..|/) die "invalid source name: $src" ;;
+    esac
     dest="$dest_dir/$base"
     # cp onto an existing symlink would write through it, possibly outside the vault.
     [ ! -e "$dest" ] && [ ! -L "$dest" ] || die "'$base' already exists in the vault"
@@ -390,11 +393,17 @@ vault_import() {
 vault_export() {
     vname="$1"; rel="$2"; dest_dir="$3"
     [ -n "$rel" ] || die "missing vault path"
+    [ -n "$dest_dir" ] || die "missing destination directory"
     [ -d "$dest_dir" ] || mkdir -p "$dest_dir" || die "cannot create destination: $dest_dir"
     src=$(vault_resolve_path "$vname" "$rel") || exit 1
+    [ ! -L "$src" ] || die "refusing to export symlink: $rel"
     [ -e "$src" ] || die "vault item not found: $rel"
     base=$(basename "$src")
+    case "$base" in
+        ""|.|..|/) die "invalid vault item name: $rel" ;;
+    esac
     dest="$dest_dir/$base"
+    [ ! -L "$dest" ] || die "refusing to overwrite symlink at destination: $dest"
     cp -a "$src" "$dest" || die "export failed"
     # Match Android shared storage ownership/perms so KaeruFiles and user apps can read it.
     if chown -R media_rw:media_rw "$dest" 2>/dev/null; then

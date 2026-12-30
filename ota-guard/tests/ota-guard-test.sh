@@ -73,6 +73,10 @@ ok "a failed re-enable is retried" '! off 0 && ! off 10'
 
 reset; linux; status=$(guard status)
 ok "status reports Linux" 'grep -qx other_slot_kind=linux <<< "$status"'
+reset; linux; guard check >/dev/null
+printf '0' > "$KAERU_STATE_DIR/ota-guard-disabled"
+image "" "$T/dev/boot_b"; guard check >/dev/null
+ok "re-enable handles state file without trailing newline" '! off 0 && [ ! -e "$KAERU_STATE_DIR/ota-guard-disabled" ]'
 # REAL_LINUX_BOOT=<boot.img> also checks a real slot B boot image.
 if [ -n "${REAL_LINUX_BOOT:-}" ]; then
     reset; cp "$REAL_LINUX_BOOT" "$T/dev/boot_b"; status=$(guard status)

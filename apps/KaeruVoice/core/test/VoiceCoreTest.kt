@@ -76,5 +76,37 @@ class VoiceCoreTest {
         val manifest = WhisperRunner.buildSharedManifest(meta, "voice-id-9.md", md.toByteArray())
         assertTrue(manifest.contains("\"source_slot\": \"android\""))
         assertTrue(manifest.contains("\"kind\": \"voice_transcript\""))
+
+        val tricky = VoiceMetadata("id\n\"1", "Line1\nLine2\t\u0000", "2026-12-29T12:00:00Z", 1000)
+        val trickyManifest = WhisperRunner.buildSharedManifest(tricky, "f\"n.md", md.toByteArray(), "slot\nX")
+        assertTrue(trickyManifest.contains("\"title\": \"Line1\\nLine2\\t\\u0000\""))
+        assertTrue(trickyManifest.contains("\"id\": \"id\\n\\\"1\""))
+        assertTrue(trickyManifest.contains("\"source_slot\": \"slot\\nX\""))
+    }
+
+    @Test
+    fun recordedSamplesBecomeAWavFile() {
+        val pcm = byteArrayOf(0, 0, 0, 64, 0, -128) // 0, half, loudest negative value
+        val wav = VoiceVault.wavFromPcm(pcm, 16000)
+        val stats = VoiceVault.analyzeWav(wav, 3)
+        assertEquals(3, stats.numSamples)
+        assertEquals(listOf(0f, 0.5f, 1f), stats.peaks)
+        assertEquals(44 to 6, VoiceVault.dataChunk(wav))
+        assertEquals(1f, VoiceVault.loudest(pcm, pcm.size))
+        assertEquals(0.5f, VoiceVault.loudest(pcm, 4))
+    }
+
+    @Test
+    fun headerNeedsOnlyTheStartOfTheFile() {
+        val wav = VoiceVault.makeTestToneWav(1.0)
+        val blob = VoiceVault.encryptKvoc(wav, "strong-passphrase", VoiceMetadata("vm-2", "t", "2026-12-29T12:00:00Z", 1000), iterations = 2000)
+        assertEquals("vm-2", VoiceVault.peekHeader(blob.copyOf(VoiceVault.HEADER_READ)).id)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun damagedChunkLengthDoesNotLoop() {
+        val wav = VoiceVault.makeTestToneWav(0.1)
+        java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(16, -8)
+        VoiceVault.dataChunk(wav)
     }
 }

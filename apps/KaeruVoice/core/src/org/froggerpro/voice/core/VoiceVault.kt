@@ -53,8 +53,12 @@ object VoiceVault {
     const val NONCE_LEN = 12
     const val TAG_LEN = 16
     const val HEADER_PREFIX_LEN = 41
-    const val DEFAULT_ITERATIONS = 120_000
+    const val DEFAULT_ITERATIONS = 600_000
     const val MIN_ITERATIONS = 1_000
+    const val MAX_ITERATIONS = 10_000_000
+
+    /** Enough of a file for [peekHeader]. */
+    const val HEADER_READ = 4096
 
     private val rng = SecureRandom()
 
@@ -96,6 +100,34 @@ object VoiceVault {
         return encodeWavPcm16(samples, sampleRate, 1)
     }
 
+    /** A WAV file around raw 16-bit little-endian mono samples. */
+    fun wavFromPcm(pcm: ByteArray, sampleRate: Int): ByteArray =
+        encodeWavPcm16(ShortArray(0), sampleRate).copyOf(44 + pcm.size).also { wav ->
+            pcm.copyInto(wav, 44)
+            ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN).putInt(4, 36 + pcm.size).putInt(40, pcm.size)
+        }
+
+    /** The loudest sample (0..1) in the first [size] bytes of 16-bit little-endian audio. */
+    fun loudest(pcm: ByteArray, size: Int): Float {
+        var max = 0
+        for (i in 0 until size - 1 step 2) {
+            max = maxOf(max, abs((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)))
+        }
+        return (max / 32768f).coerceIn(0f, 1f)
+    }
+
+    /** Start and length of the samples in a WAV file. */
+    fun dataChunk(data: ByteArray): Pair<Int, Int> {
+        var pos = 12
+        while (pos + 8 <= data.size) {
+            val len = ByteBuffer.wrap(data, pos + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            if (String(data, pos, 4, Charsets.US_ASCII) == "data") return (pos + 8) to min(len, data.size - pos - 8).coerceAtLeast(0)
+            require(len in 0..data.size) { "Damaged WAV file" }
+            pos += 8 + len + (len and 1)
+        }
+        throw IllegalArgumentException("WAV missing data chunk")
+    }
+
     private fun dbfs(linear: Double): Double {
         if (linear <= 1e-6) return -96.0
         val db = 20.0 * log10(linear)
@@ -113,21 +145,7 @@ object VoiceVault {
         val bitsPerSample = hdr.getShort(34).toInt() and 0xFFFF
         require(bitsPerSample == 16) { "Only 16-bit PCM WAV supported, got $bitsPerSample-bit" }
 
-        // Locate 'data' chunk safely
-        var pos = 12
-        var dataStart = -1
-        var dataSize = 0
-        while (pos + 8 <= data.size) {
-            val id = String(data, pos, 4, Charsets.US_ASCII)
-            val len = ByteBuffer.wrap(data, pos + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            if (id == "data") {
-                dataStart = pos + 8
-                dataSize = min(len, data.size - dataStart).coerceAtLeast(0)
-                break
-            }
-            pos += 8 + len + (len and 1)
-        }
-        require(dataStart >= 0) { "WAV missing data chunk" }
+        val (dataStart, dataSize) = dataChunk(data)
         val totalVals = dataSize / 2
         if (totalVals == 0) {
             return WavStats(sampleRate, channels, 16, 0, 0, -96.0, -96.0, List(bars) { 0f })
@@ -171,8 +189,17 @@ object VoiceVault {
         require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
         require(iterations >= MIN_ITERATIONS) { "Iterations must be >= $MIN_ITERATIONS" }
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+        return try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val raw = factory.generateSecret(spec).encoded
+            try {
+                SecretKeySpec(raw, "AES")
+            } finally {
+                raw.fill(0)
+            }
+        } finally {
+            spec.clearPassword()
+        }
     }
 
     private fun escapeJson(s: String): String {
@@ -207,7 +234,8 @@ object VoiceVault {
                     't' -> sb.append('\t')
                     '"', '\\', '/' -> sb.append(n)
                     'u' -> if (i + 5 < json.length) {
-                        sb.append(json.substring(i + 2, i + 6).toInt(16).toChar())
+                        val cp = json.substring(i + 2, i + 6).toIntOrNull(16)
+                        if (cp != null) sb.append(cp.toChar())
                         i += 4
                     }
                     else -> sb.append(n)
@@ -297,7 +325,7 @@ object VoiceVault {
         val version = buf.get(4).toInt() and 0xFF
         require(version == KVOC_VERSION) { "Unsupported KVOC version $version" }
         val iterations = buf.getInt(21)
-        require(iterations >= MIN_ITERATIONS) { "KVOC iteration count too low" }
+        require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) { "Unsafe KVOC iteration count" }
         val headerLen = buf.getInt(37)
         val headerEnd = HEADER_PREFIX_LEN + headerLen
         require(headerLen >= 0 && headerEnd + TAG_LEN <= blob.size) { "Truncated KVOC header" }
@@ -322,7 +350,7 @@ object VoiceVault {
         require(version == KVOC_VERSION) { "Unsupported KVOC version $version" }
         val salt = blob.copyOfRange(5, 21)
         val iterations = buf.getInt(21)
-        require(iterations >= MIN_ITERATIONS) { "KVOC iteration count too low" }
+        require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) { "Unsafe KVOC iteration count" }
         val nonce = blob.copyOfRange(25, 37)
         val headerLen = buf.getInt(37)
         val headerEnd = HEADER_PREFIX_LEN + headerLen

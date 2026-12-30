@@ -90,6 +90,24 @@ object CameraMath {
         return out.toByteArray()
     }
 
+    /** Adds a 36-byte EXIF block that holds only the orientation, so a stripped photo still shows upright. */
+    fun withOrientation(jpeg: ByteArray, exifOrientation: Int): ByteArray {
+        require(exifOrientation in 1..8 && jpeg.size > 4 && jpeg[0] == 0xFF.toByte() && jpeg[1] == 0xD8.toByte())
+        // JFIF wants its own block (APP0) first.
+        val at = if (jpeg.size >= 6 && jpeg[2] == 0xFF.toByte() && jpeg[3] == 0xE0.toByte()) {
+            val app0Len = ((jpeg[4].toInt() and 0xFF) shl 8) or (jpeg[5].toInt() and 0xFF)
+            val end = 4 + app0Len
+            if (app0Len >= 2 && end <= jpeg.size) end else 2
+        } else 2
+        val block = byteArrayOf(
+            0xFF.toByte(), 0xE1.toByte(), 0, 34, 'E'.code.toByte(), 'x'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), 0, 0,
+            'M'.code.toByte(), 'M'.code.toByte(), 0, 42, 0, 0, 0, 8, // big-endian, first directory at 8
+            0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, exifOrientation.toByte(), 0, 0, // one entry: orientation, one short
+            0, 0, 0, 0, // no further directory
+        )
+        return jpeg.copyOfRange(0, at) + block + jpeg.copyOfRange(at, jpeg.size)
+    }
+
     /**
      * Maps an EXIF orientation value (1..8) to the transform that shows the image upright.
      * Falls back to the rotation reported with the capture when EXIF is missing or says "normal".

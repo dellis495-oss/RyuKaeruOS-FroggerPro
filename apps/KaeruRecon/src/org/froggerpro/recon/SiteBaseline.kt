@@ -9,7 +9,7 @@ package org.froggerpro.recon
  */
 object SiteBaseline {
     const val SCHEMA_VERSION = 1
-    const val DEFAULT_BLE_TRACKER_THRESHOLD = 3
+    const val DEFAULT_NEW_BLE_THRESHOLD = 3
 
     data class WifiEntry(
         val bssid: String,
@@ -40,7 +40,7 @@ object SiteBaseline {
         NEW_AP("New BSSID"),
         SECURITY_DOWNGRADE("Encryption Downgrade"),
         HIDDEN_SSID("Hidden SSID"),
-        BLE_TRACKER("Persistent BLE Tracker"),
+        NEW_BLE("New Bluetooth device"),
     }
 
     enum class Severity(val label: String) { HIGH("HIGH"), WARN("WARN"), INFO("INFO") }
@@ -57,7 +57,7 @@ object SiteBaseline {
         val newBssids: List<WifiEntry>,
         val downgrades: List<Pair<WifiEntry, WifiEntry>>,
         val hiddenSsids: List<WifiEntry>,
-        val bleTrackers: List<BleEntry>,
+        val newBle: List<BleEntry>,
         val alerts: List<DiffAlert>,
     ) {
         val clean: Boolean get() = alerts.isEmpty()
@@ -67,11 +67,12 @@ object SiteBaseline {
     fun securityRank(raw: String): Int {
         val s = raw.uppercase()
         return when {
+            "OWE" in s -> 2     // "Enhanced Open" is encrypted, although its label says open
             "WPA3" in s || "SAE" in s -> 4
             "WPA2" in s || "RSN" in s || "EAP" in s -> 3
             "WPA" in s -> 2
             "WEP" in s -> 1
-            "OPEN" in s || "NONE" in s || "ESS" == s.trim() || s.isBlank() -> 0
+            "OPEN" in s || "NONE" in s || "ESS" == s.trim(' ', '[', ']') || s.isBlank() -> 0
             else -> 2
         }
     }
@@ -107,12 +108,18 @@ object SiteBaseline {
         }.distinctBy { it.address },
     )
 
-    /** Compare a live scan against a saved baseline snapshot. */
+    /** Adds a scan to a saved baseline: a half that was not scanned now (Wi-Fi or Bluetooth) keeps its saved entries. */
+    fun merge(old: Snapshot?, new: Snapshot): Snapshot = if (old == null || old.site != new.site) new else new.copy(
+        wifi = new.wifi.ifEmpty { old.wifi },
+        ble = new.ble.ifEmpty { old.ble },
+    )
+
+    /** Compare a live scan against a saved baseline snapshot. A half the baseline never recorded is not compared. */
     fun diff(
         baseline: Snapshot,
         currentWifi: List<WifiEntry>,
         currentBle: List<BleEntry>,
-        bleTrackerThreshold: Int = DEFAULT_BLE_TRACKER_THRESHOLD,
+        newBleThreshold: Int = DEFAULT_NEW_BLE_THRESHOLD,
     ): DiffResult {
         val baseWifiByBssid = baseline.wifi.associateBy { it.bssid.uppercase() }
         val baseSsids = baseline.wifi.mapNotNull { w -> w.ssid.trim().takeIf { it.isNotEmpty() }?.lowercase() }.toSet()
@@ -123,7 +130,7 @@ object SiteBaseline {
         val hiddenSsids = mutableListOf<WifiEntry>()
         val alerts = mutableListOf<DiffAlert>()
 
-        for (ap in currentWifi) {
+        for (ap in if (baseline.wifi.isEmpty()) emptyList() else currentWifi) {
             val key = ap.bssid.uppercase()
             val prev = baseWifiByBssid[key]
             val isHidden = ap.hidden || ap.ssid.isBlank()
@@ -171,21 +178,17 @@ object SiteBaseline {
             }
         }
 
-        val trackers = mutableListOf<BleEntry>()
-        for (dev in currentBle) {
-            val key = dev.address.uppercase()
-            val baseHits = baseBleByAddr[key]?.seenCount ?: 0
-            val totalHits = maxOf(dev.seenCount, baseHits)
-            if (totalHits >= bleTrackerThreshold) {
-                val entry = dev.copy(seenCount = totalHits)
-                trackers += entry
-                alerts += DiffAlert(
-                    AlertKind.BLE_TRACKER,
-                    Severity.HIGH,
-                    key,
-                    "${dev.name.ifBlank { "Unnamed BLE" }} ($key) seen across $totalHits scans",
-                )
-            }
+        // Known devices are expected. Phones and headphones change their address, so a new one is no proof of a tracker.
+        val newBle = currentBle.filter {
+            baseline.ble.isNotEmpty() && it.address.uppercase() !in baseBleByAddr && it.seenCount >= newBleThreshold
+        }
+        for (dev in newBle) {
+            alerts += DiffAlert(
+                AlertKind.NEW_BLE,
+                Severity.WARN,
+                dev.address.uppercase(),
+                "${dev.name.ifBlank { "Unnamed device" }} (${dev.address.uppercase()}) seen in ${dev.seenCount} scans",
+            )
         }
 
         val sortedAlerts = alerts.sortedBy { it.severity.ordinal }
@@ -194,7 +197,7 @@ object SiteBaseline {
             newBssids = newBssids,
             downgrades = downgrades,
             hiddenSsids = hiddenSsids,
-            bleTrackers = trackers,
+            newBle = newBle,
             alerts = sortedAlerts,
         )
     }
@@ -246,17 +249,17 @@ object SiteBaseline {
                     ssid = ssid,
                     band = strField(obj, "band") ?: "2.4 GHz",
                     channel = intField(obj, "channel") ?: 0,
-                    rssi = intField(obj, "rssi") ?: -90,
+                    rssi = intField(obj, "rssi") ?: intField(obj, "rssi_dbm") ?: -90,
                     security = strField(obj, "security") ?: "Unknown",
                     hidden = boolField(obj, "hidden") ?: ssid.isBlank(),
                 )
             }
             val ble = bleObjects.mapNotNull { obj ->
-                val addr = strField(obj, "address") ?: return@mapNotNull null
+                val addr = strField(obj, "address") ?: strField(obj, "mac") ?: return@mapNotNull null
                 BleEntry(
                     address = addr.uppercase(),
                     name = strField(obj, "name").orEmpty(),
-                    rssi = intField(obj, "rssi") ?: -90,
+                    rssi = intField(obj, "rssi") ?: intField(obj, "rssi_dbm") ?: -90,
                     seenCount = (intField(obj, "seenCount") ?: intField(obj, "seen_count") ?: 1).coerceAtLeast(1),
                 )
             }

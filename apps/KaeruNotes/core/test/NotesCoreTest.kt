@@ -33,7 +33,7 @@ fun main() {
     val v200 = NotesVault(notes = listOf(NotesVaultCodec.newFromTemplate("pentest", "Alpha")))
     val blob200 = NotesVaultCodec.encrypt(v200, "pass-200k")
     val iters = ByteBuffer.wrap(blob200, 5, 4).order(ByteOrder.BIG_ENDIAN).int
-    check(iters == 200_000) { "expected 200000, got $iters" }
+    check(iters == 600_000) { "expected 600000, got $iters" }
     check(NotesVaultCodec.decrypt(blob200, "pass-200k").notes.single().title == "Alpha")
 
     // 4. Templates, tag filter, search
@@ -71,5 +71,8 @@ fun main() {
     val txNote = NotesVaultCodec.buildTranscriptNote("Voice Memo", "All clear", source = "KaeruVoice")
     check("KaeruVoice" in txNote.body && txNote.attachments.size == 1 && "transcript" in txNote.tags)
 
+    val dated = NotesVault(notes = listOf("2026-01-01" to false, "2026-03-01" to false, "2025-01-01" to true, "2026-02-01" to false)
+        .map { (day, pin) -> NoteEntry(title = day, pinned = pin, updatedUtc = "${day}T00:00:00Z") })
+    check(dated.search().map { it.title } == listOf("2025-01-01", "2026-03-01", "2026-02-01", "2026-01-01")) { "pinned, then newest first" }
     println("ALL KaeruNotes core checks passed (including Python->Kotlin KNV1 vector)")
 }

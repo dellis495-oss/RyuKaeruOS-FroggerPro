@@ -8,7 +8,8 @@
 # (podman --rootfs) mount the exact same live ext4 .img rootfses, wordlists, and loot from it.
 #
 # Uses literal decimal strings for byte sizes so Android's 32-bit mksh arithmetic never overflows.
-# Always inspects p3 via a loop device starting at offset 0 so od/dd never need >32-bit offsets.
+# Reaches p3 through a device-mapper linear map that starts at offset 0. Not a loop device: the
+# loop driver reads as u:r:kernel:s0, and SELinux gives the kernel no access to block_device.
 #
 # Usage (as root):
 #   ryu-shared.sh status
@@ -30,6 +31,8 @@ ba_global_ns "$SELF" "$@"
 RYU_SHARED_DISK_BYTES="59055800320"
 RYU_SHARED_OFFSET="32212254720"   # LBA 7864320 * 4096 (exact 30 GiB)
 RYU_SHARED_BYTES="26843525120"    # 6553595 * 4096 (~25.00 GiB)
+RYU_SHARED_START_SECTOR="62914560"  # RYU_SHARED_OFFSET / 512
+RYU_SHARED_SECTORS="52428760"       # RYU_SHARED_BYTES / 512
 RYU_SHARED_GPT_MAGIC="4546492050415254"
 RYU_SHARED_GUID_LE="ad4e0edbcce2475a92b517df8c645eb2"
 RYU_SHARED_FIRST_LBA_LE="0000780000000000"
@@ -38,6 +41,7 @@ RYU_SHARED_LAST_LBA_LE="faffdb0000000000"
 DEV="${RYU_LINUX_DEV:-/dev/block/by-name/ryu_linux}"
 MNT="${RYU_SHARED_MNT:-/data/local/ryu-shared}"
 MAPPER="${RYU_SHARED_MAPPER:-ryu-shared}"
+P3_MAP="ryu-shared-p3"
 CS="${RYU_CRYPTSETUP:-cryptsetup}"
 ALL_CHROOTS="blackarch kali parrot alpine"
 
@@ -119,53 +123,30 @@ verify_p3() {
     return 0
 }
 
-find_p3_loop() {
-    _real=$(readlink -f "$DEV" 2>/dev/null || echo "$DEV")
-    for _dir in /sys/block/loop*; do
-        [ -r "$_dir/loop/backing_file" ] && [ -r "$_dir/loop/offset" ] || continue
-        _bf=$(cat "$_dir/loop/backing_file" 2>/dev/null || echo "")
-        _off=$(cat "$_dir/loop/offset" 2>/dev/null || echo "")
-        if { [ "$_bf" = "$_real" ] || [ "$_bf" = "$DEV" ]; } && [ "$_off" = "$RYU_SHARED_OFFSET" ]; then
-            _name=${_dir#/sys/block/}
-            for _node in "/dev/block/$_name" "/dev/$_name"; do
-                if [ -b "$_node" ]; then
-                    echo "$_node"
-                    return 0
-                fi
-            done
-        fi
-    done
-    return 1
+# Path of the p3 map $1, or nothing if it is not there.
+p3_path() {
+    _p=$(dmctl getpath "$1" 2>/dev/null) || return 1
+    [ -n "$_p" ] && [ -b "$_p" ] && echo "$_p"
 }
 
-detach_p3_loops() {
-    _real=$(readlink -f "$DEV" 2>/dev/null || echo "$DEV")
-    for _dir in /sys/block/loop*; do
-        [ -r "$_dir/loop/backing_file" ] && [ -r "$_dir/loop/offset" ] || continue
-        _bf=$(cat "$_dir/loop/backing_file" 2>/dev/null || echo "")
-        _off=$(cat "$_dir/loop/offset" 2>/dev/null || echo "")
-        if { [ "$_bf" = "$_real" ] || [ "$_bf" = "$DEV" ]; } && [ "$_off" = "$RYU_SHARED_OFFSET" ]; then
-            _name=${_dir#/sys/block/}
-            for _node in "/dev/block/$_name" "/dev/$_name"; do
-                [ -b "$_node" ] && losetup -d "$_node" 2>/dev/null && break
-            done
-        fi
-    done
-}
-
-# Attach a loop covering only p3. $1 = "ro" or "rw".
-attach_p3_loop() {
-    _mode="$1"
-    if [ "$_mode" = ro ]; then
-        losetup -r -s -f -o "$RYU_SHARED_OFFSET" -S "$RYU_SHARED_BYTES" "$DEV"
-    else
-        _existing=$(find_p3_loop 2>/dev/null || true)
-        if [ -n "$_existing" ]; then
-            echo "$_existing"
-            return 0
-        fi
-        losetup -s -f -o "$RYU_SHARED_OFFSET" -S "$RYU_SHARED_BYTES" "$DEV"
+# Map only p3. $1 = "ro" or "rw". Prints the block device.
+attach_p3() {
+    if [ "$1" = ro ]; then _map="$P3_MAP-ro"; _ro="-ro"; else _map="$P3_MAP"; _ro=""; fi
+    if ! p3_path "$_map"; then
+        dmctl create "$_map" $_ro linear 0 "$RYU_SHARED_SECTORS" "$DEV" "$RYU_SHARED_START_SECTOR" >&2 || return 1
+        for _try in 1 2 3 4 5 6 7 8 9 10; do   # ueventd makes the device node a moment later
+            p3_path "$_map" && return 0
+            sleep 0.2
+        done
+        dmctl delete "$_map" >/dev/null 2>&1
+        return 1
     fi
+}
+
+# $1 = "ro" or "rw"
+detach_p3() {
+    if [ "$1" = ro ]; then _map="$P3_MAP-ro"; else _map="$P3_MAP"; fi
+    [ -z "$(p3_path "$_map")" ] || dmctl delete "$_map" >/dev/null 2>&1
 }
 
 # Classify p3 header from a loop device starting at offset 0.
@@ -248,15 +229,10 @@ cmd_status() {
         echo "reason=$VERIFY_REASON"
         return 0
     fi
-    _created=0
-    _loop=$(find_p3_loop 2>/dev/null || true)
-    if [ -z "$_loop" ]; then
-        _loop=$(attach_p3_loop ro 2>/dev/null || true)
-        [ -n "$_loop" ] || { echo "state=absent"; echo "reason=losetup failed"; return 0; }
-        _created=1
-    fi
-    _hdr=$(probe_p3_header "$_loop" 2>/dev/null || echo error)
-    [ "$_created" = 1 ] && losetup -d "$_loop" 2>/dev/null || true
+    _p3=$(attach_p3 ro 2>/dev/null || true)
+    [ -n "$_p3" ] || { echo "state=absent"; echo "reason=cannot map p3 of $DEV"; return 0; }
+    _hdr=$(probe_p3_header "$_p3" 2>/dev/null || echo error)
+    detach_p3 ro || true
     case "$_hdr" in
         luks) echo "state=locked" ;;
         empty|ext4) echo "state=uninitialized" ;;
@@ -275,17 +251,16 @@ cmd_init() {
     [ -z "$(mapper_path)" ] || die "mapper $MAPPER is already open; lock it first"
     verify_p3 || die "$VERIFY_REASON"
 
-    _loop=$(attach_p3_loop rw) || die "cannot attach loop for p3"
-    _created_loop=1
+    _p3=$(attach_p3 rw) || die "cannot map p3 of $DEV"
     _cleanup_init() {
         _dm=$(mapper_path)
         [ -n "$_dm" ] && run_cryptsetup close "$MAPPER" 2>/dev/null || true
-        [ "$_created_loop" = 1 ] && losetup -d "$_loop" 2>/dev/null || true
+        detach_p3 rw || true
     }
     trap _cleanup_init EXIT
     trap 'exit 1' INT TERM
 
-    _hdr=$(probe_p3_header "$_loop" 2>/dev/null || echo error)
+    _hdr=$(probe_p3_header "$_p3" 2>/dev/null || echo error)
     [ "$_hdr" != error ] || die "cannot read p3 header"
     if [ "$_hdr" != empty ] && [ "$FORCE_WIPE" != 1 ]; then
         die "p3 already contains $_hdr data (pass --force-wipe to reinitialize)"
@@ -296,14 +271,14 @@ cmd_init() {
     log "Formatting p3 (ryu_shared) with LUKS2 (aes-xts-plain64, 512-bit, 4K sector, argon2id)..."
     if ! run_cryptsetup_key luksFormat $_batch \
             --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 \
-            --sector-size 4096 --pbkdf argon2id --pbkdf-memory 262144 --pbkdf-parallel 4 "$_loop"; then
+            --sector-size 4096 --pbkdf argon2id --pbkdf-memory 262144 --pbkdf-parallel 4 "$_p3"; then
         log "WARN: argon2id luksFormat failed; retrying with pbkdf2."
         run_cryptsetup_key luksFormat $_batch \
             --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 \
-            --sector-size 4096 --pbkdf pbkdf2 "$_loop" || die "luksFormat failed"
+            --sector-size 4096 --pbkdf pbkdf2 "$_p3" || die "luksFormat failed"
     fi
 
-    run_cryptsetup_key open "$_loop" "$MAPPER" || die "cryptsetup open failed"
+    run_cryptsetup_key open "$_p3" "$MAPPER" || die "cryptsetup open failed"
     _dm=$(mapper_path)
     [ -n "$_dm" ] || die "mapper device did not appear for $MAPPER"
     mke2fs -t ext4 -L ryu_shared "$_dm" || die "mke2fs failed on $_dm"
@@ -324,25 +299,25 @@ cmd_unlock() {
         return 0
     fi
     verify_p3 || die "$VERIFY_REASON"
-    _loop=$(find_p3_loop 2>/dev/null || true)
-    _created_loop=0
-    if [ -z "$_loop" ]; then
-        _loop=$(attach_p3_loop rw) || die "cannot attach loop for p3"
-        _created_loop=1
+    _created_p3=0
+    _p3=$(p3_path "$P3_MAP" || true)
+    if [ -z "$_p3" ]; then
+        _p3=$(attach_p3 rw) || die "cannot map p3 of $DEV"
+        _created_p3=1
     fi
     _opened_here=0
     _cleanup_unlock() {
         [ "$_opened_here" = 1 ] && run_cryptsetup close "$MAPPER" 2>/dev/null || true
-        [ "$_created_loop" = 1 ] && losetup -d "$_loop" 2>/dev/null || true
+        [ "$_created_p3" = 1 ] && detach_p3 rw || true
     }
     trap _cleanup_unlock EXIT
     trap 'exit 1' INT TERM
 
     _dm=$(mapper_path)
     if [ -z "$_dm" ]; then
-        _hdr=$(probe_p3_header "$_loop" 2>/dev/null || echo error)
+        _hdr=$(probe_p3_header "$_p3" 2>/dev/null || echo error)
         [ "$_hdr" = luks ] || die "p3 is not a LUKS2 volume (state: $_hdr); run init first"
-        run_cryptsetup_key open "$_loop" "$MAPPER" || die "unlock failed (wrong passphrase or corrupt header)"
+        run_cryptsetup_key open "$_p3" "$MAPPER" || die "unlock failed (wrong passphrase or corrupt header)"
         _opened_here=1
         _dm=$(mapper_path)
         [ -n "$_dm" ] || die "mapper device did not appear for $MAPPER"
@@ -385,7 +360,7 @@ cmd_lock() {
     if [ -n "$(mapper_path)" ]; then
         run_cryptsetup close "$MAPPER" 2>/dev/null || dmctl delete "$MAPPER" 2>/dev/null || die "could not close $MAPPER"
     fi
-    detach_p3_loops
+    detach_p3 rw || die "could not unmap p3"
     log "Locked."
 }
 
@@ -451,7 +426,7 @@ inbox_ready() {
 inbox_name() {
     case "$1" in
         ""|.*|*/*|*"
-"*) die "that file name can't be used" ;;
+"*|*"$(printf '\r')"*|*"	"*) die "that file name can't be used" ;;
     esac
 }
 
@@ -466,7 +441,7 @@ cmd_put() {
     inbox_token "${1:-}"
     inbox_ready
     rm -f "$MNT/inbox/linux"/.sending-*
-    cat > "$MNT/inbox/linux/.sending-$1" || die "copy failed (is the vault full?)"
+    (umask 077; cat > "$MNT/inbox/linux/.sending-$1") || die "copy failed (is the vault full?)"
 }
 
 cmd_commit() {

@@ -27,6 +27,8 @@ sealed class Command {
     data class Glyph(val cue: String) : Command()
     data class Note(val action: String, val text: String) : Command()
     object Sys : Command()
+    data class Timer(val seconds: Int) : Command()
+    data class Port(val number: Int) : Command()
     data class AppInfo(val query: String, val app: AppEntry?) : Command()
     data class AppSearch(val query: String, val matches: List<AppEntry>) : Command()
     data class Unknown(val text: String) : Command()

@@ -9,3 +9,5 @@
 -keep class org.froggerpro.privacyaudit.PrivacyTools$* { public *; public static *** *$default(...); }
 -keep class org.froggerpro.privacyaudit.AppControlEngine { public *; public static *** *$default(...); }
 -keep class org.froggerpro.privacyaudit.AppControlEngine$* { public *; public static *** *$default(...); }
+# App access hands itself over in this class, found by its exact name.
+-keep class moe.shizuku.api.BinderContainer** { *; }

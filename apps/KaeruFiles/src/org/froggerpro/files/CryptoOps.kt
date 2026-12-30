@@ -102,7 +102,8 @@ object CryptoOps {
                 require(passphrase.length >= MIN_PASSPHRASE) { "Use a passphrase of at least $MIN_PASSPHRASE characters" }
                 val dst = File(src.parentFile, src.name + ".kaeru")
                 require(!dst.exists()) { "${dst.name} already exists; rename or remove it first" }
-                val tmp = File(src.parentFile, ".${dst.name}.tmp")
+                val parent = src.parentFile ?: error("No parent directory")
+                val tmp = File.createTempFile(".${dst.name}.", ".tmp", parent)
                 val passChars = passphrase.toCharArray()
                 try {
                     FileInputStream(src).use { input ->
@@ -256,7 +257,8 @@ object CryptoOps {
                 require(src.isFile) { "Not a regular file: ${src.name}" }
                 val baseName = if (src.name.endsWith(".kaeru")) src.name.removeSuffix(".kaeru") else "${src.name}.dec"
                 val dst = uniqueFile(src.parentFile, baseName)
-                val tmp = File(src.parentFile, ".${dst.name}.tmp")
+                val parent = src.parentFile ?: error("No parent directory")
+                val tmp = File.createTempFile(".${dst.name}.", ".tmp", parent)
                 val passChars = passphrase.toCharArray()
                 try {
                     FileInputStream(src).use { input ->

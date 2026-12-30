@@ -776,7 +776,10 @@ object FileOps {
 
     private fun parseTarOctal(buf: ByteArray, off: Int, len: Int): Long {
         val s = parseCString(buf, off, len).trim()
-        return if (s.isEmpty()) 0L else s.toLongOrNull(8) ?: 0L
+        if (s.isEmpty()) return 0L
+        val v = s.toLongOrNull(8)
+        require(v != null && v >= 0L) { "Invalid TAR octal field" }
+        return v
     }
 
     // ----------------------------- Root-Backed Vault File Browser -----------------------------

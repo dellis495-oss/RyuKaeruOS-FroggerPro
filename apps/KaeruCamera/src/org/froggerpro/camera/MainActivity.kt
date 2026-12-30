@@ -150,7 +150,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import org.froggerpro.camera.core.CameraMath
-import org.froggerpro.camera.core.EvidenceVault
 import org.froggerpro.camera.core.LensFacing
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruSuite
@@ -184,6 +183,7 @@ class MainActivity : ComponentActivity() {
     private val startInVideo = mutableStateOf(false)
     private val launchSeq = mutableIntStateOf(0)
     private val captureEpoch = mutableIntStateOf(0)
+    private val vaultEpoch = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -219,6 +219,7 @@ class MainActivity : ComponentActivity() {
                         startInVideo = startInVideo.value,
                         launchSeq = launchSeq.intValue,
                         captureEpoch = captureEpoch.intValue,
+                        vaultEpoch = vaultEpoch.intValue,
                         isExternalImageCapture = isExternalImageCapture,
                         externalVideo = externalVideo,
                         externalOutputUri = externalOutputUri,
@@ -236,6 +237,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         forgetCapturesIfLocked()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vaultEpoch.intValue++ // the vault is never still open when the camera comes back
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -318,6 +324,7 @@ private fun KaeruCameraApp(
     startInVideo: Boolean,
     launchSeq: Int,
     captureEpoch: Int,
+    vaultEpoch: Int,
     isExternalImageCapture: Boolean,
     externalVideo: ExternalVideoRequest?,
     externalOutputUri: Uri?,
@@ -391,6 +398,7 @@ private fun KaeruCameraApp(
     var reviewCapture by remember(captureEpoch) { mutableStateOf<SavedCapture?>(null) }
     var rollDeg by remember { mutableFloatStateOf(0f) }
     var hideIn by remember(captureEpoch) { mutableStateOf<Uri?>(null) }
+    var showVault by remember(vaultEpoch) { mutableStateOf(false) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) hideIn = uri
     }
@@ -589,36 +597,13 @@ private fun KaeruCameraApp(
                         }
                         if (directToVault && !isExternalImageCapture) {
                             val vaultResult = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val keyFile = File(ctx.noBackupFilesDir, "evidence_vault.key")
-                                    val key = if (keyFile.exists() && keyFile.length() == 32L) {
-                                        javax.crypto.spec.SecretKeySpec(keyFile.readBytes(), "AES")
-                                    } else {
-                                        EvidenceVault.generateKey().also { k ->
-                                            keyFile.writeBytes(k.encoded)
-                                            keyFile.setReadable(false, false)
-                                            keyFile.setReadable(true, true)
-                                            keyFile.setWritable(false, false)
-                                            keyFile.setWritable(true, true)
-                                        }
-                                    }
-                                    val sealed = EvidenceVault.seal(
-                                        plaintext = bytes,
-                                        key = key,
-                                        mimeType = "image/jpeg",
-                                        exifStripped = stripExif,
-                                    )
-                                    val dir = File(ctx.filesDir, "evidence_vault").apply { mkdirs() }
-                                    File(dir, "${sealed.receipt.id}.kev1").writeBytes(sealed.envelope)
-                                    File(dir, "${sealed.receipt.id}.receipt.json").writeText(sealed.receipt.toJson())
-                                    sealed.receipt
-                                }
+                                runCatching { VaultStore.save(ctx, bytes, rot, stripExif) }
                             }
                             capturing = false
-                            vaultResult.onSuccess { receipt ->
-                                Toast.makeText(ctx, "Sealed to vault: ${receipt.id}", Toast.LENGTH_SHORT).show()
+                            vaultResult.onSuccess {
+                                Toast.makeText(ctx, "Photo is in the vault", Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(ctx, "Vault save failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, "Not saved: ${err.message}", Toast.LENGTH_LONG).show()
                             }
                             return@launch
                         }
@@ -944,7 +929,7 @@ private fun KaeruCameraApp(
                 }
 
                 // Direct-to-Vault encrypted capture toggle (zero MediaStore/DCIM writes)
-                val vaultAccent = if (directToVault) KaeruTokens.Cyan else KaeruTokens.SlateMuted
+                val vaultAccent = if (!directToVault) KaeruTokens.SlateMuted else if (mode == CaptureMode.VIDEO) KaeruTokens.Amber else KaeruTokens.Cyan
                 Surface(
                     color = vaultAccent.copy(alpha = 0.16f),
                     border = androidx.compose.foundation.BorderStroke(1.dp, vaultAccent.copy(alpha = 0.45f)),
@@ -969,7 +954,7 @@ private fun KaeruCameraApp(
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
-                            if (directToVault) "VAULT" else "DCIM",
+                            if (!directToVault) "DCIM" else if (mode == CaptureMode.VIDEO) "VIDEO NOT IN VAULT" else "VAULT",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
@@ -1425,6 +1410,15 @@ private fun KaeruCameraApp(
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Hide faces or text in a photo") }
                     }
+                    if (ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) {
+                        OutlinedButton(
+                            onClick = {
+                                showSettings = false
+                                showVault = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Open the photo vault") }
+                    }
                     KvRow(
                         "Detected lenses",
                         lenses.joinToString(" · ") { "${it.spec.label} (id ${it.spec.cameraId})" }.ifBlank { "Scanning…" },
@@ -1436,6 +1430,7 @@ private fun KaeruCameraApp(
     }
 
     hideIn?.let { uri -> RedactScreen(uri, onClose = { hideIn = null }) }
+    if (showVault) VaultScreen(decode = { decodeUpright(it, 0, 2048) }, onClose = { showVault = false })
 
     // Quick capture review dialog (Obsidian styled)
     reviewCapture?.let { cap ->

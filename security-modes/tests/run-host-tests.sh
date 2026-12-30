@@ -20,9 +20,11 @@ echo "shell: $shell"
 status=0
 
 "$shell" "$here/bfu-test.sh" || status=1
+"$shell" "$here/monitor-test.sh" || status=1
 # Burn runs against stubs in a throwaway directory only, never as root.
 if [ "$(id -u)" != 0 ]; then
     BURN_SHELL=$shell bash "$here/burn-test.sh" || status=1
+    BURN_SHELL=$shell bash "$MODES_DIR/../recovery/ryu/tests/linux-wipe-test.sh" || status=1
 else
     echo "SKIPPED: burn tests (never run as root)"
 fi

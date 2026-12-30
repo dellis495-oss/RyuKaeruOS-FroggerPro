@@ -171,11 +171,16 @@ object NetToolsEngine {
     }
 
     fun probeRtsp(ip: String, port: Int): String {
+        val cleanIp = ip.trim()
+        if (cleanIp.isEmpty() || port !in 1..65535 || cleanIp.any { it.isWhitespace() || it == '/' || it == '\r' || it == '\n' }) {
+            return ""
+        }
+        val authority = if (':' in cleanIp && !cleanIp.startsWith('[')) "[$cleanIp]" else cleanIp
         return try {
             Socket().use { s ->
-                s.connect(InetSocketAddress(ip, port), 500)
+                s.connect(InetSocketAddress(cleanIp, port), 500)
                 s.soTimeout = 500
-                val req = "OPTIONS rtsp://$ip:$port/ RTSP/1.0\r\nCSeq: 1\r\n\r\n"
+                val req = "OPTIONS rtsp://$authority:$port/ RTSP/1.0\r\nCSeq: 1\r\n\r\n"
                 s.getOutputStream().write(req.toByteArray(StandardCharsets.US_ASCII))
                 val line = s.getInputStream().bufferedReader().readLine() ?: ""
                 if (line.startsWith("RTSP/")) line else ""

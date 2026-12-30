@@ -45,7 +45,10 @@ bool ReadVbmeta(const File& f, std::string* out) {
   AvbFooter footer;
   if (memcmp(raw.data(), AVB_FOOTER_MAGIC, AVB_FOOTER_MAGIC_LEN) == 0 &&
       avb_footer_validate_and_byteswap(reinterpret_cast<const AvbFooter*>(raw.data()), &footer)) {
-    return footer.vbmeta_size <= kMaxVbmeta && f.Read(footer.vbmeta_offset, footer.vbmeta_size, out);
+    const uint64_t total = static_cast<uint64_t>(size);
+    return footer.vbmeta_size <= kMaxVbmeta && footer.vbmeta_offset <= total &&
+           footer.vbmeta_size <= total - footer.vbmeta_offset &&
+           f.Read(footer.vbmeta_offset, footer.vbmeta_size, out);
   }
   return f.Read(0, std::min<uint64_t>(size, 64 * 1024), out);
 }
@@ -57,6 +60,7 @@ PartState CheckHash(const File& f, const AvbHashDescriptor& d, const uint8_t* sa
   const EVP_MD* md = name == "sha256" ? EVP_sha256() : name == "sha512" ? EVP_sha512() : nullptr;
   if (md == nullptr) return PartState::kUnreadable;
   const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  if (!ctx) return PartState::kUnreadable;
   EVP_DigestInit_ex(ctx.get(), md, nullptr);
   EVP_DigestUpdate(ctx.get(), salt, d.salt_len);
   std::string buf;
@@ -92,7 +96,7 @@ struct Walker {
 
     AvbVBMetaImageHeader header;
     avb_vbmeta_image_header_to_host_byte_order(reinterpret_cast<const AvbVBMetaImageHeader*>(data), &header);
-    if (top) result->checks_off = header.flags != 0;
+    result->checks_off |= header.flags != 0;
 
     size_t n = 0;
     const AvbDescriptor** all = avb_descriptor_get_all(data, blob.size(), &n);

@@ -17,10 +17,27 @@ import kotlin.concurrent.thread
 
 /** Direct subprocess under the app UID. No shell, daemon, network access or prompt files. */
 internal object OfflineModel {
-    private const val EXE = "/system_ext/bin/kaeru-ai/llama-completion"
-    private const val LIB = "/system_ext/lib64/kaeru-ai"
-    private const val CPU = "$LIB/libggml-cpu-android_armv8.0_1.so"
-    private const val MODEL = "/system_ext/etc/kaeru-ai/model.gguf"
+    /** The ROM holds the engine and the small model; the standalone app carries the engine and downloads models. */
+    private class Engine(val exe: File, val lib: File) {
+        val cpu = File(lib, "libggml-cpu-android_armv8.0_1.so")
+        fun ready() = exe.canExecute() && cpu.canRead()
+    }
+
+    private fun engine(ctx: Context) = if (ctx.standalone) {
+        File(ctx.applicationInfo.nativeLibraryDir).let { Engine(File(it, "libkaeru_llama.so"), it) }
+    } else {
+        Engine(File("/system_ext/bin/kaeru-ai/llama-completion"), File("/system_ext/lib64/kaeru-ai"))
+    }
+
+    private fun small(ctx: Context) =
+        if (ctx.standalone) ModelLibrary.file(ctx, PinnedModel.SMALL) else File("/system_ext/etc/kaeru-ai/model.gguf")
+
+    private fun weights(ctx: Context) = when (ModelLibrary.selectedSlot(ctx)) {
+        ModelSlot.PINNED_15B -> ModelLibrary.file(ctx, PinnedModel.LARGE)
+        ModelSlot.CUSTOM_GGUF -> ModelLibrary.customFile(ctx)
+        ModelSlot.BUNDLED_05B -> small(ctx)
+    }
+
     private const val END = " [end of text]"
     private const val MAX_OUTPUT_CHARS = 32768
     private val slot = Mutex()
@@ -39,20 +56,19 @@ internal object OfflineModel {
         }.getOrDefault(false)
     }
 
-    private fun ready() = File(EXE).canExecute() && File(CPU).canRead() && hasGgufMagic(File(MODEL))
-
-    suspend fun check(): String = runInterruptible(Dispatchers.IO) {
-        if (ready()) {
-            val meta = GgufInspector.inspectFile(File(MODEL))
-            if (meta != null) "Qwen runtime ready · ${meta.summaryLine()}"
-            else "Qwen model and CPU runtime found."
-        } else {
-            "Missing model or CPU runtime. Check your ROM version."
+    suspend fun check(ctx: Context): String = runInterruptible(Dispatchers.IO) {
+        when {
+            !engine(ctx).ready() ->
+                "Missing CPU runtime. " + if (ctx.standalone) "Install Crybaby again." else "Check your ROM version."
+            !hasGgufMagic(weights(ctx)) ->
+                if (ctx.standalone) "Engine ready. Download a model above first." else "Missing model. Check your ROM version."
+            else -> GgufInspector.inspectFile(weights(ctx))?.let { "Runtime ready · ${it.summaryLine()}" }
+                ?: "Model and CPU runtime found."
         }
     }
 
     suspend fun inspectModel(ctx: Context, useLarge: Boolean): GgufMetadata? = runInterruptible(Dispatchers.IO) {
-        val target = if (useLarge && ModelLibrary.installed(ctx)) ModelLibrary.file(ctx) else File(MODEL)
+        val target = if (useLarge && ModelLibrary.installed(ctx)) ModelLibrary.file(ctx, PinnedModel.LARGE) else small(ctx)
         GgufInspector.inspectFile(target)
     }
 
@@ -76,7 +92,12 @@ internal object OfflineModel {
         config: InferenceConfig = InferenceConfig(),
     ): ChatEngine.Reply = runInterruptible(Dispatchers.IO) {
         fun failure(msg: String) = ChatEngine.Reply(msg, isError = true)
-        if (!ready()) return@runInterruptible failure("Offline package missing. Check the bundled model in Setup.")
+        val engine = engine(ctx)
+        val weights = weights(ctx)
+        if (!engine.ready()) return@runInterruptible failure("Offline engine missing. Check the model in Setup.")
+        if (!hasGgufMagic(weights)) return@runInterruptible failure(
+            if (ctx.standalone) "No model yet. Download one in Setup, under Models." else "Offline package missing. Check the bundled model in Setup.",
+        )
         val budget = profile(ctx)
         val power = ctx.getSystemService(PowerManager::class.java)
         fun hot() = (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE
@@ -96,14 +117,9 @@ internal object OfflineModel {
         if (!slot.tryLock()) return@runInterruptible failure("Local model is busy in another window.")
         try {
             val startedMs = android.os.SystemClock.elapsedRealtime()
-            val weights = when (ModelLibrary.selectedSlot(ctx)) {
-                ModelSlot.PINNED_15B -> ModelLibrary.file(ctx).absolutePath
-                ModelSlot.CUSTOM_GGUF -> ModelLibrary.customFile(ctx).absolutePath
-                ModelSlot.BUNDLED_05B -> MODEL
-            }
             val maxOut = config.effectiveOutputTokens(budget.output)
             val argv = mutableListOf(
-                EXE, "-m", weights, "-t", budget.threads.toString(), "-c", "4096",
+                engine.exe.path, "-m", weights.path, "-t", budget.threads.toString(), "-c", "4096",
                 "-n", maxOut.toString(), "--no-display-prompt", "--no-conversation",
                 "--no-warmup", "--no-escape",
             )
@@ -111,11 +127,11 @@ internal object OfflineModel {
             argv.add("-f")
             argv.add("/dev/stdin")
             val builder = ProcessBuilder(argv)
-            builder.directory(File("/system_ext/bin/kaeru-ai"))
+            builder.directory(engine.exe.parentFile)
             builder.environment().apply {
                 clear()
-                put("LD_LIBRARY_PATH", LIB)
-                put("GGML_BACKEND_PATH", CPU)
+                put("LD_LIBRARY_PATH", engine.lib.path)
+                put("GGML_BACKEND_PATH", engine.cpu.path)
                 put("LANG", "C.UTF-8")
             }
             builder.redirectErrorStream(false)

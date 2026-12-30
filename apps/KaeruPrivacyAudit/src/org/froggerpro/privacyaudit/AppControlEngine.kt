@@ -15,6 +15,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruAccess
 import org.froggerpro.common.KaeruRoot
 import java.io.File
 
@@ -91,9 +92,13 @@ object AppControlEngine {
     private val SAFE_PKG = Regex("^[A-Za-z0-9._]+$")
     private val SAFE_COMP = Regex("^[A-Za-z0-9._$]+$")
 
+    /** Pure check for safe package identifiers before passing to shell or filesystem paths. */
+    fun isSafePackageName(pkg: String): Boolean =
+        SAFE_PKG.matches(pkg) && ".." !in pkg && !pkg.startsWith('.') && !pkg.endsWith('.')
+
     /** Pure check for safe package & component identifiers before passing to shell commands. */
     fun isSafeComponentName(pkg: String, className: String): Boolean =
-        SAFE_PKG.matches(pkg) && SAFE_COMP.matches(className) && !pkg.contains("..") && !className.contains("..")
+        isSafePackageName(pkg) && SAFE_COMP.matches(className) && !className.contains("..")
 
     /** Pure heuristic matching known analytics, ad, and telemetry component class prefixes. */
     fun isTrackerComponentName(className: String): Boolean {
@@ -125,7 +130,7 @@ object AppControlEngine {
 
     /** Enumerates all components (enabled + disabled) for [pkg] without needing root. */
     suspend fun listComponents(ctx: Context, pkg: String): List<ManagedComponent> = withContext(Dispatchers.IO) {
-        if (!SAFE_PKG.matches(pkg)) return@withContext emptyList()
+        if (!isSafePackageName(pkg)) return@withContext emptyList()
         val pm = ctx.packageManager
         val flags = PackageManager.GET_ACTIVITIES or
             PackageManager.GET_SERVICES or
@@ -177,28 +182,38 @@ object AppControlEngine {
 
     suspend fun blockAllTrackerComponents(pkg: String, components: List<ManagedComponent>): Pair<Int, String> =
         withContext(Dispatchers.IO) {
-            if (!SAFE_PKG.matches(pkg)) return@withContext 0 to "Invalid package"
+            if (!isSafePackageName(pkg)) return@withContext 0 to "Invalid package"
             val targets = components.filter { it.isTracker && it.enabled && isSafeComponentName(pkg, it.className) }
             if (targets.isEmpty()) return@withContext 0 to "No enabled tracker components found."
-            val script = targets.joinToString("\n") { "pm disable '$pkg/${it.className}' >/dev/null 2>&1" }
+            val script = "n=0\n" + targets.joinToString("\n") {
+                "pm disable ${KaeruRoot.q("$pkg/${it.className}")} >/dev/null 2>&1 && n=\$((n+1))"
+            } + "\nprintf '%d\\n' \"\$n\""
             val r = KaeruRoot.exec(script, 30)
-            if (r.ok) targets.size to "Disabled ${targets.size} tracker component(s)."
-            else 0 to (r.text.ifBlank { "Root access required to disable components." })
+            if (r.code == KaeruRoot.EXIT_NO_ROOT || r.code == KaeruRoot.EXIT_TIMEOUT) {
+                return@withContext 0 to (r.text.ifBlank { "Root access required to disable components." })
+            }
+            val disabled = r.text.lineSequence().lastOrNull()?.trim()?.toIntOrNull()
+            when {
+                disabled != null && disabled > 0 ->
+                    disabled to "Disabled $disabled/${targets.size} tracker component(s)."
+                r.ok -> 0 to "Disabled 0/${targets.size} tracker component(s)."
+                else -> 0 to (r.text.ifBlank { "Root access required to disable components." })
+            }
         }
 
     suspend fun readAppOps(pkg: String): Pair<Boolean, List<AppOpState>> = withContext(Dispatchers.IO) {
-        if (!SAFE_PKG.matches(pkg)) return@withContext false to emptyList()
-        val r = KaeruRoot.exec("appops get $pkg", 15)
+        if (!isSafePackageName(pkg)) return@withContext false to emptyList()
+        val r = KaeruAccess.exec("appops get $pkg", 15)
         if (!r.ok) return@withContext false to CURATED_APP_OPS.map { AppOpState(it, "unknown") }
         val parsed = parseAppOpsOutput(r.text)
         true to CURATED_APP_OPS.map { spec -> AppOpState(spec, parsed[spec.op] ?: "default") }
     }
 
     suspend fun setAppOp(pkg: String, op: String, mode: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
+        if (!isSafePackageName(pkg)) return@withContext false to "Invalid package"
         if (CURATED_APP_OPS.none { it.op == op }) return@withContext false to "Unsupported op"
         if (mode !in setOf("allow", "ignore", "deny", "default")) return@withContext false to "Invalid mode"
-        val r = KaeruRoot.exec("appops set --user 0 $pkg $op $mode", 15)
+        val r = KaeruAccess.exec("appops set --user 0 $pkg $op $mode", 15)
         r.ok to r.text
     }
 
@@ -206,34 +221,34 @@ object AppControlEngine {
         runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).enabled }.getOrDefault(true)
 
     suspend fun setAppFrozen(pkg: String, freeze: Boolean): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
+        if (!isSafePackageName(pkg)) return@withContext false to "Invalid package"
         val cmd = if (freeze) "pm disable-user --user 0 $pkg" else "pm enable --user 0 $pkg"
-        val r = KaeruRoot.exec(cmd, 15)
+        val r = KaeruAccess.exec(cmd, 15)
         r.ok to r.text
     }
 
     suspend fun forceStop(pkg: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
-        val r = KaeruRoot.exec("am force-stop $pkg", 15)
+        if (!isSafePackageName(pkg)) return@withContext false to "Invalid package"
+        val r = KaeruAccess.exec("am force-stop $pkg", 15)
         r.ok to (r.text.ifBlank { "Force-stopped $pkg" })
     }
 
     suspend fun clearCache(pkg: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
+        if (!isSafePackageName(pkg)) return@withContext false to "Invalid package"
         val r = KaeruRoot.exec("rm -rf /data/user/0/$pkg/cache/* /data/user/0/$pkg/code_cache/*", 15)
         r.ok to (if (r.ok) "Cleared cache for $pkg" else r.text.ifBlank { "Root required" })
     }
 
     suspend fun clearData(pkg: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        if (!SAFE_PKG.matches(pkg)) return@withContext false to "Invalid package"
-        val r = KaeruRoot.exec("pm clear --user 0 $pkg", 20)
+        if (!isSafePackageName(pkg)) return@withContext false to "Invalid package"
+        val r = KaeruAccess.exec("pm clear --user 0 $pkg", 20)
         r.ok to (r.text.ifBlank { if (r.ok) "Wiped app data" else "pm clear failed" })
     }
 
     /** Exports base APK (and split APKs) into Downloads/KaeruAudit/ via MediaStore without extra storage perms. */
     suspend fun exportApksToDownloads(ctx: Context, pkg: String): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            require(SAFE_PKG.matches(pkg)) { "Invalid package" }
+            require(isSafePackageName(pkg)) { "Invalid package" }
             val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
             val files = buildList {
                 ai.sourceDir?.let { add(File(it)) }

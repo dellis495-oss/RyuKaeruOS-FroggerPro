@@ -486,7 +486,7 @@ object Blue {
                 Finding("Sideloaded apps (not from a store)", sideloaded,
                     note = "Installed via adb or APK file (checked natively via PackageManager)."),
                 Finding("SELinux", listOf(st.selinux), warn = !st.selinuxEnforcing && st.selinux != "?",
-                    note = "Authorize Shizuku under Linux to also inspect listening sockets, device admins and notification listeners."),
+                    note = "Turn on App access (Home) to also inspect listening sockets, device admins and notification listeners."),
                 Finding("ADB", adbLines, warn = st.adbUsb || st.adbWifi),
                 Finding("VPN, DNS and proxy", netLines),
             )
@@ -511,7 +511,7 @@ object Blue {
             add(Finding("Sideloaded apps (not from a store)", s("sideload"),
                 note = "Installed by adb or an APK file; installer=null also covers ROM-preinstalled updates."))
             add(Finding("SELinux", selinux, warn = selinux.firstOrNull()?.equals("Enforcing", true) != true,
-                note = if (isRoot) "Permissive usually means an app ran setenforce 0 (NetHunter does)." else "Checked via Shizuku (uid=2000)."))
+                note = if (isRoot) "Permissive usually means an app ran setenforce 0 (NetHunter does)." else "Checked with ADB rights."))
             add(Finding("Listening sockets", s("listen"), note = "Protocol, address:port. Details: Recon → Sockets."))
             add(Finding("ADB", adb, warn = adb.any { it.endsWith(": 1") || (it.startsWith("adb TCP port") && it.substringAfter(": ").isNotBlank() && it.substringAfter(": ") != "-1") ||
                 (it.startsWith("adb listen address") && it.substringAfter(": ").isNotBlank()) }))
@@ -749,8 +749,8 @@ fun BlueQuick(model: AppModel) {
                 }
                 if (!isRoot) {
                     Text(
-                        if (shizukuReady) "Shizuku active (uid=2000): settings toggles, phone check and snapshots enabled."
-                        else "Read-only without root. Authorize Shizuku under Linux to toggle settings & inspect sockets.",
+                        if (shizukuReady) "App access is on: settings toggles, phone check and snapshots enabled."
+                        else "Read-only without root. Turn on App access (Home) to toggle settings & inspect sockets.",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (shizukuReady) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -908,7 +908,7 @@ fun BlueQuick(model: AppModel) {
                                     if (isRoot) {
                                         Sessions.open(title, cmd); model.go(Page.TERMINAL)
                                     } else if (!shizukuReady) {
-                                        model.message.value = "Authorize Shizuku under Linux to run $title without root."
+                                        model.message.value = "Turn on App access (Home) to run $title without root."
                                     } else {
                                         scope.launch {
                                             busySetting = true

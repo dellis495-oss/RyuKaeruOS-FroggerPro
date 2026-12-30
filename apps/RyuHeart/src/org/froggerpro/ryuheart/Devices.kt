@@ -121,7 +121,7 @@ fun ThisPhoneScreen(model: AppModel) = PageColumn {
     LaunchedEffect(model.rootOk.value, shizukuRev) { if (model.rootOk.value != null) reload() }
 
     if (model.rootOk.value == false && !canChange) Notice(
-        "View only", "Changing these needs root or Shizuku. You can change most of them in Developer options.", Tone.INFO,
+        "View only", "Changing these needs root or App access. You can change most of them in Developer options.", Tone.INFO,
         actionLabel = "Open",
         onAction = {
             runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
@@ -290,7 +290,7 @@ private fun AuthorizedPanel(model: AppModel, canChange: Boolean, st: Blue.Device
         },
     ) {
         when {
-            !canChange -> Hint("Seeing the list needs root or Shizuku.")
+            !canChange -> Hint("Seeing the list needs root or App access.")
             keys == null || busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
             list == null -> Hint(keys?.exceptionOrNull()?.message.orEmpty())
             list.isEmpty() -> Hint("None. A computer appears here after you approve it.")

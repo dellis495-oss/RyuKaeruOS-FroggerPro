@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
@@ -50,6 +51,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,8 @@ import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruNavBar
 import org.froggerpro.common.KaeruNavItem
+import org.froggerpro.common.KaeruAccess
+import org.froggerpro.common.KaeruRoot
 import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
@@ -84,13 +88,24 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    /** An address another app sent here. */
+    private var incoming by mutableStateOf("")
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    private fun take(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND) incoming = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty().take(64)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sharedIp = intent?.takeIf { it.action == Intent.ACTION_SEND }
-            ?.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        if (savedInstanceState == null) take(intent)
         setContent {
             KaeruTheme {
-                KaeruNetApp(initialBlockIp = sharedIp)
+                KaeruNetApp(incoming)
             }
         }
     }
@@ -105,35 +120,55 @@ private fun classColor(cls: EndpointClass): Color = when (cls) {
 }
 
 @Composable
-private fun KaeruNetApp(initialBlockIp: String) {
+private fun KaeruNetApp(incoming: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(if (initialBlockIp.isNotBlank()) 1 else 0) }
-    var flows by remember { mutableStateOf<List<NetFlow>>(emptyList()) }
+    var tab by remember { mutableIntStateOf(0) }
+    var flows by remember { mutableStateOf<List<NetFlow>?>(null) }
     var filter by remember { mutableStateOf<EndpointClass?>(null) }
     val history = remember { mutableStateListOf<Float>() }
-    var blockIp by remember { mutableStateOf(initialBlockIp) }
+    var blockIp by remember { mutableStateOf("") }
     var blockPort by remember { mutableStateOf("") }
     var selectedMode by remember { mutableStateOf("hardened") }
-    var exportStatus by remember { mutableStateOf("Ready to export JSON + PCAP header snapshot.") }
+    var exportStatus by remember { mutableStateOf("Nothing exported yet.") }
+
+    var problem by remember { mutableStateOf("") }
+    var reading by remember { mutableStateOf(false) }
+    /** Starts false: the question for access should come from a tap, not from opening the app. */
+    var useRoot by rememberSaveable { mutableStateOf(false) }
 
     fun refresh() {
+        if (reading) return
+        reading = true
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                NetFlowParser.readLiveProcFlows { uid ->
-                    val pkgs = ctx.packageManager.getPackagesForUid(uid)
-                    pkgs?.firstOrNull() ?: if (uid == 0) "root" else "uid:$uid"
-                }
+            val out = withContext(Dispatchers.IO) { KaeruAccess.exec(NetFlowParser.ROOT_READ_COMMAND) }
+            reading = false
+            val found = if (out.ok) NetFlowParser.parseRootDump(out.text) else emptyList()
+            if (found.isEmpty()) {
+                flows = null
+                useRoot = false
+                problem = if (out.code == KaeruRoot.EXIT_NO_ROOT) out.text else
+                    "Access was not given, or the list could not be read (${out.text.trim().take(120).ifEmpty { "code ${out.code}" }})."
+                return@launch
             }
-            flows = loaded
-            history.add(loaded.size.toFloat())
+            useRoot = true
+            problem = ""
+            flows = found
+            history.add(found.size.toFloat())
             if (history.size > 24) history.removeAt(0)
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) { if (useRoot) refresh() }
+    LaunchedEffect(incoming) {
+        if (incoming.isNotEmpty()) {
+            blockIp = incoming
+            blockPort = ""
+            tab = 1
+        }
+    }
 
-    val counts = remember(flows) { NetFlowParser.summarizeCounts(flows) }
+    val counts = remember(flows) { NetFlowParser.summarizeCounts(flows.orEmpty()) }
     val navItems = remember {
         listOf(
             KaeruNavItem("Live", Icons.Default.WifiTethering),
@@ -147,9 +182,9 @@ private fun KaeruNetApp(initialBlockIp: String) {
         topBar = {
             KaeruTopBar(
                 title = "KaeruNet",
-                subtitle = "${flows.size} sockets · zero internet permission",
+                subtitle = flows?.let { "${it.size} sockets · no internet permission" } ?: "Not reading · no internet permission",
                 icon = Icons.Default.Security,
-                liveDot = true,
+                liveDot = flows != null,
                 actions = {
                     IconButton(onClick = { refresh() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = KaeruTokens.EmeraldGlow)
@@ -168,8 +203,8 @@ private fun KaeruNetApp(initialBlockIp: String) {
     ) { pad ->
         Box(Modifier.fillMaxSize().background(KaeruTokens.Obsidian).padding(pad)) {
             when (tab) {
-                0 -> LiveTab(
-                    flows = flows,
+                0 -> if (flows == null) ReadCard(problem, reading) { refresh() } else LiveTab(
+                    flows = flows.orEmpty(),
                     counts = counts,
                     history = history,
                     filter = filter,
@@ -190,18 +225,35 @@ private fun KaeruNetApp(initialBlockIp: String) {
                     onCopy = { text -> copyText(ctx, text) },
                 )
                 else -> ExportTab(
-                    flowCount = flows.size,
+                    flowCount = flows?.size ?: 0,
                     status = exportStatus,
                     onExport = {
                         scope.launch {
                             exportStatus = withContext(Dispatchers.IO) {
-                                exportToShared(ctx, flows)
+                                exportToShared(ctx, flows.orEmpty())
                             }
                         }
                     },
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ReadCard(problem: String, reading: Boolean, onRead: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HeroPanel(
+            eyebrow = "ACCESS NEEDED",
+            title = "See every open connection",
+            body = "Android does not let apps see each other's connections. With RyuHeart's App access or root, KaeruNet reads the phone's " +
+                "socket list once per refresh. It changes nothing.",
+        ) {
+            Button(onClick = onRead, enabled = !reading, modifier = Modifier.fillMaxWidth()) {
+                Text(if (reading) "Reading…" else "Read connections")
+            }
+        }
+        if (problem.isNotEmpty()) KaeruCard(accent = KaeruTokens.Amber) { Text(problem, color = KaeruTokens.TextPrimary, fontSize = 13.sp) }
     }
 }
 
@@ -303,51 +355,55 @@ private fun FirewallTab(
     onModeSelect: (String) -> Unit,
     onCopy: (String) -> Unit,
 ) {
-    val modeCmds = remember(selectedMode) { NetFlowParser.generateModePreview(selectedMode).joinToString("\n") }
-    val rulePreview = remember(blockIp, blockPort) {
-        if (blockIp.isBlank()) "Enter an endpoint IP to preview an nftables drop rule."
-        else try {
-            NetFlowParser.generateNftBlockRule(blockIp, blockPort.toIntOrNull())
-        } catch (e: IllegalArgumentException) {
-            e.message ?: "Invalid IP"
+    val mode = NetFlowParser.MODES.first { it.key == selectedMode }
+    val port = blockPort.trim()
+    val rule = remember(blockIp, port) {
+        runCatching {
+            require(port.isEmpty() || port.toIntOrNull() != null) { "Port must be a number" }
+            NetFlowParser.generateBlockRule(blockIp, port.toIntOrNull())
         }
     }
 
     Column(
-        Modifier.fillMaxSize().padding(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         KaeruCard {
-            Text("KAERU-MODE PREVIEW", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("SECURITY MODES", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("normal", "hardened", "dark", "rf").forEach { m ->
-                    FilterChip(selected = selectedMode == m, onClick = { onModeSelect(m) }, label = { Text(m) })
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NetFlowParser.MODES.forEach { m ->
+                    FilterChip(selected = selectedMode == m.key, onClick = { onModeSelect(m.key) }, label = { Text(m.key) })
                 }
             }
             Spacer(Modifier.height(8.dp))
-            OutputConsoleCard(title = "Posture rules (preview only)", output = modeCmds)
+            Text(mode.effect, color = KaeruTokens.TextSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            OutputConsoleCard(title = "Root command on Ryū KaeruOS", output = mode.command)
             Spacer(Modifier.height(6.dp))
             Button(
-                onClick = { onCopy(modeCmds) },
+                onClick = { onCopy(mode.command) },
                 colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = KaeruTokens.Obsidian),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Copy posture commands") }
+            ) { Text("Copy command") }
         }
         KaeruCard {
             Text("BLOCK RULE GENERATOR", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = blockIp, onValueChange = onIpChange, label = { Text("Target IP") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = blockIp, onValueChange = onIpChange, label = { Text("IP address or network, e.g. 10.0.0.0/8") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(value = blockPort, onValueChange = onPortChange, label = { Text("Port (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Spacer(Modifier.height(8.dp))
-            Text(rulePreview, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = KaeruTokens.Cyan)
+            Text(if (blockIp.isBlank()) "Enter an address to get the root command that blocks it." else rule.getOrElse { it.message.orEmpty() }, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = KaeruTokens.Cyan)
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = { onCopy(rulePreview) },
+                onClick = { onCopy(rule.getOrThrow()) },
+                enabled = rule.isSuccess,
                 colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.SurfaceHighest, contentColor = KaeruTokens.TextPrimary),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Copy nft rule") }
+            ) { Text("Copy command") }
+            Spacer(Modifier.height(6.dp))
+            Text("KaeruNet does not run this itself. The block lasts until the next restart.", color = KaeruTokens.TextSecondary, fontSize = 12.sp)
         }
     }
 }
@@ -360,11 +416,12 @@ private fun ExportTab(flowCount: Int, status: String, onExport: () -> Unit) {
     ) {
         HeroPanel(
             eyebrow = "OFFLINE SNAPSHOT",
-            title = "Export to ryu_shared",
-            body = "Save $flowCount parsed sockets as JSON summary and a valid libpcap header snapshot.",
+            title = "Export the socket list",
+            body = "Saves $flowCount sockets as JSON, and as a PCAP file that Wireshark can open. The packets in it are rebuilt from the list. It is not captured traffic.",
         ) {
             Button(
                 onClick = onExport,
+                enabled = flowCount > 0,
                 colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = KaeruTokens.Obsidian),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Export JSON + PCAP") }
@@ -386,10 +443,11 @@ private fun copyText(ctx: Context, text: String) {
 private fun exportToShared(ctx: Context, flows: List<NetFlow>): String {
     return try {
         val base = File(Environment.getExternalStorageDirectory(), "ryu_shared/net")
-        val target = if (base.exists() || base.mkdirs()) base else File(ctx.filesDir, "net").apply { mkdirs() }
+        val target = if ((base.isDirectory || base.mkdirs()) && base.canWrite()) base
+            else File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "net").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val jsonFile = File(target, "kaerunet-$stamp.json")
-        val pcapFile = File(target, "kaerunet-$stamp.pcap")
+        val pcapFile = File(target, "kaerunet-$stamp-rebuilt.pcap")
         jsonFile.writeText(NetFlowParser.toJson(flows))
         pcapFile.writeBytes(NetFlowParser.buildPcapSnapshot(flows))
         "JSON: ${jsonFile.absolutePath}\nPCAP: ${pcapFile.absolutePath}"

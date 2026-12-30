@@ -40,6 +40,17 @@ echo "losetup \$*" >> "$T/calls.log"
 case "\$1" in -d) exit 0 ;; esac
 echo "$BLK"
 EOS
+# dmctl keeps its devices as files in $T/dm. "getpath" answers only for one that exists.
+mkdir -p "$T/dm"
+cat > "$T/bin/dmctl" <<EOS
+#!/bin/sh
+echo "dmctl \$*" >> "$T/calls.log"
+case "\$1" in
+    create) [ ! -e "$T/dm/\$2" ] && : > "$T/dm/\$2" ;;
+    getpath) [ -e "$T/dm/\$2" ] && echo "$BLK" ;;
+    delete) rm "$T/dm/\$2" ;;
+esac
+EOS
 cat > "$T/bin/od" <<'EOS'
 #!/bin/sh
 # Simulate GPT fields on $DEV (offsets 4096, 8464, 8480, 8488) and p3 loop headers (0, 16384, 1080).
@@ -117,6 +128,14 @@ if run status && grep -q '^state=uninitialized$' "$T/out"; then
     pass status_uninitialized
 else fail status_uninitialized "$(cat "$T/out")"; fi
 
+# Android's SELinux policy does not let the kernel read ryu_linux behind a loop device, so
+# p3 must be mapped with device-mapper, at the exact place, and status must not write or leave it open.
+LINEAR="linear 0 52428760 $BLK 62914560"
+if grep -q losetup "$T/calls.log"; then fail status_uses_no_loop "$(cat "$T/calls.log")"; else pass status_uses_no_loop; fi
+if grep -q "^dmctl create ryu-shared-p3-ro -ro $LINEAR\$" "$T/calls.log"; then pass status_maps_p3_readonly
+else fail status_maps_p3_readonly "$(cat "$T/calls.log")"; fi
+if [ -z "$(ls "$T/dm")" ]; then pass status_leaves_nothing_open; else fail status_leaves_nothing_open "$(ls "$T/dm")"; fi
+
 # 2. status: locked
 if FAKE_P3_STATE=luks run status && grep -q '^state=locked$' "$T/out"; then
     pass status_locked
@@ -178,6 +197,11 @@ if grep -q 'luksFormat' "$T/calls.log" && grep -q 'aes-xts-plain64' "$T/calls.lo
     && [ "$(cat "$T/stdin.pass")" = "$SECRET" ]; then
     pass init_stdin_no_leak
 else fail init_stdin_no_leak "calls=$(cat "$T/calls.log") out=$(cat "$T/out")"; fi
+
+if grep -q losetup "$T/calls.log"; then fail init_uses_no_loop "$(cat "$T/calls.log")"; else pass init_uses_no_loop; fi
+if grep -q "^dmctl create ryu-shared-p3 $LINEAR\$" "$T/calls.log"; then pass init_maps_p3
+else fail init_maps_p3 "$(cat "$T/calls.log")"; fi
+if [ -z "$(ls "$T/dm")" ]; then pass failed_init_leaves_nothing_open; else fail failed_init_leaves_nothing_open "$(ls "$T/dm")"; fi
 
 # 9. ba-common.sh resolves BA_IMG from shared vault when mounted, falls back when not
 mkdir -p "$T/shared/chroots"

@@ -83,9 +83,13 @@ object Totp {
             "SHA512" -> "HmacSHA512"
             else -> throw IllegalArgumentException("Unsupported TOTP algorithm: $algorithm")
         }
-        val mac = Mac.getInstance(jcaAlgo)
-        mac.init(SecretKeySpec(key, jcaAlgo))
-        val digest = mac.doFinal(msg)
+        val digest = try {
+            val mac = Mac.getInstance(jcaAlgo)
+            mac.init(SecretKeySpec(key, jcaAlgo))
+            mac.doFinal(msg)
+        } finally {
+            key.fill(0)
+        }
         val offset = digest.last().toInt() and 0x0F
         val bin = ((digest[offset].toInt() and 0x7F) shl 24) or
             ((digest[offset + 1].toInt() and 0xFF) shl 16) or

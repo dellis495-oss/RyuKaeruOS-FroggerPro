@@ -507,7 +507,7 @@ class RyuDevice : public Device {
   BuiltinAction AdvancedPage() {
     const bool usb = UsbDebuggingOn();
     const std::vector<std::string> items = { usb ? "Turn USB debugging off" : "Turn USB debugging on",
-                                             "Fastboot", "Bootloader", "Restart recovery", "Restart the phone",
+                                             "Fastbootd", "Bootloader", "Restart recovery", "Restart the phone",
                                              "Recovery log", "Power off" };
     const auto i =
         shell()->Ask<int>([=](Screens& s, std::function<void(int)> done) { s.List("Advanced", "", items, 0, std::move(done)); });
@@ -569,7 +569,7 @@ class RyuDevice : public Device {
       ToggleUsbDebugging(!usb);
       return NO_ACTION;
     });
-    add("Fastboot", [] { return ENTER_FASTBOOT; });
+    add("Fastbootd", [] { return ENTER_FASTBOOT; });
     add("Bootloader", [] { return REBOOT_BOOTLOADER; });
     add("Restart recovery", [] { return REBOOT_RECOVERY; });
     add("Restart the phone", [] { return REBOOT; });

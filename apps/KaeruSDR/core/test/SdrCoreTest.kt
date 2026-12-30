@@ -64,4 +64,19 @@ class SdrCoreTest {
         assertTrue(csv.contains("freq_hz,power_dbfs"))
         assertTrue(csv.contains("-50.00"))
     }
+
+    @Test
+    fun bookmarksCanBeTuned() {
+        assertEquals("adsb", SdrPresets.forBookmark(Bookmark("planes", 1_090_000_000L)).id)
+        val own = SdrPresets.forBookmark(Bookmark("mine", 446_006_250L, "NFM"))
+        assertEquals(446_006_250L to 2_048_000, own.centerHz to own.sampleRateHz)
+    }
+
+    @Test
+    fun bookmarksSurviveSavingAndDamage() {
+        val list = listOf(Bookmark("My\tradio\nhere", 433_920_000L, "ASK/FSK"), Bookmark("", 1L))
+        val back = BookmarkText.read(BookmarkText.write(list))
+        org.junit.Assert.assertEquals(listOf("My radio here" to 433_920_000L, "" to 1L), back.map { it.label to it.freqHz })
+        org.junit.Assert.assertTrue(BookmarkText.read("").isEmpty() && BookmarkText.read("x\ty\tz\n5").isEmpty())
+    }
 }

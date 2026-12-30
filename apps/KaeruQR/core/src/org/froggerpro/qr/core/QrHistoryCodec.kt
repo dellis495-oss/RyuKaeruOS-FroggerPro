@@ -49,8 +49,10 @@ object QrHistoryCodec {
         return out
     }
 
+    private fun stripCrlf(v: String): String = v.replace("\r", "").replace("\n", "")
+
     fun escapeWifiField(v: String): String =
-        v.replace("\\", "\\\\").replace(";", "\\;").replace(":", "\\:").replace(",", "\\,")
+        stripCrlf(v).replace("\\", "\\\\").replace(";", "\\;").replace(":", "\\:").replace(",", "\\,")
 
     fun buildWifiQr(ssid: String, password: String, security: String, hidden: Boolean = false): String {
         val sec = when (security.uppercase()) {
@@ -70,25 +72,28 @@ object QrHistoryCodec {
     fun buildVCardQr(name: String, phone: String, email: String, org: String = ""): String = buildString {
         appendLine("BEGIN:VCARD")
         appendLine("VERSION:3.0")
-        appendLine("FN:${name.trim()}")
-        if (org.isNotBlank()) appendLine("ORG:${org.trim()}")
-        if (phone.isNotBlank()) appendLine("TEL:${phone.trim()}")
-        if (email.isNotBlank()) appendLine("EMAIL:${email.trim()}")
+        appendLine("FN:${stripCrlf(name).trim()}")
+        if (org.isNotBlank()) appendLine("ORG:${stripCrlf(org).trim()}")
+        if (phone.isNotBlank()) appendLine("TEL:${stripCrlf(phone).trim()}")
+        if (email.isNotBlank()) appendLine("EMAIL:${stripCrlf(email).trim()}")
         append("END:VCARD")
     }
 
     fun buildEmailQr(to: String, subject: String = "", body: String = ""): String {
+        val cleanTo = stripCrlf(to).substringBefore('?').substringBefore('&').substringBefore('#').trim()
         val params = buildList {
             if (subject.isNotBlank()) add("subject=${encodeParam(subject.trim())}")
             if (body.isNotBlank()) add("body=${encodeParam(body.trim())}")
         }
-        return if (params.isEmpty()) "mailto:${to.trim()}" else "mailto:${to.trim()}?${params.joinToString("&")}"
+        return if (params.isEmpty()) "mailto:$cleanTo" else "mailto:$cleanTo?${params.joinToString("&")}"
     }
 
-    fun buildSmsQr(phone: String, message: String = ""): String =
-        if (message.isBlank()) "SMSTO:${phone.trim()}" else "SMSTO:${phone.trim()}:${message.trim()}"
+    fun buildSmsQr(phone: String, message: String = ""): String {
+        val cleanPhone = stripCrlf(phone).replace(":", "").trim()
+        return if (message.isBlank()) "SMSTO:$cleanPhone" else "SMSTO:$cleanPhone:${stripCrlf(message).trim()}"
+    }
 
-    fun buildGeoQr(lat: String, lon: String): String = "geo:${lat.trim()},${lon.trim()}"
+    fun buildGeoQr(lat: String, lon: String): String = "geo:${stripCrlf(lat).trim()},${stripCrlf(lon).trim()}"
 
     private fun encodeParam(s: String): String = buildString {
         for (b in s.toByteArray(Charsets.UTF_8)) {

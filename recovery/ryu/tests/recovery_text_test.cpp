@@ -40,7 +40,7 @@ TEST(DescribeMenu, Sideload) {
 }
 TEST(DescribeMenu, FastbootHasNoBack) {  // its caller uses the answer as an index without checking
   auto m = DescribeMenu({}, { "Reboot system now", "Enter recovery" }, false);
-  EXPECT_EQ("Fastboot", m.title);
+  EXPECT_EQ("Fastbootd", m.title);
   EXPECT_FALSE(m.can_go_back);
 }
 TEST(DescribeMenu, AnythingElseKeepsItsWords) {

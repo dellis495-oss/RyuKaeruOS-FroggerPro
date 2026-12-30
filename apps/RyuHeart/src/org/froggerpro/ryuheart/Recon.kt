@@ -738,7 +738,7 @@ object Recon {
         val r = when {
             isRoot -> Root.run("netstat -tunap 2>&1", 30)
             ShizukuBridge.currentBinder() != null -> ShizukuBridge.run("netstat -tuna 2>&1", 30)
-            else -> return Result.failure(Exception("Authorize Shizuku under Linux (or root) to inspect device sockets."))
+            else -> return Result.failure(Exception("Turn on App access (Home) to inspect device sockets."))
         }
         if (!r.ok && r.out.isBlank()) return Result.failure(Exception((r.err + r.out).trim().ifEmpty { "netstat failed" }))
         val list = r.out.lines().mapNotNull { line ->
@@ -1097,9 +1097,8 @@ object Recon {
                 add(AuditItem("Privilege", "Root granted to RyuHeart (uid 0)", false))
             } else {
                 val shizTxt = when (shizuku?.state) {
-                    ShizukuState.READY -> "Rootless PRoot + Shizuku (uid=${shizuku.uid})"
-                    ShizukuState.NEED_PERMISSION -> "Rootless PRoot (Shizuku needs authorization)"
-                    ShizukuState.STOPPED -> "Rootless PRoot (Shizuku stopped)"
+                    ShizukuState.READY -> "Rootless PRoot + App access (uid=${shizuku.uid})"
+                    ShizukuState.NEED_PERMISSION, ShizukuState.STOPPED -> "Rootless PRoot (App access off)"
                     else -> "Rootless PRoot (no root required)"
                 }
                 add(AuditItem("Mode", shizTxt, false))
@@ -1108,7 +1107,7 @@ object Recon {
             add(AuditItem("Verified boot", "$vbState, bootloader $lockStr", vbState != "green" && vbState != "?"))
             add(AuditItem("Debuggable build", if (p["ro.debuggable"] == "1") "yes (userdebug)" else "no", p["ro.debuggable"] == "1"))
             add(AuditItem("USB debugging", if (adb) "on" else "off", adb))
-            add(AuditItem("Listening sockets", listening?.toString() ?: "authorize Shizuku (or root) to inspect"))
+            add(AuditItem("Listening sockets", listening?.toString() ?: "turn on App access to inspect"))
             for (c in Chroot.values()) {
                 val s = model.status[c]
                 add(AuditItem("${c.label} ${if (root) "chroot" else "PRoot"}", when {

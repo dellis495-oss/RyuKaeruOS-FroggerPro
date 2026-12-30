@@ -30,17 +30,40 @@ log() { echo "[kaeru-bfu] $*"; }
 die() { echo "[kaeru-bfu] ERROR: $*" >&2; exit 1; }
 
 load_conf() {
-    [ -f "$CONF" ] && . "$CONF"
+    BFU_HOURS=0
+    USB_LOCKDOWN=0
+    [ -f "$CONF" ] || return 0
+    while IFS='=' read -r k v || [ -n "$k" ]; do
+        case "$k" in
+            BFU_HOURS)
+                case "$v" in
+                    ""|*[!0-9]*) ;;
+                    *)
+                        v=$(printf '%s' "$v" | sed 's/^0*//')
+                        [ -n "$v" ] || v=0
+                        [ "$v" -le 168 ] 2>/dev/null && BFU_HOURS="$v"
+                        ;;
+                esac
+                ;;
+            USB_LOCKDOWN)
+                case "$v" in
+                    0|1) USB_LOCKDOWN="$v" ;;
+                esac
+                ;;
+        esac
+    done < "$CONF"
 }
 
 save_conf() {
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
-    cat > "$CONF" <<EOF
-BFU_HOURS=$BFU_HOURS
-USB_LOCKDOWN=$USB_LOCKDOWN
-EOF
-    chmod 600 "$CONF"
+    tmp=$(mktemp "$STATE_DIR/.bfu.conf.XXXXXX") || die "cannot create temp config"
+    chmod 600 "$tmp"
+    if ! printf 'BFU_HOURS=%s\nUSB_LOCKDOWN=%s\n' "$BFU_HOURS" "$USB_LOCKDOWN" > "$tmp" ||
+        ! mv -f "$tmp" "$CONF"; then
+        rm -f "$tmp"
+        die "cannot write $CONF"
+    fi
 }
 
 # Print locked, unlocked or unknown for the user on screen.
@@ -239,6 +262,8 @@ case "$cmd" in
         case "$h" in
             ""|*[!0-9]*) die "usage: kaeru-bfu set-hours <0|1..168>" ;;
         esac
+        h=$(printf '%s' "$h" | sed 's/^0*//')
+        [ -n "$h" ] || h=0
         [ "$h" -le 168 ] || die "max BFU timeout is 168 hours (7 days)"
         BFU_HOURS="$h"
         save_conf

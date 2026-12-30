@@ -37,7 +37,7 @@ data class DropUri(
 /** RFC 7748 X25519 scalar multiplication in pure Kotlin (works identically on API 26+ and JVM). */
 object X25519 {
     private val P: BigInteger = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
-    private val P_MINUS_2: BigInteger = P.subtract(BigInteger.TWO)
+    private val P_MINUS_2: BigInteger = P.subtract(BigInteger.valueOf(2)) // BigInteger.TWO needs API 33
     private val A24: BigInteger = BigInteger.valueOf(121665)
     private val BASE_POINT: ByteArray = ByteArray(32).apply { this[0] = 9 }
     private val rng = SecureRandom()
@@ -179,7 +179,22 @@ object DropCrypto {
         return out
     }
 
-    fun deriveSessionKeys(sharedSecret: ByteArray, senderPub: ByteArray, receiverPub: ByteArray): SessionKeys {
+    const val SAS_NONCE_SIZE = 16
+
+    /**
+     * The sender fixes its key with this hash before it sees anything from the receiver, and the
+     * receiver answers with a fresh nonce. Without both, someone in the middle could try keys until
+     * the two 6-digit codes match, which takes seconds.
+     */
+    fun commitment(senderPub: ByteArray): ByteArray =
+        MessageDigest.getInstance("SHA-256").apply { update("KDRP1-COMMIT".toByteArray()) }.digest(senderPub)
+
+    fun deriveSessionKeys(
+        sharedSecret: ByteArray,
+        senderPub: ByteArray,
+        receiverPub: ByteArray,
+        sasNonce: ByteArray = ByteArray(0),
+    ): SessionKeys {
         if (sharedSecret.size != 32 || senderPub.size != 32 || receiverPub.size != 32) {
             throw DropException("Invalid key derivation input lengths")
         }
@@ -190,7 +205,7 @@ object DropCrypto {
         val salt = md.digest()
         val encKey = hkdfSha256(salt, sharedSecret, INFO_ENC_KEY, 32)
         val noncePrefix = hkdfSha256(salt, sharedSecret, INFO_NONCE_PFX, 4)
-        val sasBytes = hkdfSha256(salt, sharedSecret, INFO_SAS, 4)
+        val sasBytes = hkdfSha256(salt, sharedSecret, INFO_SAS + sasNonce, 4)
         val u32 = ByteBuffer.wrap(sasBytes).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
         val sas = String.format("%06d", u32 % 1_000_000L)
         return SessionKeys(encKey, noncePrefix, sas)
@@ -233,9 +248,39 @@ object DropCrypto {
     }
 
     fun sanitizeFilename(name: String): String {
-        val base = name.replace('\\', '/').substringAfterLast('/').trim()
-        if (base.isEmpty() || base == "." || base == "..") return "kaerudrop.bin"
-        return base.take(200)
+        val base = name.replace('\\', '/').substringAfterLast('/')
+            .filterNot { it.isISOControl() || it in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069" }
+            .trim().trimStart('.').trim()
+        if (base.isEmpty()) return "kaerudrop.bin"
+        if (base.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES) return base
+        // File systems count bytes, not characters. Keep the extension.
+        val ext = base.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 16 && it.all { c -> c.code < 128 } }
+        val tail = if (ext != null) ".$ext" else ""
+        var stem = base.removeSuffix(tail)
+        while (stem.isNotEmpty() && (stem + tail).toByteArray(Charsets.UTF_8).size > MAX_NAME_BYTES) {
+            stem = stem.dropLast(if (stem.length > 1 && stem.last().isLowSurrogate()) 2 else 1)
+        }
+        return stem + tail
+    }
+
+    private const val MAX_NAME_BYTES = 200
+
+    /** Private, link-local, loopback, IPv6 ULA and shared (100.64.0.0/10, overlay VPN) addresses. */
+    fun isLocalPeer(address: java.net.InetAddress): Boolean {
+        if (address.isSiteLocalAddress || address.isLinkLocalAddress || address.isLoopbackAddress) return true
+        val b = address.address
+        val first = b[0].toInt() and 0xFF
+        return if (b.size == 4) first == 100 && (b[1].toInt() and 0xC0) == 0x40 else (first and 0xFE) == 0xFC
+    }
+
+    /** The IPv4 address to put in a pairing link: Wi-Fi, hotspot, USB or cable first; mobile data never. */
+    fun pickLanAddress(addresses: List<Pair<String, String>>): String? {
+        val wanted = listOf("wlan", "swlan", "ap", "eth", "usb", "rndis", "ncm", "en", "wl")
+        val mobile = listOf("rmnet", "ccmni", "v4-", "clat", "dummy", "wwan")
+        return addresses
+            .filter { (name, _) -> mobile.none { name.startsWith(it) } }
+            .minByOrNull { (name, _) -> if (wanted.any { name.startsWith(it) }) 0 else 1 }
+            ?.second
     }
 
     fun b64UrlEncode(data: ByteArray): String =

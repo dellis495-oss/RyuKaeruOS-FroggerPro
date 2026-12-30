@@ -17,6 +17,9 @@ assert any(p.get(android + "name") == "android.permission.INTERNET"
 sources = "\n".join(f.read_text() for f in (app / "src").rglob("*.kt"))
 for component in application:
     name = component.get(android + "name").lstrip(".")
+    if name == "org.froggerpro.common.KaeruAccessProvider":
+        assert component.get(android + "permission") == "android.permission.INTERACT_ACROSS_USERS_FULL"
+        continue
     assert re.search(r"\bclass\s+" + re.escape(name) + r"\b", sources), name
     if component.get(android + "exported") == "true":
         assert name in ("MainActivity", "AssistantTile"), name
@@ -34,6 +37,8 @@ manifest_text = (app / "AndroidManifest.xml").read_text()
 assert "android.permission.SYSTEM_ALERT_WINDOW" not in manifest_text
 assert "android.permission.QUERY_ALL_PACKAGES" not in manifest_text
 assert "preferredDisplayModeId" not in sources and "peak_refresh_rate" not in sources
+library = next((app / "src").rglob("ModelLibrary.kt")).read_text()
+assert re.findall(r"https?://[^/\"]+", library) == ["https://huggingface.co"] * 2 and "/resolve/main/" not in library
 assert "claude.ai" not in sources and "anthropic.com" not in sources
 print("PASS Assistant component, resource and isolation declarations")
 assert '@mipmap/ic_kaeru_assistant' in manifest_text
@@ -44,5 +49,5 @@ assert 'OfflineModel.requestBytes(prompt)' in sources
 assert 'request(question).toByteArray().size' in offline
 assert 'check(erase || !stale())' in sources
 assert 'drafts[mode] = draft to file' in sources
-assert 'require(size == LENGTH && sha.digest()' in sources
+assert 'require(size == model.length && sha.digest()' in sources
 print("PASS Assistant static backup, history, model and composer checks")

@@ -40,8 +40,8 @@ MenuText DescribeMenu(const std::vector<std::string>& headers, const std::vector
     return m;
   }
   if (head.empty()) {  // only the fastboot menu
-    m.title = "Fastboot";
-    m.body = "The phone is ready for fastboot commands from a PC.";
+    m.title = "Fastbootd";
+    m.body = "Fastbootd is running. The phone is ready for fastboot commands from a PC.";
     m.can_go_back = false;
     return m;
   }

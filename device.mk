@@ -116,11 +116,6 @@ PRODUCT_PACKAGES += kaeru_ota_guard
 # Debloat: drops unneeded stock/LineageOS apps via overrides (see debloat/)
 PRODUCT_PACKAGES += kaeru_debloat
 
-# Ryū KaeruOS AERA recovery plugins (aera-plugins/): shipped in /system_ext/etc/aera-plugins and
-# copied into /sdcard/AERA/plugins at boot, so they survive a clean flash. Rebuild and stage them
-# with `frogger-build/aera-plugins.sh build`.
-PRODUCT_PACKAGES += kaeru_aera_plugins_sync
-
 # Image-based BlackArch chroot tooling + first-boot setup (chroots/). Pulls in the
 # ba-*.sh tools via `required`; SELinux type in sepolicy/system_ext/private/frogger_chroot.te.
 PRODUCT_PACKAGES += frogger_chroot_firstboot
@@ -286,6 +281,9 @@ PRODUCT_PACKAGES += \
     fastbootd \
     android.hardware.fastboot-service.example_recovery \
     frogger.boot-control.recovery
+
+# Ryu Recovery's own programs. Its screens come in through TARGET_RECOVERY_UI_LIB (BoardConfig.mk).
+PRODUCT_PACKAGES += ryu-slot
 
 # QSEE's vendor HAL cannot load the system_ext copy across linker namespaces.
 PRODUCT_PACKAGES += vendor.qti.hardware.qseecom-V1-ndk.vendor

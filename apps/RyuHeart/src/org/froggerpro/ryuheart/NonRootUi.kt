@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Non-Root Mode UI (Shizuku ADB-level bridge + USB OTG Host hardware inspector & Serial Console)
+// Non-Root Mode UI (App access + USB OTG Host hardware inspector & Serial Console)
 // for standalone RyuHeart users on unrooted Android devices (and USB OTG on rooted devices).
 package org.froggerpro.ryuheart
 
@@ -26,9 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -104,118 +102,43 @@ private fun CapabilityRow(label: String, detail: String, unlocked: Boolean) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** What works without root, and the way to the App access page. */
 @Composable
 fun NonRootShizukuCard(model: AppModel) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val rev = ShizukuBridge.revision.value
     var st by remember { mutableStateOf(ShizukuBridge.cachedStatus(ctx)) }
     var prootMap by remember { mutableStateOf<Map<Chroot, String>>(emptyMap()) }
-    var busyMsg by remember { mutableStateOf<String?>(null) }
     var showShellDialog by remember { mutableStateOf(false) }
-
     LaunchedEffect(rev) {
         st = ShizukuBridge.statusAsync(ctx)
+        prootMap = if (st.state == ShizukuState.READY) ShizukuBridge.listProotChroots() else emptyMap()
     }
-
-    LaunchedEffect(st.state) {
-        if (st.state == ShizukuState.READY) {
-            prootMap = ShizukuBridge.listProotChroots()
-        }
-    }
-
-    val (badgeLabel, badgeAccent) = when (st.state) {
-        ShizukuState.READY -> "CONNECTED" to KaeruTokens.Emerald
-        ShizukuState.NEED_PERMISSION -> "AUTH NEEDED" to KaeruTokens.Amber
-        ShizukuState.STOPPED -> "STOPPED" to KaeruTokens.Cyan
-        ShizukuState.NOT_INSTALLED -> "OPTIONAL" to KaeruTokens.SlateMuted
-    }
-    val prootReady = ProotRuntime.hasBinary(ctx)
-    val rootReady = model.rootOk.value == true
-
+    val ready = st.state == ShizukuState.READY
     Panel(
-        stringResource(R.string.shizuku_bridge),
-        stringResource(R.string.non_root_mode_shizuku_usb),
+        "Without root",
+        "Linux environments, Recon and USB devices work as they are",
         icon = Icons.Default.VerifiedUser,
-        tone = when (st.state) {
-            ShizukuState.READY -> Tone.GOOD
-            ShizukuState.NEED_PERMISSION -> Tone.WARN
-            else -> Tone.INFO
-        },
-        action = { StatusPill(badgeLabel, badgeAccent) },
+        tone = if (ready) Tone.GOOD else Tone.INFO,
     ) {
-        Text(
-            when (st.state) {
-                ShizukuState.READY -> "Version ${st.version}, running as uid ${st.uid}. Commands such as pm, dumpsys and settings run with ADB rights. The Linux environments below do not need it."
-                ShizukuState.NEED_PERMISSION -> "Shizuku is running. Authorize it to run commands on this phone with ADB rights. The Linux environments below work without it."
-                ShizukuState.STOPPED -> "Start Shizuku through wireless debugging or USB to run commands on this phone with ADB rights. The Linux environments below work without it."
-                ShizukuState.NOT_INSTALLED -> "Linux environments, Recon and USB devices work without root. Shizuku is optional and adds commands with ADB rights."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        // Capability checklist
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            CapabilityRow("PRoot Linux Environments", if (prootMap.isNotEmpty()) "${prootMap.size} detected" else "No root required", prootReady)
-            CapabilityRow("Shizuku ADB Bridge", if (st.state == ShizukuState.READY) "uid=${st.uid} · pm, settings, netstat" else "Authorize Shizuku for ADB shell", st.state == ShizukuState.READY)
-            CapabilityRow("KernelSU / Root Postures", if (rootReady) "Full OS hardening & LUKS2 vaults" else "Requires rooted device", rootReady)
+            CapabilityRow("Linux environments", if (prootMap.isNotEmpty()) "${prootMap.size} detected" else "No root required", ProotRuntime.hasBinary(ctx))
+            CapabilityRow("App access", if (ready) "Commands with ADB rights" else "Off. Adds commands with ADB rights", ready)
+            CapabilityRow("Security modes and vaults", "Need a rooted phone", model.rootOk.value == true)
         }
-
-        busyMsg?.let { msg ->
-            Text(msg, style = MaterialTheme.typography.bodySmall, color = KaeruTokens.Emerald)
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            when (st.state) {
-                ShizukuState.READY -> {
-                    Button(enabled = busyMsg == null, onClick = { showShellDialog = true }) {
-                        Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.shizuku_shell))
-                    }
-                }
-                ShizukuState.NEED_PERMISSION -> {
-                    Button(onClick = { scope.launch(Dispatchers.IO) { ShizukuBridge.requestPermission() } }) {
-                        Text(stringResource(R.string.authorize_shizuku))
-                    }
-                }
-                else -> {
-                    Button(onClick = { ShizukuBridge.openManager(ctx) }) {
-                        Text(if (st.state == ShizukuState.STOPPED) "Open Shizuku" else "Get Shizuku")
-                    }
-                }
-            }
-            OutlinedButton(
-                onClick = {
-                    org.froggerpro.common.copyText(ctx, "Shizuku USB ADB", ShizukuBridge.USB_ADB_START_CMD)
-                    model.message.value = "Copied USB ADB start command:\n${ShizukuBridge.USB_ADB_START_CMD}"
-                },
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(stringResource(R.string.copy_usb_adb_cmd))
-            }
-            TextButton(onClick = { ShizukuBridge.refresh() }) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.check))
-            }
+        ButtonFlow {
+            Button(onClick = { model.go(Page.ACCESS) }) { Text(if (ready) "Manage app access" else "Turn on app access") }
+            if (ready) OutlinedButton(onClick = { showShellDialog = true }) { Text("Run a command") }
         }
     }
-
-    if (showShellDialog) {
-        ShizukuShellDialog(onDismiss = { showShellDialog = false })
-    }
+    if (showShellDialog) ShizukuShellDialog(onDismiss = { showShellDialog = false })
 }
 
 @Composable
-private fun ShizukuShellDialog(onDismiss: () -> Unit) {
+internal fun ShizukuShellDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var cmd by remember { mutableStateOf("id && uname -a && ls -la ${ShizukuBridge.PROOT_ROOT}") }
-    var output by remember { mutableStateOf("Ready. Commands execute via Shizuku (uid=2000 shell).") }
+    var cmd by remember { mutableStateOf("id") }
+    var output by remember { mutableStateOf("Ready. Commands run with ADB rights.") }
     var running by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -224,7 +147,7 @@ private fun ShizukuShellDialog(onDismiss: () -> Unit) {
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Terminal, contentDescription = null, tint = KaeruTokens.Emerald, modifier = Modifier.size(20.dp))
-                Text(stringResource(R.string.shizuku_shell_non_root))
+                Text(stringResource(R.string.access_run_title))
             }
         },
         text = {

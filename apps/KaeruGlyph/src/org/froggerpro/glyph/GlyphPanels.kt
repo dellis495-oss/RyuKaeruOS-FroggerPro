@@ -1186,9 +1186,9 @@ internal fun PostureTriggersCard() {
     var tick by remember { mutableIntStateOf(0) }
 
     KaeruCard(accent = if (selected.usesRedLed) KaeruTokens.Crimson else KaeruTokens.Emerald) {
-        SectionHeader("Posture & Signal Triggers", accent = if (selected.usesRedLed) KaeruTokens.Crimson else KaeruTokens.Emerald)
+        SectionHeader("Security patterns", accent = if (selected.usesRedLed) KaeruTokens.Crimson else KaeruTokens.Emerald)
         Text(
-            "Preview live AW20144 matrix patterns bound to security modes, IDS/Rogue AP alerts, and voice recording VU levels. Export JSON for Linux kaeru-glyph.",
+            "Try light patterns for security modes, alerts and recording. You start them here: they don't switch on by themselves yet. Kaeru Glyph on Ryu Arch can import the JSON.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

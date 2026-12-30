@@ -1234,7 +1234,7 @@ fun MobileQuick(model: AppModel) {
                             inspectOutput = "Logcat $pkg" to (r.out.ifBlank { r.err }.trim().ifBlank { "(no matching logcat lines)" })
                         }
                     } else {
-                        model.message.value = "Authorize Shizuku under Linux to read other apps' logcat without root."
+                        model.message.value = "Turn on App access (Home) to read other apps' logcat without root."
                     }
                 },
                 label = { Text("Logcat \$PKG") },
@@ -1272,7 +1272,7 @@ fun MobileQuick(model: AppModel) {
                     if (isRoot || shizukuReady) {
                         runHost({ Root.runHost("am force-stop ${Root.q(pkg)}", 15) }, "Force-stopped $pkg.")
                     } else {
-                        model.message.value = "Force-stop requires root or Shizuku."
+                        model.message.value = "Force-stop requires root or App access."
                     }
                 },
                 label = { Text("Force-Stop") },
@@ -1287,7 +1287,7 @@ fun MobileQuick(model: AppModel) {
                     if (isRoot || shizukuReady) {
                         confirmClear = true
                     } else {
-                        model.message.value = "Clear data requires root or Shizuku."
+                        model.message.value = "Clear data requires root or App access."
                     }
                 },
                 label = { Text("Clear Data") },

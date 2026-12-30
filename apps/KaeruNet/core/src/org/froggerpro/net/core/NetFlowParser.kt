@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Pure-Kotlin socket parser, endpoint classifier, nftables/kaeru-mode previewer & PCAP/JSON exporter.
+// Pure-Kotlin socket parser, endpoint classifier, iptables rule builder & JSON/PCAP exporter.
 package org.froggerpro.net.core
 
 import java.io.ByteArrayOutputStream
@@ -185,7 +185,7 @@ object NetFlowParser {
         }
         if (v4 != null) {
             for (rule in TRACKER_V4) {
-                if (matchesCidr4(v4, rule)) return EndpointClass.TRACKER to "offline tracker: ${rule.label}"
+                if (matchesCidr4(v4, rule)) return EndpointClass.TRACKER to "address range of ${rule.label}"
             }
         }
         return EndpointClass.WAN to "external public endpoint"
@@ -267,55 +267,100 @@ object NetFlowParser {
         return map
     }
 
-    fun generateNftBlockRule(ip: String, port: Int? = null, proto: String = "tcp"): String {
-        val clean = ip.trim().substringBefore('%')
-        val isV6 = ':' in clean
-        if (!isV6 && parseIpv4(clean) == null) throw IllegalArgumentException("Invalid IP: $ip")
-        val family = if (isV6) "ip6" else "ip"
-        val p = proto.lowercase().removeSuffix("6").let { if (it == "udp") "udp" else "tcp" }
-        return if (port != null && port in 1..65535) {
-            "nft add rule inet kaeru output $family daddr $clean $p dport $port counter drop"
-        } else {
-            "nft add rule inet kaeru output $family daddr $clean counter drop"
+    /** Every socket table of this phone, for a root shell: Android hides them from normal apps. */
+    const val ROOT_READ_COMMAND =
+        "for t in tcp tcp6 udp udp6; do echo \"== $" + "t\"; cat /proc/net/$" + "t; done; echo '== packages'; " +
+        // Root reads the file; with ADB rights only the package manager answers.
+        "cut -d' ' -f1,2 /data/system/packages.list 2>/dev/null || pm list packages -U | sed 's/^package://;s/ uid:/ /;s/,.*//'"
+
+    /** Reads what [ROOT_READ_COMMAND] printed. */
+    fun parseRootDump(text: String): List<NetFlow> {
+        val sections = LinkedHashMap<String, StringBuilder>()
+        var current: StringBuilder? = null
+        for (line in text.lineSequence()) {
+            if (line.startsWith("== ")) current = sections.getOrPut(line.removePrefix("== ").trim()) { StringBuilder() }
+            else current?.append(line)?.append('\n')
+        }
+        val names = HashMap<Int, String>()
+        sections["packages"]?.lineSequence()?.forEach { line ->
+            val (pkg, uid) = line.trim().split(' ').takeIf { it.size == 2 } ?: return@forEach
+            uid.toIntOrNull()?.let { names.putIfAbsent(it, pkg) }
+        }
+        return listOf("tcp", "tcp6", "udp", "udp6").flatMap { table ->
+            parseProcNet(sections[table]?.toString().orEmpty(), table) { uid ->
+                names[uid] ?: if (uid == 0) "root" else "uid:$uid"
+            }
         }
     }
 
-    fun generateModePreview(mode: String): List<String> = when (mode.lowercase()) {
-        "dark" -> listOf(
-            "kaeru-mode dark",
-            "nft add table inet kaeru",
-            "nft 'add chain inet kaeru output { type filter hook output priority 0; policy drop; }'",
-            "nft add rule inet kaeru output oif lo accept",
-            "nft add rule inet kaeru output ct state established,related accept",
-            "nft add rule inet kaeru output counter drop",
-        )
-        "hardened" -> listOf(
-            "kaeru-mode hardened",
-            "nft add table inet kaeru",
-            "nft 'add chain inet kaeru input { type filter hook input priority 0; policy drop; }'",
-            "nft add rule inet kaeru input ct state established,related accept",
-            "nft add rule inet kaeru output ip daddr { 172.217.0.0/16, 157.240.0.0/16 } counter drop",
-        )
-        "rf" -> listOf(
-            "kaeru-mode rf",
-            "rfkill block all",
-            "nft 'add chain inet kaeru output { type filter hook output priority 0; policy drop; }'",
-        )
-        else -> listOf(
-            "kaeru-mode normal",
-            "nft flush table inet kaeru",
-        )
+    /**
+     * A command that blocks outgoing traffic to an address or network until the next restart.
+     * Android's own firewall uses iptables, so this does too.
+     */
+    private fun isValidIpv6Literal(addr: String): Boolean {
+        if (addr.isEmpty() || addr.count { it == ':' } < 2) return false
+        if (!addr.all { it in "0123456789abcdefABCDEF:." }) return false
+        val halves = addr.split("::")
+        if (halves.size > 2) return false
+        fun checkGroups(part: String): Int? {
+            if (part.isEmpty()) return 0
+            val tokens = part.split(':')
+            var count = 0
+            for (i in tokens.indices) {
+                val tok = tokens[i]
+                if ('.' in tok) {
+                    if (i != tokens.lastIndex || parseIpv4(tok) == null) return null
+                    count += 2
+                } else {
+                    if (tok.isEmpty() || tok.length > 4 || tok.toIntOrNull(16) == null) return null
+                    count += 1
+                }
+            }
+            return count
+        }
+        val left = checkGroups(halves[0]) ?: return false
+        if (halves.size == 1) return left == 8
+        val right = checkGroups(halves[1]) ?: return false
+        return left + right < 8
     }
+
+    fun generateBlockRule(target: String, port: Int? = null, proto: String = "tcp"): String {
+        val clean = target.trim().substringBefore('%')
+        val address = clean.substringBefore('/')
+        val prefix = clean.substringAfter('/', "")
+        val isV6 = ':' in address
+        val valid = if (isV6) isValidIpv6Literal(address) else parseIpv4(address) != null
+        require(valid) { "Not an IP address: $target" }
+        require('/' !in clean || (prefix.toIntOrNull() ?: -1) in 1..(if (isV6) 128 else 32)) { "Bad network size: /$prefix" }
+        require(port == null || port in 1..65535) { "Port must be 1-65535" }
+        val tool = if (isV6) "ip6tables" else "iptables"
+        val p = if (proto.lowercase().startsWith("udp")) "udp" else "tcp"
+        return "$tool -w -I OUTPUT 1 -d $clean" + (if (port != null) " -p $p --dport $port" else "") + " -j REJECT"
+    }
+
+    data class Mode(val key: String, val effect: String) {
+        val command: String get() = "kaeru-mode set $key"
+    }
+
+    val MODES: List<Mode> = listOf(
+        Mode("ops", "Normal use. Clears the mode firewalls and brings radios and scanning back."),
+        Mode("hardened", "Blocks incoming connections, turns ADB off, enforces SELinux and stops background scanning."),
+        Mode("dark", "Blocks everything that does not go through Tor or a VPN. ADB, Bluetooth, NFC and location go off."),
+        Mode("lab", "Normal network rules, with a separate work folder for tests."),
+        Mode("rf", "Airplane mode with Bluetooth, NFC and location off. USB radios keep working."),
+    )
 
     private fun jsonEsc(s: String): String = buildString {
         for (c in s) {
             when (c) {
                 '\\' -> append("\\\\")
                 '"' -> append("\\\"")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
                 '\n' -> append("\\n")
                 '\r' -> append("\\r")
                 '\t' -> append("\\t")
-                else -> append(c)
+                else -> if (c.code < 0x20) append("\\u%04x".format(c.code)) else append(c)
             }
         }
     }
@@ -355,6 +400,7 @@ object NetFlowParser {
         return bb.array()
     }
 
+    /** Packets rebuilt from the socket list, so Wireshark can show it. This is not captured traffic. */
     fun buildPcapSnapshot(flows: List<NetFlow>, epochSec: Long = System.currentTimeMillis() / 1000L): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(buildPcapHeader(linkType = 101))

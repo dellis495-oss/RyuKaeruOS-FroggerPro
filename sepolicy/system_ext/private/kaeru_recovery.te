@@ -1,0 +1,18 @@
+# Ryu Recovery and its scripts (kaeru-burn-wipe.sh, kaeru-linux-wipe.sh) run in the recovery domain.
+# Only the recovery policy gets these rules; the running system's policy does not change.
+recovery_only(`
+  # Partition names, sizes and numbers under /sys/class/block, and the screen brightness (no apostrophes here: m4 quotes).
+  r_dir_file(recovery, { sysfs sysfs_block sysfs_devices_block })
+
+  # Crash logs of the last start (Rescue).
+  r_dir_file(recovery, pstorefs)
+
+  # Tools: saving logs to a USB drive and reading files from it, and the memory line of Hardware.
+  allow recovery { vfat exfat }:dir create_dir_perms;
+  allow recovery { vfat exfat }:file create_file_perms;
+  allow recovery proc_meminfo:file r_file_perms;
+
+  # Copying screenshots and the recovery log to a PC, once the owner has turned USB debugging on.
+  allow { adbd shell } tmpfs:dir r_dir_perms;
+  allow { adbd shell } tmpfs:file r_file_perms;
+')

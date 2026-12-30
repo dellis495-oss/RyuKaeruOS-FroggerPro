@@ -37,6 +37,7 @@ object WhisperRunner {
         val f = File(trimmed)
         if (!f.exists()) return false to "Model not found: $trimmed"
         if (!f.isFile) return false to "Not a regular file: $trimmed"
+        if (!f.canRead()) return false to "Model file is not readable: $trimmed"
         val ext = f.extension.lowercase()
         if (ext !in setOf("bin", "gguf", "pt")) return false to "Unexpected model extension: .$ext"
         if (f.length() < MIN_MODEL_BYTES) return false to "Model file is unexpectedly small (< 1 MiB)"
@@ -91,17 +92,31 @@ object WhisperRunner {
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+    private fun escapeJson(s: String): String = buildString(s.length) {
+        for (c in s) {
+            when (c) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c.code < 0x20) append("\\u%04x".format(c.code)) else append(c)
+            }
+        }
+    }
+
     fun buildSharedManifest(meta: VoiceMetadata, filename: String, body: ByteArray, sourceSlot: String = "android"): String {
-        val safeTitle = meta.title.replace("\\", "\\\\").replace("\"", "\\\"")
         return buildString {
             appendLine("{")
             appendLine("  \"version\": 1,")
-            appendLine("  \"id\": \"${meta.id}\",")
-            appendLine("  \"created_utc\": \"${meta.createdUtc}\",")
-            appendLine("  \"source_slot\": \"$sourceSlot\",")
+            appendLine("  \"id\": \"${escapeJson(meta.id)}\",")
+            appendLine("  \"created_utc\": \"${escapeJson(meta.createdUtc)}\",")
+            appendLine("  \"source_slot\": \"${escapeJson(sourceSlot)}\",")
             appendLine("  \"kind\": \"voice_transcript\",")
-            appendLine("  \"title\": \"$safeTitle\",")
-            appendLine("  \"filename\": \"$filename\",")
+            appendLine("  \"title\": \"${escapeJson(meta.title)}\",")
+            appendLine("  \"filename\": \"${escapeJson(filename)}\",")
             appendLine("  \"sha256\": \"${sha256Hex(body)}\",")
             appendLine("  \"bytes\": ${body.size}")
             append('}')

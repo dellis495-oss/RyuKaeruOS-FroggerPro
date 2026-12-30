@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// KaeruVoice: Offline Private Voice Memo + AES-256-GCM .kvoc Vault + Local Whisper Transcription.
+// KaeruVoice: Offline Private Voice Memo + AES-256-GCM .kvoc vault.
 package org.froggerpro.voice
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,17 +34,26 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,10 +61,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.froggerpro.common.AutoLock
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruNavBar
 import org.froggerpro.common.KaeruNavItem
@@ -61,10 +83,9 @@ import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.MetricTile
 import org.froggerpro.common.SectionCard
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.VaultFiles
 import org.froggerpro.voice.core.VoiceMetadata
 import org.froggerpro.voice.core.VoiceVault
-import org.froggerpro.voice.core.WhisperRunner
-import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,26 +100,139 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun memoFiles(dir: File): List<File> =
+    dir.listFiles { f -> f.extension == "kvoc" }.orEmpty().sortedByDescending { it.lastModified() }
+
+private fun readHeader(file: File): VoiceMetadata? = runCatching {
+    file.inputStream().use { input ->
+        val start = ByteArray(VoiceVault.HEADER_READ)
+        var size = 0
+        while (size < start.size) {
+            val n = input.read(start, size, start.size - size)
+            if (n < 0) break
+            size += n
+        }
+        VoiceVault.peekHeader(start.copyOf(size))
+    }
+}.getOrNull()
+
+/** A recording in memory; [file] is null until it is saved. */
+private class Memo(val wav: ByteArray, val title: String, val transcript: String, val file: File?) {
+    val stats = VoiceVault.analyzeWav(wav, 64)
+}
+
 @Composable
 private fun VoiceApp(vaultDir: File) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
-    var wavBytes by remember { mutableStateOf(VoiceVault.makeTestToneWav(1.5, 440.0)) }
-    val stats = remember(wavBytes) { VoiceVault.analyzeWav(wavBytes, 64) }
-    var memoTitle by remember { mutableStateOf("Field Memo") }
-    var passphrase by remember { mutableStateOf("") }
-    var modelPath by remember { mutableStateOf("") }
+    var files by remember { mutableStateOf(memoFiles(vaultDir)) }
+    var headers by remember { mutableStateOf<Map<File, VoiceMetadata>>(emptyMap()) }
+    var passphrase by remember { mutableStateOf("") } // checked; empty while locked
+    var passInput by remember { mutableStateOf("") }
+    var repeatInput by remember { mutableStateOf("") }
+    var memo by remember { mutableStateOf<Memo?>(null) }
+    var title by remember { mutableStateOf("") }
     var transcript by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Offline · zero network permission") }
-    var vaultFiles by remember {
-        mutableStateOf(if (vaultDir.isDirectory) vaultDir.listFiles { f -> f.extension == "kvoc" }?.sortedByDescending { it.lastModified() } ?: emptyList() else emptyList())
+    var status by remember { mutableStateOf("Offline · no network permission") }
+    var busy by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf<AtomicBoolean?>(null) }
+    var playing by remember { mutableStateOf<AtomicBoolean?>(null) }
+    var seconds by remember { mutableFloatStateOf(0f) }
+    var levels by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var confirmDelete by remember { mutableStateOf<File?>(null) }
+    val unlocked = passphrase.isNotEmpty()
+
+    LaunchedEffect(files) {
+        headers = withContext(Dispatchers.IO) { files.mapNotNull { f -> readHeader(f)?.let { f to it } }.toMap() }
     }
-    val whisperBin = remember { WhisperRunner.detectBinary() }
+
+    fun show(next: Memo?) {
+        memo = next
+        title = next?.title.orEmpty()
+        transcript = next?.transcript.orEmpty()
+    }
+
+    /** Runs [work] off the main thread; one at a time. */
+    fun run(work: () -> Unit, onFail: (() -> Unit)? = null, done: () -> Unit) {
+        busy = true
+        scope.launch {
+            val failure = withContext(Dispatchers.IO) { runCatching(work).exceptionOrNull() }
+            busy = false
+            if (failure == null) done() else {
+                status = failure.message ?: "That did not work"
+                onFail?.invoke()
+            }
+        }
+    }
+
+    fun save(then: () -> Unit = {}, onFail: (() -> Unit)? = null) {
+        val current = memo ?: return
+        val pass = passphrase
+        val name = title.trim().ifEmpty { "Voice memo" }
+        val text = transcript
+        var saved: File? = null
+        run({
+            val old = current.file?.let { VoiceVault.decryptKvoc(it.readBytes(), pass).first }
+            val id = old?.id ?: java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            val meta = VoiceMetadata(
+                id, name, old?.createdUtc ?: VoiceVault.utcNowIso(), current.stats.durationMs, current.stats.sampleRate, current.stats.channels, text,
+            )
+            val target = current.file ?: File(vaultDir, "$id.kvoc")
+            VaultFiles.writeAtomic(target, VoiceVault.encryptKvoc(current.wav, pass, meta))
+            saved = target
+        }, onFail = onFail) {
+            files = memoFiles(vaultDir)
+            status = "Saved: $name"
+            if (memo === current) show(Memo(current.wav, name, text, saved))
+            then()
+        }
+    }
+
+    fun lock() {
+        recording?.set(true)
+        playing?.set(true)
+        passphrase = ""
+        show(null)
+        status = "Locked"
+    }
+
+    fun startRecording() {
+        val stop = AtomicBoolean(false)
+        playing?.set(true)
+        recording = stop
+        seconds = 0f
+        levels = emptyList()
+        status = "Recording…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AudioIo.record(stop) { s, level -> scope.launch { seconds = s; levels = (levels + level).takeLast(64) } } }
+            }
+            recording = null
+            result.onSuccess { wav ->
+                show(Memo(wav, "", "", null))
+                status = if (memo!!.stats.peakDbfs <= -90.0) "Only silence was recorded. Is the microphone switched off in quick settings?"
+                    else "Recorded. Not saved yet."
+            }.onFailure { status = it.message ?: "Recording failed" }
+        }
+    }
+
+    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else status = "KaeruVoice may not use the microphone. Allow it in the app's settings."
+    }
+
+    // Android silences the microphone of a hidden app, so end the recording there and keep it.
+    LifecycleStop { recording?.set(true); playing?.set(true) }
+    AutoLock(active = unlocked) {
+        // Always fail closed: lock even if saving the unsaved recording fails.
+        if (memo != null && memo?.file == null && !busy) save(then = ::lock, onFail = ::lock) else lock()
+    }
 
     val navItems = remember {
         listOf(
             KaeruNavItem("Record", Icons.Rounded.Mic),
             KaeruNavItem("Vault", Icons.Rounded.Lock),
-            KaeruNavItem("Whisper", Icons.Rounded.Description),
+            KaeruNavItem("Transcript", Icons.Rounded.Description),
         )
     }
 
@@ -111,16 +245,17 @@ private fun VoiceApp(vaultDir: File) {
                     subtitle = status,
                     icon = Icons.Rounded.GraphicEq,
                     accent = KaeruTokens.Emerald,
+                    liveDot = recording != null,
+                    actions = {
+                        if (unlocked) IconButton(onClick = { lock() }) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Lock vault", tint = KaeruTokens.TextSecondary)
+                        }
+                    },
                 )
             }
         },
         bottomBar = {
-            KaeruNavBar(
-                items = navItems,
-                selectedIndex = tab,
-                onSelect = { tab = it },
-                modifier = Modifier.navigationBarsPadding(),
-            )
+            KaeruNavBar(items = navItems, selectedIndex = tab, onSelect = { tab = it }, modifier = Modifier.navigationBarsPadding())
         },
     ) { padding ->
         Column(
@@ -131,136 +266,187 @@ private fun VoiceApp(vaultDir: File) {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (!unlocked) {
+                SectionCard(if (files.isEmpty()) "Choose a passphrase" else "Unlock your memos", Icons.Rounded.Lock) {
+                    PassField(passInput, "Passphrase") { passInput = it }
+                    if (files.isEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        PassField(repeatInput, "Repeat passphrase") { repeatInput = it }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "At least ${VaultFiles.MIN_PASSPHRASE} characters. If you forget it, nobody can open your memos.",
+                            color = KaeruTokens.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        enabled = !busy && passInput.isNotEmpty(),
+                        onClick = {
+                            val pass = passInput
+                            val newest = files.firstOrNull()
+                            val problem = if (newest == null) VaultFiles.newPassphraseProblem(pass, repeatInput) else null
+                            if (problem != null) {
+                                status = problem
+                                return@Button
+                            }
+                            // Every memo must open with the same passphrase, so try it on one first.
+                            run({ if (newest != null) VoiceVault.decryptKvoc(newest.readBytes(), pass) }) {
+                                passphrase = pass
+                                passInput = ""
+                                repeatInput = ""
+                                status = "Unlocked"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (busy) "Working…" else if (files.isEmpty()) "Set passphrase" else "Unlock") }
+                }
+                return@Column
+            }
             when (tab) {
                 0 -> {
+                    val stats = memo?.stats
+                    val live = recording
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MetricTile("Duration", VoiceVault.formatMs(stats.durationMs), KaeruTokens.EmeraldGlow, modifier = Modifier.weight(1f))
-                        MetricTile("RMS", "${stats.rmsDbfs} dB", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
-                        MetricTile("Peak", "${stats.peakDbfs} dB", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
+                        val length = if (live != null) (seconds * 1000).toInt() else stats?.durationMs ?: 0
+                        MetricTile("Length", VoiceVault.formatMs(length), KaeruTokens.EmeraldGlow, modifier = Modifier.weight(1f))
+                        MetricTile("Average", stats?.let { "${it.rmsDbfs} dB" } ?: "–", KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                        MetricTile("Peak", stats?.let { "${it.peakDbfs} dB" } ?: "–", KaeruTokens.Emerald, modifier = Modifier.weight(1f))
                     }
-                    SectionCard("Waveform Preview", Icons.Rounded.GraphicEq, trailing = { StatusPill("PCM16", KaeruTokens.EmeraldGlow) }) {
-                        WaveformCanvas(stats.peaks, Modifier.fillMaxWidth().height(128.dp))
-                    }
-                    SectionCard("Encrypt & Save (.kvoc)", Icons.Rounded.Lock) {
-                        OutlinedTextField(
-                            value = memoTitle,
-                            onValueChange = { memoTitle = it },
-                            label = { Text("Memo title") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                    SectionCard(if (live != null) "Recording" else "Recorder", Icons.Rounded.GraphicEq) {
+                        WaveformCanvas(if (live != null) levels else stats?.peaks.orEmpty(), Modifier.fillMaxWidth().height(128.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                enabled = live != null || (!busy && (memo == null || memo?.file != null)),
+                                onClick = {
+                                    if (live != null) live.set(true)
+                                    else if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
+                                    else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = if (live != null) KaeruTokens.Crimson else KaeruTokens.Emerald),
+                                modifier = Modifier.weight(1f),
+                            ) { Text(if (live != null) "Stop" else "Record") }
+                            OutlinedButton(
+                                enabled = memo != null && live == null,
+                                onClick = {
+                                    val now = playing
+                                    if (now != null) {
+                                        now.set(true)
+                                        return@OutlinedButton
+                                    }
+                                    val wav = memo?.wav ?: return@OutlinedButton
+                                    val stop = AtomicBoolean(false)
+                                    playing = stop
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { runCatching { AudioIo.play(wav, stop) } }
+                                            .onFailure { status = it.message ?: "Playback failed" }
+                                        playing = null
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text(if (playing != null) "Stop playing" else "Play") }
+                        }
+                        Text(
+                            "Up to ${AudioIo.MAX_SECONDS / 60} minutes. Recording stops when you leave the app.",
+                            color = KaeruTokens.TextSecondary,
+                            fontSize = 12.sp,
                         )
-                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (memo != null && live == null) SectionCard(if (memo?.file == null) "Save this recording" else "Saved memo", Icons.Rounded.Save) {
                         OutlinedTextField(
-                            value = passphrase,
-                            onValueChange = { passphrase = it },
-                            label = { Text("AES-256-GCM passphrase") },
-                            visualTransformation = PasswordVisualTransformation(),
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text("Title") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    wavBytes = VoiceVault.makeTestToneWav(1.8, 523.25)
-                                    status = "Sample refreshed (16 kHz PCM16)"
-                                },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Sample")
+                            OutlinedButton(onClick = { show(null); status = "Ready" }, modifier = Modifier.weight(1f)) {
+                                Text(if (memo?.file == null) "Discard" else "Close")
                             }
-                            Button(
-                                onClick = {
-                                    if (passphrase.isEmpty()) {
-                                        status = "Enter a passphrase to encrypt"
-                                        return@Button
-                                    }
-                                    vaultDir.mkdirs()
-                                    val id = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
-                                    val meta = VoiceMetadata(id, memoTitle.ifBlank { "Field Memo" }, VoiceVault.utcNowIso(), stats.durationMs, stats.sampleRate, stats.channels, transcript)
-                                    val blob = VoiceVault.encryptKvoc(wavBytes, passphrase, meta)
-                                    File(vaultDir, "$id.kvoc").writeBytes(blob)
-                                    vaultFiles = vaultDir.listFiles { f -> f.extension == "kvoc" }?.sortedByDescending { it.lastModified() } ?: emptyList()
-                                    status = "Encrypted .kvoc saved (${blob.size} B)"
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = KaeruColorsOnPrimary),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Encrypt")
-                            }
+                            Button(enabled = !busy, onClick = { save() }, modifier = Modifier.weight(1f)) { Text(if (busy) "Saving…" else "Encrypt and save") }
                         }
                     }
                 }
                 1 -> {
-                    SectionCard("Encrypted Vault", Icons.Rounded.Lock, trailing = { StatusPill("${vaultFiles.size} files", KaeruTokens.Cyan) }) {
+                    SectionCard("Encrypted memos", Icons.Rounded.Lock, trailing = { StatusPill("${files.size} files", KaeruTokens.Cyan) }) {
                         Text(
-                            "AES-256-GCM + PBKDF2-HMAC-SHA256. Cross-compatible with Linux kaeru-voice. Titles and transcripts stay encrypted.",
+                            "AES-256-GCM. Titles and transcripts are encrypted too. Linux Kaeru Voice reads the same file format.",
                             style = MaterialTheme.typography.bodySmall,
                             color = KaeruTokens.TextSecondary,
                         )
                     }
-                    if (vaultFiles.isEmpty()) {
-                        KaeruCard {
-                            Text("No encrypted memos yet. Encrypt a memo from the Record tab.", color = KaeruTokens.TextSecondary)
-                        }
-                    } else {
-                        for (file in vaultFiles) {
-                            val hdr = remember(file) { runCatching { VoiceVault.peekHeader(file.readBytes()) }.getOrNull() }
-                            if (hdr != null) {
-                                KaeruCard(
-                                    onClick = {
-                                        if (passphrase.isEmpty()) {
-                                            status = "Enter passphrase on Record tab first"
-                                            return@KaeruCard
-                                        }
-                                        runCatching { VoiceVault.decryptKvoc(file.readBytes(), passphrase) }
-                                            .onSuccess { (meta, audio) ->
-                                                memoTitle = meta.title
-                                                transcript = meta.transcript
-                                                wavBytes = audio
-                                                status = "Unlocked: ${meta.title}"
-                                            }
-                                            .onFailure { status = it.message ?: "Decrypt failed" }
-                                    },
-                                ) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(hdr.id, fontWeight = FontWeight.Bold, color = KaeruTokens.TextPrimary)
-                                        StatusPill(VoiceVault.formatMs(hdr.durationMs), KaeruTokens.EmeraldGlow)
-                                    }
-                                    Text(hdr.createdUtc, fontSize = 12.sp, color = KaeruTokens.TextSecondary)
+                    if (files.isEmpty()) KaeruCard { Text("No memos yet. Record one first.", color = KaeruTokens.TextSecondary) }
+                    for (file in files) {
+                        val header = headers[file]
+                        KaeruCard(
+                            onClick = {
+                                if (busy || recording != null) return@KaeruCard
+                                if (memo != null && memo?.file == null) {
+                                    status = "Save or discard the new recording first"
+                                    return@KaeruCard
                                 }
+                                val pass = passphrase
+                                var opened: Memo? = null
+                                run({
+                                    val (meta, audio) = VoiceVault.decryptKvoc(file.readBytes(), pass)
+                                    opened = Memo(audio, meta.title, meta.transcript, file)
+                                }) {
+                                    show(opened)
+                                    status = "Opened: ${opened?.title}"
+                                    tab = 0
+                                }
+                            },
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(header?.createdUtc ?: file.name, fontWeight = FontWeight.Bold, color = KaeruTokens.TextPrimary)
+                                    Text(if (header != null) "Tap to open" else "Damaged file", fontSize = 12.sp, color = KaeruTokens.TextSecondary)
+                                }
+                                if (header != null) StatusPill(VoiceVault.formatMs(header.durationMs), KaeruTokens.EmeraldGlow)
+                                TextButton(onClick = {
+                                    if (confirmDelete != file) confirmDelete = file else {
+                                        confirmDelete = null
+                                        if (file.delete() && memo?.file == file) show(null)
+                                        files = memoFiles(vaultDir)
+                                    }
+                                }) { Text(if (confirmDelete == file) "Tap again" else "Delete", color = KaeruTokens.Crimson) }
                             }
                         }
                     }
                 }
                 else -> {
-                    val (modelOk, modelMsg) = remember(modelPath) { WhisperRunner.validateModelPath(modelPath) }
-                    SectionCard(
-                        "Local Whisper Engine",
-                        Icons.Rounded.Description,
-                        trailing = { StatusPill(if (whisperBin != null) "Ready" else "Missing CLI", if (whisperBin != null) KaeruTokens.EmeraldGlow else KaeruTokens.Amber) },
-                    ) {
+                    SectionCard("Transcript", Icons.Rounded.Description) {
                         Text(
-                            whisperBin?.absolutePath ?: "Install ryu-voice or whisper-cli on device for local transcription.",
+                            "Type or dictate the text of the open memo. Automatic transcription is not part of the Android app; " +
+                                "on Linux, Kaeru Voice can use a local Whisper program.",
                             style = MaterialTheme.typography.bodySmall,
                             color = KaeruTokens.TextSecondary,
                         )
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
-                            value = modelPath,
-                            onValueChange = { modelPath = it },
-                            label = { Text("Local model (.bin / .gguf)") },
-                            singleLine = true,
+                            value = transcript,
+                            onValueChange = { transcript = it },
+                            enabled = memo != null,
+                            label = { Text(if (memo == null) "Open or record a memo first" else "Transcript") },
+                            minLines = 6,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Text(modelMsg, fontSize = 12.sp, color = if (modelOk) KaeruTokens.EmeraldGlow else KaeruTokens.TextSecondary)
-                    }
-                    SectionCard("Transcript", Icons.Rounded.Share) {
-                        Text(
-                            transcript.ifBlank { "No transcript generated yet." },
-                            color = if (transcript.isBlank()) KaeruTokens.TextSecondary else KaeruTokens.TextPrimary,
-                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                enabled = transcript.isNotBlank(),
+                                onClick = {
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, transcript)
+                                    ctx.startActivity(Intent.createChooser(send, "Share transcript"))
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Share") }
+                            Button(enabled = memo != null && !busy, onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Save") }
+                        }
                     }
                 }
             }
@@ -268,7 +454,29 @@ private fun VoiceApp(vaultDir: File) {
     }
 }
 
-private val KaeruColorsOnPrimary = Color(0xFF040E09)
+@Composable
+private fun PassField(value: String, label: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        visualTransformation = PasswordVisualTransformation(),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Runs [onStop] when the app leaves the screen. */
+@Composable
+private fun LifecycleStop(onStop: () -> Unit) {
+    val activity = LocalContext.current as ComponentActivity
+    val latest by rememberUpdatedState(onStop)
+    DisposableEffect(activity) {
+        val watcher = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) latest() }
+        activity.lifecycle.addObserver(watcher)
+        onDispose { activity.lifecycle.removeObserver(watcher) }
+    }
+}
 
 @Composable
 private fun WaveformCanvas(peaks: List<Float>, modifier: Modifier = Modifier) {

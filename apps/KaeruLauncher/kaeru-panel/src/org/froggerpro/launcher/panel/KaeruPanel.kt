@@ -234,6 +234,7 @@ fun KaeruPanel(close: () -> Unit) {
                 }
                 Text(
                     android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(now)),
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.headlineLarge,
                 )
                 Text(
@@ -290,7 +291,8 @@ fun KaeruPanel(close: () -> Unit) {
             }
         }
 
-        if ("Glyph" !in hidden) {
+        // Only phones with Glyph lights have the Glyph app.
+        if ("Glyph" !in hidden && GlyphBridge.isInstalled(ctx)) {
             Card("Glyph Quick Controls") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (g in GLYPH_CONTROLS) {

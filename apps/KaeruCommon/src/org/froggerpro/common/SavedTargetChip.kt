@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 /**
  * Fills a target field from the engagement saved in RyuHeart. Reads only when shown or opened, and
  * draws nothing when RyuHeart is absent, holds no target, or has another signing key. The app must
- * declare `org.froggerpro.permission.KAERU_BRIDGE`.
+ * declare `org.froggerpro.permission.KAERU_BRIDGE` (standalone: `org.froggerpro.ryuheart.standalone.KAERU_BRIDGE`).
  */
 @Composable
 fun SavedTargetChip(hostOnly: Boolean, modifier: Modifier = Modifier, onPick: (String) -> Unit) {

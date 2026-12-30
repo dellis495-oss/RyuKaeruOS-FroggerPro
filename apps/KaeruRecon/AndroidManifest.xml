@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="org.froggerpro.glyph.permission.SEND_CUE" />
 
+    <!-- Commands with ADB rights through RyuHeart's App access (or Shizuku), after the user allows it. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
@@ -48,5 +51,12 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- Only the shell user and the system hold this permission: the service hands itself over here. -->
+        <provider
+            android:name="org.froggerpro.common.KaeruAccessProvider"
+            android:authorities="org.froggerpro.recon.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

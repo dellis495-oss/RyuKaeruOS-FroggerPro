@@ -1076,7 +1076,7 @@ private fun InspectorControlPane(pkg: String) {
         "OPS" -> {
             if (opsRootOk == false) {
                 Text(
-                    "Grant root to Kaeru Privacy in KernelSU-Next to inspect and toggle App Ops (background execution, clipboard, wakelock, sensors, overlays).",
+                    "Turn on App access in RyuHeart and allow Kaeru Privacy, or allow it root, to see and change App Ops (background execution, clipboard, wakelock, sensors, overlays).",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1184,7 +1184,7 @@ private fun InspectorControlPane(pkg: String) {
                             val targetFreeze = appEnabled
                             val (ok, msg) = AppControlEngine.setAppFrozen(pkg, targetFreeze)
                             if (ok) appEnabled = !targetFreeze
-                            Toast.makeText(ctx, if (ok) (if (targetFreeze) "App frozen" else "App unfrozen") else msg.ifBlank { "Root required" }, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, if (ok) (if (targetFreeze) "App frozen" else "App unfrozen") else msg.ifBlank { "Android refused" }, Toast.LENGTH_SHORT).show()
                             busy = false
                         }
                     },
@@ -1195,7 +1195,7 @@ private fun InspectorControlPane(pkg: String) {
                         scope.launch {
                             busy = true
                             val (ok, msg) = AppControlEngine.forceStop(pkg)
-                            Toast.makeText(ctx, if (ok) "Force-stopped" else msg.ifBlank { "Root required" }, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, if (ok) "Force-stopped" else msg.ifBlank { "Android refused" }, Toast.LENGTH_SHORT).show()
                             busy = false
                         }
                     },

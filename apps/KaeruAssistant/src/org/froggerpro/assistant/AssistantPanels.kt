@@ -421,8 +421,8 @@ internal fun GgufInspectorCard(availableLarge: Boolean, availableCustom: Boolean
                 Spacer(Modifier.width(6.dp))
                 Text(if (inspecting) "Inspecting…" else "Inspect GGUF headers")
             }
-            smallMeta?.let { GgufModelMetaCard("Built-in 0.5B", it, KaeruTokens.Emerald) }
-            largeMeta?.let { GgufModelMetaCard("Imported 1.5B", it, KaeruTokens.Cyan) }
+            smallMeta?.let { GgufModelMetaCard("Qwen 0.5B", it, KaeruTokens.Emerald) }
+            largeMeta?.let { GgufModelMetaCard("Qwen 1.5B", it, KaeruTokens.Cyan) }
             customMeta?.let { GgufModelMetaCard("Custom GGUF", it, KaeruTokens.Amber) }
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
