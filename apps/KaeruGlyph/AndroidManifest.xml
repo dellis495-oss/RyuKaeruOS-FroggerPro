@@ -121,6 +121,7 @@
                 <action android:name="org.froggerpro.glyph.ACTION_CUE" />
                 <action android:name="org.froggerpro.glyph.ACTION_SHOW_PRESET" />
                 <action android:name="org.froggerpro.glyph.ACTION_CLEAR" />
+                <action android:name="org.froggerpro.glyph.ACTION_TELEMETRY" />
             </intent-filter>
         </receiver>
     </application>

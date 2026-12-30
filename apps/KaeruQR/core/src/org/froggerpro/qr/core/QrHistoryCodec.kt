@@ -21,7 +21,10 @@ object QrHistoryCodec {
     const val MAX_ITEMS = 40
 
     fun encode(items: List<QrHistoryEntry>): String =
-        items.take(MAX_ITEMS).joinToString("\n") { e ->
+        items
+            .filterNot { RecoveryQrCard.isRecoveryUri(it.raw) || it.kindName.equals(QrPayloadKind.RECOVERY.label, ignoreCase = true) }
+            .take(MAX_ITEMS)
+            .joinToString("\n") { e ->
             listOf(
                 e.id.replace('\t', ' '),
                 e.timestampMs.toString(),
@@ -43,6 +46,7 @@ object QrHistoryCodec {
             val kind = unb64(cols[3]) ?: continue
             val title = unb64(cols[4]) ?: continue
             val raw = unb64(cols[5]) ?: continue
+            if (RecoveryQrCard.isRecoveryUri(raw) || kind.equals(QrPayloadKind.RECOVERY.label, ignoreCase = true)) continue
             out += QrHistoryEntry(cols[0], ts, fmt, kind, title, raw)
             if (out.size >= MAX_ITEMS) break
         }

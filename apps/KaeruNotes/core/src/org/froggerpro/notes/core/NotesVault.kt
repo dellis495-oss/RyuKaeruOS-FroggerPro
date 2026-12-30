@@ -288,6 +288,16 @@ object NotesVaultCodec {
         }
     }
 
+    internal fun encryptPayloadBytes(vault: NotesVault): ByteArray =
+        MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun decryptPayloadBytes(plaintext: ByteArray): NotesVault {
+        val map = MiniJson.parse(String(plaintext, StandardCharsets.UTF_8)) as? Map<String, Any?>
+            ?: error("Malformed notes vault payload")
+        return fromMap(map)
+    }
+
     fun encrypt(
         vault: NotesVault,
         passphrase: String,
@@ -311,7 +321,7 @@ object NotesVaultCodec {
 
         val key = deriveKey(passphrase, useSalt, iterations)
         val ct = try {
-            val plaintext = MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
+            val plaintext = encryptPayloadBytes(vault)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, useNonce))
             cipher.updateAAD(header)
@@ -348,10 +358,7 @@ object NotesVaultCodec {
         } finally {
             key.fill(0)
         }
-        @Suppress("UNCHECKED_CAST")
-        val map = MiniJson.parse(String(plaintext, StandardCharsets.UTF_8)) as? Map<String, Any?>
-            ?: error("Malformed notes vault payload")
-        return fromMap(map)
+        return decryptPayloadBytes(plaintext)
     }
 
     private fun toMap(vault: NotesVault): Map<String, Any?> = linkedMapOf(

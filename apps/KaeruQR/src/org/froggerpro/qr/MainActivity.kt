@@ -301,7 +301,7 @@ private fun KaeruQrApp(
             hapticTick(ctx)
             KaeruSuite.sendGlyphCue(ctx, "frog")
         }
-        if (!ephemeralMode) {
+        if (!ephemeralMode && parsed.kind != QrPayloadKind.RECOVERY) {
             val entry = QrHistoryEntry(
                 id = "${System.currentTimeMillis()}-${decoded.text.hashCode()}",
                 timestampMs = System.currentTimeMillis(),
@@ -762,6 +762,7 @@ private fun payloadStyle(kind: QrPayloadKind): Pair<ImageVector, Color> = when (
     QrPayloadKind.OTP -> Icons.Filled.Key to KaeruTokens.Amber
     QrPayloadKind.CONTACT -> Icons.Filled.Person to KaeruTokens.Violet
     QrPayloadKind.CRYPTO -> Icons.Filled.CurrencyBitcoin to KaeruTokens.Amber
+    QrPayloadKind.RECOVERY -> Icons.Filled.Key to KaeruTokens.Crimson
     QrPayloadKind.EMAIL -> Icons.Filled.Email to KaeruTokens.Cyan
     QrPayloadKind.PHONE -> Icons.Filled.Phone to KaeruTokens.Emerald
     QrPayloadKind.SMS -> Icons.Filled.Sms to KaeruTokens.Emerald

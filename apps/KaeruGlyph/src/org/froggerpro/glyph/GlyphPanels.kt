@@ -1236,3 +1236,72 @@ internal fun PostureTriggersCard() {
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TelemetryHudCard() {
+    val ctx = LocalContext.current
+    var posture by remember { mutableStateOf(TelemetryPosture.DARK) }
+    var mic by remember { mutableStateOf(false) }
+    var cam by remember { mutableStateOf(false) }
+    var ssh by remember { mutableStateOf(false) }
+    var ncm by remember { mutableStateOf(false) }
+    var idsAlert by remember { mutableStateOf(false) }
+    var transferPct by remember { mutableFloatStateOf(0.5f) }
+    var sdrPct by remember { mutableFloatStateOf(0.35f) }
+    var tick by remember { mutableIntStateOf(0) }
+
+    fun push() {
+        tick++
+        GlyphEngine.updateTelemetry(
+            ctx,
+            TelemetryState(
+                posture = posture,
+                micActive = mic,
+                cameraActive = cam,
+                sshActive = ssh,
+                usbNcmActive = ncm,
+                idsAlert = idsAlert,
+                transferProgressPct = (transferPct * 100f).toInt(),
+                sdrSignalPct = (sdrPct * 100f).toInt(),
+                tick = tick,
+            ),
+            respectPrefs = false,
+        )
+    }
+
+    KaeruCard(accent = if (idsAlert) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+        SectionHeader("Live Telemetry HUD", accent = if (idsAlert) KaeruTokens.Crimson else KaeruTokens.Cyan)
+        Text(
+            "Preview posture, Mic/Camera/SSH/USB-NCM indicator LEDs, IDS alert pulse, KaeruDrop progress, and KaeruSDR signal bars.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TelemetryPosture.entries.forEach { p ->
+                StudioToggleChip(p.label, posture == p, KaeruTokens.Cyan) { posture = p; push() }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioToggleChip("Mic", mic, KaeruTokens.Crimson) { mic = !mic; push() }
+            StudioToggleChip("Camera", cam, KaeruTokens.Crimson) { cam = !cam; push() }
+            StudioToggleChip("SSH", ssh, KaeruTokens.Emerald) { ssh = !ssh; push() }
+            StudioToggleChip("USB-NCM", ncm, KaeruTokens.Emerald) { ncm = !ncm; push() }
+            StudioToggleChip("IDS Alert", idsAlert, KaeruTokens.Crimson) { idsAlert = !idsAlert; push() }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Drop Transfer: ${(transferPct * 100f).toInt()}%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(value = transferPct, onValueChange = { transferPct = it; push() }, valueRange = 0f..1f)
+        Text("SDR Signal: ${(sdrPct * 100f).toInt()}%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(value = sdrPct, onValueChange = { sdrPct = it; push() }, valueRange = 0f..1f)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { push() }) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Push HUD frame")
+            }
+        }
+    }
+}
