@@ -63,6 +63,7 @@ fun main() {
     assertTrue("meta skuid 110 accept" in NetOpSec.generateKillswitchRules(OpSecProfileKey.TOR_STRICT, "nftables", torUid = 110), "tor uid rule")
     assertTrue("airgap loopback only" in NetOpSec.generateKillswitchRules(OpSecProfileKey.AIRGAP_HARDENED, "nftables"), "airgap rule")
     assertTrue(runCatching { NetOpSec.generateKillswitchRules(OpSecProfileKey.STEALTH, wgInterface = "wg0;reboot") }.isFailure, "reject shell injection")
+    assertTrue(runCatching { NetOpSec.generateKillswitchRules(OpSecProfileKey.STEALTH, wgInterface = "-j") }.isFailure, "reject leading dash flag")
 
     // 3. Killswitch status
     assertTrue(NetOpSec.evaluateKillswitchStatus(OpSecProfileKey.NORMAL, false, false).state == KillswitchState.NOT_REQUIRED, "normal ks")

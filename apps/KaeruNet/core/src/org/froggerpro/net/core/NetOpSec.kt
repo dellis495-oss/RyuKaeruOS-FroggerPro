@@ -117,7 +117,7 @@ data class ProfileAuditReport(
 )
 
 object NetOpSec {
-    private val IFACE_RE = Regex("^[A-Za-z0-9_.-]{1,15}$")
+    private val IFACE_RE = Regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$")
     private val B64_KEY_RE = Regex("^[A-Za-z0-9+/]{43}=$")
     private val LURE_SSID_HINTS = listOf("free", "airport", "guest", "public", "starbucks", "xfinity", "wifi", "hotspot", "hotel")
     private val PUBLIC_DNS = setOf("8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9", "208.67.222.222", "208.67.220.220")

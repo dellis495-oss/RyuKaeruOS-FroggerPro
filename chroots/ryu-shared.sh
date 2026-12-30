@@ -1159,7 +1159,16 @@ cmd_backup_put() {
         case "$_src_file" in
             *..*) shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "refusing '..' in backup source path" ;;
         esac
-        [ ! -L "$_src_file" ] || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "refusing symlink source file"; }
+        _check_path="$_src_file"
+        while [ "$_check_path" != "/" ] && [ "$_check_path" != "." ]; do
+            if [ -L "$_check_path" ]; then
+                shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"
+                die "refusing symlink in backup source path: $_check_path"
+            fi
+            _next=$(dirname "$_check_path")
+            [ "$_next" != "$_check_path" ] || break
+            _check_path="$_next"
+        done
         [ -f "$_src_file" ] || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "backup source file not found"; }
         head -c "$_limit" "$_src_file" > "$_btmp" || { shred_or_rm "$_btmp"; shred_or_rm "$_mtmp"; die "failed reading backup source file"; }
     else
@@ -1415,6 +1424,8 @@ cmd_backup_prune() {
     fi
 
     _list_tmp=$(mktemp "$MNT/backups/.prune.XXXXXX") || die "cannot create temp prune list"
+    trap 'rm -f "$_list_tmp"' EXIT
+    trap 'rm -f "$_list_tmp"; exit 1' INT TERM
     chmod 0600 "$_list_tmp"
     for _mf in "$_adir"/*.manifest.json; do
         [ -f "$_mf" ] && [ ! -L "$_mf" ] || continue
@@ -1436,6 +1447,7 @@ cmd_backup_prune() {
         _pruned="$_drop"
     fi
     rm -f "$_list_tmp"
+    trap - EXIT INT TERM
     _kept=$((_total - _pruned))
     echo "pruned=$_pruned kept=$_kept app=$_app"
 }

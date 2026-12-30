@@ -633,6 +633,14 @@ if run_mounted backup-put --app vault --id symfile --file "$T/sym-src"; then
 else
     pass backup_refuses_symlink_src
 fi
+mkdir -p "$T/real-dir"
+printf 'opaque' > "$T/real-dir/snap.enc"
+ln -s "$T/real-dir" "$T/sym-dir"
+if run_mounted backup-put --app vault --id symparent --file "$T/sym-dir/snap.enc"; then
+    fail backup_refuses_symlink_parent "accepted"
+else
+    pass backup_refuses_symlink_parent
+fi
 mkdir -p "$MNT/backups/vault"
 ln -s /etc/passwd "$MNT/backups/vault/sym.bak"
 if run_mounted backup-verify --app vault --id sym; then
