@@ -63,6 +63,7 @@ cc_library_static {
         "display.cpp",
         "hardware.cpp",
         "install_policy.cpp",
+        "preflight.cpp",
         "recovery_text.cpp",
         "rescue.cpp",
         "rescue_bundle.cpp",

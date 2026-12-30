@@ -82,6 +82,8 @@ import org.froggerpro.common.SegmentedBar
 import org.froggerpro.common.SparklineChart
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.copyText as copySensitiveText
+import org.froggerpro.net.core.CertInfo
+import org.froggerpro.net.core.CertInspector
 import org.froggerpro.net.core.EndpointClass
 import org.froggerpro.net.core.NetFlow
 import org.froggerpro.net.core.NetFlowParser
@@ -539,6 +541,38 @@ private fun ExportTab(flowCount: Int, status: String, onExport: () -> Unit, onCo
     val scope = rememberCoroutineScope()
     var leakReport by remember { mutableStateOf<PcapLeakReport?>(null) }
     var leakError by remember { mutableStateOf<String?>(null) }
+    var certPemInput by remember { mutableStateOf("") }
+    var certInfo by remember { mutableStateOf<CertInfo?>(null) }
+    var certError by remember { mutableStateOf<String?>(null) }
+
+    val certPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            if (out.size() + n > CertInspector.MAX_CERT_BYTES) error("Certificate exceeds 256 KiB limit")
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    } ?: error("Could not read certificate")
+                    CertInspector.inspect(bytes)
+                }
+            }
+            res.onSuccess { info ->
+                certInfo = info
+                certError = null
+            }.onFailure { err ->
+                certInfo = null
+                certError = err.message ?: "Failed to parse certificate"
+            }
+        }
+    }
 
     val pcapPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -620,6 +654,82 @@ private fun ExportTab(flowCount: Int, status: String, onExport: () -> Unit, onCo
                     colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.SurfaceHighest, contentColor = KaeruTokens.TextPrimary),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Copy JSON report (sensitive)") }
+            }
+        }
+        KaeruCard {
+            Text("X.509 CERTIFICATE INSPECTOR (PURE DER)", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Inspect a PEM or DER certificate offline (max 256 KiB) for CN, SANs, expiry, weak signatures/keys, and SHA-256 SPKI pin hash.",
+                color = KaeruTokens.TextSecondary,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = certPemInput,
+                onValueChange = { certPemInput = it },
+                label = { Text("Paste PEM certificate") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        runCatching { CertInspector.inspectPem(certPemInput) }
+                            .onSuccess { certInfo = it; certError = null }
+                            .onFailure { certInfo = null; certError = it.message ?: "Invalid PEM" }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Inspect PEM") }
+                Button(
+                    onClick = { certPicker.launch(arrayOf("*/*")) },
+                    colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.SurfaceHighest, contentColor = KaeruTokens.TextPrimary),
+                    modifier = Modifier.weight(1f),
+                ) { Text("Open .pem/.der") }
+            }
+            certError?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = KaeruTokens.Crimson, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            }
+            certInfo?.let { info ->
+                Spacer(Modifier.height(8.dp))
+                val pillColor = if (info.warnings.isEmpty()) KaeruTokens.EmeraldGlow else if (info.expired || info.weakSignature || info.weakKey) KaeruTokens.Crimson else KaeruTokens.Amber
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(if (info.warnings.isEmpty()) "OK" else "${info.warnings.size} WARN", pillColor)
+                    if (info.selfSigned) StatusPill("SELF-SIGNED", KaeruTokens.Amber)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    buildString {
+                        appendLine("Subject CN: ${info.subjectCn.ifEmpty { "—" }} · Issuer CN: ${info.issuerCn.ifEmpty { "—" }}")
+                        appendLine("Serial: ${info.serialHex}")
+                        appendLine("Valid: ${info.notBeforeUtc} -> ${info.notAfterUtc}")
+                        appendLine("Sig: ${info.signatureAlgorithm} (weak=${info.weakSignature})")
+                        appendLine("Key: ${info.publicKeyAlgorithm}" + (info.rsaBits?.let { " ${it}b" } ?: ""))
+                        appendLine("SAN DNS: ${info.sanDns.joinToString(", ").ifEmpty { "none" }}")
+                        appendLine("SAN IP: ${info.sanIp.joinToString(", ").ifEmpty { "none" }}")
+                        appendLine("Cert SHA-256: ${info.certSha256Hex}")
+                        appendLine("SPKI Pin (b64): ${info.spkiPinB64}")
+                        info.warnings.forEach { appendLine("• $it") }
+                    }.trim(),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = KaeruTokens.TextPrimary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onCopySensitive(info.spkiPinB64) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Copy SPKI Pin") }
+                    Button(
+                        onClick = { onCopySensitive(info.toJson()) },
+                        colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.SurfaceHighest, contentColor = KaeruTokens.TextPrimary),
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Copy JSON") }
+                }
             }
         }
         HeroPanel(

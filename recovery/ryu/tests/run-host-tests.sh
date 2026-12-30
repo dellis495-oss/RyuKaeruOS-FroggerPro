@@ -16,7 +16,7 @@ export OTA_GUARD=$src/../../ota-guard/kaeru-ota-guard.sh
 [ -f "$build/gmain.o" ] || "$CXX" -std=c++20 -O1 -I"$gt/include" -c "$gt/src/gtest_main.cc" -o "$build/gmain.o"
 
 core() {
-    "$CXX" "${flags[@]}" "$src"/{slots,install_policy,recovery_text,rescue,run_tool,settings}.cpp "$here"/{slots,install_policy,recovery_text,rescue,run_tool,settings}_test.cpp \
+    "$CXX" "${flags[@]}" "$src"/{slots,install_policy,preflight,recovery_text,rescue,run_tool,settings}.cpp "$here"/{slots,install_policy,preflight,recovery_text,rescue,run_tool,settings}_test.cpp \
         "$build"/{gtest,gmain}.o -lpthread -o "$build/core"
     "$build/core" --gtest_brief=1
 }

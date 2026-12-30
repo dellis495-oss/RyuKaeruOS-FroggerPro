@@ -26,6 +26,7 @@
 #include "console.h"
 #include "hardware.h"
 #include "install_policy.h"
+#include "preflight.h"
 #include "rescue.h"
 #include "rescue_bundle.h"
 #include "run_tool.h"
@@ -586,17 +587,33 @@ class RyuDevice : public Device {
     const std::string slot = s == 0 ? "_a" : "_b";
     const SlotKind kind = s == 0 ? kind_a : kind_b;
     const std::string vb = GetProperty("ro.boot.verifiedbootstate", "");
+    PreflightInput pf;
+    pf.mode = code == 0 ? PreflightMode::kUsbFieldKitLinux : PreflightMode::kUsbFieldKitAndroidRepair;
+    pf.target_slot = slot;
+    pf.target_slot_kind = kind;
+    pf.running_slot = GetProperty("ro.boot.slot_suffix", "");
+    pf.linux_name = linux_name;
+    pf.verified_boot_state = vb;
+    pf.battery_percent = ui_->battery();
+    pf.hashes_verified = true;
+    pf.avb_verified = vb == "orange";
+    pf.label = kit.kit_id;
+    if (code == 0) {
+      pf.partitions.push_back("ryu_linux");
+      for (const KitImage& img : kit.linux_payload.images) pf.partitions.push_back(img.partition);
+    } else {
+      for (const KitImage& img : kit.android_payload.images) pf.partitions.push_back(img.partition);
+    }
+    const PreflightReport pfr = RunPreflight(pf);
+    if (!pfr.ok()) {
+      return Say("Preflight refused", "Stopped before writing", pfr.warning, pfr.rows);
+    }
     const bool confirmed = ConfirmRows(
         code == 0 ? "Confirm Linux install" : "Confirm Android repair",
-        code == 0 ? "Flash " + kit.linux_payload.distro + " to " + FormatSlotLabel(slot, kind, linux_name) + "?"
-                  : "Repair Android on " + FormatSlotLabel(slot, kind, linux_name) + "?",
+        pfr.headline,
         code == 0 ? "Writes ryu_linux (sparse stream) and Linux boot images (vbmeta last) with read-back verification."
                   : "Writes allowlisted Android repair images (recovery & vbmeta last) with read-back verification.",
-        { { "Kit", kit.kit_id },
-          { "SHA-256", "Verified (" + std::to_string(vr.files_checked) + " files)" },
-          { "Bootloader", vb == "orange" ? "Unlocked (orange)" : "Locked" },
-          { "Target slot", FormatSlotLabel(slot, kind, linux_name) } },
-        code == 0 ? "Install Linux" : "Repair Android", true);
+        pfr.rows, code == 0 ? "Install Linux" : "Repair Android", true);
     if (!confirmed) return;
 
     KitInstallEnv env;
@@ -888,16 +905,28 @@ class RyuDevice : public Device {
       return Say("Flash refused", "Nothing was written", check.reason,
                  { { "Partition", part }, { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) } });
     }
+    PreflightInput pf;
+    pf.mode = PreflightMode::kSingleImage;
+    pf.target_slot = slot;
+    pf.target_slot_kind = target_kind;
+    pf.running_slot = GetProperty("ro.boot.slot_suffix", "");
+    pf.linux_name = linux_name;
+    pf.verified_boot_state = GetProperty("ro.boot.verifiedbootstate", "");
+    pf.battery_percent = ui_->battery();
+    pf.bounds_ok = probe.image_size > 0 && probe.image_size <= probe.partition_size;
+    pf.avb_verified = check.ok();
+    pf.partitions = { part };
+    pf.label = file_name;
+    const PreflightReport pfr = RunPreflight(pf);
+    if (!pfr.ok()) {
+      return Say("Preflight refused", "Nothing was written", pfr.warning, pfr.rows);
+    }
+    std::vector<std::pair<std::string, std::string>> rows = pfr.rows;
+    rows.emplace_back("Image / Part", FormatByteSize(probe.image_size) + " / " + FormatByteSize(probe.partition_size));
     const bool confirmed = ConfirmRows(
-        "Confirm flash", "Flash " + part + slot + "?",
+        "Confirm flash", pfr.headline,
         "This overwrites " + part + slot + " on " + FormatSlotLabel(slot, target_kind, linux_name) + ".",
-        { { "File", file_name },
-          { "Partition", part },
-          { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
-          { "Image size", FormatByteSize(probe.image_size) },
-          { "Partition size", FormatByteSize(probe.partition_size) },
-          { "Sanity check", "Magic + AVBf OK" } },
-        "Flash " + part + slot, true);
+        rows, "Flash " + part + slot, true);
     if (!confirmed) return;
 
     shell()->ShowProgress({ "Flashing", part + slot, -1, "" });
@@ -923,15 +952,23 @@ class RyuDevice : public Device {
     const std::vector<std::string> plan =
         OrderInPlacePartitions({ "boot", "init_boot", "vendor_boot", "dtbo", "system", "recovery", "vbmeta" });
     const InPlaceUpdateCheck check = CheckInPlaceUpdate(slot, target_kind, ui_->battery(), plan, linux_name);
-    if (!check.ok()) {
-      return Say("In-place update check", "An in-place update would be refused", check.reason,
-                 { { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
-                   { "Battery", check.battery_note } });
+    PreflightInput pf;
+    pf.mode = PreflightMode::kInPlaceAndroid;
+    pf.target_slot = slot;
+    pf.target_slot_kind = target_kind;
+    pf.running_slot = GetProperty("ro.boot.slot_suffix", "");
+    pf.linux_name = linux_name;
+    pf.verified_boot_state = GetProperty("ro.boot.verifiedbootstate", "");
+    pf.battery_percent = ui_->battery();
+    pf.avb_verified = check.ok();
+    pf.partitions = plan;
+    const PreflightReport pfr = RunPreflight(pf);
+    if (!check.ok() || !pfr.ok()) {
+      return Say("In-place update check", "An in-place update would be refused",
+                 !check.ok() ? check.reason : pfr.warning, pfr.rows);
     }
     // Only the checks exist so far; nothing here may sound as if an update had started.
-    Say("In-place update check", "This phone meets the conditions", "This page only checks. Nothing was changed.",
-        { { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
-          { "Battery", check.battery_note } });
+    Say("In-place update check", pfr.headline, "This page only checks. Nothing was changed.", pfr.rows);
   }
 
   void HardwarePage() {

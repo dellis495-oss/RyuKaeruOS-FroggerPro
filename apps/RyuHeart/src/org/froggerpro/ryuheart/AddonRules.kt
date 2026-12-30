@@ -151,6 +151,26 @@ internal object AddonRules {
             }
     }
 
+    data class UsbLinuxKit(
+        val kitId: String,
+        val distro: String,
+        val layout: String,
+        val dir: String,
+    )
+
+    data class ReadinessItem(
+        val name: String,
+        val level: String, // "OK" | "WARN" | "FAIL" | "UNCHECKED"
+        val detail: String,
+    )
+
+    data class DeviceReadiness(
+        val items: List<ReadinessItem>,
+        val checkedCount: Int,
+        val totalCount: Int,
+        val overallLevel: String, // "OK" | "WARN" | "FAIL" | "UNCHECKED"
+    )
+
     private fun jsonEsc(s: String): String = buildString(s.length + 4) {
         for (c in s) {
             when (c) {
@@ -664,5 +684,100 @@ internal object AddonRules {
             val eq = tok.indexOf('=')
             if (eq > 0) put(tok.substring(0, eq), tok.substring(eq + 1))
         }
+    }
+
+    /** Validates a USB Field Kit directory path against traversal and shell metacharacters. */
+    fun validateUsbKitPath(path: String): String? {
+        val p = path.trim()
+        if (p.isEmpty()) return "Select or enter a field-kit path"
+        if (!p.startsWith("/") || ".." in p) return "Kit path must be absolute and contain no '..'"
+        if (!SAFE_PATH_RE.matches(p)) return "Kit path contains unsupported characters"
+        return null
+    }
+
+    /** Parses `kaeru-usb-linux --list` output (`KIT|<id>|<distro>|<layout>|<dir>`). */
+    fun parseUsbLinuxKits(output: String): List<UsbLinuxKit> = buildList {
+        for (rawLine in output.lines()) {
+            val line = rawLine.trim()
+            if (!line.startsWith("KIT|")) continue
+            val parts = line.split('|', limit = 5)
+            if (parts.size != 5) continue
+            val id = parts[1].trim()
+            val distro = parts[2].trim()
+            val layout = parts[3].trim()
+            val dir = parts[4].trim()
+            if (id.isEmpty() || layout != "ryu_linux") continue
+            if (validateUsbKitPath(dir) != null) continue
+            add(UsbLinuxKit(id, distro.ifBlank { "linux" }, layout, dir))
+        }
+    }
+
+    /**
+     * Computes a strict DeviceReadiness scorecard from REAL probe outputs only.
+     * Any probe that has not been run yet is marked `UNCHECKED` — never faked green.
+     */
+    fun computeDeviceReadiness(
+        doctor: DoctorSummary?,
+        deadman: PanicStatus?,
+        backupVerify: BackupVerifyResult?,
+        privacyBaselineJson: String?,
+    ): DeviceReadiness {
+        val items = mutableListOf<ReadinessItem>()
+        items += if (doctor == null) {
+            ReadinessItem("Boot Integrity", "UNCHECKED", "Not yet audited")
+        } else {
+            val lvl = when (doctor.statusLevel) {
+                "TAMPER", "FAIL" -> "FAIL"
+                "WARN" -> "WARN"
+                else -> "OK"
+            }
+            ReadinessItem("Boot Integrity", lvl, "${doctor.statusLevel} (${doctor.passCount}P/${doctor.warnCount}W/${doctor.failCount}F)")
+        }
+        items += if (deadman == null) {
+            ReadinessItem("Dead-Man / Panic", "UNCHECKED", "Not yet checked")
+        } else {
+            val lvl = when (deadman.level) {
+                "FAIL" -> "FAIL"
+                "WARN" -> "WARN"
+                "OK" -> "OK"
+                else -> "UNCHECKED"
+            }
+            ReadinessItem("Dead-Man / Panic", lvl, deadman.stateLabel)
+        }
+        items += if (backupVerify == null) {
+            ReadinessItem("Vault Backups", "UNCHECKED", "Not yet verified")
+        } else {
+            val lvl = when (backupVerify.statusLevel) {
+                "FAIL" -> "FAIL"
+                "EMPTY" -> "WARN"
+                else -> "OK"
+            }
+            ReadinessItem("Vault Backups", lvl, "${backupVerify.okCount}/${backupVerify.checked} verified")
+        }
+        items += if (privacyBaselineJson.isNullOrBlank()) {
+            ReadinessItem("Privacy Baseline", "UNCHECKED", "No KPA1 baseline loaded")
+        } else {
+            val score = extractLongField(privacyBaselineJson, "score")
+                ?: extractLongField(privacyBaselineJson, "posture_score")
+            if (score == null || score !in 0L..100L) {
+                ReadinessItem("Privacy Baseline", "FAIL", "Invalid baseline JSON")
+            } else {
+                val lvl = when {
+                    score >= 80L -> "OK"
+                    score >= 50L -> "WARN"
+                    else -> "FAIL"
+                }
+                ReadinessItem("Privacy Baseline", lvl, "Score $score/100")
+            }
+        }
+        val checked = items.count { it.level != "UNCHECKED" }
+        val overall = when {
+            items.any { it.level == "FAIL" } -> "FAIL"
+            items.any { it.level == "WARN" } -> "WARN"
+            checked == 0 -> "UNCHECKED"
+            checked < items.size -> "WARN"
+            else -> "OK"
+        }
+        return DeviceReadiness(items, checked, items.size, overall)
     }
 }

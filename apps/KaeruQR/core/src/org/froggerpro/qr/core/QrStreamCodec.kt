@@ -537,6 +537,58 @@ object QrStreamCodec {
                 totalChunks = t,
             )
         }
+
+        fun toSessionJson(): String {
+            val tid = transferId
+            val t = total
+            val pfx = sha256Prefix
+            if (tid == null || t == null || pfx == null || chunks.isEmpty()) {
+                throw QrStreamException("Cannot save an empty KQR1 receiver session")
+            }
+            val framesJson = chunks.keys.sorted().joinToString(",") { idx ->
+                val c = chunks[idx]!!
+                val f = "$PROTOCOL_MAGIC|$tid|$idx/$t|${crc32Hex(c)}|$pfx|${b64UrlEncode(c)}"
+                "\"$f\""
+            }
+            return "{\"frames\":[$framesJson],\"sha256_prefix\":\"$pfx\",\"total\":$t,\"transfer_id\":\"$tid\",\"version\":1}"
+        }
+    }
+
+    const val MAX_SESSION_BYTES = 2 * 1024 * 1024
+
+    fun saveSessionJson(reassembler: StreamReassembler): String = reassembler.toSessionJson()
+
+    fun loadSessionJson(jsonText: String): StreamReassembler {
+        if (jsonText.toByteArray(Charsets.UTF_8).size > MAX_SESSION_BYTES) {
+            throw QrStreamException("Session JSON size out of bounds")
+        }
+        val verMatch = Regex("\"version\"\\s*:\\s*(\\d+)").find(jsonText)
+            ?: throw QrStreamException("Missing KQR1 session version")
+        if (verMatch.groupValues[1].toIntOrNull() != 1) {
+            throw QrStreamException("Unsupported KQR1 session version")
+        }
+        val tid = Regex("\"transfer_id\"\\s*:\\s*\"([^\"]+)\"").find(jsonText)?.groupValues?.get(1)
+            ?: throw QrStreamException("Missing transfer_id in KQR1 session")
+        if (!TRANSFER_ID_RE.matches(tid)) throw QrStreamException("Invalid transfer_id in KQR1 session")
+        val total = Regex("\"total\"\\s*:\\s*(\\d+)").find(jsonText)?.groupValues?.get(1)?.toIntOrNull()
+            ?: throw QrStreamException("Missing total in KQR1 session")
+        if (total !in 1..MAX_CHUNKS) throw QrStreamException("Invalid total chunk count in KQR1 session")
+        val shaPfx = Regex("\"sha256_prefix\"\\s*:\\s*\"([^\"]+)\"").find(jsonText)?.groupValues?.get(1)
+            ?: throw QrStreamException("Missing sha256_prefix in KQR1 session")
+        if (!SHA_PREFIX_RE.matches(shaPfx)) throw QrStreamException("Invalid sha256_prefix in KQR1 session")
+
+        val arrMatch = Regex("\"frames\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL).find(jsonText)
+            ?: throw QrStreamException("Missing frames array in KQR1 session")
+        val frames = Regex("\"([^\"]+)\"").findAll(arrMatch.groupValues[1]).map { it.groupValues[1] }.toList()
+        if (frames.isEmpty() || frames.size > total) {
+            throw QrStreamException("Invalid frames list in KQR1 session")
+        }
+        val asm = StreamReassembler()
+        for (f in frames) asm.addFrame(f)
+        if (asm.transferId != tid || asm.total != total || asm.sha256Prefix != shaPfx) {
+            throw QrStreamException("KQR1 session header metadata mismatch")
+        }
+        return asm
     }
 
     // ---------------------------------------------------------------- Multi-file Archive (KQA1)

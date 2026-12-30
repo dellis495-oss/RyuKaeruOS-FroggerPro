@@ -226,4 +226,35 @@ class RfAnomalyAndKcaseTest {
             // expected
         }
     }
+
+    @Test
+    fun replaySpectrumCsvJsonAndSafety() {
+        val csv = """
+            2026-12-30, 16:00:00, 433000000, 434000000, 250000, 100, -80.0, -79.0, -80.0, -81.0
+            2026-12-30, 16:00:01, 433000000, 434000000, 250000, 100, -80.0, -50.0, -80.0, -81.0
+            2026-12-30, 16:00:02, 433000000, 434000000, 250000, 100, -80.0, -52.0, -80.0, -81.0
+            2026-12-30, 16:00:03, 433000000, 434000000, 250000, 100, -80.0, -79.0, -80.0, -81.0
+        """.trimIndent()
+        val sumCsv = RfAnomalyDetector.replaySpectrum(csv, occupancyAboveFloorDb = 10f, spikeThresholdDb = 15f)
+        assertEquals(4, sumCsv.frameCount)
+        assertEquals(4, sumCsv.binCount)
+        assertEquals(1, sumCsv.busiestBinIndex)
+        assertEquals(-50f, sumCsv.maxPeakDb, 0.01f)
+        assertEquals(50f, sumCsv.maxOccupancyPct, 0.01f)
+        assertTrue(sumCsv.anomalies.isNotEmpty())
+
+        val json = """
+            {"frames":[
+              {"timestamp_utc":"2026-12-30T16:00:00Z","center_hz":433920000,"sample_rate_hz":2048000,"bins_db":[-82.0,-81.0,-82.0,-80.0]},
+              {"timestamp_utc":"2026-12-30T16:00:01Z","center_hz":433920000,"sample_rate_hz":2048000,"bins_db":[-82.0,-45.0,-82.0,-80.0]}
+            ]}
+        """.trimIndent()
+        val sumJson = RfAnomalyDetector.replaySpectrum(json, spikeThresholdDb = 15f)
+        assertEquals(2, sumJson.frameCount)
+        assertEquals(-45f, sumJson.maxPeakDb, 0.01f)
+        assertEquals(1, sumJson.busiestBinIndex)
+
+        assertThrowsIllegal { RfAnomalyDetector.parseReplayFrames("") }
+        assertThrowsIllegal { RfAnomalyDetector.parseReplayFrames("not valid replay data") }
+    }
 }
