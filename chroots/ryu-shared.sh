@@ -490,6 +490,224 @@ inbox_file() {
     [ -f "$_f" ] && [ ! -L "$_f" ] || die "that file is no longer there"
 }
 
+# --- Cross-slot handoff & boot intent (Shared Contracts #27) ----------------------------------
+HANDOFF_MAX_BYTES=65536
+HANDOFF_DEFAULT_TTL=300
+INTENT_DEFAULT_TTL=600
+
+ensure_handoff_dir() {
+    check_no_symlinks
+    ba_is_mounted "$MNT" || die "shared vault is locked; unlock it first"
+    _hdir="$MNT/handoff"
+    [ ! -L "$_hdir" ] || die "refusing symlink at $_hdir"
+    mkdir -p "$_hdir" || die "cannot create $_hdir"
+    chmod 0700 "$_hdir" 2>/dev/null || true
+}
+
+json_esc() {
+    # Escape \, ", \t, \r, \n cleanly for JSON string value.
+    awk 'BEGIN { ORS="" } {
+        s = $0
+        gsub(/\\/, "\\\\", s)
+        gsub(/"/, "\\\"", s)
+        gsub(/\t/, "\\t", s)
+        gsub(/\r/, "\\r", s)
+        if (NR > 1) printf "\\n"
+        printf "%s", s
+    }'
+}
+
+json_num_field() {
+    sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$1" | head -n 1
+}
+
+json_str_field() {
+    sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$1" | head -n 1
+}
+
+hmac_sha256_hex() {
+    _key_file="$1"
+    _payload="$2"
+    if command -v openssl >/dev/null 2>&1; then
+        _k=$(cat "$_key_file")
+        printf '%s' "$_payload" | openssl dgst -sha256 -hmac "$_k" | awk '{print $NF}'
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -I - "$_key_file" "$_payload" <<'PY'
+import hashlib, hmac, sys
+key = open(sys.argv[1], "rb").read().strip()
+print(hmac.new(key, sys.argv[2].encode("utf-8"), hashlib.sha256).hexdigest())
+PY
+    else
+        die "need openssl or python3 for boot-intent HMAC"
+    fi
+}
+
+shred_and_rm() {
+    _sf="$1"
+    [ -e "$_sf" ] && [ ! -L "$_sf" ] || return 0
+    _sz=$(stat -c %s "$_sf" 2>/dev/null || echo 0)
+    if [ "$_sz" -gt 0 ] 2>/dev/null && [ "$_sz" -le 131072 ]; then
+        dd if=/dev/urandom of="$_sf" bs="$_sz" count=1 conv=notrunc 2>/dev/null || true
+    fi
+    rm -f "$_sf"
+}
+
+cmd_handoff_put() {
+    _kind="${1:-}"
+    case "$_kind" in
+        clipboard|url|note) ;;
+        *) die "usage: $0 handoff-put <clipboard|url|note> [--ttl <sec>]   (text on stdin)" ;;
+    esac
+    _ttl="$HANDOFF_DEFAULT_TTL"
+    shift
+    if [ "${1:-}" = "--ttl" ]; then
+        _ttl="${2:-}"
+        case "$_ttl" in
+            ""|*[!0-9]*) die "invalid ttl '$_ttl'" ;;
+        esac
+        [ "$_ttl" -ge 1 ] && [ "$_ttl" -le 3600 ] || die "ttl must be 1..3600 seconds"
+    fi
+    ensure_handoff_dir
+    _hf="$MNT/handoff/pending.json"
+    [ ! -L "$_hf" ] || die "refusing symlink at $_hf"
+    _tmp=$(mktemp "$MNT/handoff/.pending.XXXXXX") || die "cannot create temp handoff file"
+    chmod 0600 "$_tmp"
+    _raw=$(mktemp "$MNT/handoff/.raw.XXXXXX") || { rm -f "$_tmp"; die "cannot create temp file"; }
+    chmod 0600 "$_raw"
+    cat > "$_raw" || { rm -f "$_tmp" "$_raw"; die "failed reading stdin"; }
+    _bytes=$(stat -c %s "$_raw" 2>/dev/null || echo 0)
+    if [ "$_bytes" -gt "$HANDOFF_MAX_BYTES" ]; then
+        shred_and_rm "$_raw"; rm -f "$_tmp"
+        die "handoff text exceeds $HANDOFF_MAX_BYTES bytes"
+    fi
+    _esc=$(json_esc < "$_raw")
+    shred_and_rm "$_raw"
+    _now=$(date +%s)
+    if ! printf '{"v":1,"kind":"%s","text":"%s","created_at":%s,"ttl_sec":%s,"origin":"android"}\n' \
+            "$_kind" "$_esc" "$_now" "$_ttl" > "$_tmp" ||
+        ! mv -f "$_tmp" "$_hf"; then
+        shred_and_rm "$_tmp"
+        die "cannot write $_hf"
+    fi
+    echo "handoff=queued"
+}
+
+cmd_handoff_get() {
+    ensure_handoff_dir
+    _hf="$MNT/handoff/pending.json"
+    [ ! -L "$_hf" ] || die "refusing symlink at $_hf"
+    [ -f "$_hf" ] || exit 1
+    _created=$(json_num_field "$_hf" created_at)
+    _ttl=$(json_num_field "$_hf" ttl_sec)
+    _now=$(date +%s)
+    _content=$(cat "$_hf")
+    shred_and_rm "$_hf"
+    case "$_created:$_ttl" in
+        [0-9]*:[0-9]*) ;;
+        *) die "malformed handoff payload (removed)" ;;
+    esac
+    if [ "$_now" -gt $((_created + _ttl)) ]; then
+        die "handoff expired (removed)"
+    fi
+    printf '%s\n' "$_content"
+}
+
+cmd_handoff_clear() {
+    ensure_handoff_dir
+    _hf="$MNT/handoff/pending.json"
+    [ ! -L "$_hf" ] || die "refusing symlink at $_hf"
+    shred_and_rm "$_hf"
+    echo "handoff=cleared"
+}
+
+valid_posture() {
+    case "$1" in
+        normal|hardened|dark|rf|lab|null) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+valid_intent_app() {
+    case "$1" in
+        null|ryuheart|ryu-control|terminal|browser|notes|pass|recon|net|sdr|osint|drop|files|camera|qr|voice|dolphy|glyph|assistant) return 0 ;;
+        kaeru-notes|kaeru-pass|kaeru-recon|kaeru-net|kaeru-sdr|kaeru-osint|kaeru-drop|kaeru-files|kaeru-camera|kaeru-qr|kaeru-voice|kaeru-dolphy|kaeru-glyph|kaeru-assistant) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+cmd_boot_intent_set() {
+    _os="${1:-}"
+    _posture="${2:-null}"
+    _app="${3:-null}"
+    [ -n "$_posture" ] || _posture="null"
+    [ -n "$_app" ] || _app="null"
+    case "$_os" in
+        linux|android) ;;
+        *) die "usage: $0 boot-intent-set <linux|android> [posture] [app]" ;;
+    esac
+    valid_posture "$_posture" || die "invalid posture '$_posture'"
+    valid_intent_app "$_app" || die "invalid app '$_app'"
+    ensure_handoff_dir
+    _if="$MNT/handoff/boot-intent.json"
+    _kf="$MNT/handoff/.intent.key"
+    [ ! -L "$_if" ] || die "refusing symlink at $_if"
+    [ ! -L "$_kf" ] || die "refusing symlink at $_kf"
+    if [ ! -f "$_kf" ]; then
+        _ktmp=$(mktemp "$MNT/handoff/.key.XXXXXX") || die "cannot create HMAC key"
+        chmod 0600 "$_ktmp"
+        od -An -N32 -tx1 /dev/urandom 2>/dev/null | tr -d ' \t\r\n' > "$_ktmp"
+        mv -f "$_ktmp" "$_kf" || { rm -f "$_ktmp"; die "cannot save HMAC key"; }
+    fi
+    _now=$(date +%s)
+    _nonce=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \t\r\n')
+    _pjson="null"; [ "$_posture" = "null" ] || _pjson="\"$_posture\""
+    _ajson="null"; [ "$_app" = "null" ] || _ajson="\"$_app\""
+    _mac_in="1|$_os|$_posture|$_app|$_now|$INTENT_DEFAULT_TTL|$_nonce"
+    _hmac=$(hmac_sha256_hex "$_kf" "$_mac_in")
+    _tmp=$(mktemp "$MNT/handoff/.intent.XXXXXX") || die "cannot create temp intent file"
+    chmod 0600 "$_tmp"
+    if ! printf '{"v":1,"target_os":"%s","posture":%s,"app":%s,"created_at":%s,"ttl_sec":%s,"nonce":"%s","hmac":"%s"}\n' \
+            "$_os" "$_pjson" "$_ajson" "$_now" "$INTENT_DEFAULT_TTL" "$_nonce" "$_hmac" > "$_tmp" ||
+        ! mv -f "$_tmp" "$_if"; then
+        shred_and_rm "$_tmp"
+        die "cannot write $_if"
+    fi
+    echo "boot_intent=set"
+}
+
+cmd_boot_intent_read() {
+    ensure_handoff_dir
+    _if="$MNT/handoff/boot-intent.json"
+    _kf="$MNT/handoff/.intent.key"
+    [ ! -f "$_kf" ] && [ -f "$MNT/handoff/.intent-key" ] && _kf="$MNT/handoff/.intent-key"
+    [ ! -L "$_if" ] || die "refusing symlink at $_if"
+    [ ! -L "$_kf" ] || die "refusing symlink at $_kf"
+    [ -f "$_if" ] || exit 1
+    _content=$(cat "$_if")
+    _os=$(json_str_field "$_if" target_os)
+    _posture=$(json_str_field "$_if" posture)
+    [ -n "$_posture" ] || _posture="null"
+    _app=$(json_str_field "$_if" app)
+    [ -n "$_app" ] || _app="null"
+    _created=$(json_num_field "$_if" created_at)
+    _ttl=$(json_num_field "$_if" ttl_sec)
+    _nonce=$(json_str_field "$_if" nonce)
+    _got_hmac=$(json_str_field "$_if" hmac)
+    shred_and_rm "$_if"
+    case "$_os" in linux|android) ;; *) die "invalid boot-intent target_os (removed)" ;; esac
+    valid_posture "$_posture" || die "invalid boot-intent posture (removed)"
+    valid_intent_app "$_app" || die "invalid boot-intent app (removed)"
+    case "$_created:$_ttl" in [0-9]*:[0-9]*) ;; *) die "malformed boot-intent timestamp (removed)" ;; esac
+    _now=$(date +%s)
+    [ "$_now" -le $((_created + _ttl)) ] || die "boot-intent expired (removed)"
+    if [ -f "$_kf" ] && [ ! -L "$_kf" ]; then
+        _mac_in="1|$_os|$_posture|$_app|$_created|$_ttl|$_nonce"
+        _want_hmac=$(hmac_sha256_hex "$_kf" "$_mac_in")
+        [ "$_got_hmac" = "$_want_hmac" ] || die "boot-intent HMAC mismatch (removed)"
+    fi
+    printf '%s\n' "$_content"
+}
+
 if [ "${1:-}" = "--stdin" ]; then
     PASS_STDIN=1
     shift
@@ -512,6 +730,11 @@ case "$CMD" in
     commit)  cmd_commit "$@" ;;
     inbox)   cmd_inbox ;;
     fetch)   inbox_file "$@"; cat "$_f" ;;
-    drop)    inbox_file "$@"; rm -f "$_f" || die "cannot remove it" ;;
-    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]|put <id>|commit <id> <bytes> <name>|inbox|fetch <name>|drop <name>>" ;;
+    drop)            inbox_file "$@"; rm -f "$_f" || die "cannot remove it" ;;
+    handoff-put)     cmd_handoff_put "$@" ;;
+    handoff-get)     cmd_handoff_get "$@" ;;
+    handoff-clear)   cmd_handoff_clear "$@" ;;
+    boot-intent-set) cmd_boot_intent_set "$@" ;;
+    boot-intent-read) cmd_boot_intent_read "$@" ;;
+    *) die "usage: $0 [--stdin] <status|init [--force-wipe]|unlock|lock [--force]|migrate <name> [--keep-local]|put <id>|commit <id> <bytes> <name>|inbox|fetch <name>|drop <name>|handoff-put|handoff-get|handoff-clear|boot-intent-set|boot-intent-read>" ;;
 esac

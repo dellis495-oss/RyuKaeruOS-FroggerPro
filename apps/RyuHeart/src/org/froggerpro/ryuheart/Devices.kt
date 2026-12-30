@@ -211,6 +211,7 @@ fun ThisPhoneScreen(model: AppModel) = PageColumn {
             if (!Launch.pinMobileAdbShortcut(ctx)) model.message.value = "This launcher does not support pinned shortcuts."
         }
     }
+    KaeruAddonsSection(model)
     if (listenerDialog) ListenerDialog(
         address, debuggingOn = st.adbUsb || st.adbWifi, onDismiss = { listenerDialog = false },
     ) { listenerDialog = false; apply { Blue.setAdbListener(it) } }

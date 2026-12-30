@@ -894,6 +894,33 @@ object GlyphEngine {
         }
     }
 
+    /** Render a live telemetry/security HUD frame (posture, active sensors, drop/SDR bars, IDS alert). */
+    fun updateTelemetry(ctx: Context, telemetry: TelemetryState, respectPrefs: Boolean = true) {
+        val appCtx = ctx.applicationContext
+        scope.launch {
+            if (respectPrefs && (!GlyphPrefs.isMasterEnabled(appCtx) || !GlyphPrefs.isSecurityCues(appCtx))) return@launch
+            if (respectPrefs && !telemetry.idsAlert && isQuietMuted(appCtx)) {
+                _state.update { it.copy(quietHoursActive = true, statusText = "Quiet Hours (Muted)") }
+                return@launch
+            }
+            stopLevelSensorLocked()
+            activeJob?.cancel()
+            activeJob = null
+            val frame = GlyphTelemetryHud.render(telemetry)
+            val scale = effectiveBrightness(appCtx)
+            _state.update {
+                it.copy(
+                    liveGrid = frame.grid,
+                    redLedLevel = frame.redLedLevel,
+                    utilityMode = LiveUtilityMode.NONE,
+                    statusText = if (telemetry.idsAlert) "HUD: IDS ALERT" else "HUD: ${telemetry.posture.label}",
+                )
+            }
+            sendFrameAndSyncStats(frame.grid, scale)
+            GlyphHalClient.setRedLed(frame.redLedLevel)
+        }
+    }
+
     private fun readBattery(ctx: Context): Pair<Int, Boolean> {
         val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, 50) ?: 50

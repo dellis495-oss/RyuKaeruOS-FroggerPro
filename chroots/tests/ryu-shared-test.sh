@@ -276,4 +276,61 @@ for s in "$SRCDIR/ryu-shared.sh" "$SRCDIR/ba-common.sh" "$SRCDIR/ba-mount.sh" "$
     else fail "syntax_$(basename "$s")" "$(cat "$T/out")"; fi
 done
 
+# Cross-slot handoff & boot intent (Shared Contracts #27)
+MNT="$T/shared"
+mkdir -p "$MNT" "$T/hscripts"
+echo "dev $MNT ext4 rw 0 0" > "$T/mounts"
+cp "$SRCDIR/ryu-shared.sh" "$T/hscripts/ryu-shared.sh"
+sed "s|/proc/mounts|$T/mounts|g" "$SRCDIR/ba-common.sh" > "$T/hscripts/ba-common.sh"
+cat > "$T/bin/awk" <<'AWK'
+#!/bin/sh
+exec /usr/bin/awk "$@"
+AWK
+chmod +x "$T/bin/awk"
+run_mounted() {
+    env PATH="$T/bin:$PATH" RYU_LINUX_DEV="$DEV" RYU_SHARED_MNT="$MNT" RYU_CRYPTSETUP="$CS" \
+        sh "$T/hscripts/ryu-shared.sh" "$@" >"$T/out" 2>"$T/err"
+}
+
+if printf 'hello "world"\nline2' | run_mounted handoff-put clipboard; then pass handoff_put
+else fail handoff_put "$(cat "$T/err")"; fi
+check handoff_mode "$(stat -c '%a' "$MNT/handoff/pending.json")" "600"
+if run_mounted handoff-get; then
+    grep -q '"kind":"clipboard"' "$T/out" && grep -q '"origin":"android"' "$T/out" && grep -q 'hello \\"world\\"\\nline2' "$T/out" \
+        && pass handoff_get || fail handoff_get "$(cat "$T/out")"
+else fail handoff_get "$(cat "$T/err")"; fi
+if [ ! -e "$MNT/handoff/pending.json" ]; then pass handoff_deleted_on_read; else fail handoff_deleted_on_read "still present"; fi
+if run_mounted handoff-get; then fail handoff_second_get "should fail"; else pass handoff_second_get; fi
+if printf 'bad' | run_mounted handoff-put shell; then fail handoff_refuses_bad_kind "accepted"; else pass handoff_refuses_bad_kind; fi
+# Expired handoff is deleted and rejected
+mkdir -p "$MNT/handoff"
+printf '{"v":1,"kind":"url","text":"https://example.com","created_at":1,"ttl_sec":10,"origin":"linux"}\n' > "$MNT/handoff/pending.json"
+if run_mounted handoff-get; then fail handoff_expired "accepted"; else pass handoff_expired; fi
+if [ ! -e "$MNT/handoff/pending.json" ]; then pass handoff_expired_deleted; else fail handoff_expired_deleted "still present"; fi
+# Symlink refused
+ln -s /etc/passwd "$MNT/handoff/pending.json"
+if run_mounted handoff-get; then fail handoff_refuses_symlink "accepted"; else pass handoff_refuses_symlink; fi
+rm -f "$MNT/handoff/pending.json"
+
+# Boot intent
+if run_mounted boot-intent-set linux dark notes; then pass boot_intent_set
+else fail boot_intent_set "$(cat "$T/err")"; fi
+check boot_intent_mode "$(stat -c '%a' "$MNT/handoff/boot-intent.json")" "600"
+if run_mounted boot-intent-read; then
+    grep -q '"target_os":"linux"' "$T/out" && grep -q '"posture":"dark"' "$T/out" && grep -q '"app":"notes"' "$T/out" \
+        && pass boot_intent_read || fail boot_intent_read "$(cat "$T/out")"
+else fail boot_intent_read "$(cat "$T/err")"; fi
+if [ ! -e "$MNT/handoff/boot-intent.json" ]; then pass boot_intent_deleted_on_read; else fail boot_intent_deleted_on_read "still present"; fi
+if run_mounted boot-intent-set linux "dark;id" notes; then fail boot_intent_refuses_posture "accepted"; else pass boot_intent_refuses_posture; fi
+if run_mounted boot-intent-set linux dark "/bin/sh"; then fail boot_intent_refuses_app "accepted"; else pass boot_intent_refuses_app; fi
+# Also accepts Linux kaeru-prefixed canonical app IDs
+if run_mounted boot-intent-set linux hardened kaeru-pass && run_mounted boot-intent-read && grep -q '"app":"kaeru-pass"' "$T/out"; then
+    pass boot_intent_accepts_kaeru_prefix
+else fail boot_intent_accepts_kaeru_prefix "$(cat "$T/out") $(cat "$T/err")"; fi
+# Tampered HMAC rejected and removed
+run_mounted boot-intent-set linux hardened pass || fail boot_intent_tamper_setup "$(cat "$T/err")"
+sed -i 's/"hardened"/"dark"/' "$MNT/handoff/boot-intent.json"
+if run_mounted boot-intent-read; then fail boot_intent_tamper_rejected "accepted"; else pass boot_intent_tamper_rejected; fi
+if [ ! -e "$MNT/handoff/boot-intent.json" ]; then pass boot_intent_tamper_deleted; else fail boot_intent_tamper_deleted "still present"; fi
+
 exit $FAILED

@@ -86,5 +86,64 @@ fun main() {
     check(weakT == "Weak" && weakB < 28.0)
     check((strongT == "Strong" || strongT == "Very Strong") && strongB >= 64.0)
 
+    // 8. YubiKey KPV2 composite & HMAC-only vault round-trip + wrong-key rejection + peek
+    val ykHdr = org.froggerpro.common.YubiKeyVaultHeader(
+        serial = "12345678",
+        slot = 2,
+        challengeHex = "01".repeat(32),
+        mode = org.froggerpro.common.YubiKeyVaultHeader.MODE_COMPOSITE,
+    )
+    val hmacResp = ByteArray(20) { (0x90 + it).toByte() }
+    val ykBlob = PassVaultCodec.encryptWithYubiKey(v200, "master-yk", ykHdr, hmacResp, iterations = 1000)
+    val peeked = PassVaultCodec.peekYubiKeyHeader(ykBlob)
+    check(peeked != null && peeked.serial == "12345678" && peeked.slot == 2) { "peek KPV2 header" }
+    check(PassVaultCodec.peekYubiKeyHeader(blob200) == null) { "KPV1 has no YubiKey header" }
+    check(PassVaultCodec.decryptWithYubiKey(ykBlob, "master-yk", hmacResp).entries.single().title == "Root")
+    check(runCatching { PassVaultCodec.decryptWithYubiKey(ykBlob, "master-yk", ByteArray(20)) }.isFailure) { "wrong HMAC must fail" }
+    check(runCatching { PassVaultCodec.decryptWithYubiKey(ykBlob, "master-yk", null) }.isFailure) { "missing YubiKey must fail" }
+    // Backward compatibility: decryptWithYubiKey opens legacy KPV1 too
+    check(PassVaultCodec.decryptWithYubiKey(blob200, "master-200k", null).entries.single().title == "Root")
+
+    // 8b. Cross-OS: decrypt KPV2 blob produced by Python kaeru_pass_core.py with high-bit HMAC bytes (0x80..0x93)
+    val pyKpv2B64 =
+        "S1BWMgAAAPV7Iml0ZXJhdGlvbnMiOjEwMDAsIm5vbmNlIjoiRVJJVEZCVVdGeGdaR2hzYyIsInNhbHQiOiJBUUlEQkFVR0J3Z0pDZ3NNRFE0UEVBPT0iLCJ2ZXJzaW9uIjoyLCJ5dWJpa2V5Ijp7ImNoYWxsZW5nZV9oZXgiOiJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwibW9kZSI6ImhtYWMtc2hhMS1jb21wb3NpdGUiLCJzZXJpYWwiOiI5OTg4Nzc2NiIsInNsb3QiOjJ9fb1rDjM6NzuTt9cf3IVYlBerhJ7qgLeIKpl6bi4Sf0bJsvW72Zwiof69Sw3szmY5A9Z9/6eU/Y5oPmZ8Xptzu39SNuYfBTWn5IJL83nawLhEKUg+ZKenbdAkS6QZcJEzykdD58SL7ss991gO7vS34c3B4QqA94lwbgiwXyg4LOhkL88MVxkt2uuRHRreTVqH+tUsPThBynVV7Em0q6xzTUdFMTsIqOb5eN4E6/YVHVzj1Kji5h+HE7JU5LxbDKFG72r1TJFbna3ALc8ODujQeq+oSP2hNJqVTFYd9OyOXaddHb90nFkuZZyHXaMwPY0SdtTHkbB/MzKGER4QTBPjKr5xqA0Yq3R/FtHpUI1Bom10GC4gOvkaRxaf76KV3l7GSZyh6coarrqiZ/bq0adUrPmKOhW6whb1DCsGaS0ODy4PE8c7WhevwD+5i6slZDIxJBvdxk5bEbwPDuZ0zyQIftedFpQU+LedPalTJ7mTzwL8omJb81xB63hq8I6MFbgDujPCPtJa1UMzn7GB7P1Jsr4ZfQ32aIF39GjRAF6w3YavfVk="
+    val pyKpv2Blob = Base64.getDecoder().decode(pyKpv2B64)
+    val pyKpv2Hdr = PassVaultCodec.peekYubiKeyHeader(pyKpv2Blob)
+    check(pyKpv2Hdr != null && pyKpv2Hdr.serial == "99887766" && pyKpv2Hdr.slot == 2 && pyKpv2Hdr.challengeHex == "ab".repeat(32)) {
+        "Python KPV2 header mismatch: $pyKpv2Hdr"
+    }
+    val pyHmac = ByteArray(20) { (0x80 + it).toByte() }
+    val fromPyV2 = PassVaultCodec.decryptWithYubiKey(pyKpv2Blob, "yk-passphrase", pyHmac)
+    check(fromPyV2.name == "CrossOS YK" && fromPyV2.entries.single().password == "secret-password") {
+        "Python->Kotlin KPV2 mismatch: $fromPyV2"
+    }
+
+    // 9. VaultSync deterministic (updatedAt, deviceId) merge + tombstones + pre-sync backup
+    val e1 = PassEntry(id = "a", title = "Old", updatedUtc = "2026-01-01T00:00:00Z")
+    val e1New = PassEntry(id = "a", title = "New", updatedUtc = "2026-01-02T00:00:00Z")
+    val rLocal = listOf(
+        SyncRecord(id = "a", updatedAt = 1000L, deviceId = "android", entry = e1),
+        SyncRecord(id = "b", updatedAt = 2000L, deleted = true, deviceId = "android"),
+    )
+    val rRemote = listOf(
+        SyncRecord(id = "a", updatedAt = 2000L, deviceId = "linux", entry = e1New),
+        SyncRecord(id = "b", updatedAt = 1500L, deleted = false, deviceId = "linux", entry = PassEntry(id = "b", title = "Stale")),
+        SyncRecord(id = "c", updatedAt = 2000L, deleted = false, deviceId = "zeta", entry = PassEntry(id = "c", title = "TieWin")),
+    )
+    val merged = VaultSyncEngine.mergeRecords(rLocal, rRemote)
+    check(merged.vault.entries.any { it.id == "a" && it.title == "New" }) { "newer timestamp wins" }
+    check(merged.vault.entries.none { it.id == "b" }) { "newer tombstone wins" }
+    check(merged.vault.entries.any { it.id == "c" && it.title == "TieWin" }) { "remote added" }
+    val syncJson = VaultSyncEngine.serializeRecords(merged.merged, "android")
+    check(VaultSyncEngine.parseRecords(syncJson).size == 3) { "sync JSON round-trip" }
+    val tmpDir = java.nio.file.Files.createTempDirectory("kaerupass-sync-test").toFile()
+    try {
+        val vf = java.io.File(tmpDir, "kaerupass.kpv").apply { writeBytes(blob200) }
+        val bak = VaultSyncEngine.writePreSyncBackup(vf, blob200, epochSec = 1700000000L)
+        check(bak.name == "kaerupass.kpv.pre-sync-1700000000.bak" && bak.readBytes().contentEquals(blob200))
+    } finally {
+        tmpDir.deleteRecursively()
+    }
+
     println("ALL KaeruPass core checks passed (including Python->Kotlin KPV1 vector)")
 }

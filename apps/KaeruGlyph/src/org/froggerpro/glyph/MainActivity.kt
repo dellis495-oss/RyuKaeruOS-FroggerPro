@@ -1380,6 +1380,9 @@ private fun TriggersTab(uiState: GlyphUiState) {
         // Hardware Posture & Signal Triggers
         PostureTriggersCard()
 
+        // Live Telemetry & Security HUD
+        TelemetryHudCard()
+
         // Per-App Notification Cue Rules
         PerAppRulesCard()
 

@@ -10,6 +10,7 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.UUID
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -17,6 +18,8 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import org.froggerpro.common.YubiKeyVaultHeader
+import org.froggerpro.common.YubiKeyVaultKdf
 
 data class PassEntry(
     val title: String,
@@ -80,7 +83,9 @@ data class PassVault(
 
 object PassVaultCodec {
     val MAGIC: ByteArray = "KPV1".toByteArray(StandardCharsets.US_ASCII)
+    val MAGIC_YK: ByteArray = "KPV2".toByteArray(StandardCharsets.US_ASCII)
     const val VERSION = 1
+    const val VERSION_YK = 2
     const val DEFAULT_ITERATIONS = 600_000
     const val MIN_ITERATIONS = 1_000
     const val SALT_LEN = 16
@@ -89,6 +94,7 @@ object PassVaultCodec {
     const val GCM_TAG_BITS = 128
     const val CLIPBOARD_CLEAR_SECONDS = 45
     const val SHARED_VAULT_REL = "ryu-shared/vaults/kaerupass.kpv"
+    private const val MAX_META_LEN = 65_536
 
     private val isoUtc = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC)
     private val rng = SecureRandom()
@@ -141,6 +147,120 @@ object PassVaultCodec {
             key.fill(0)
         }
         return header + ct
+    }
+
+    /** Returns the [YubiKeyVaultHeader] if [blob] is a KPV2 YubiKey-protected vault, or null for KPV1. */
+    @Suppress("UNCHECKED_CAST")
+    fun peekYubiKeyHeader(blob: ByteArray): YubiKeyVaultHeader? {
+        if (blob.size < 8) return null
+        if (!(0 until 4).all { blob[it] == MAGIC_YK[it] }) return null
+        val hdrLen = ByteBuffer.wrap(blob, 4, 4).order(ByteOrder.BIG_ENDIAN).int
+        if (hdrLen !in 2..MAX_META_LEN || blob.size < 8 + hdrLen) return null
+        val metaJson = String(blob, 8, hdrLen, StandardCharsets.UTF_8)
+        val root = runCatching { MiniJson.parse(metaJson) as? Map<String, Any?> }.getOrNull() ?: return null
+        val yk = root["yubikey"] as? Map<String, Any?> ?: return null
+        val serial = yk["serial"]?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        val slot = (yk["slot"] as? Number)?.toInt() ?: return null
+        val challengeHex = yk["challenge_hex"] as? String ?: return null
+        val mode = (yk["mode"] as? String) ?: YubiKeyVaultHeader.MODE_COMPOSITE
+        return runCatching { YubiKeyVaultHeader(serial, slot, challengeHex, mode) }.getOrNull()
+    }
+
+    /**
+     * Encrypts a KPV2 vault bound to a YubiKey HMAC-SHA1 challenge-response (Shared Contract #27 §4).
+     * Wire format matches Linux `kaeru_pass_core.py` byte-for-byte:
+     * `"KPV2" + u32_be(hdrLen) + compact_sorted_json({iterations, nonce(b64), salt(b64), version:2, yubikey:{challenge_hex, mode, serial, slot}}) + ciphertext`
+     * with AAD = first `8 + hdrLen` bytes.
+     */
+    fun encryptWithYubiKey(
+        vault: PassVault,
+        passphrase: String,
+        yubikey: YubiKeyVaultHeader,
+        hmacResponse: ByteArray,
+        iterations: Int = DEFAULT_ITERATIONS,
+        salt: ByteArray? = null,
+        nonce: ByteArray? = null,
+    ): ByteArray {
+        require(iterations >= MIN_ITERATIONS) { "PBKDF2 iterations must be >= $MIN_ITERATIONS" }
+        val useSalt = salt ?: ByteArray(SALT_LEN).also { rng.nextBytes(it) }
+        val useNonce = nonce ?: ByteArray(NONCE_LEN).also { rng.nextBytes(it) }
+        require(useSalt.size == SALT_LEN && useNonce.size == NONCE_LEN) { "Invalid salt or nonce length" }
+        val b64 = Base64.getEncoder()
+        val metaBytes = MiniJson.stringify(
+            linkedMapOf(
+                "iterations" to iterations,
+                "nonce" to b64.encodeToString(useNonce),
+                "salt" to b64.encodeToString(useSalt),
+                "version" to VERSION_YK,
+                "yubikey" to linkedMapOf(
+                    "challenge_hex" to yubikey.challengeHex.lowercase(),
+                    "mode" to yubikey.mode,
+                    "serial" to yubikey.serial,
+                    "slot" to yubikey.slot,
+                ),
+            ),
+        ).toByteArray(StandardCharsets.UTF_8)
+        require(metaBytes.size <= MAX_META_LEN) { "YubiKey header metadata too large" }
+        val aad = ByteBuffer.allocate(8 + metaBytes.size).order(ByteOrder.BIG_ENDIAN).apply {
+            put(MAGIC_YK)
+            putInt(metaBytes.size)
+            put(metaBytes)
+        }.array()
+        val key = YubiKeyVaultKdf.deriveKey(passphrase, hmacResponse, useSalt, iterations, yubikey.mode)
+        val plaintext = MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
+        val ct = try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, useNonce))
+            cipher.updateAAD(aad)
+            cipher.doFinal(plaintext)
+        } finally {
+            YubiKeyVaultKdf.zeroize(plaintext, key)
+        }
+        return aad + ct
+    }
+
+    /** Decrypts a KPV2 YubiKey-protected vault (or falls back to KPV1 if [blob] has no YubiKey header). */
+    @Suppress("UNCHECKED_CAST")
+    fun decryptWithYubiKey(blob: ByteArray, passphrase: String, hmacResponse: ByteArray?): PassVault {
+        if (blob.size >= 4 && (0 until 4).all { blob[it] == MAGIC[it] }) {
+            return decrypt(blob, passphrase)
+        }
+        require(blob.size >= 8 + 16) { "Vault file is too short or truncated" }
+        require((0 until 4).all { blob[it] == MAGIC_YK[it] }) { "Not a KPV1/KPV2 KaeruPass vault" }
+        val hdrLen = ByteBuffer.wrap(blob, 4, 4).order(ByteOrder.BIG_ENDIAN).int
+        require(hdrLen in 2..MAX_META_LEN && blob.size >= 8 + hdrLen + 16) { "Truncated KPV2 vault header" }
+        val aadLen = 8 + hdrLen
+        val aad = blob.copyOfRange(0, aadLen)
+        val ct = blob.copyOfRange(aadLen, blob.size)
+        val metaJson = String(blob, 8, hdrLen, StandardCharsets.UTF_8)
+        val meta = MiniJson.parse(metaJson) as? Map<String, Any?> ?: error("Malformed KPV2 header")
+        val version = (meta["version"] as? Number)?.toInt() ?: VERSION_YK
+        require(version == VERSION_YK) { "Unsupported KPV2 version: $version" }
+        val iterations = (meta["iterations"] as? Number)?.toInt() ?: 0
+        require(iterations in MIN_ITERATIONS..10_000_000) { "Unsafe PBKDF2 iteration count: $iterations" }
+        val salt = Base64.getDecoder().decode(meta["salt"] as? String ?: error("Missing KPV2 salt"))
+        val nonce = Base64.getDecoder().decode(meta["nonce"] as? String ?: error("Missing KPV2 nonce"))
+        require(salt.size == SALT_LEN && nonce.size == NONCE_LEN) { "Invalid KPV2 salt or nonce length" }
+        val yk = peekYubiKeyHeader(blob) ?: error("Invalid KPV2 YubiKey metadata header")
+        require(hmacResponse != null) { "YubiKey tap required (serial ${yk.serial}, slot ${yk.slot})" }
+        val key = YubiKeyVaultKdf.deriveKey(passphrase, hmacResponse, salt, iterations, yk.mode)
+        val plaintext = try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, nonce))
+            cipher.updateAAD(aad)
+            cipher.doFinal(ct)
+        } catch (exc: AEADBadTagException) {
+            throw IllegalArgumentException("Wrong passphrase, wrong YubiKey, or tampered vault", exc)
+        } finally {
+            key.fill(0)
+        }
+        return try {
+            val map = MiniJson.parse(String(plaintext, StandardCharsets.UTF_8)) as? Map<String, Any?>
+                ?: error("Malformed vault payload")
+            fromMap(map)
+        } finally {
+            plaintext.fill(0)
+        }
     }
 
     fun decrypt(blob: ByteArray, passphrase: String): PassVault {

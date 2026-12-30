@@ -16,7 +16,7 @@ if [ -d "$ROOT/prebuilts/jdk/jdk21/linux-x86" ]; then export JAVA_HOME=$ROOT/pre
 if [ -n "$(find "$here/../src" -name '*.kt' -newer "$app/META-INF" -print -quit)" ]; then
     echo "source changed since the last typecheck: run typecheck-app.sh RyuHeart RyuHeart again"; exit 1
 fi
-[ $# -gt 0 ] || set -- TakeoverTest LinuxSwitchTest
+[ $# -gt 0 ] || set -- TakeoverTest LinuxSwitchTest AddonRulesTest
 work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
 names=()
 for t in "$@"; do

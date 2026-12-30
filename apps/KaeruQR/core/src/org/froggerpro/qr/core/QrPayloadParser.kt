@@ -12,6 +12,7 @@ enum class QrPayloadKind(val label: String) {
     OTP("2FA Authenticator"),
     CONTACT("Contact Card"),
     CRYPTO("Crypto Address"),
+    RECOVERY("LUKS2 Recovery"),
     EMAIL("Email"),
     PHONE("Phone Number"),
     SMS("SMS Message"),
@@ -91,6 +92,7 @@ object QrPayloadParser {
         return when {
             upper.startsWith("WIFI:") -> parseWifi(text, formatLabel)
             upper.startsWith("OTPAUTH://") -> parseOtp(text, formatLabel)
+            upper.startsWith("RYU-LUKS-RECOVERY://") -> parseRecovery(text, formatLabel)
             upper.startsWith("BEGIN:VCARD") -> parseVCard(text, formatLabel)
             upper.startsWith("MECARD:") -> parseMeCard(text, formatLabel)
             upper.startsWith("BEGIN:VEVENT") -> parseEvent(text, formatLabel)
@@ -256,6 +258,41 @@ object QrPayloadParser {
             wifiPassword = pass,
             wifiSecurity = sec,
             wifiHidden = hidden,
+        )
+    }
+
+    private fun parseRecovery(raw: String, formatLabel: String): ParsedQrPayload {
+        val parsed = runCatching { RecoveryQrCard.parse(raw) }.getOrElse { err ->
+            return ParsedQrPayload(
+                raw = raw,
+                formatLabel = formatLabel,
+                kind = QrPayloadKind.RECOVERY,
+                title = "Invalid Recovery QR",
+                summary = err.message ?: "CRC or format error",
+                fields = listOf(QrField("Payload", raw, sensitive = true)),
+                warnings = listOf(
+                    "LUKS2 recovery QR failed validation (${err.message ?: "invalid"}).",
+                    "Never save recovery keys to plaintext history or screenshots.",
+                ),
+                risk = QrRiskLevel.HIGH,
+            )
+        }
+        val b32 = RecoveryQrCard.base32EncodeNoPad(parsed.keyBytes)
+        parsed.zeroize()
+        return ParsedQrPayload(
+            raw = raw,
+            formatLabel = formatLabel,
+            kind = QrPayloadKind.RECOVERY,
+            title = "Recovery Key · ${parsed.target} (slot ${parsed.slot})",
+            summary = "Offline LUKS2 recovery key · CRC ${parsed.crcHex} (excluded from history)",
+            fields = listOf(
+                QrField("Target", parsed.target),
+                QrField("Slot", parsed.slot.toString()),
+                QrField("CRC-32 (SHA-256)", parsed.crcHex),
+                QrField("Recovery Key", b32, sensitive = true),
+            ),
+            warnings = listOf("Contains an offline LUKS2 recovery key — keep offline and never save to history."),
+            risk = QrRiskLevel.CAUTION,
         )
     }
 
