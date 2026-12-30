@@ -168,6 +168,12 @@ SingleImageCheck CheckSingleImage(const std::string& partition, const std::strin
     return out;
   }
 
+  if (target_kind == SlotKind::kUnknown && norm != "recovery") {
+    out.verdict = SingleImageVerdict::kRefuseUnknownSlot;
+    out.reason = "Refusing to flash " + norm + slot + " because the slot can't be read and may hold Linux.";
+    return out;
+  }
+
   if (probe.image_size == 0) {
     out.verdict = SingleImageVerdict::kRefuseEmptyImage;
     out.reason = "The selected image file is empty.";

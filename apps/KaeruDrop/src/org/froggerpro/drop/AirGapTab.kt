@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,8 +111,7 @@ internal fun AirGapTab() {
     val scope = rememberCoroutineScope()
 
     var noteText by remember { mutableStateOf("") }
-    var fileLabel by remember { mutableStateOf<String?>(null) }
-    var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var selectedFiles by remember { mutableStateOf<List<Pair<String, ByteArray>>>(emptyList()) }
     var sendPass by remember { mutableStateOf("") }
     var chunkBytes by remember { mutableIntStateOf(QrStreamCodec.DEFAULT_CHUNK_BYTES) }
     var fps by remember { mutableIntStateOf(4) }
@@ -130,33 +130,82 @@ internal fun AirGapTab() {
     var recvStatus by remember { mutableStateOf("Paste KQR1|... frames in any order. Kept in memory only.") }
     var recvError by remember { mutableStateOf(false) }
     var verifiedPayload by remember { mutableStateOf<QrStreamPayload?>(null) }
+    var archiveEntries by remember { mutableStateOf<List<QrStreamCodec.ArchiveEntry>?>(null) }
+    var pendingSave by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun clearSelectedFiles() {
+        selectedFiles.forEach { (_, bytes) -> bytes.fill(0) }
+        selectedFiles = emptyList()
+    }
+
+    fun clearReceived() {
+        assembler.reset()
+        verifiedPayload?.data?.fill(0)
+        verifiedPayload = null
+        archiveEntries?.forEach { it.data.fill(0) }
+        archiveEntries = null
+        pendingSave = null
+        recvInput = ""
+        recvPass = ""
+        recvReceived = 0
+        recvTotal = 0
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            clearSelectedFiles()
+            clearReceived()
+            sendPass = ""
+            frames = emptyList()
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        if (uris.size > QrStreamCodec.MAX_ARCHIVE_FILES) {
+            sendError = "Select at most ${QrStreamCodec.MAX_ARCHIVE_FILES} files for a KQA1 archive"
+            return@rememberLauncherForActivityResult
+        }
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "airgap.bin"
-                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { inp ->
-                        val buf = ByteArrayOutputStream()
-                        val tmp = ByteArray(8192)
-                        while (true) {
-                            val n = inp.read(tmp)
-                            if (n <= 0) break
-                            if (buf.size() + n > QrStreamCodec.MAX_PAYLOAD_BYTES) {
-                                error("File exceeds ${QrStreamCodec.MAX_PAYLOAD_BYTES / 1024} KiB KQR1 limit")
-                            }
-                            buf.write(tmp, 0, n)
+                    val out = ArrayList<Pair<String, ByteArray>>(uris.size)
+                    val seen = HashSet<String>()
+                    var totalSize = 0
+                    for (uri in uris) {
+                        val rawName = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "airgap.bin"
+                        val safeName = QrStreamCodec.sanitizeFilename(rawName)
+                        if (!seen.add(safeName.lowercase())) {
+                            out.forEach { (_, b) -> b.fill(0) }
+                            error("Duplicate filename in selection: $safeName")
                         }
-                        buf.toByteArray()
-                    } ?: error("Could not open file")
-                    QrStreamCodec.sanitizeFilename(name) to bytes
+                        val bytes = ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                            val buf = ByteArrayOutputStream()
+                            val tmp = ByteArray(8192)
+                            while (true) {
+                                val n = inp.read(tmp)
+                                if (n <= 0) break
+                                if (totalSize + buf.size() + n > QrStreamCodec.MAX_PAYLOAD_BYTES) {
+                                    out.forEach { (_, b) -> b.fill(0) }
+                                    error("Selection exceeds ${QrStreamCodec.MAX_PAYLOAD_BYTES / 1024} KiB KQR1/KQA1 limit")
+                                }
+                                buf.write(tmp, 0, n)
+                            }
+                            buf.toByteArray()
+                        } ?: run {
+                            out.forEach { (_, b) -> b.fill(0) }
+                            error("Could not open $safeName")
+                        }
+                        totalSize += bytes.size
+                        out.add(safeName to bytes)
+                    }
+                    out
                 }
             }
-            loaded.onSuccess { (name, bytes) ->
-                fileLabel = name
-                fileBytes = bytes
+            loaded.onSuccess { list ->
+                clearSelectedFiles()
+                selectedFiles = list
                 sendError = null
             }.onFailure { err ->
                 sendError = err.message ?: "File load failed"
@@ -165,13 +214,14 @@ internal fun AirGapTab() {
     }
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val p = verifiedPayload ?: return@rememberLauncherForActivityResult
+        val target = pendingSave ?: verifiedPayload?.let { it.filename to it.data } ?: return@rememberLauncherForActivityResult
+        pendingSave = null
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(p.data) } }.isSuccess
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(target.second) } }.isSuccess
             }
-            Toast.makeText(ctx, if (ok) "Saved ${p.filename}" else "Save failed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (ok) "Saved ${target.first}" else "Save failed", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -200,19 +250,27 @@ internal fun AirGapTab() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         HeroPanel(
-            eyebrow = "ZERO RADIOS · KQR1 PROTOCOL",
+            eyebrow = "ZERO RADIOS · KQR1 / KQA1 PROTOCOL",
             title = "Air-Gapped QR Stream",
-            body = "Transfer notes or small files (max 256 KiB) over animated QR codes with CRC-32, full SHA-256 verification, and optional AES-256-GCM encryption.",
+            body = "Transfer notes, single files, or KQA1 multi-file archives (max 256 KiB) over animated QR codes with CRC-32, per-file SHA-256 verification, and optional AES-256-GCM encryption.",
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Upload, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(fileLabel ?: "Pick file", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        when {
+                            selectedFiles.isEmpty() -> "Pick file(s)"
+                            selectedFiles.size == 1 -> selectedFiles[0].first
+                            else -> "${selectedFiles.size} files (KQA1)"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (fileBytes != null) {
-                    IconButton(onClick = { fileLabel = null; fileBytes = null }) {
-                        Icon(Icons.Default.Delete, "Clear file", tint = KaeruTokens.TextSecondary)
+                if (selectedFiles.isNotEmpty()) {
+                    IconButton(onClick = { clearSelectedFiles() }) {
+                        Icon(Icons.Default.Delete, "Clear files", tint = KaeruTokens.TextSecondary)
                     }
                 }
             }
@@ -221,7 +279,7 @@ internal fun AirGapTab() {
         KaeruCard {
             Text("SEND ANIMATED QR", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
-            if (fileBytes == null) {
+            if (selectedFiles.isEmpty()) {
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
@@ -231,7 +289,13 @@ internal fun AirGapTab() {
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                Text("Loaded: $fileLabel (${fileBytes!!.size} B)", color = KaeruTokens.Cyan, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                val totalBytes = selectedFiles.sumOf { it.second.size }
+                val summary = if (selectedFiles.size == 1) {
+                    "Loaded: ${selectedFiles[0].first} ($totalBytes B)"
+                } else {
+                    "KQA1 Archive: ${selectedFiles.size} files ($totalBytes B) — ${selectedFiles.joinToString(", ") { it.first }}"
+                }
+                Text(summary, color = KaeruTokens.Cyan, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
             }
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(
@@ -253,16 +317,22 @@ internal fun AirGapTab() {
             }
             Spacer(Modifier.height(6.dp))
             Button(
-                enabled = !encoding && (fileBytes != null || noteText.isNotEmpty()),
+                enabled = !encoding && (selectedFiles.isNotEmpty() || noteText.isNotEmpty()),
                 onClick = {
                     encoding = true
                     sendError = null
-                    val data = fileBytes ?: noteText.toByteArray(Charsets.UTF_8)
-                    val name = fileLabel ?: "note.txt"
+                    val filesSnap = selectedFiles
+                    val noteSnap = noteText
                     val pw = sendPass.ifEmpty { null }
                     scope.launch {
                         val res = withContext(Dispatchers.Default) {
-                            runCatching { QrStreamCodec.encodeStream(data = data, filename = name, chunkBytes = chunkBytes, passphrase = pw) }
+                            runCatching {
+                                when {
+                                    filesSnap.size > 1 -> QrStreamCodec.encodeArchiveStream(files = filesSnap, chunkBytes = chunkBytes, passphrase = pw)
+                                    filesSnap.size == 1 -> QrStreamCodec.encodeStream(data = filesSnap[0].second, filename = filesSnap[0].first, chunkBytes = chunkBytes, passphrase = pw)
+                                    else -> QrStreamCodec.encodeStream(data = noteSnap.toByteArray(Charsets.UTF_8), filename = "note.txt", chunkBytes = chunkBytes, passphrase = pw)
+                                }
+                            }
                         }
                         encoding = false
                         res.onSuccess { list ->
@@ -279,7 +349,7 @@ internal fun AirGapTab() {
             ) {
                 Icon(Icons.Default.Lock, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (encoding) "Encoding…" else "Encode KQR1 Stream")
+                Text(if (encoding) "Encoding…" else if (selectedFiles.size > 1) "Encode KQA1 Archive Stream" else "Encode KQR1 Stream")
             }
             sendError?.let { Text(it, color = KaeruTokens.Crimson, fontSize = 12.sp) }
         }
@@ -374,12 +444,32 @@ internal fun AirGapTab() {
                         if (assembler.isComplete) {
                             runCatching { assembler.assemble(recvPass.ifEmpty { null }) }
                                 .onSuccess { verified ->
+                                    verifiedPayload?.data?.fill(0)
+                                    archiveEntries?.forEach { it.data.fill(0) }
                                     verifiedPayload = verified
-                                    recvError = false
-                                    recvStatus = "Verified: ${verified.filename} (${verified.data.size} B) · ${verified.payloadSha256.take(16)}…"
+                                    if (QrStreamCodec.isArchivePayload(verified.data)) {
+                                        runCatching { QrStreamCodec.unpackArchive(verified.data) }
+                                            .onSuccess { entries ->
+                                                archiveEntries = entries
+                                                recvError = false
+                                                recvStatus = "Verified KQA1 archive: ${entries.size} file(s), ${verified.data.size} B total."
+                                            }
+                                            .onFailure { err ->
+                                                archiveEntries = null
+                                                recvError = true
+                                                recvStatus = "Archive verify failed: ${err.message}"
+                                            }
+                                    } else {
+                                        archiveEntries = null
+                                        recvError = false
+                                        recvStatus = "Verified: ${verified.filename} (${verified.data.size} B) · ${verified.payloadSha256.take(16)}…"
+                                    }
                                 }
                                 .onFailure { err ->
+                                    verifiedPayload?.data?.fill(0)
+                                    archiveEntries?.forEach { it.data.fill(0) }
                                     verifiedPayload = null
+                                    archiveEntries = null
                                     recvError = true
                                     recvStatus = "Verify failed: ${err.message}"
                                 }
@@ -392,12 +482,7 @@ internal fun AirGapTab() {
                 ) { Text("Add / Verify") }
                 OutlinedButton(
                     onClick = {
-                        assembler.reset()
-                        verifiedPayload = null
-                        recvInput = ""
-                        recvPass = ""
-                        recvReceived = 0
-                        recvTotal = 0
+                        clearReceived()
                         recvError = false
                         recvStatus = "Cleared. Nothing saved to history."
                     },
@@ -412,21 +497,54 @@ internal fun AirGapTab() {
             )
             Spacer(Modifier.height(6.dp))
             Text(recvStatus, color = if (recvError) KaeruTokens.Crimson else KaeruTokens.TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-            verifiedPayload?.let { vp ->
+            val entries = archiveEntries
+            if (entries != null) {
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { saveLauncher.launch(vp.filename) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Save, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Save File")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entries.forEach { entry ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(KaeruTokens.SurfaceHighest)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.name, color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${entry.data.size} B · ${entry.sha256.take(12)}…", color = KaeruTokens.Cyan, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = {
+                                pendingSave = entry.name to entry.data
+                                saveLauncher.launch(entry.name)
+                            }) {
+                                Icon(Icons.Default.Save, null, Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Save")
+                            }
+                        }
                     }
-                    OutlinedButton(onClick = {
-                        copyText(ctx, vp.filename, vp.data.toString(Charsets.UTF_8))
-                        Toast.makeText(ctx, "Copied (sensitive)", Toast.LENGTH_SHORT).show()
-                    }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Copy Text")
+                }
+            } else {
+                verifiedPayload?.let { vp ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            pendingSave = vp.filename to vp.data
+                            saveLauncher.launch(vp.filename)
+                        }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Save, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Save File")
+                        }
+                        OutlinedButton(onClick = {
+                            copyText(ctx, vp.filename, vp.data.toString(Charsets.UTF_8))
+                            Toast.makeText(ctx, "Copied (sensitive)", Toast.LENGTH_SHORT).show()
+                        }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy Text")
+                        }
                     }
                 }
             }

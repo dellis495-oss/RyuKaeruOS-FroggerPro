@@ -93,6 +93,11 @@ TEST(InstallPolicy, SingleImageBoundsSlotAndSanityChecks) {
             CheckSingleImage("boot", "_b", SlotKind::kLinux, ok, "Ryu Arch").verdict);
   EXPECT_EQ(SingleImageVerdict::kRefuseLinuxSlot,
             CheckSingleImage("vendor_boot", "_b", SlotKind::kLinux, MakeProbe("VNDRBOOT")).verdict);
+  for (const char* part : { "boot", "init_boot", "vendor_boot", "dtbo" }) {
+    EXPECT_EQ(SingleImageVerdict::kRefuseUnknownSlot,
+              CheckSingleImage(part, "_b", SlotKind::kUnknown, ok).verdict) << part;
+  }
+  EXPECT_TRUE(CheckSingleImage("recovery", "_b", SlotKind::kUnknown, ok).ok());
   EXPECT_EQ(SingleImageVerdict::kRefuseEmptyImage,
             CheckSingleImage("boot", "_a", SlotKind::kAndroid, MakeProbe("ANDROID!", 0, 8192)).verdict);
   EXPECT_EQ(SingleImageVerdict::kRefuseTooLarge,
