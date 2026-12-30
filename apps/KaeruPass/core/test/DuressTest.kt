@@ -35,8 +35,8 @@ fun main() {
         salt1 = salt1, nonce1 = nonce1,
     )
     val kpDigest = sha256Hex(kpBlob)
-    check(kpBlob.size == 8544) { "KPV2 dual-slot size mismatch: ${kpBlob.size}" }
-    check(kpDigest == "06e5d26e137d4515a8927301b150578c978ba92fa638933f45adf4039f88b7ce") {
+    check(kpBlob.size == 131426) { "KPV2 dual-slot size mismatch: ${kpBlob.size}" }
+    check(kpDigest == "eef1495f132736ef2fb5e4a2891855ea3f3c61c582d2cdefff0394a1a58e4f88") {
         "Python<->Kotlin KPV2 dual-slot SHA-256 mismatch: $kpDigest"
     }
 
@@ -102,6 +102,11 @@ fun main() {
     check(updatedBlob.copyOfRange(dhEnd + dSlotLen, updatedBlob.size).contentEquals(origSlot1)) { "sibling slot must be untouched" }
     check(PassVaultCodec.decryptOpen(updatedBlob, "real-pass-1234").vault.entries.size == 2)
     check(PassVaultCodec.decryptOpen(updatedBlob, "decoy-pass-5678").vault.entries.single().title == "WiFi")
+
+    // Hundreds of entries must still fit after the decoy was set up on a small vault.
+    val grown = PassVault(entries = List(150) { PassEntry(title = "Account $it", username = "user$it@example.org", password = "p".repeat(20)) })
+    val grownBlob = PassVaultCodec.updateDualSlot(updatedBlob, PassVaultCodec.decryptOpen(updatedBlob, "real-pass-1234"), grown, "real-pass-1234")
+    check(PassVaultCodec.decryptOpen(grownBlob, "real-pass-1234").vault.entries.size == 150)
 
     println("ALL KaeruPass duress checks passed (byte-for-byte Python<->Kotlin KPV2 SHA-256 verified)")
 }

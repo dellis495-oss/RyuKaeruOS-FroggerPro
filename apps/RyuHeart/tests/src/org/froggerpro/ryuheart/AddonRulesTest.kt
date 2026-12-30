@@ -150,6 +150,10 @@ class AddonRulesTest {
         assertEquals("FAIL", fail.level)
         assertEquals(false, fail.dryRunPassed)
 
+        // Without the vault tool, panic cannot lock the vaults.
+        assertEquals("WARN", AddonRules.parsePanicStatus("panic_ready=1\nvault_bin_present=0\n").level)
+        assertEquals("OK", AddonRules.parsePanicStatus("panic_ready=1\nvault_bin_present=1\nryu_shared_bin_present=1\n").level)
+
         val missing = AddonRules.parsePanicStatus("kaeru-panic not installed", exitCode = 127)
         assertFalse(missing.available)
         assertEquals("UNKNOWN", missing.level)

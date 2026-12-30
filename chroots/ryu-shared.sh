@@ -529,21 +529,39 @@ json_str_field() {
     sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$1" | head -n 1
 }
 
-hmac_sha256_hex() {
-    _key_file="$1"
-    _payload="$2"
-    if command -v openssl >/dev/null 2>&1; then
-        _k=$(cat "$_key_file")
-        printf '%s' "$_payload" | openssl dgst -sha256 -hmac "$_k" | awk '{print $NF}'
-    elif command -v python3 >/dev/null 2>&1; then
-        python3 -I - "$_key_file" "$_payload" <<'PY'
-import hashlib, hmac, sys
-key = open(sys.argv[1], "rb").read().strip()
-print(hmac.new(key, sys.argv[2].encode("utf-8"), hashlib.sha256).hexdigest())
-PY
-    else
-        die "need openssl or python3 for boot-intent HMAC"
-    fi
+# Prints the 64 characters $1 (lowercase hex text) as bytes, each XORed with $2.
+hmac_pad() {
+    _hp_fmt=""
+    for _hp_c in $(printf '%s' "$1" | sed 's/./& /g'); do
+        case "$_hp_c" in
+            a) _hp_v=97 ;; b) _hp_v=98 ;; c) _hp_v=99 ;; d) _hp_v=100 ;; e) _hp_v=101 ;; f) _hp_v=102 ;;
+            *) _hp_v=$((48 + _hp_c)) ;;
+        esac
+        _hp_v=$((_hp_v ^ $2))
+        _hp_fmt="$_hp_fmt\\$((_hp_v / 64))$((_hp_v / 8 % 8))$((_hp_v % 8))"
+    done
+    printf "$_hp_fmt"
+}
+
+# HMAC-SHA256 of standard input with the 64 hex characters in file $1 as the key.
+# Android has no openssl or python3, so this uses only sha256sum. The key text is exactly one
+# SHA-256 block (64 bytes), which is why it needs neither hashing nor padding.
+hmac_sha256_stdin() {
+    [ ! -L "$1" ] && [ -f "$1" ] || die "missing HMAC key"
+    _hm_key=$(tr -d ' \t\r\n' < "$1")
+    valid_hex64_lower "$_hm_key" || die "invalid HMAC key"
+    _hm_in=$({ hmac_pad "$_hm_key" 54; cat; } | sha256sum)
+    _hm_in=${_hm_in%% *}
+    valid_hex64_lower "$_hm_in" || die "cannot compute HMAC"
+    _hm_fmt=""
+    for _hm_b in $(printf '%s' "$_hm_in" | sed 's/../& /g'); do
+        _hm_v=$((0x$_hm_b))
+        _hm_fmt="$_hm_fmt\\$((_hm_v / 64))$((_hm_v / 8 % 8))$((_hm_v % 8))"
+    done
+    _hm_out=$({ hmac_pad "$_hm_key" 92; printf "$_hm_fmt"; } | sha256sum)
+    _hm_out=${_hm_out%% *}
+    valid_hex64_lower "$_hm_out" || die "cannot compute HMAC"
+    echo "$_hm_out"
 }
 
 shred_and_rm() {
@@ -658,16 +676,17 @@ cmd_boot_intent_set() {
     if [ ! -f "$_kf" ]; then
         _ktmp=$(mktemp "$MNT/handoff/.key.XXXXXX") || die "cannot create HMAC key"
         chmod 0600 "$_ktmp"
-        od -An -N32 -tx1 /dev/urandom 2>/dev/null | tr -d ' \t\r\n' > "$_ktmp"
+        gen_rand_hex 32 > "$_ktmp"
+        valid_hex64_lower "$(tr -d ' \t\r\n' < "$_ktmp")" || { rm -f "$_ktmp"; die "cannot create HMAC key"; }
         mv -f "$_ktmp" "$_kf" || { rm -f "$_ktmp"; die "cannot save HMAC key"; }
     fi
     _now=$(date +%s)
-    _nonce=$(gen_rand_hex 16) || { shred_and_rm "$_tmp"; die "failed generating nonce"; }
-    case "$_nonce" in ""|*[!0-9a-f]*) shred_and_rm "$_tmp"; die "invalid nonce generated" ;; esac
+    _nonce=$(gen_rand_hex 16) || die "failed generating nonce"
+    case "$_nonce" in ""|*[!0-9a-f]*) die "invalid nonce generated" ;; esac
     _pjson="null"; [ "$_posture" = "null" ] || _pjson="\"$_posture\""
     _ajson="null"; [ "$_app" = "null" ] || _ajson="\"$_app\""
     _mac_in="1|$_os|$_posture|$_app|$_now|$INTENT_DEFAULT_TTL|$_nonce"
-    _hmac=$(hmac_sha256_hex "$_kf" "$_mac_in")
+    _hmac=$(printf '%s' "$_mac_in" | hmac_sha256_stdin "$_kf") || die "cannot sign the boot intent"
     _tmp=$(mktemp "$MNT/handoff/.intent.XXXXXX") || die "cannot create temp intent file"
     chmod 0600 "$_tmp"
     if ! printf '{"v":1,"target_os":"%s","posture":%s,"app":%s,"created_at":%s,"ttl_sec":%s,"nonce":"%s","hmac":"%s"}\n' \
@@ -704,11 +723,10 @@ cmd_boot_intent_read() {
     case "$_created:$_ttl" in [0-9]*:[0-9]*) ;; *) die "malformed boot-intent timestamp (removed)" ;; esac
     _now=$(date +%s)
     [ "$_now" -le $((_created + _ttl)) ] || die "boot-intent expired (removed)"
-    if [ -f "$_kf" ] && [ ! -L "$_kf" ]; then
-        _mac_in="1|$_os|$_posture|$_app|$_created|$_ttl|$_nonce"
-        _want_hmac=$(hmac_sha256_hex "$_kf" "$_mac_in")
-        [ "$_got_hmac" = "$_want_hmac" ] || die "boot-intent HMAC mismatch (removed)"
-    fi
+    [ -f "$_kf" ] || die "no key to check the boot-intent (removed)"
+    _want_hmac=$(printf '1|%s|%s|%s|%s|%s|%s' "$_os" "$_posture" "$_app" "$_created" "$_ttl" "$_nonce" \
+        | hmac_sha256_stdin "$_kf") || die "cannot check the boot-intent (removed)"
+    hmac_equal "$_got_hmac" "$_want_hmac" || die "boot-intent HMAC mismatch (removed)"
     printf '%s\n' "$_content"
 }
 
@@ -782,30 +800,6 @@ ensure_clip_key() {
     echo "$_ckf"
 }
 
-# Computes HMAC-SHA256 hex digest reading canonical payload from stdin (zero argv leakage).
-hmac_sha256_stdin() {
-    _key_file="$1"
-    [ ! -L "$_key_file" ] && [ -f "$_key_file" ] || die "missing clipboard HMAC key"
-    if command -v python3 >/dev/null 2>&1; then
-        python3 -I -c '
-import hashlib, hmac, sys
-key = open(sys.argv[1], "rb").read().strip()
-if len(key) != 64:
-    sys.exit(1)
-msg = sys.stdin.buffer.read()
-print(hmac.new(key, msg, hashlib.sha256).hexdigest())
-' "$_key_file"
-    elif command -v openssl >/dev/null 2>&1; then
-        _key_hex=$(tr -d ' \t\r\n' < "$_key_file")
-        valid_hex64_lower "$_key_hex" || die "invalid clipboard HMAC key"
-        # Pass ASCII key bytes via hex-encoded key string using openssl -macopt key:...
-        _ascii_hex=$(printf '%s' "$_key_hex" | od -An -tx1 | tr -d ' \t\r\n')
-        openssl dgst -sha256 -mac HMAC -macopt "hexkey:$_ascii_hex" | awk '{print $NF}'
-    else
-        die "need python3 or openssl for clipboard HMAC"
-    fi
-}
-
 hmac_equal() {
     _he_a="$1"
     _he_b="$2"
@@ -840,7 +834,7 @@ b64_decode_stdout() {
 }
 
 json_bool_field() {
-    sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p" "$1" | head -n 1
+    sed -nE "s/.*\"$2\"[[:space:]]*:[[:space:]]*(true|false).*/\1/p" "$1" | head -n 1
 }
 
 cmd_clip_put() {

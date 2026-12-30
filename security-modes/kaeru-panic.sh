@@ -451,7 +451,8 @@ if [ -n "$SHARED_BIN" ]; then
     if [ "$DRY_RUN" = 1 ]; then
         log "would_lock_ryu_shared=1"
     else
-        if "$SHARED_BIN" lock >/dev/null 2>&1; then
+        # By force: a shell left open in a chroot must not keep the shared folder readable.
+        if "$SHARED_BIN" lock --force >/dev/null 2>&1; then
             shared_locked=1
         else
             errors=$((errors + 1))

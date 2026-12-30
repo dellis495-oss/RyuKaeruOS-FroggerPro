@@ -14,6 +14,18 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SiteBaselineTest {
     @Test
+    fun hostileNetworkNameKeepsTheJsonValid() {
+        val name = "bad\u0001\u001Bname"
+        val snap = SiteBaseline.Snapshot(
+            site = "s", ble = emptyList(),
+            wifi = listOf(SiteBaseline.WifiEntry("AA:BB:CC:DD:EE:01", name, "5 GHz", 36, -52, "WPA3-SAE")),
+        )
+        val json = SiteBaseline.toJson(snap)
+        assertTrue(json.none { it.code < 0x20 && it != '\n' })
+        assertEquals(name, SiteBaseline.fromJson(json)!!.wifi[0].ssid)
+    }
+
+    @Test
     fun jsonRoundTripMatchesCrossOsSchema() {
         val snap = SiteBaseline.Snapshot(
             version = 1,

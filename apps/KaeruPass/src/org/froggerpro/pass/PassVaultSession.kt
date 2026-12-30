@@ -4,10 +4,7 @@
 // covert panic trigger on decoy unlock, and deterministic ryu-shared sync with 0600 backup.
 package org.froggerpro.pass
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,34 +19,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.CovertPanic
 import org.froggerpro.common.VaultFiles
 import org.froggerpro.pass.core.PassEntry
 import org.froggerpro.pass.core.PassVault
 import org.froggerpro.pass.core.PassVaultCodec
 import org.froggerpro.pass.core.PassVaultOpenResult
 import org.froggerpro.pass.core.VaultSyncEngine
-
-/** Best-effort covert panic cleanup invoked silently when a decoy vault is unlocked. */
-internal fun triggerCovertPanic(context: Context) {
-    runCatching {
-        val clip = context.getSystemService(ClipboardManager::class.java)
-        if (clip != null) {
-            if (Build.VERSION.SDK_INT >= 28) clip.clearPrimaryClip()
-            else clip.setPrimaryClip(ClipData.newPlainText("", ""))
-        }
-    }
-    for (path in listOf("/system_ext/bin/kaeru-panic", "/system/bin/kaeru-panic")) {
-        val bin = File(path)
-        if (!Files.isSymbolicLink(bin.toPath()) && bin.isFile && bin.canExecute()) {
-            runCatching {
-                ProcessBuilder(bin.absolutePath, "--covert")
-                    .redirectErrorStream(true)
-                    .start()
-            }
-            return
-        }
-    }
-}
 
 private fun ensureOwnerOnly(file: File) {
     runCatching {
@@ -111,7 +87,7 @@ class PassVaultSession(
                     } else {
                         val bytes = file.readBytes()
                         val res = PassVaultCodec.decryptOpen(bytes, pass, hmacResponse = null)
-                        if (res.isDuress) triggerCovertPanic(context)
+                        if (res.isDuress) CovertPanic.trigger(context)
                         Triple(res, bytes, res.isDuress)
                     }
                 }

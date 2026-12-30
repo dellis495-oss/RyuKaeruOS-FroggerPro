@@ -32,8 +32,8 @@ fun main() {
         salt1 = salt1, nonce1 = nonce1,
     )
     val knDigest = sha256Hex(knBlob)
-    check(knBlob.size == 8391) { "KNV2 dual-slot size mismatch: ${knBlob.size}" }
-    check(knDigest == "e66bc0fd8053cd9ad86255310e12dc9f59df21ea84bdd9b69d6268bb05f4434d") {
+    check(knBlob.size == 131273) { "KNV2 dual-slot size mismatch: ${knBlob.size}" }
+    check(knDigest == "0ccf73f0a630761098f09200a6c780880b3e3816db3bef9c486b148383dc69de") {
         "Python<->Kotlin KNV2 dual-slot SHA-256 mismatch: $knDigest"
     }
 
@@ -49,8 +49,8 @@ fun main() {
         salt1 = salt1, nonce1 = nonce1,
     )
     val knYkDigest = sha256Hex(knYkBlob)
-    check(knYkBlob.size == 8544) { "KNV2 YK dual-slot size mismatch: ${knYkBlob.size}" }
-    check(knYkDigest == "be4b5534f75ee943c67ef6503d8c5f1b2776b169865a8ac5e14a0ceee4e5fc39") {
+    check(knYkBlob.size == 131426) { "KNV2 YK dual-slot size mismatch: ${knYkBlob.size}" }
+    check(knYkDigest == "2e7465b8dc12de266dfbcce216d188ed0933c4974366308a0f0a6acf0e17be76") {
         "Python<->Kotlin KNV2 YK dual-slot SHA-256 mismatch: $knYkDigest"
     }
     check(NotesYubiKey.peekYubiKeyMeta(knYkBlob)?.serial == 99887766L)

@@ -30,5 +30,17 @@
         <package android:name="org.froggerpro.qr.standalone" />
         <package android:name="org.froggerpro.keyboard.standalone" />
         <package android:name="org.froggerpro.launcher.standalone" />
+        <package android:name="org.froggerpro.pass" />
+        <package android:name="org.froggerpro.notes" />
+        <package android:name="org.froggerpro.net" />
+        <package android:name="org.froggerpro.drop" />
+        <package android:name="org.froggerpro.voice" />
+        <package android:name="org.froggerpro.sdr" />
+        <package android:name="org.froggerpro.pass.standalone" />
+        <package android:name="org.froggerpro.notes.standalone" />
+        <package android:name="org.froggerpro.net.standalone" />
+        <package android:name="org.froggerpro.drop.standalone" />
+        <package android:name="org.froggerpro.voice.standalone" />
+        <package android:name="org.froggerpro.sdr.standalone" />
     </queries>
 </manifest>

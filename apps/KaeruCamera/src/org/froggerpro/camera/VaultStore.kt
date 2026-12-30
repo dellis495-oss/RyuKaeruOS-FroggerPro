@@ -78,6 +78,7 @@ import org.froggerpro.camera.core.ReceiptVerificationResult
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.VaultFiles
+import org.json.JSONObject
 
 /** All functions read or write files: call them off the main thread. */
 internal object VaultStore {
@@ -218,14 +219,38 @@ internal object VaultStore {
         }
     }
 
+    /** The receipt made when the photo was sealed. Throws when it is missing or was changed. */
+    private fun signedReceipt(ctx: Context, item: Item): EvidenceReceipt {
+        val json = JSONObject(receipt(ctx, item.id).readText(StandardCharsets.UTF_8))
+        val found = EvidenceReceipt(
+            version = json.getInt("version"),
+            id = json.getString("id"),
+            capturedUtc = json.getString("captured_utc"),
+            mimeType = json.getString("mime_type"),
+            plaintextBytes = json.getInt("plaintext_bytes"),
+            ciphertextBytes = json.getInt("ciphertext_bytes"),
+            plaintextSha256 = json.getString("plaintext_sha256"),
+            ciphertextSha256 = json.getString("ciphertext_sha256"),
+            exifStripped = json.getBoolean("exif_stripped"),
+            signatureHmacSha256 = json.getString("signature_hmac_sha256"),
+        )
+        check(found.id == item.id && EvidenceVault.verifyReceipt(key(ctx), found)) { "The receipt of this photo was changed" }
+        return found
+    }
+
     /** Packs a vaulted capture + its custody receipt (both `kind = "camera_receipt"`) into an encrypted `.kcase`. */
     fun exportKcase(ctx: Context, item: Item, passphrase: CharArray): ByteArray {
         val photo = open(ctx, item)
         return try {
-            val cr = loadCustodyReceipt(ctx, item) ?: ForensicCustody.generateReceipt(
-                captureBytes = photo,
-                mediaType = "image/jpeg",
-            )
+            val cr = loadCustodyReceipt(ctx, item) ?: run {
+                check(!item.hasCustody) { "The custody receipt of this photo is damaged" }
+                // Sealed without forensic mode: take the time from the signed vault receipt, never the time of the export.
+                ForensicCustody.generateReceipt(
+                    captureBytes = photo,
+                    mediaType = "image/jpeg",
+                    timestampUtc = signedReceipt(ctx, item).capturedUtc,
+                )
+            }
             CameraCaseBundle.packCapture(
                 caseId = "case-${item.id}",
                 photoBytes = photo,
@@ -414,6 +439,9 @@ internal fun VaultScreen(decode: (ByteArray) -> Bitmap?, onClose: () -> Unit) {
             if (open != null) {
                 val vr = verification
                 val cr = custodyReceipt
+                if (cr == null && open.hasCustody && picture != null) {
+                    StatusPill("CHECK FAILED: RECEIPT DAMAGED", KaeruTokens.Crimson)
+                }
                 if (cr != null) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
