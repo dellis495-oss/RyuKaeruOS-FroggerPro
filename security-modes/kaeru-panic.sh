@@ -5,10 +5,10 @@
 #
 # Non-destructive session panic response invoked silently on duress vault unlock,
 # dead-man's timeout expiry/tamper, or manual panic trigger:
-#   1. Clears ephemeral caches (zero-overwriting regular files before unlink).
-#   2. Clears ephemeral clipboard bridge files and Android primary clipboard.
-#   3. Clears the ryu_shared handoff queue.
-#   4. Locks open vaults / ryu_shared / dm-crypt mappers safely.
+#   1. Closes every open vault.
+#   2. Clears the clipboard bridge files, the Android clipboard and the ryu_shared handoff queue.
+#   3. Locks ryu_shared and closes leftover dm-crypt mappers.
+#   4. Clears ephemeral caches (zero-overwriting regular files before unlink).
 #   5. Emits a covert Glyph Matrix pulse cue if kaeru-glyph is available.
 #
 # Dead-man's auto-lock timeout policy:
@@ -329,11 +329,10 @@ shred_regular_file() {
     case "$sz" in
         ''|*[!0-9]*) sz=0 ;;
     esac
-    if [ "$sz" -gt 0 ] && [ "$sz" -le 4194304 ]; then
-        dd if=/dev/zero of="$f" bs=1 count="$sz" conv=notrunc >/dev/null 2>&1 || true
-    elif [ "$sz" -gt 4194304 ]; then
-        dd if=/dev/zero of="$f" bs=65536 count=64 conv=notrunc >/dev/null 2>&1 || true
-    fi
+    # Whole 4 KiB blocks, up to 4 MiB: byte by byte took minutes.
+    blocks=1024
+    [ "$sz" -gt 4194304 ] || blocks=$(((sz + 4095) / 4096))
+    [ "$blocks" = 0 ] || dd if=/dev/zero of="$f" bs=4096 count="$blocks" conv=notrunc >/dev/null 2>&1 || true
     rm -f -- "$f" 2>/dev/null || return 1
     return 0
 }
@@ -421,10 +420,21 @@ fi
 # Trigger mode (or dry-run simulation).
 errors=0
 
-cache_before=$(count_entries_in_dirs "$PREFIX/data/local/kaeru/cache" "$PREFIX/data/local/tmp/kaeru-cache" "$PREFIX/tmp/kaeru-ephemeral")
-clear_dir_contents "cache" "$PREFIX/data/local/kaeru/cache" "$PREFIX/data/local/tmp/kaeru-cache" "$PREFIX/tmp/kaeru-ephemeral"
-log "cache_items=$cache_before"
+# Vaults first: whoever holds the phone may switch it off or grab it within seconds.
+vault_locked=0
+if [ -n "$VAULT_BIN" ]; then
+    if [ "$DRY_RUN" = 1 ]; then
+        log "would_lock_vault=1"
+    else
+        if "$VAULT_BIN" close-all >/dev/null 2>&1; then
+            vault_locked=1
+        else
+            errors=$((errors + 1))
+        fi
+    fi
+fi
 
+# The shared folder is only reachable while it is open, so clean it before locking it.
 clip_before=$(count_entries_in_dirs "$PREFIX/data/local/ryu-shared/clip" "$PREFIX/mnt/ryu-shared/clip" "$PREFIX/data/local/kaeru/clip")
 clear_dir_contents "clip" "$PREFIX/data/local/ryu-shared/clip" "$PREFIX/mnt/ryu-shared/clip" "$PREFIX/data/local/kaeru/clip"
 if [ "$DRY_RUN" = 0 ] && [ -n "$CMD_BIN" ]; then
@@ -435,20 +445,6 @@ log "clip_items=$clip_before"
 handoff_before=$(count_entries_in_dirs "$PREFIX/data/local/ryu-shared/handoff" "$PREFIX/mnt/ryu-shared/handoff")
 clear_dir_contents "handoff" "$PREFIX/data/local/ryu-shared/handoff" "$PREFIX/mnt/ryu-shared/handoff"
 log "handoff_items=$handoff_before"
-
-# Lock open vaults and ryu_shared safely.
-vault_locked=0
-if [ -n "$VAULT_BIN" ]; then
-    if [ "$DRY_RUN" = 1 ]; then
-        log "would_lock_vault=1"
-    else
-        if "$VAULT_BIN" lock >/dev/null 2>&1; then
-            vault_locked=1
-        else
-            errors=$((errors + 1))
-        fi
-    fi
-fi
 
 shared_locked=0
 if [ -n "$SHARED_BIN" ]; then
@@ -481,6 +477,10 @@ if [ -n "$CRYPT_BIN" ] && [ -d "$PREFIX/dev/mapper" ] && path_safe_under_root "$
         fi
     done
 fi
+
+cache_before=$(count_entries_in_dirs "$PREFIX/data/local/kaeru/cache" "$PREFIX/data/local/tmp/kaeru-cache" "$PREFIX/tmp/kaeru-ephemeral")
+clear_dir_contents "cache" "$PREFIX/data/local/kaeru/cache" "$PREFIX/data/local/tmp/kaeru-cache" "$PREFIX/tmp/kaeru-ephemeral"
+log "cache_items=$cache_before"
 
 # Emit covert Glyph pulse trigger if present.
 glyph_triggered=0

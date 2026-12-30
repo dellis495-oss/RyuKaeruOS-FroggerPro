@@ -30,11 +30,15 @@ printf 'mapper' > "$T/root/dev/mapper/kaeru_test"
 # Stub external binaries
 cat > "$T/bin/kaeru-vault" <<EOF
 #!/bin/sh
+# Like the real one: "lock" needs a vault name.
+[ "\$*" = close-all ] || exit 1
 echo "\$*" >> "$T/vault.calls"
+[ ! -e "$T/root/data/local/kaeru/cache/sess.tmp" ] || echo early >> "$T/order"
 EOF
 cat > "$T/bin/ryu-shared.sh" <<EOF
 #!/bin/sh
 echo "\$*" >> "$T/shared.calls"
+[ -e "$T/root/data/local/ryu-shared/handoff/item.bin" ] || echo cleaned >> "$T/order"
 EOF
 cat > "$T/bin/kaeru-glyph" <<EOF
 #!/bin/sh
@@ -87,7 +91,8 @@ check "tmp cache cleared" "$([ -e "$T/root/data/local/tmp/kaeru-cache/token" ] &
 check "clip cleared" "$([ -e "$T/root/data/local/ryu-shared/clip/latest.clip" ] && echo no || echo yes)" "yes"
 check "handoff cleared" "$([ -e "$T/root/data/local/ryu-shared/handoff/item.bin" ] && echo no || echo yes)" "yes"
 check "symlink target outside root untouched" "$(cat "$T/outside/keep.txt")" "KEEP_OUTSIDE"
-check "vault locked" "$(grep -c '^lock$' "$T/vault.calls")" "1"
+check "vault locked" "$(grep -c '^close-all$' "$T/vault.calls")" "1"
+check "vaults close before the caches are cleared, the shared folder is cleaned before it is locked" "$(tr '\n' ' ' < "$T/order")" "early cleaned "
 check "ryu_shared locked" "$(grep -c '^lock$' "$T/shared.calls")" "1"
 check "mapper closed" "$(grep -c '^close kaeru_test$' "$T/crypt.calls")" "1"
 check "cmd clipboard cleared" "$(grep -c '^clipboard clear$' "$T/cmd.calls")" "1"
@@ -129,7 +134,7 @@ printf 'DM_SECRET' > "$DM/data/local/kaeru/cache/c.tmp"
 # Unconfigured check is a safe no-op
 : > "$T/vault.calls"
 KAERU_NOW_EPOCH=1000000 sh "$PANIC" --deadman-check --timeout-sec 300 --root "$DM" >/dev/null 2>&1
-check "deadman unconfigured does not trigger" "$(grep -c '^lock$' "$T/vault.calls")" "0"
+check "deadman unconfigured does not trigger" "$(grep -c '^close-all$' "$T/vault.calls")" "0"
 
 # Heartbeat creates state/deadman.ts with mode 0600
 KAERU_NOW_EPOCH=1000000 sh "$PANIC" --heartbeat --root "$DM" >/dev/null 2>&1
@@ -146,20 +151,20 @@ check "deadman status not tampered" "$(printf '%s\n' "$out" | sed -n 's/^deadman
 # Check while fresh does NOT trigger panic
 : > "$T/vault.calls"
 KAERU_NOW_EPOCH=1000299 sh "$PANIC" --deadman-check --timeout-sec 300 --root "$DM" >/dev/null 2>&1
-check "deadman fresh check does not trigger" "$(grep -c '^lock$' "$T/vault.calls")" "0"
+check "deadman fresh check does not trigger" "$(grep -c '^close-all$' "$T/vault.calls")" "0"
 
 # Dry-run when expired reports plan without deleting
 : > "$T/vault.calls"
 out=$(KAERU_NOW_EPOCH=1000300 sh "$PANIC" --deadman-check --timeout-sec 300 --dry-run --root "$DM")
 check "deadman dry-run expired plans trigger" "$(printf '%s\n' "$out" | grep -c 'would_trigger_deadman=1')" "1"
 check "deadman dry-run preserves file" "$([ -f "$DM/data/local/kaeru/cache/c.tmp" ] && echo yes || echo no)" "yes"
-check "deadman dry-run calls no vault lock" "$(grep -c '^lock$' "$T/vault.calls")" "0"
+check "deadman dry-run calls no vault lock" "$(grep -c '^close-all$' "$T/vault.calls")" "0"
 
 # Live expired check triggers full panic cleanup
 : > "$T/vault.calls"
 KAERU_NOW_EPOCH=1000300 sh "$PANIC" --deadman-check --timeout-sec 300 --covert --root "$DM" >/dev/null 2>&1
 check "deadman expired clears cache" "$([ -e "$DM/data/local/kaeru/cache/c.tmp" ] && echo no || echo yes)" "yes"
-check "deadman expired locks vault" "$(grep -c '^lock$' "$T/vault.calls")" "1"
+check "deadman expired locks vault" "$(grep -c '^close-all$' "$T/vault.calls")" "1"
 
 # Future timestamp tamper triggers fail-closed
 printf 'DM_FUTURE' > "$DM/data/local/kaeru/cache/f.tmp"
