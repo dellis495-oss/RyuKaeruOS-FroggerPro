@@ -200,3 +200,32 @@ TEST_F(BootBackupTest, RejectsManifestWithTraversalOrForbiddenPartition) {
       "}\n");
   EXPECT_FALSE(VerifyBackupManifest(out).ok);
 }
+
+TEST_F(BootBackupTest, CompareBackupManifestsDetectsAllDiffKinds) {
+  BackupManifest base;
+  base.slot = "_a";
+  base.partitions = {
+    { "boot", "_a", "boot_a.img", 100, std::string(64, 'a') },
+    { "dtbo", "_a", "dtbo_a.img", 200, std::string(64, 'b') },
+    { "init_boot", "_a", "init_boot_a.img", 300, std::string(64, 'c') },
+    { "recovery", "_a", "recovery_a.img", 400, std::string(64, 'd') },
+  };
+  EXPECT_TRUE(CompareBackupManifests(base, base).identical);
+
+  BackupManifest cur;
+  cur.slot = "_a";
+  cur.partitions = {
+    { "boot", "_a", "boot_a.img", 100, std::string(64, 'a') },       // MATCH
+    { "dtbo", "_a", "dtbo_a.img", 200, std::string(64, 'x') },       // CHANGED
+    { "init_boot", "_a", "init_boot_a.img", 350, std::string(64, 'c') }, // SIZE_CHANGED
+    { "vendor_boot", "_a", "vendor_boot_a.img", 500, std::string(64, 'e') }, // ADDED
+    // recovery MISSING
+  };
+  const BackupCompareResult diff = CompareBackupManifests(base, cur);
+  EXPECT_FALSE(diff.identical);
+  EXPECT_EQ(1u, diff.matched);
+  EXPECT_EQ(1u, diff.changed);
+  EXPECT_EQ(1u, diff.size_changed);
+  EXPECT_EQ(1u, diff.missing);
+  EXPECT_EQ(1u, diff.added);
+}

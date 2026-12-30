@@ -733,6 +733,149 @@ internal fun ShredPolicyDialog(
     )
 }
 
+/** Offline Binary Triage, Stego/Polyglot, Entropy & ELF Hardening inspector dialog. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BinaryTriageDialog(
+    file: File,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    var loading by remember { mutableStateOf(true) }
+    var report by remember { mutableStateOf<BinaryTriage.TriageReport?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(file.absolutePath) {
+        loading = true
+        error = null
+        val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { BinaryTriage.triageFile(file) }
+        }
+        res.onSuccess { report = it }.onFailure { error = it.message ?: "Triage failed" }
+        loading = false
+    }
+
+    KaeruAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Binary Triage: ${file.name}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (loading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                error?.let {
+                    Text("Error: $it", color = KaeruTokens.Crimson, fontSize = 13.sp)
+                }
+                report?.let { r ->
+                    KvRow("Magic", "${r.magic.id} · ${r.magic.label}")
+                    KvRow("Size", FileOps.formatBytes(r.size.toLong()))
+                    KvRow("SHA-256", r.sha256.take(24) + "…")
+                    KvRow("Whole entropy", String.format(Locale.US, "%.4f / 8.0", r.entropy.whole))
+                    KvRow(
+                        "4 KiB windows",
+                        String.format(
+                            Locale.US,
+                            "peak %.4f · min %.4f (%d)",
+                            r.entropy.peakWindow,
+                            r.entropy.minWindow,
+                            r.entropy.windowCount,
+                        ),
+                    )
+                    if (r.trailing.containerType != "NONE") {
+                        val trText = when {
+                            r.trailing.truncated -> "${r.trailing.containerType} truncated (end marker missing)"
+                            r.trailing.polyglotWarning -> "${r.trailing.trailingBytes} B trailing after ${r.trailing.containerType}" +
+                                (r.trailing.trailingMagic?.let { " ($it)" } ?: "")
+                            else -> "Clean after ${r.trailing.containerType} end (${r.trailing.markerOffset} B)"
+                        }
+                        KvRow("Polyglot check", trText)
+                    }
+                    r.elf?.takeIf { it.valid }?.let { elf ->
+                        Text("ELF Hardening (ELF${elf.elfClass} ${elf.endian.uppercase(Locale.US)} ${elf.elfType})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StatusPill(if (elf.isPie) "PIE" else "NO PIE", if (elf.isPie) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                            StatusPill(if (elf.nxEnabled) "NX" else "NO NX", if (elf.nxEnabled) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                            StatusPill(if (elf.hasRelro) "RELRO" else "NO RELRO", if (elf.hasRelro) KaeruTokens.Emerald else KaeruTokens.Amber)
+                            StatusPill(if (elf.stripped) "STRIPPED" else "SYMBOLS", if (elf.stripped) KaeruTokens.Cyan else KaeruTokens.Amber)
+                        }
+                    }
+                    if (r.warnings.isNotEmpty()) {
+                        HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                        for (w in r.warnings) {
+                            Text("• $w", color = KaeruTokens.Crimson, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            report?.let { r ->
+                TextButton(onClick = {
+                    val summary = buildString {
+                        appendLine("file=${r.name}")
+                        appendLine("size=${r.size}")
+                        appendLine("sha256=${r.sha256}")
+                        appendLine("magic=${r.magic.id}")
+                        appendLine("entropy_whole=${r.entropy.whole}")
+                        appendLine("entropy_peak=${r.entropy.peakWindow}")
+                        appendLine("trailing_bytes=${r.trailing.trailingBytes}")
+                        r.warnings.forEach { appendLine("warning=$it") }
+                    }.trimEnd()
+                    copyText(ctx, "Binary triage", summary)
+                }) { Text("Copy report") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** Verifiable Secure-Wipe Receipt dialog (zero file contents, canonical sorted-key JSON). */
+@Composable
+internal fun WipeReceiptDialog(
+    receipts: List<BinaryTriage.WipeReceipt>,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val jsonAll = remember(receipts) {
+        if (receipts.size == 1) receipts[0].toCanonicalJson()
+        else "[" + receipts.joinToString(",") { it.toCanonicalJson() } + "]"
+    }
+    KaeruAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Secure-Wipe Receipt${if (receipts.size > 1) "s (${receipts.size})" else ""}") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (r in receipts.take(5)) {
+                    KvRow(r.sanitizedName, "${r.originalBytes} B · ${r.passes}p · ${if (r.verified) "VERIFIED" else "UNVERIFIED"}")
+                }
+                if (receipts.size > 5) {
+                    Text("+${receipts.size - 5} more receipt(s)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                SelectionContainer {
+                    Text(
+                        jsonAll,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = KaeruTokens.Cyan,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { copyText(ctx, "Wipe receipt", jsonAll) }) {
+                Text("Copy JSON")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
 /** Batch Folder EXIF / GPS / PNG Metadata Scanner & Scrubber rendered inside the Metadata tab. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

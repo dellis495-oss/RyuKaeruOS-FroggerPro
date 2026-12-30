@@ -24,6 +24,7 @@ import org.froggerpro.keyboard.core.ClipHistory
 import org.froggerpro.keyboard.core.ClipTtl
 import org.froggerpro.keyboard.core.GeneratorKind
 import org.froggerpro.keyboard.core.KeyEncoder
+import org.froggerpro.keyboard.core.OpSecPasteHygiene
 import org.froggerpro.keyboard.core.SecretGen
 import org.froggerpro.keyboard.core.SecretKind
 import org.froggerpro.keyboard.core.Snippet
@@ -857,7 +858,42 @@ class KaeruPanelView @JvmOverloads constructor(
             TextTransform.STRIP_TRACKERS,
             TextTransform.DEFANG,
             TextTransform.REFANG,
-        ).map { t -> PanelChip(t.label, EMERALD) { runTransform(t) } })
+        ).map { t -> PanelChip(t.label, EMERALD) { runTransform(t) } } + listOf(
+            PanelChip("Clean Paste", EMERALD) {
+                haptic()
+                val (_, raw) = resolveToolsInput()
+                if (raw.isNullOrEmpty()) {
+                    toolsResult = TransformResult.Err("No selection or clipboard text available")
+                } else {
+                    val res = OpSecPasteHygiene.inspectAndSanitize(raw)
+                    if (toolsAutoInsert) {
+                        listener?.onCommitText(res.sanitized)
+                        listener?.onClosePanel()
+                    } else {
+                        toolsResult = TransformResult.Ok(res.sanitized)
+                    }
+                }
+                renderToolsRefresh()
+            },
+            PanelChip("Check Hidden", AMBER) {
+                haptic()
+                val (_, raw) = resolveToolsInput()
+                if (raw.isNullOrEmpty()) {
+                    toolsResult = TransformResult.Err("No selection or clipboard text available")
+                } else {
+                    val rep = OpSecPasteHygiene.detectHiddenChars(raw)
+                    toolsResult = TransformResult.Ok(rep.summary())
+                }
+                renderToolsRefresh()
+            },
+            PanelChip("Diceware", CYAN) {
+                haptic()
+                val gen = OpSecPasteHygiene.generateDiceware(words = 6, separator = "-")
+                // Ephemeral: shown in-panel only, never copied to clipboard or history.
+                toolsResult = TransformResult.Ok(gen.value)
+                renderToolsRefresh()
+            },
+        ))
 
         addSectionLabel("FORMAT & CASE", VIOLET)
         addChipRow(listOf(
@@ -886,6 +922,16 @@ class KaeruPanelView @JvmOverloads constructor(
             PanelChip("Cut", AMBER) { haptic(); listener?.onEditAction(EditAction.CUT) },
             PanelChip("Copy", EMERALD) { haptic(); listener?.onEditAction(EditAction.COPY) },
             PanelChip("Paste", EMERALD) { haptic(); listener?.onEditAction(EditAction.PASTE) },
+            PanelChip("Paste Clean", CYAN) {
+                haptic()
+                val latest = listener?.onRequestClips()?.firstOrNull()
+                if (latest.isNullOrEmpty()) {
+                    listener?.onEditAction(EditAction.PASTE)
+                } else {
+                    val clean = OpSecPasteHygiene.inspectAndSanitize(latest).sanitized
+                    listener?.onCommitText(clean)
+                }
+            },
             PanelChip("Paste 1-Line", VIOLET) { haptic(); listener?.onEditAction(EditAction.PASTE_SINGLE_LINE) },
             PanelChip("Undo", STEEL) { haptic(); listener?.onEditAction(EditAction.UNDO) },
             PanelChip("Redo", STEEL) { haptic(); listener?.onEditAction(EditAction.REDO) },

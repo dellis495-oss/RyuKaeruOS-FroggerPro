@@ -20,6 +20,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <map>
 #include <set>
 
 namespace ryu {
@@ -666,6 +667,69 @@ VerifyBackupResult VerifyBackupManifest(const std::string& backup_dir) {
   if (!res.ok && res.error.empty()) {
     res.error = std::to_string(res.failed.size()) + " partition backup file(s) failed verification.";
   }
+  return res;
+}
+
+const char* BackupDiffKindLabel(BackupDiffKind kind) {
+  switch (kind) {
+    case BackupDiffKind::kMatch: return "MATCH";
+    case BackupDiffKind::kChanged: return "CHANGED";
+    case BackupDiffKind::kMissing: return "MISSING";
+    case BackupDiffKind::kAdded: return "ADDED";
+    case BackupDiffKind::kSizeChanged: return "SIZE_CHANGED";
+  }
+  return "UNKNOWN";
+}
+
+BackupCompareResult CompareBackupManifests(const BackupManifest& baseline, const BackupManifest& current) {
+  BackupCompareResult res;
+  std::map<std::string, const BackupEntry*> base_map, cur_map;
+  std::set<std::string> names;
+  for (const BackupEntry& e : baseline.partitions) {
+    base_map[e.name] = &e;
+    names.insert(e.name);
+  }
+  for (const BackupEntry& e : current.partitions) {
+    cur_map[e.name] = &e;
+    names.insert(e.name);
+  }
+  for (const std::string& name : names) {
+    const auto bi = base_map.find(name);
+    const auto ci = cur_map.find(name);
+    BackupDiffEntry d;
+    d.name = name;
+    if (bi != base_map.end() && ci == cur_map.end()) {
+      d.kind = BackupDiffKind::kMissing;
+      d.baseline_bytes = bi->second->bytes;
+      d.baseline_sha = bi->second->sha256;
+      ++res.missing;
+    } else if (bi == base_map.end() && ci != cur_map.end()) {
+      d.kind = BackupDiffKind::kAdded;
+      d.current_bytes = ci->second->bytes;
+      d.current_sha = ci->second->sha256;
+      ++res.added;
+    } else {
+      d.baseline_bytes = bi->second->bytes;
+      d.current_bytes = ci->second->bytes;
+      d.baseline_sha = bi->second->sha256;
+      d.current_sha = ci->second->sha256;
+      if (d.baseline_bytes != d.current_bytes) {
+        d.kind = BackupDiffKind::kSizeChanged;
+        ++res.size_changed;
+      } else if (d.baseline_sha != d.current_sha) {
+        d.kind = BackupDiffKind::kChanged;
+        ++res.changed;
+      } else {
+        d.kind = BackupDiffKind::kMatch;
+        ++res.matched;
+      }
+    }
+    res.entries.push_back(std::move(d));
+  }
+  res.identical = !names.empty() && res.changed == 0 && res.missing == 0 && res.added == 0 && res.size_changed == 0;
+  res.summary = std::to_string(res.matched) + " match, " + std::to_string(res.changed) + " changed, " +
+                std::to_string(res.size_changed) + " size changed, " + std::to_string(res.missing) + " missing, " +
+                std::to_string(res.added) + " added";
   return res;
 }
 

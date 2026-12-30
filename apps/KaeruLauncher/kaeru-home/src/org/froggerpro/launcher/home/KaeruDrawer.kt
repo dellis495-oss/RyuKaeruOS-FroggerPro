@@ -81,6 +81,9 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.core.AppEntry
 import org.froggerpro.launcher.core.FuzzyMatcher
+import org.froggerpro.launcher.core.TacticalProfile
+import org.froggerpro.launcher.core.TacticalProfileRules
+import java.io.File
 import org.froggerpro.launcher.settings.IconPacks
 import org.froggerpro.launcher.settings.Prefs
 
@@ -124,6 +127,8 @@ fun KaeruDrawer(close: () -> Unit) {
     val gridState = rememberLazyGridState()
 
     var settings by remember { mutableStateOf(Prefs.get(ctx)) }
+    val profileFile = remember(ctx) { File(ctx.filesDir, "tactical_profile.txt") }
+    var profileState by remember { mutableStateOf(TacticalProfileRules.loadSafe(profileFile)) }
     var apps by remember { mutableStateOf<List<DrawerApp>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
     var filter by remember { mutableStateOf(DrawerFilter.ALL) }
@@ -144,12 +149,15 @@ fun KaeruDrawer(close: () -> Unit) {
 
     val open = folder
     val inFolders = remember(settings.drawerFolders) { settings.drawerFolders.values.flatten().toSet() }
-    val byFilter = remember(apps, filter) {
+    val visibleApps = remember(apps, profileState) {
+        TacticalProfileRules.filterVisible(apps, profileState) { it.pkg }
+    }
+    val byFilter = remember(visibleApps, filter) {
         when (filter) {
-            DrawerFilter.ALL -> apps
-            DrawerFilter.KAERU -> apps.filter { it.isKaeru }
-            DrawerFilter.USER -> apps.filter { !it.isSystem }
-            DrawerFilter.SYSTEM -> apps.filter { it.isSystem }
+            DrawerFilter.ALL -> visibleApps
+            DrawerFilter.KAERU -> visibleApps.filter { it.isKaeru }
+            DrawerFilter.USER -> visibleApps.filter { !it.isSystem }
+            DrawerFilter.SYSTEM -> visibleApps.filter { it.isSystem }
         }
     }
     val byKey = remember(apps) { apps.associateBy { it.entry.key } }
@@ -246,6 +254,28 @@ fun KaeruDrawer(close: () -> Unit) {
                         selectedBorderColor = EmeraldGlow.copy(alpha = 0.58f),
                     ),
                     label = { Text(f.label, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
+                )
+            }
+            for (p in TacticalProfile.entries) {
+                val sel = profileState.active == p
+                FilterChip(
+                    selected = sel,
+                    onClick = {
+                        val next = profileState.copy(active = p)
+                        profileState = next
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { TacticalProfileRules.saveAtomic(profileFile, next) }
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = chipColors,
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = sel,
+                        borderColor = ObsidianBorder,
+                        selectedBorderColor = EmeraldGlow.copy(alpha = 0.58f),
+                    ),
+                    label = { Text(p.label, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 )
             }
             val nextSort = if (settings.drawerSort == "az") "usage" else "az"

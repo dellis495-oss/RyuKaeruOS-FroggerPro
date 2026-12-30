@@ -533,6 +533,7 @@ internal fun FlipperTabScreen(
                     "CLI" to "CLI Console",
                     "SUBGHZ" to "Sub-GHz",
                     "UART" to "UART Serial",
+                    "AUDIT" to "Audit",
                     "ADB" to "ADB",
                     "BLE" to "BLE",
                 ).forEach { (id, label) ->
@@ -1014,6 +1015,10 @@ internal fun FlipperTabScreen(
                     }
                 }
             }
+        }
+
+        if (subMode == "AUDIT") {
+            item(key = "audit_panel") { DolphyAuditPanel() }
         }
 
         if (subMode == "ADB") {
