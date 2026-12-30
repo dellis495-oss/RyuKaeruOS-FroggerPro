@@ -42,9 +42,9 @@ import org.froggerpro.common.StatusPill
 import org.froggerpro.common.YubiKeyApdu
 import org.froggerpro.common.copyText
 
-private val FIND_YUBIKEY = Root.findTool("YK", "kaeru-yubikey.sh")
-private val FIND_DOCTOR = Root.findTool("DOC", "kaeru-doctor.sh")
-private val FIND_GADGET = Root.findTool("UG", "kaeru-usb-gadget.sh")
+private val FIND_YUBIKEY = Root.findTool("YK", "kaeru-yubikey")
+private val FIND_DOCTOR = Root.findTool("DOC", "kaeru-doctor")
+private val FIND_GADGET = Root.findTool("UG", "kaeru-usb-gadget")
 private val FIND_SHARED = Root.findTool("RS", "ryu-shared.sh")
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -110,7 +110,7 @@ internal fun KaeruAddonsSection(model: AppModel) {
                 },
             ) { Text("Unlock Shared") }
         }
-        if (!isRoot) Hint("Needs root to run kaeru-yubikey.sh.")
+        if (!isRoot) Hint("Needs root to run kaeru-yubikey.")
     }
 
     // --- 2. Cross-Slot Handoff & Boot Linux Intent ---

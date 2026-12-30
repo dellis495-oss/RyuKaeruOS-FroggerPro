@@ -49,6 +49,27 @@ sh_binary {
     system_ext_specific: true,
 }
 
+sh_binary {
+    name: "kaeru_yubikey",
+    src: "kaeru-yubikey.sh",
+    filename: "kaeru-yubikey",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_doctor",
+    src: "kaeru-doctor.sh",
+    filename: "kaeru-doctor",
+    system_ext_specific: true,
+}
+
+sh_binary {
+    name: "kaeru_usb_gadget",
+    src: "kaeru-usb-gadget.sh",
+    filename: "kaeru-usb-gadget",
+    system_ext_specific: true,
+}
+
 cc_binary {
     name: "kaeru_button",
     stem: "kaeru-button",
@@ -88,6 +109,9 @@ sh_binary {
         "kaeru_glyph",
         "kaeru_compartment",
         "kaeru_exif_scrub",
+        "kaeru_yubikey",
+        "kaeru_doctor",
+        "kaeru_usb_gadget",
         "kaeru_button",
         "kaeru_duress",
     ],
