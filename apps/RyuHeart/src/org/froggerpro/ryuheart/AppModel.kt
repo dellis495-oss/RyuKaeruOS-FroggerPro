@@ -32,6 +32,7 @@ enum class Tab { HOME, LINUX, TOOLS, DEVICES, TERMINAL }
 enum class Page(val tab: Tab) {
     HOME(Tab.HOME),
     TAKEOVER(Tab.HOME),
+    ACCESS(Tab.HOME),
     ENVIRONMENTS(Tab.LINUX),
     PACKAGES(Tab.LINUX),
     DESKTOP(Tab.LINUX),
@@ -354,7 +355,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun runKaeruAction(label: String, action: suspend () -> Root.Result) = viewModelScope.launch {
         if (rootOk.value != true) {
-            message.value = "OS Security Posture ($label) requires root (KernelSU-Next / Magisk / Ryū KaeruOS). PRoot Linux shells, Shizuku, Recon, and USB OTG work without root!"
+            message.value = "OS Security Posture ($label) requires root (KernelSU-Next / Magisk / Ryū KaeruOS). PRoot Linux shells, App access, Recon, and USB OTG work without root!"
             return@launch
         }
         osModeBusy.value = true
@@ -1283,6 +1284,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * to Linux > Environments and ask the user to confirm first).
      */
     fun handleIntent(i: Intent) {
+        // Our own notification. Another app can at most open this page.
+        if (i.getStringExtra(MainActivity.EXTRA_PAGE) == Page.ACCESS.name) return go(Page.ACCESS)
         // The Red Team launcher alias opens straight into the board for this launch only
         // (no persisted last-role, no OS-mode change).
         if (i.component?.className?.endsWith(".RedTeamLauncher") == true) {
@@ -1310,7 +1313,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             go(Page.WORKSPACE)
             return
         }
-        if (i.component?.className?.endsWith(".MobileLauncher") == true) {
+        if (i.component?.className?.endsWith(".MobileLauncher") == true ||
+            i.hasExtra(ConsoleChoices.PACKAGE_SCREEN) || i.hasExtra(ConsoleChoices.PRESET)
+        ) {
             // External navigation may preselect labels only. It cannot supply a target or execute.
             transferRequested.value = i.getBooleanExtra(ConsoleChoices.PACKAGE_SCREEN, false)
             val choice = i.getStringExtra(ConsoleChoices.PRESET)

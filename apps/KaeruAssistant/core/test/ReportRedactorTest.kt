@@ -27,8 +27,25 @@ object ReportRedactorTest {
         assertRedactor(!out.contains("356938035643809"), "imei leaked: $out")
         assertRedactor(!out.contains("MyHomeWifi") && !out.contains("SuperSecretPass"), "wifi leaked: $out")
     }
+
+    fun redactsJsonAndQuotedValues() {
+        val sample = """{"site": "Grandma house", "ssid": "My \"Home\" Net", "password":"two words", "wifi_psk_token": 'x y',
+            "api_key" : "abc", "rssi": -50, "security": "WPA2", "addr": "fe80::1ff:fe23:4567:890a", "lo": "::1"}
+            SSID: Corner Cafe Guest, channel: 6
+            ssid=Two Words security=WPA2 passphrase="correct horse"
+        """
+        val out = ReportRedactor.redact(sample)
+        for (secret in listOf("Grandma", "Home", "Net\"", "two words", "x y", "abc", "fe80", "Corner", "Cafe", "Two Words", "correct horse")) {
+            assertRedactor(!out.contains(secret), "$secret leaked: $out")
+        }
+        for (kept in listOf("\"rssi\": -50", "\"security\": \"WPA2\"", "channel: 6", "security=WPA2", "\"lo\": \"::1\"")) {
+            assertRedactor(out.contains(kept), "$kept should stay: $out")
+        }
+        assertRedactor(ReportRedactor.redact(out) == out, "redacting twice changes the text: $out")
+    }
 }
 
 fun main() {
+    ReportRedactorTest.redactsJsonAndQuotedValues()
     ReportRedactorTest.redactsTokensSecretsAndIdentifiers()
 }

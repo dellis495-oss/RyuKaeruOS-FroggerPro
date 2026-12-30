@@ -23,9 +23,8 @@ object SshInspector {
         require(offset + 4 <= buf.size) { "Truncated SSH key blob" }
         val len = ByteBuffer.wrap(buf, offset, 4).order(ByteOrder.BIG_ENDIAN).int
         val start = offset + 4
-        val end = start + len
-        require(len >= 0 && end <= buf.size) { "Truncated SSH key field" }
-        return buf.copyOfRange(start, end) to end
+        require(len >= 0 && len <= buf.size - start) { "Truncated SSH key field" }
+        return buf.copyOfRange(start, start + len) to (start + len)
     }
 
     fun inspect(text: String): SshKeyInfo {

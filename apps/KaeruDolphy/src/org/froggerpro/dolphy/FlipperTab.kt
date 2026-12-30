@@ -1020,16 +1020,14 @@ internal fun FlipperTabScreen(
             item(key = "adb_panel") {
                 KaeruCard(accent = KaeruTokens.Cyan) {
                     OutlinedButton(onClick = {
-                        val launch = Intent(Intent.ACTION_MAIN)
-                            .setClassName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.MobileLauncher")
+                        val launch = ryuheartMobile(ctx)
                             .putExtra(org.froggerpro.common.ConsoleChoices.PACKAGE_SCREEN, true)
                         runCatching { ctx.startActivity(launch) }
                             .onFailure { status = "RyuHeart Mobile is unavailable on this build." }
                     }) { Text("Open ZIP sideload or APK installer") }
                     Text("Choose a check, then review the target in RyuHeart. Nothing runs automatically.")
                     org.froggerpro.common.AdbPicker("Battery", 0, "Review in RyuHeart") { name, seconds ->
-                        val intent = Intent(Intent.ACTION_MAIN)
-                            .setClassName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.MobileLauncher")
+                        val intent = ryuheartMobile(ctx)
                             .putExtra(org.froggerpro.common.ConsoleChoices.PRESET, name)
                             .putExtra(org.froggerpro.common.ConsoleChoices.PERIOD, seconds)
                         runCatching { ctx.startActivity(intent) }
@@ -1307,4 +1305,11 @@ private fun ConsoleFrame(text: String) {
             }
         }
     }
+}
+
+/** RyuHeart's phone page. The standalone RyuHeart has one launcher entry, so its main screen takes the request. */
+private fun ryuheartMobile(ctx: Context): Intent {
+    val base = org.froggerpro.common.KaeruSuite.PKG_RYUHEART
+    val pkg = org.froggerpro.common.KaeruSuite.resolvePackage(ctx, base) ?: base
+    return Intent(Intent.ACTION_MAIN).setClassName(pkg, if (pkg == base) "$base.MobileLauncher" else "$base.MainActivity")
 }

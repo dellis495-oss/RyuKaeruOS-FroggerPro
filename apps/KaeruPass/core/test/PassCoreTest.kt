@@ -35,7 +35,7 @@ fun main() {
     val v200 = PassVault(name = "200k Vault", entries = listOf(PassEntry(title = "Root", password = "pw")))
     val blob200 = PassVaultCodec.encrypt(v200, "master-200k")
     val iters = ByteBuffer.wrap(blob200, 5, 4).order(ByteOrder.BIG_ENDIAN).int
-    check(iters == 200_000) { "expected 200000, got $iters" }
+    check(iters == 600_000) { "expected 600000, got $iters" }
     check(PassVaultCodec.decrypt(blob200, "master-200k").entries.single().title == "Root")
 
     // 4. CSV + KeePass XML round-trip
@@ -71,6 +71,14 @@ fun main() {
     // 7. Password / diceware generator + entropy meter
     val (pw, pwBits) = PasswordGen.generatePassword(24, symbols = true, avoidAmbiguous = true)
     check(pw.length == 24 && pwBits > 100.0 && pw.none { it in PasswordGen.AMBIGUOUS })
+    check(PasswordGen.tier(PasswordGen.generateDiceware(5).second) == "Fair") { "five short words are not a strong password" }
+    check(PasswordGen.generateDiceware().second > 58.0) { "default phrase" }
+    check(runCatching { PassVaultCodec.importKeePassXml("<!DOCTYPE x [<!ENTITY a SYSTEM \"file:///etc/hosts\">]><KeePassFile/>") }.isFailure) { "DOCTYPE" }
+    check(runCatching { PassVaultCodec.importKeePassXml("<!doctype x><KeePassFile/>") }.isFailure) { "lowercase doctype" }
+    val xmlCtrl = PassVaultCodec.exportKeePassXml(PassVault(entries = listOf(PassEntry(title = "Ctrl", notes = "a\u0000b\u0007c\nd"))))
+    check('\u0000' !in xmlCtrl && '\u0007' !in xmlCtrl && PassVaultCodec.importKeePassXml(xmlCtrl).single().notes == "abc\nd") { "XML control char stripping" }
+    val hugeLenBlob = Base64.getEncoder().encodeToString(byteArrayOf(0x7F, 0x7F, 0x7F, 0x7F, 0, 0, 0, 0))
+    check(runCatching { SshInspector.inspect("ssh-ed25519 $hugeLenBlob overflow") }.isFailure) { "SSH length overflow" }
     val (phrase, dwBits) = PasswordGen.generateDiceware(5)
     check(phrase.split('-').size == 5 && dwBits > 35.0)
     val (weakB, weakT) = PasswordGen.estimateEntropy("aaaa")

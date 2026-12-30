@@ -50,4 +50,12 @@ fun main() {
 
     val ean = QrPayloadParser.parse("4006381333931", "EAN_13")
     check(ean.kind == QrPayloadKind.PRODUCT)
+
+    // 6. Backslash authority trick and IPv6 literal URLs are flagged HIGH risk
+    val backslash = QrPayloadParser.parse("https://google.com\\@evil.example/login")
+    check(backslash.kind == QrPayloadKind.URL && backslash.risk == QrRiskLevel.HIGH) { "got ${backslash.risk}" }
+    check(backslash.warnings.any { it.contains("backslash", ignoreCase = true) })
+
+    val ipv6 = QrPayloadParser.parse("http://[::1]:8080/admin")
+    check(ipv6.kind == QrPayloadKind.URL && ipv6.risk == QrRiskLevel.HIGH) { "got ${ipv6.risk}" }
 }

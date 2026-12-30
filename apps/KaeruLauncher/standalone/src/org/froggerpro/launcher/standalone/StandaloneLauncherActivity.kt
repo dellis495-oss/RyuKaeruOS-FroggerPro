@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
@@ -49,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -144,6 +146,12 @@ class StandaloneLauncherActivity : ComponentActivity() {
         }
     }
 
+    /** Pressing Home while the launcher is showing must lead home, not leave a panel open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN) panelHost.close()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (panelHost.current == HomePanel.NONE) {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -234,8 +242,10 @@ private fun StandaloneHomeScreen(
     }
 
     val appMap = remember(allApps) { allApps.associateBy { it.key } }
-    val pinnedApps = remember(pinStore.pinnedKeys.toList(), appMap) {
-        pinStore.pinnedKeys.mapNotNull { appMap[it] }
+    val hintPrefs = remember { ctx.getSharedPreferences("kaeru_standalone_home", Context.MODE_PRIVATE) }
+    var hintClosed by remember { mutableStateOf(hintPrefs.getBoolean("hint_closed", false)) }
+    val pinnedApps by remember(pinStore, appMap) {
+        derivedStateOf { pinStore.pinnedKeys.mapNotNull { appMap[it] } }
     }
 
     Box(
@@ -279,7 +289,9 @@ private fun StandaloneHomeScreen(
             Spacer(Modifier.height(16.dp))
 
             // Pinned Home Apps or Gesture Hint
-            if (pinnedApps.isEmpty()) {
+            if (pinnedApps.isEmpty() && hintClosed) {
+                Spacer(Modifier.weight(1f))
+            } else if (pinnedApps.isEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
@@ -287,7 +299,21 @@ private fun StandaloneHomeScreen(
                     border = BorderStroke(1.dp, KaeruTokens.Emerald.copy(alpha = 0.25f)),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Swipe Navigation", fontWeight = FontWeight.SemiBold, color = KaeruTokens.Emerald, fontSize = 14.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Swipe Navigation",
+                                modifier = Modifier.weight(1f),
+                                fontWeight = FontWeight.SemiBold,
+                                color = KaeruTokens.Emerald,
+                                fontSize = 14.sp,
+                            )
+                            IconButton(onClick = {
+                                hintClosed = true
+                                hintPrefs.edit().putBoolean("hint_closed", true).apply()
+                            }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Close this help", tint = Color.White.copy(alpha = 0.7f))
+                            }
+                        }
                         Text(
                             "• Swipe Right → All-Apps Drawer (long-press any app to pin here)\n" +
                                 "• Swipe Left → Kaeru Security, Suite, Notes & Burn Panel\n" +

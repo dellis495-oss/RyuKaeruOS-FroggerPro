@@ -88,7 +88,7 @@ object SecretGen {
         nextInt: (bound: Int) -> Int = { bound -> defaultRng.nextInt(bound) },
     ): GeneratedSecret = when (kind) {
         SecretKind.PASSWORD -> strongPassword(length = 20, includeSymbols = true, nextInt = nextInt)
-        SecretKind.PASSPHRASE -> passphrase(words = 5, separator = "-", nextInt = nextInt)
+        SecretKind.PASSPHRASE -> passphrase(words = 8, separator = "-", nextInt = nextInt)
         SecretKind.PIN -> pin(digits = 6, nextInt = nextInt)
         SecretKind.HEX_TOKEN -> hexToken(bytes = 16, nextInt = nextInt)
     }
@@ -123,7 +123,7 @@ object SecretGen {
     @JvmStatic
     @JvmOverloads
     fun passphrase(
-        words: Int = 5,
+        words: Int = 8,
         separator: String = "-",
         nextInt: (bound: Int) -> Int = { bound -> defaultRng.nextInt(bound) },
     ): GeneratedSecret {
@@ -141,11 +141,9 @@ object SecretGen {
     ): GeneratedSecret {
         val len = digits.coerceIn(4, 12)
         var candidate = ""
-        repeat(8) {
-            val sb = StringBuilder(len)
-            repeat(len) { sb.append(FULL_DIGITS[nextInt(FULL_DIGITS.length)]) }
-            candidate = sb.toString()
-            if (candidate.toSet().size > 2) return@repeat
+        for (attempt in 1..8) { // skips PINs like 111111 or 121212
+            candidate = String(CharArray(len) { FULL_DIGITS[nextInt(FULL_DIGITS.length)] })
+            if (candidate.toSet().size > 2) break
         }
         val bits = len * log2(10.0)
         return GeneratedSecret(SecretKind.PIN, candidate, bits, strengthLabel(bits))

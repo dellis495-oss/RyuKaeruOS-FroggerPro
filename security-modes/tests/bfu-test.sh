@@ -51,6 +51,24 @@ restore mtp,adb 1; check "unlock restores USB" "$SETPROPS" " sys.usb.config=mtp,
 restore mtp,adb 0; check "unlock does not bring back ADB that was turned off" "$SETPROPS" " sys.usb.config=mtp"
 restore adb 0;     check "ADB-only configuration stays off" "$SETPROPS" ""
 
+# Safe config parsing (never executes shell commands; handles leading zeros; rejects junk).
+CONF="$STATE_DIR/bfu.conf"
+SENTINEL="$WORK/pwned"
+rm -f "$SENTINEL"
+printf 'BFU_HOURS=08\nUSB_LOCKDOWN=1\ntouch %s\n' "$SENTINEL" > "$CONF"
+load_conf
+check "load_conf strips leading zero on 08" "$BFU_HOURS" "8"
+check "load_conf reads USB_LOCKDOWN=1" "$USB_LOCKDOWN" "1"
+check "load_conf does not execute commands" "$([ -e "$SENTINEL" ] && echo yes || echo no)" "no"
+printf 'BFU_HOURS=999\nUSB_LOCKDOWN=2\n' > "$CONF"
+load_conf
+check "load_conf ignores out-of-range BFU_HOURS" "$BFU_HOURS" "0"
+check "load_conf ignores invalid USB_LOCKDOWN" "$USB_LOCKDOWN" "0"
+BFU_HOURS=12; USB_LOCKDOWN=1; save_conf
+BFU_HOURS=0; USB_LOCKDOWN=0; load_conf
+check "save_conf round-trips BFU_HOURS" "$BFU_HOURS" "12"
+check "save_conf round-trips USB_LOCKDOWN" "$USB_LOCKDOWN" "1"
+
 sed '/^require_root$/,$d' "$MODES_DIR/kaeru-mode.sh" > "$WORK/mode-lib.sh"
 . "$WORK/mode-lib.sh"
 locked() { if usb_phone_locked; then echo yes; else echo no; fi; }

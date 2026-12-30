@@ -226,7 +226,7 @@ internal fun LanTab(incomingTarget: String? = null, onConsumeTarget: () -> Unit 
                     scanningSubnet = true
                     try {
                         hosts = ReconEngine.discoverLanHosts(prefix!!)
-                        updateArp(ReconEngine.readArpTable(useRoot = true))
+                        updateArp(ReconEngine.readArpTable(askAccess = true))
                     } finally {
                         scanningSubnet = false
                         busy = false

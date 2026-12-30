@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 // Ryū KaeruOS Tactical RF Spectrum & Waterfall Viewer (KaeruSDR):
-// Pure-Kotlin radix-2 FFT + Hann window + PSD + synthetic/u8 IQ + tactical band presets.
+// Pure-Kotlin radix-2 FFT + Hann window + PSD, rtl_tcp receiver, demo signal and band presets.
 
 java_defaults {
     name: "kaeru_sdr_defaults",

@@ -21,6 +21,7 @@
         <package android:name="org.froggerpro.launcher" />
         <package android:name="org.froggerpro.ryuheart.standalone" />
         <package android:name="org.froggerpro.osint.standalone" />
+        <package android:name="org.froggerpro.assistant.standalone" />
         <package android:name="org.froggerpro.recon.standalone" />
         <package android:name="org.froggerpro.dolphy.standalone" />
         <package android:name="org.froggerpro.privacyaudit.standalone" />

@@ -10,7 +10,9 @@ import android.os.*
 import android.text.format.Formatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import org.froggerpro.common.KaeruAccess
 import org.froggerpro.common.KaeruRoot
+import org.froggerpro.common.SuiteApp
 
 internal fun health(ctx: Context): String = buildString {
     val battery = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -38,7 +40,11 @@ internal fun health(ctx: Context): String = buildString {
     appendLine("Battery saver  ${if (power?.isPowerSaveMode == true) "On" else "Off"}")
     appendLine("RAM available  ${size(ram.availMem)} / ${size(ram.totalMem)}")
     appendLine("Storage free  ${size(ctx.filesDir.usableSpace)} / ${size(ctx.filesDir.totalSpace)}")
-    append("Display  ${ctx.display?.refreshRate?.toInt() ?: 0} Hz")
+    val refreshHz = runCatching {
+        ctx.getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.toInt()
+    }.getOrNull() ?: runCatching { ctx.display?.refreshRate?.toInt() }.getOrNull() ?: 0
+    append("Display  $refreshHz Hz")
 }
 
 internal fun exits(ctx: Context): String {
@@ -57,13 +63,19 @@ internal fun exits(ctx: Context): String {
     }.ifBlank { "No crashes, ANRs or memory kills among recent Crybaby exits." }
 }
 
+/** Whether this is the app for other phones, which carries what the ROM would provide. */
+internal val Context.standalone: Boolean get() = packageName.endsWith(SuiteApp.SUFFIX)
+
+/** The installed name of a suite app in this app's flavour. */
+internal fun Context.suitePackage(name: String) = "org.froggerpro.$name" + if (standalone) SuiteApp.SUFFIX else ""
+
 internal val packages = listOf("assistant", "launcher", "keyboard", "files", "glyph", "privacyaudit", "ryuheart", "dolphy", "osint", "recon")
 
 /** Return only aggregate numeric counters. No logs, filenames, intent data or crash traces. */
-internal suspend fun counters(name: String): String = runInterruptible(Dispatchers.IO) {
+internal suspend fun counters(ctx: Context, name: String): String = runInterruptible(Dispatchers.IO) {
     require(name in packages)
-    val pkg = "org.froggerpro.$name"
-    val result = KaeruRoot.exec("""
+    val pkg = ctx.suitePackage(name)
+    val result = KaeruAccess.exec("""
         dumpsys gfxinfo $pkg 2>/dev/null | grep -E '^(Total frames rendered|Janky frames|95th percentile):'
         dumpsys meminfo $pkg | grep 'TOTAL PSS:'
         dumpsys activity exit-info $pkg | grep -Eo 'reason=[0-9]+[(](CRASH|CRASH_NATIVE|ANR|LOW_MEMORY)[)]' | sort | uniq -c
@@ -77,7 +89,7 @@ internal suspend fun counters(name: String): String = runInterruptible(Dispatche
             it.matches(Regex("""(Total frames rendered|Janky frames|95th percentile): [0-9.% ()ms]+""")) -> it
             else -> null
         }
-    }.joinToString("\n").ifBlank { "No counters available. Open the app first and check root permission." }
+    }.joinToString("\n").ifBlank { "No counters available. Open the app first. ${KaeruAccess.HINT}" }
 }
 
 // JEDEC UFS lifetime buckets. A zero value means that the controller has no estimate.
@@ -99,7 +111,7 @@ internal suspend fun storageWear(): String = runInterruptible(Dispatchers.IO) {
 
 /** Optional root per-app background activity & estimated battery drain attribution. */
 internal suspend fun backgroundTrends(): String = runInterruptible(Dispatchers.IO) {
-    val result = KaeruRoot.exec(
+    val result = KaeruAccess.exec(
         """
         echo "Top battery consumers (since charge):"
         dumpsys batterystats --charged 2>/dev/null | awk '
@@ -115,7 +127,7 @@ internal suspend fun backgroundTrends(): String = runInterruptible(Dispatchers.I
         maxOut = 4096,
     )
     if (!result.ok || result.text.isBlank()) {
-        return@runInterruptible "Background drain attribution requires root. Use Battery usage by app below."
+        return@runInterruptible "${KaeruAccess.HINT} Or use Battery usage by app below."
     }
     result.text.lines()
         .map { it.trimEnd() }

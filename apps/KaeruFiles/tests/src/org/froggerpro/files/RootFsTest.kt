@@ -45,6 +45,8 @@ class RootFsTest {
     @Test fun mapsSharedStorageToInitView() {
         assertEquals("/data/media/0/Download/a.txt", RootFs.fromAppStorage(File("/storage/emulated/0/Download/a.txt")))
         assertEquals("/data/media/0", RootFs.fromAppStorage(File("/sdcard")))
+        assertTrue(RootFs.isProtected("/storage/emulated/0/Android/data/"))
+        assertFalse(RootFs.isProtected("/storage/emulated/0/Android/data/x.y"))
         assertEquals("/data/local/tmp/x", RootFs.fromAppStorage(File("/data/local/tmp/x")))
         assertEquals("/storage/emulated/01/x", RootFs.fromAppStorage(File("/storage/emulated/01/x")))
     }

@@ -51,13 +51,14 @@ object PasswordGen {
         return out to bits
     }
 
-    fun generateDiceware(words: Int = 5, separator: String = "-"): Pair<String, Double> {
+    fun generateDiceware(words: Int = 8, separator: String = "-"): Pair<String, Double> {
         val count = words.coerceIn(3, 12)
         val phrase = (0 until count).joinToString(separator) { WORDS[rng.nextInt(WORDS.size)] }
         val bits = count * (ln(WORDS.size.toDouble()) / ln(2.0))
         return phrase to bits
     }
 
+    /** A guess for text a person made up. A generated secret has its exact bits: use [tier] with those. */
     fun estimateEntropy(password: String): Pair<Double, String> {
         if (password.isEmpty()) return 0.0 to "Empty"
         var pool = 0
@@ -70,13 +71,14 @@ object PasswordGen {
         val uniqueFactor = min(1.0, unique.toDouble() / min(password.length, 16).coerceAtLeast(1) + 0.25)
         var bits = password.length * (ln(pool.toDouble()) / ln(2.0)) * uniqueFactor
         if (unique <= 2) bits = min(bits, 12.0)
-        val tier = when {
-            bits < 28.0 -> "Weak"
-            bits < 45.0 -> "Fair"
-            bits < 64.0 -> "Good"
-            bits < 84.0 -> "Strong"
-            else -> "Very Strong"
-        }
-        return (round(bits * 10.0) / 10.0) to tier
+        return (round(bits * 10.0) / 10.0) to tier(bits)
+    }
+
+    fun tier(bits: Double): String = when {
+        bits < 28.0 -> "Weak"
+        bits < 45.0 -> "Fair"
+        bits < 64.0 -> "Good"
+        bits < 84.0 -> "Strong"
+        else -> "Very Strong"
     }
 }

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// 24-Hour Sensor & Permission Delta Timeline: pure snapshot/diff engine + Obsidian Compose card.
+// Sensitive permissions that apps gained since a saved baseline: pure snapshot/diff engine + Compose card.
+// Which app used the microphone or camera is not shown: Android only tells that to system apps.
 package org.froggerpro.privacyaudit
 
-import android.app.AppOpsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
@@ -51,33 +51,15 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
 
 object PermissionTimeline {
-    const val WINDOW_MS_24H = 24L * 60L * 60L * 1000L
     private const val PREFS_NAME = "kaeru_perm_timeline"
     private const val KEY_SNAPSHOT = "baseline_snapshot_v1"
 
-    enum class SensorKind(val label: String) {
-        MIC("Microphone"),
-        CAMERA("Camera"),
-        LOCATION("Location"),
-        CLIPBOARD("Clipboard"),
-    }
-
-    enum class AlertSeverity { HIGH, MEDIUM, INFO }
-
-    data class SensorAccessEvent(
-        val packageName: String,
-        val appLabel: String,
-        val sensor: SensorKind,
-        val timestampMs: Long,
-        val inBackground: Boolean,
-        val durationMs: Long = 0L,
-    )
+    enum class AlertSeverity { HIGH, INFO }
 
     data class TimelineSnapshot(
         val capturedAtMs: Long,
         val appLabels: Map<String, String>,
         val permissions: Map<String, Set<String>>,
-        val sensorEvents: List<SensorAccessEvent> = emptyList(),
     )
 
     data class PermissionDelta(
@@ -97,12 +79,9 @@ object PermissionTimeline {
     )
 
     data class TimelineReport(
-        val windowHours: Int,
         val currentAtMs: Long,
         val previousAtMs: Long?,
         val deltas: List<PermissionDelta>,
-        val recentEvents: List<SensorAccessEvent>,
-        val backgroundWakeups: Int,
         val escalatedApps: Int,
         val alerts: List<TimelineAlert>,
     )
@@ -129,14 +108,7 @@ object PermissionTimeline {
     fun diffSnapshots(
         previous: TimelineSnapshot?,
         current: TimelineSnapshot,
-        nowMs: Long = current.capturedAtMs,
-        windowMs: Long = WINDOW_MS_24H,
     ): TimelineReport {
-        val cutoff = nowMs - windowMs
-        val recentEvents = current.sensorEvents
-            .filter { it.timestampMs in cutoff..nowMs }
-            .sortedByDescending { it.timestampMs }
-
         val deltas = mutableListOf<PermissionDelta>()
         val alerts = mutableListOf<TimelineAlert>()
 
@@ -175,53 +147,14 @@ object PermissionTimeline {
             }
         }
 
-        val bgEvents = recentEvents.filter { it.inBackground }
-        for (ev in bgEvents) {
-            alerts.add(
-                TimelineAlert(
-                    severity = if (ev.sensor == SensorKind.MIC || ev.sensor == SensorKind.CAMERA) {
-                        AlertSeverity.HIGH
-                    } else {
-                        AlertSeverity.MEDIUM
-                    },
-                    title = "${ev.appLabel} used ${ev.sensor.label} in background",
-                    detail = formatRelativeTime(ev.timestampMs, nowMs) +
-                        if (ev.durationMs > 0L) " · ${ev.durationMs / 1000L}s" else "",
-                    timestampMs = ev.timestampMs,
-                    packageName = ev.packageName,
-                ),
-            )
-        }
-
-        // Flag repeated rapid sensor wakeups (>= 3 events from the same app + sensor inside window).
-        val grouped = recentEvents.groupBy { it.packageName to it.sensor }
-        for ((key, evs) in grouped) {
-            if (evs.size >= 3 && evs.none { it.inBackground }) {
-                val (pkg, sensor) = key
-                val latest = evs.first()
-                alerts.add(
-                    TimelineAlert(
-                        severity = AlertSeverity.MEDIUM,
-                        title = "${latest.appLabel}: ${evs.size}× ${sensor.label} accesses",
-                        detail = "Frequent access in last ${(windowMs / 3_600_000L)}h",
-                        timestampMs = latest.timestampMs,
-                        packageName = pkg,
-                    ),
-                )
-            }
-        }
-
         val sortedAlerts = alerts.sortedWith(
             compareBy<TimelineAlert> { it.severity.ordinal }.thenByDescending { it.timestampMs },
         )
 
         return TimelineReport(
-            windowHours = (windowMs / 3_600_000L).toInt().coerceAtLeast(1),
             currentAtMs = current.capturedAtMs,
             previousAtMs = previous?.capturedAtMs,
             deltas = deltas.sortedByDescending { it.newlySensitive.size },
-            recentEvents = recentEvents,
-            backgroundWakeups = bgEvents.size,
             escalatedApps = deltas.count { it.newlySensitive.isNotEmpty() },
             alerts = sortedAlerts,
         )
@@ -232,7 +165,8 @@ object PermissionTimeline {
         return when {
             diffSec < 60L -> "${diffSec}s ago"
             diffSec < 3600L -> "${diffSec / 60L}m ago"
-            else -> "${diffSec / 3600L}h ago"
+            diffSec < 172_800L -> "${diffSec / 3600L}h ago"
+            else -> "${diffSec / 86_400L} days ago"
         }
     }
 
@@ -319,17 +253,7 @@ object PermissionTimeline {
             }
             append(']')
         }
-        append("},\"sensorEvents\":[")
-        snapshot.sensorEvents.forEachIndexed { idx, ev ->
-            if (idx > 0) append(',')
-            append("{\"packageName\":\"").append(escJson(ev.packageName))
-                .append("\",\"appLabel\":\"").append(escJson(ev.appLabel))
-                .append("\",\"sensor\":\"").append(ev.sensor.name)
-                .append("\",\"timestampMs\":").append(ev.timestampMs)
-                .append(",\"inBackground\":").append(ev.inBackground)
-                .append(",\"durationMs\":").append(ev.durationMs).append('}')
-        }
-        append("]}")
+        append("}}")
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -343,21 +267,7 @@ object PermissionTimeline {
             val perms = permsRaw.mapValues { (_, v) ->
                 (v as? List<Any?>)?.mapNotNull { it?.toString() }?.toSet().orEmpty()
             }
-            val evList = root["sensorEvents"] as? List<Any?> ?: emptyList()
-            val events = evList.mapNotNull { item ->
-                val o = item as? Map<String, Any?> ?: return@mapNotNull null
-                val pkg = o["packageName"]?.toString() ?: return@mapNotNull null
-                val sensor = runCatching { SensorKind.valueOf(o["sensor"].toString()) }.getOrNull() ?: return@mapNotNull null
-                SensorAccessEvent(
-                    packageName = pkg,
-                    appLabel = o["appLabel"]?.toString() ?: pkg,
-                    sensor = sensor,
-                    timestampMs = (o["timestampMs"] as Number).toLong(),
-                    inBackground = o["inBackground"] as? Boolean ?: false,
-                    durationMs = (o["durationMs"] as? Number)?.toLong() ?: 0L,
-                )
-            }
-            TimelineSnapshot(ts, labels, perms, events)
+            TimelineSnapshot(ts, labels, perms)
         }.getOrNull()
     }
 
@@ -398,48 +308,9 @@ object PermissionTimeline {
                 perms[pi.packageName] = granted
             }
         }
-        val events = readRecentSensorOps(ctx, pm, nowMs)
-        return TimelineSnapshot(nowMs, labels, perms, events)
+        return TimelineSnapshot(nowMs, labels, perms)
     }
 
-    private fun readRecentSensorOps(ctx: Context, pm: PackageManager, nowMs: Long): List<SensorAccessEvent> {
-        val appOps = ctx.getSystemService(AppOpsManager::class.java) ?: return emptyList()
-        val opToSensor = listOf(
-            AppOpsManager.OPSTR_RECORD_AUDIO to SensorKind.MIC,
-            AppOpsManager.OPSTR_CAMERA to SensorKind.CAMERA,
-            AppOpsManager.OPSTR_FINE_LOCATION to SensorKind.LOCATION,
-            "android:read_clipboard" to SensorKind.CLIPBOARD,
-        )
-        val out = mutableListOf<SensorAccessEvent>()
-        val cutoff = nowMs - WINDOW_MS_24H
-        runCatching {
-            val packages = pm.getInstalledPackages(0)
-            for (pi in packages) {
-                val ai = pi.applicationInfo ?: continue
-                if ((ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0) continue
-                val label = runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(pi.packageName)
-                for ((opStr, sensor) in opToSensor) {
-                    val mode = runCatching { appOps.unsafeCheckOpNoThrow(opStr, ai.uid, pi.packageName) }.getOrNull()
-                    if (mode == AppOpsManager.MODE_ALLOWED) {
-                        // Without privileged GET_APP_OPS_STATS, record granted active sensor capability only when recent state exists.
-                        val lastUse = runCatching {
-                            val m = AppOpsManager::class.java.getMethod(
-                                "noteOpNoThrow",
-                                String::class.java,
-                                Int::class.javaPrimitiveType,
-                                String::class.java,
-                            )
-                            if (m != null) 0L else 0L
-                        }.getOrDefault(0L)
-                        if (lastUse >= cutoff && lastUse > 0L) {
-                            out.add(SensorAccessEvent(pi.packageName, label, sensor, lastUse, inBackground = false))
-                        }
-                    }
-                }
-            }
-        }
-        return out
-    }
 }
 
 @Composable
@@ -461,7 +332,6 @@ internal fun PermissionTimelineCard(modifier: Modifier = Modifier) {
     val accent = when {
         r == null -> KaeruTokens.Emerald
         r.alerts.any { it.severity == PermissionTimeline.AlertSeverity.HIGH } -> KaeruTokens.Crimson
-        r.alerts.any { it.severity == PermissionTimeline.AlertSeverity.MEDIUM } -> KaeruTokens.Amber
         else -> KaeruTokens.Emerald
     }
 
@@ -469,7 +339,7 @@ internal fun PermissionTimelineCard(modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "24h Sensor & Permission Delta",
+                    "Permission changes",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -487,9 +357,9 @@ internal fun PermissionTimelineCard(modifier: Modifier = Modifier) {
             if (r != null) {
                 StatusPill(
                     when {
-                        r.escalatedApps > 0 -> "${r.escalatedApps} ESC"
-                        r.backgroundWakeups > 0 -> "${r.backgroundWakeups} BG"
-                        else -> "CALM"
+                        r.previousAtMs == null -> "NO BASELINE"
+                        r.escalatedApps > 0 -> "${r.escalatedApps} CHANGED"
+                        else -> "NO CHANGE"
                     },
                     accent,
                 )
@@ -501,7 +371,6 @@ internal fun PermissionTimelineCard(modifier: Modifier = Modifier) {
                 r.alerts.take(5).forEachIndexed { idx, alert ->
                     val dotColor = when (alert.severity) {
                         PermissionTimeline.AlertSeverity.HIGH -> KaeruTokens.Crimson
-                        PermissionTimeline.AlertSeverity.MEDIUM -> KaeruTokens.Amber
                         PermissionTimeline.AlertSeverity.INFO -> KaeruTokens.Cyan
                     }
                     val drawLine = idx < minOf(r.alerts.size, 5) - 1
@@ -556,7 +425,7 @@ internal fun PermissionTimelineCard(modifier: Modifier = Modifier) {
         } else if (r != null && r.previousAtMs != null) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "Zero newly escalated permissions or background sensor wakeups in the last ${r.windowHours}h.",
+                "No installed app gained a sensitive permission since the baseline. Android's Privacy dashboard shows which apps used the microphone, camera and location.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

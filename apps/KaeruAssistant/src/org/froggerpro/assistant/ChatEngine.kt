@@ -98,8 +98,22 @@ internal object ChatEngine {
         val models: List<String> = emptyList(),
     )
 
-    private fun isBlockedByOsMode(config: CloudConfig): Boolean {
-        if (config.isLoopback) return false
+    private fun readBounded(stream: java.io.InputStream?, maxChars: Int): String = runCatching {
+        stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+            val out = StringBuilder(minOf(maxChars, 4096))
+            val buf = CharArray(4096)
+            while (out.length < maxChars) {
+                val n = reader.read(buf, 0, minOf(buf.size, maxChars - out.length))
+                if (n <= 0) break
+                out.append(buf, 0, n)
+            }
+            out.toString()
+        }.orEmpty()
+    }.getOrDefault("")
+
+    private fun isBlockedByOsMode(config: CloudConfig): Boolean = !config.isLoopback && cloudBlocked()
+
+    fun cloudBlocked(): Boolean {
         val mode = runCatching { File("/data/local/kaeru/mode").readText().trim() }.getOrDefault("")
         val guard = runCatching { File("/data/local/kaeru/guard").readText().trim() }.getOrDefault("")
         return mode == "dark" || mode == "rf" || guard == "lab_airgap"
@@ -125,10 +139,7 @@ internal object ChatEngine {
         }
         try {
             val code = conn.responseCode
-            val body = runCatching {
-                (if (code in 200..299) conn.inputStream else conn.errorStream)
-                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(262_144) }.orEmpty()
-            }.getOrDefault("")
+            val body = readBounded(if (code in 200..299) conn.inputStream else conn.errorStream, 262_144)
             if (code !in 200..299) {
                 return@runInterruptible TestResult(false, OpenAiProtocol.explainHttpError(code, body, config.hostLabel))
             }
@@ -195,9 +206,7 @@ internal object ChatEngine {
             conn.outputStream.use { it.write(payload) }
             val code = conn.responseCode
             if (code !in 200..299) {
-                val errBody = runCatching {
-                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(16_384) }.orEmpty()
-                }.getOrDefault("")
+                val errBody = readBounded(conn.errorStream, 16_384)
                 return@runInterruptible Reply(
                     OpenAiProtocol.explainHttpError(code, errBody, config.hostLabel),
                     isError = true,

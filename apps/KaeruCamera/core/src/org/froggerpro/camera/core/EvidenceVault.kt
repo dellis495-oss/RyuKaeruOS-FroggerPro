@@ -56,10 +56,12 @@ data class EvidenceReceipt(
             when (c) {
                 '\\' -> append("\\\\")
                 '"' -> append("\\\"")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
                 '\n' -> append("\\n")
                 '\r' -> append("\\r")
                 '\t' -> append("\\t")
-                else -> append(c)
+                else -> if (c.code < 0x20) append("\\u%04x".format(c.code)) else append(c)
             }
         }
     }
@@ -82,7 +84,7 @@ object EvidenceVault {
     private const val SALT_LEN = 16
     private const val NONCE_LEN = 12
     private const val TAG_BITS = 128
-    private const val PBKDF2_ITERATIONS = 100_000
+    private const val PBKDF2_ITERATIONS = 600_000
     private val rng = SecureRandom()
 
     /** Derive an AES-256 key from a passphrase and salt via PBKDF2-HMAC-SHA256. */
@@ -90,7 +92,11 @@ object EvidenceVault {
         val spec = PBEKeySpec(passphrase, salt, iterations, 256)
         return try {
             val raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-            SecretKeySpec(raw, "AES")
+            try {
+                SecretKeySpec(raw, "AES")
+            } finally {
+                raw.fill(0)
+            }
         } finally {
             spec.clearPassword()
         }
@@ -100,7 +106,11 @@ object EvidenceVault {
     fun generateKey(): SecretKey {
         val raw = ByteArray(32)
         rng.nextBytes(raw)
-        return SecretKeySpec(raw, "AES")
+        return try {
+            SecretKeySpec(raw, "AES")
+        } finally {
+            raw.fill(0)
+        }
     }
 
     /** SHA-256 hex digest (lowercase). */

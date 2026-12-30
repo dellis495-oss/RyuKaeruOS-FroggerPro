@@ -73,7 +73,7 @@ object PerformancePolicy {
         if (constrained) return RefreshHint.SAVER
         overrides[packageName]?.takeIf { it != RefreshHint.AUTO }?.let { return it }
         if (profile.defaultHint != RefreshHint.AUTO) return profile.defaultHint
-        return if (packageName == "org.froggerpro.privacyaudit" || packageName == "org.froggerpro.assistant") {
+        return if (packageName.removeSuffix(".standalone") in setOf("org.froggerpro.privacyaudit", "org.froggerpro.assistant")) {
             RefreshHint.STANDARD
         } else {
             RefreshHint.AUTO

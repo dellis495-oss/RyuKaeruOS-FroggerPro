@@ -27,6 +27,9 @@ class CommandParser(val aliases: Map<String, String>) {
             "clip" -> return clip(words, original)
             "glyph" -> return if (words.size == 2 && GLYPH_CUE.matches(words[1])) Command.Glyph(words[1].lowercase()) else Command.Unknown(original)
             "note" -> return note(words, tail)
+            "timer" -> return if (words.size == 2) timer(words[1]) ?: Command.Unknown(original) else Command.Unknown(original)
+            "port" -> return words.getOrNull(1)?.takeIf { words.size == 2 }?.toIntOrNull()?.takeIf { it in 1..65535 }
+                ?.let { Command.Port(it) } ?: Command.Unknown(original)
             "sys" -> return if (words.size == 1) Command.Sys else Command.Unknown(original)
             "info" -> return if (tail.isNotEmpty()) Command.AppInfo(tail, FuzzyMatcher.rank(tail, apps, limit = 1).firstOrNull()) else Command.Unknown(original)
             "search" -> return if (tail.isNotEmpty()) Command.AppSearch(tail, FuzzyMatcher.rank(tail, apps, limit = 12)) else Command.Unknown(original)
@@ -65,6 +68,14 @@ class CommandParser(val aliases: Map<String, String>) {
         2 -> words[1].toIntOrNull()?.let { Command.Pass(it.coerceIn(CliTools.MIN_PASS_LEN, CliTools.MAX_PASS_LEN)) }
             ?: Command.Unknown(original)
         else -> Command.Unknown(original)
+    }
+
+    /** "45s", "5m", "1h30m"; a bare number is minutes. At most 24 hours, the limit of Android's timer. */
+    private fun timer(text: String): Command? {
+        val m = TIMER.matchEntire(if (text.all { it in '0'..'9' }) "${text}m" else text.lowercase()) ?: return null
+        val (h, min, s) = m.destructured
+        val total = (h.toLongOrNull() ?: 0L) * 3600 + (min.toLongOrNull() ?: 0L) * 60 + (s.toLongOrNull() ?: 0L)
+        return if (total in 1L..86_400L) Command.Timer(total.toInt()) else null
     }
 
     private fun clip(words: List<String>, original: String): Command = when {
@@ -122,6 +133,8 @@ class CommandParser(val aliases: Map<String, String>) {
             "clip [copy|clear]       inspect, copy last, or clear clipboard",
             "glyph <cue|torch|off>   trigger KaeruGlyph cue/torch",
             "note [text|list|clear]  local scratchpad notes",
+            "timer <time>            start a timer: 45s, 5m, 1h30m",
+            "port <number>           what a port is normally used for",
             "sys                     battery, RAM, storage, IP/VPN",
             "ryu status              chroots, posture, tor",
             "ryu shell [kali|blackarch|alpine|parrot]",
@@ -139,6 +152,7 @@ class CommandParser(val aliases: Map<String, String>) {
             "help                    this list",
         )
         private val WS = Regex("\\s+")
+        private val TIMER = Regex("(?:(\\d{1,5})h)?(?:(\\d{1,5})m)?(?:(\\d{1,5})s)?")
         private val ALIAS_NAME = Regex("^[a-z0-9_-]{1,32}$")
         private val GLYPH_CUE = Regex("^[A-Za-z0-9_-]{1,24}$")
     }

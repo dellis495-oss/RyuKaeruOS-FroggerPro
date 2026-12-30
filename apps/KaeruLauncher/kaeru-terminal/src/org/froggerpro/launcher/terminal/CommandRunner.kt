@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.launcher.terminal
 
+import org.froggerpro.launcher.core.PortBook
+import android.text.format.DateUtils
+import android.provider.AlarmClock
 import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipDescription
@@ -15,11 +18,16 @@ import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
 import android.os.StatFs
 import android.provider.Settings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.api.SessionWipe
 import org.froggerpro.launcher.bridge.RyuBridge
@@ -106,7 +114,12 @@ class CommandRunner(
                 else err("KaeruGlyph unavailable")
             }
             is Command.Note -> runNote(cmd)
-            Command.Sys -> emitLines(collectSysSummary())
+            is Command.Timer -> timer(cmd.seconds)
+            is Command.Port -> emit(PortBook.describe(cmd.number))
+            Command.Sys -> scope.launch {
+                val lines = withContext(Dispatchers.IO) { collectSysSummary() }
+                emitLines(lines)
+            }
             is Command.AppInfo -> runAppInfo(cmd)
             is Command.AppSearch -> runAppSearch(cmd)
             is Command.Unknown -> err("unknown: ${cmd.text}  (try help)")
@@ -134,6 +147,18 @@ class CommandRunner(
         }
     }
 
+    /** Hands the timer to the clock app, which rings even when the launcher is closed. */
+    private fun timer(seconds: Int) {
+        val i = Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, "Kaeru terminal")
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(i) }
+            .onSuccess { emit("timer sent to the clock: " + DateUtils.formatElapsedTime(seconds.toLong())) }
+            .onFailure { err("no clock app took the timer") }
+    }
+
     private fun runClip(action: String) {
         val cm = ctx.getSystemService(ClipboardManager::class.java)
             ?: return err("clipboard unavailable")
@@ -148,8 +173,11 @@ class CommandRunner(
                 if (payload.isEmpty()) {
                     err("nothing to copy")
                 } else {
-                    copySensitive(cm, payload)
-                    out("copied ${payload.length} chars to clipboard")
+                    if (runCatching { copySensitive(cm, payload) }.isSuccess) {
+                        out("copied ${payload.length} chars to clipboard")
+                    } else {
+                        err("could not copy to clipboard")
+                    }
                 }
             }
             else -> {
@@ -284,17 +312,21 @@ class CommandRunner(
 
     private fun torch() {
         val cm = ctx.getSystemService(CameraManager::class.java)
-        val id = cm?.cameraIdList?.firstOrNull {
-            cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        } ?: return err("no flashlight")
-        if (!watching) {
-            watching = true
-            cm.registerTorchCallback(object : CameraManager.TorchCallback() {
-                override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { torch[cameraId] = enabled }
-            }, null)
+        val id = runCatching {
+            cm?.cameraIdList?.firstOrNull {
+                runCatching { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                    .getOrDefault(false)
+            }
+        }.getOrNull() ?: return err("no flashlight")
+        if (watching.compareAndSet(false, true)) {
+            runCatching {
+                cm!!.registerTorchCallback(object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { torch[cameraId] = enabled }
+                }, Handler(Looper.getMainLooper()))
+            }.onFailure { watching.set(false) }
         }
         val on = !(torch[id] ?: false)
-        runCatching { cm.setTorchMode(id, on) }
+        runCatching { cm!!.setTorchMode(id, on) }
             .onSuccess { torch[id] = on; emit("torch ${if (on) "on" else "off"}") }
             .onFailure { err("torch unavailable") }
     }
@@ -323,6 +355,6 @@ class CommandRunner(
     private companion object {
         /** Torch state per camera id, kept current by a callback registered once per process. */
         val torch = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-        @Volatile var watching = false
+        val watching = AtomicBoolean(false)
     }
 }

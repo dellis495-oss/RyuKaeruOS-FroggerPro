@@ -9,6 +9,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,18 +30,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +61,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.io.FileOutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.security.SecureRandom
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,38 +79,70 @@ import org.froggerpro.common.KaeruNavItem
 import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
+import org.froggerpro.common.LanAccessCard
 import org.froggerpro.common.StatusPill
 import org.froggerpro.drop.core.DropCrypto
 import org.froggerpro.drop.core.DropSession
 import org.froggerpro.drop.core.TransferResult
-import java.io.File
-import java.io.FileOutputStream
-import java.net.Inet4Address
-import java.net.NetworkInterface
-import java.security.SecureRandom
-import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
+    /** A pairing link or shared content that the screen has not taken over yet. */
+    private var incoming by mutableStateOf<Incoming?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    private fun take(intent: Intent?) {
+        val next = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.dataString?.let { Incoming(link = it) }
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                when {
+                    stream != null -> Incoming(stream = stream)
+                    text == null -> null
+                    text.trim().startsWith("kaerudrop://") -> Incoming(link = text.trim())
+                    else -> Incoming(text = text)
+                }
+            }
+            else -> null
+        }
+        if (next != null) incoming = next
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val initialUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString.orEmpty()
+        if (savedInstanceState == null) take(intent)
         setContent {
             KaeruTheme {
-                KaeruDropApp(initialUri = initialUri)
+                KaeruDropApp(incoming = incoming, onIncomingTaken = { incoming = null })
             }
         }
     }
 }
 
+private data class Incoming(val link: String = "", val stream: Uri? = null, val text: String = "")
+
+/** A yes/no question asked from a transfer thread. */
+private class Question(val title: String, val body: String, val action: String) {
+    private val answer = ArrayBlockingQueue<Boolean>(1)
+    fun reply(yes: Boolean) { answer.offer(yes) }
+    fun waitForReply(): Boolean = answer.poll(110, TimeUnit.SECONDS) ?: false
+}
+
 @Composable
-private fun KaeruDropApp(initialUri: String) {
+private fun KaeruDropApp(incoming: Incoming?, onIncomingTaken: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var tab by remember { mutableIntStateOf(0) }
     val history = remember { mutableStateListOf<Pair<String, TransferResult>>() }
 
     var pickedFile by remember { mutableStateOf<File?>(null) }
-    var uriText by remember { mutableStateOf(initialUri) }
+    var uriText by remember { mutableStateOf("") }
     var hostText by remember { mutableStateOf("") }
     var portText by remember { mutableStateOf(DropCrypto.DEFAULT_PORT.toString()) }
     var sendSas by remember { mutableStateOf("—") }
@@ -107,13 +155,57 @@ private fun KaeruDropApp(initialUri: String) {
     var recvStatus by remember { mutableStateOf("Idle.") }
     var recvStop by remember { mutableStateOf<AtomicBoolean?>(null) }
 
+    var question by remember { mutableStateOf<Question?>(null) }
+    var sending by remember { mutableStateOf(false) }
+
+    /** Blocks the transfer thread until the person answers. */
+    fun ask(q: Question): Boolean {
+        question = q
+        return try { q.waitForReply() } finally { question = null }
+    }
+
+    fun setLink(text: String) {
+        uriText = text
+        runCatching { DropCrypto.parseDropUri(text) }.onSuccess {
+            hostText = it.host
+            portText = it.port.toString()
+        }
+    }
+
+    suspend fun pick(copy: () -> File?) {
+        val file = withContext(Dispatchers.IO) { runCatching(copy).getOrNull() }
+        pickedFile = file
+        sendStatus = file?.let { "Selected: ${it.name} (${it.length()} bytes)" } ?: "Could not read this file"
+    }
+
+    LaunchedEffect(incoming) {
+        val got = incoming ?: return@LaunchedEffect
+        tab = 0
+        when {
+            got.link.isNotEmpty() -> {
+                setLink(got.link)
+                sendStatus = "Pairing link read. Pick a file, then send."
+            }
+            got.stream != null -> pick { copyUriToCache(ctx, got.stream) }
+            else -> pick { outbox(ctx).resolve("shared-text.txt").apply { writeText(got.text) } }
+        }
+        onIncomingTaken()
+    }
+
+    question?.let { q ->
+        AlertDialog(
+            onDismissRequest = { q.reply(false) },
+            containerColor = KaeruTokens.Surface,
+            title = { Text(q.title, color = KaeruTokens.TextPrimary) },
+            text = { Text(q.body, color = KaeruTokens.TextSecondary) },
+            confirmButton = { Button(onClick = { q.reply(true) }) { Text(q.action) } },
+            dismissButton = { TextButton(onClick = { q.reply(false) }) { Text("No") } },
+        )
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            scope.launch {
-                val tmp = withContext(Dispatchers.IO) { copyUriToCache(ctx, uri) }
-                pickedFile = tmp
-                sendStatus = tmp?.let { "Selected: ${it.name} (${it.length()} bytes)" } ?: "Failed to read file"
-            }
+            scope.launch { pick { copyUriToCache(ctx, uri) } }
         }
     }
 
@@ -141,7 +233,8 @@ private fun KaeruDropApp(initialUri: String) {
     ) { pad ->
         Box(Modifier.fillMaxSize().background(KaeruTokens.Obsidian).padding(pad)) {
             when (tab) {
-                0 -> Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                0 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LanAccessCard("KaeruDrop sends files straight to a device on your own network.")
                     HeroPanel(
                         eyebrow = "ZERO CLOUD · X25519 + AES-256-GCM",
                         title = "Encrypted P2P Drop",
@@ -154,16 +247,7 @@ private fun KaeruDropApp(initialUri: String) {
                         ) { Text(pickedFile?.name ?: "Pick file to send") }
                     }
                     KaeruCard {
-                        OutlinedTextField(value = uriText, onValueChange = {
-                            uriText = it
-                            if (it.startsWith("kaerudrop://")) {
-                                try {
-                                    val p = DropCrypto.parseDropUri(it)
-                                    hostText = p.host
-                                    portText = p.port.toString()
-                                } catch (_: Exception) {}
-                            }
-                        }, label = { Text("kaerudrop:// URI (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        OutlinedTextField(value = uriText, onValueChange = { setLink(it) }, label = { Text("kaerudrop:// URI (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(value = hostText, onValueChange = { hostText = it }, label = { Text("Peer IP") }, modifier = Modifier.weight(1.4f), singleLine = true)
@@ -173,6 +257,7 @@ private fun KaeruDropApp(initialUri: String) {
                         Button(
                             onClick = {
                                 val f = pickedFile ?: return@Button
+                                sending = true
                                 scope.launch {
                                     sendStatus = "Connecting…"
                                     sendProgress = 0f
@@ -185,21 +270,32 @@ private fun KaeruDropApp(initialUri: String) {
                                                 file = f,
                                                 expectedReceiverPub = parsed?.pubRaw,
                                                 sessionId = parsed?.sessionId,
-                                                onSas = { s -> sendSas = s },
-                                                onProgress = { a, b -> sendProgress = if (b > 0) a.toFloat() / b.toFloat() else 1f },
+                                                onSas = { s -> mainHandler.post { sendSas = s } },
+                                                confirmSas = { code ->
+                                                    ask(Question("Compare the code", "Does the receiving device show $code? If not, someone else is on the line.", "Same code"))
+                                                },
+                                                onProgress = { a, b ->
+                                                    val p = if (b > 0) a.toFloat() / b.toFloat() else 1f
+                                                    mainHandler.post { sendProgress = p }
+                                                },
                                             )
                                         }
                                         sendProgress = 1f
                                         sendStatus = "Verified: ${res.name} (${res.size} B) · ${res.sha256.take(12)}…"
                                         history.add(0, "Sent" to res)
+                                        f.delete()
+                                        pickedFile = null
                                     } catch (e: Exception) {
-                                        sendStatus = "Error: ${e.message}"
+                                        sendStatus = "Error: ${e.message ?: e.javaClass.simpleName}"
+                                    } finally {
+                                        sending = false
                                     }
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = KaeruTokens.Obsidian),
+                            enabled = pickedFile != null && !sending,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Send encrypted") }
+                        ) { Text(if (sending) "Sending…" else "Send encrypted") }
                     }
                     KaeruCard {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -212,7 +308,8 @@ private fun KaeruDropApp(initialUri: String) {
                         Text(sendStatus, color = KaeruTokens.TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                     }
                 }
-                1 -> Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                1 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LanAccessCard("KaeruDrop listens for a device on your own network.")
                     KaeruCard {
                         Text("RECEIVER CONTROL", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Spacer(Modifier.height(8.dp))
@@ -220,6 +317,11 @@ private fun KaeruDropApp(initialUri: String) {
                             Button(
                                 onClick = {
                                     if (recvStop != null) return@Button
+                                    val ip = localLanIp()
+                                    if (ip == null) {
+                                        recvStatus = "No local network. Connect to Wi-Fi or by USB, then start again."
+                                        return@Button
+                                    }
                                     val stop = AtomicBoolean(false)
                                     recvStop = stop
                                     recvStatus = "Starting listener…"
@@ -230,19 +332,28 @@ private fun KaeruDropApp(initialUri: String) {
                                             val sid = ByteArray(6).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
                                             val res = withContext(Dispatchers.IO) {
                                                 DropSession.receiveOne(
-                                                    destDir = if (dest.exists() || dest.mkdirs()) dest else File(ctx.filesDir, "KaeruDrop"),
+                                                    destDir = if ((dest.isDirectory || dest.mkdirs()) && dest.canWrite()) dest
+                                                        else File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "KaeruDrop"),
                                                     stopFlag = stop,
                                                     onListening = { p, pub ->
-                                                        val ip = localLanIp()
-                                                        recvUri = DropCrypto.formatDropUri(ip, p, pub, sid)
-                                                        recvStatus = "Listening on $ip:$p"
+                                                        val uri = DropCrypto.formatDropUri(ip, p, pub, sid)
+                                                        mainHandler.post {
+                                                            recvUri = uri
+                                                            recvStatus = "Listening on $ip:$p"
+                                                        }
                                                     },
-                                                    onSas = { s -> recvSas = s },
-                                                    onProgress = { a, b -> recvProgress = if (b > 0) a.toFloat() / b.toFloat() else 1f },
+                                                    onSas = { s -> mainHandler.post { recvSas = s } },
+                                                    onProgress = { a, b ->
+                                                        val p = if (b > 0) a.toFloat() / b.toFloat() else 1f
+                                                        mainHandler.post { recvProgress = p }
+                                                    },
+                                                    accept = { offer ->
+                                                        ask(Question("Receive this file?", "${offer.name}\n${offer.size} bytes\n\nCode: ${offer.sasCode}. It must match the sender's screen.", "Receive"))
+                                                    },
                                                 )
                                             }
                                             recvProgress = 1f
-                                            recvStatus = "Saved: ${res.file.name} (${res.size} B) · ${res.sha256.take(12)}…"
+                                            recvStatus = "Saved: ${res.file.absolutePath} (${res.size} B) · ${res.sha256.take(12)}…"
                                             history.add(0, "Received" to res)
                                         } catch (e: Exception) {
                                             recvStatus = e.message ?: "Stopped"
@@ -262,7 +373,7 @@ private fun KaeruDropApp(initialUri: String) {
                         }
                     }
                     KaeruCard {
-                        Text("QR PAIR URI", color = KaeruTokens.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text("PAIRING LINK", color = KaeruTokens.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
                         Text(recvUri, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, color = KaeruTokens.Cyan)
                         Spacer(Modifier.height(8.dp))
@@ -272,6 +383,7 @@ private fun KaeruDropApp(initialUri: String) {
                                 cm.setPrimaryClip(ClipData.newPlainText("KaeruDrop URI", recvUri))
                                 Toast.makeText(ctx, "URI copied", Toast.LENGTH_SHORT).show()
                             },
+                            enabled = recvUri.startsWith("kaerudrop://"),
                             colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.SurfaceHighest, contentColor = KaeruTokens.TextPrimary),
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Copy URI") }
@@ -314,26 +426,27 @@ private fun KaeruDropApp(initialUri: String) {
     }
 }
 
-private fun localLanIp(): String {
-    return try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
-            ?.hostAddress ?: "127.0.0.1"
-    } catch (_: Exception) {
-        "127.0.0.1"
-    }
+private fun localLanIp(): String? = runCatching {
+    DropCrypto.pickLanAddress(
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { nic ->
+            nic.inetAddresses.toList().filterIsInstance<Inet4Address>().mapNotNull { a -> a.hostAddress?.let { nic.name to it } }
+        },
+    )
+}.getOrNull()
+
+/** Files waiting to be sent. Emptied first, so a private copy never stays behind. */
+private fun outbox(ctx: Context): File = File(ctx.cacheDir, "outbox").apply {
+    deleteRecursively()
+    mkdirs()
 }
 
 private fun copyUriToCache(ctx: Context, uri: Uri): File? {
-    return try {
-        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "share.bin"
-        val out = File(ctx.cacheDir, DropCrypto.sanitizeFilename(name))
-        ctx.contentResolver.openInputStream(uri)?.use { inp ->
-            FileOutputStream(out).use { fos -> inp.copyTo(fos) }
-        }
-        out
-    } catch (_: Exception) {
-        null
-    }
+    // Only other apps' content: a file:// link could point at this app's own private files.
+    if (uri.scheme != "content" || uri.authority?.startsWith(ctx.packageName) == true) return null
+    val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    val out = File(outbox(ctx), DropCrypto.sanitizeFilename(name ?: "share.bin"))
+    val input = ctx.contentResolver.openInputStream(uri) ?: return null
+    input.use { inp -> FileOutputStream(out).use { inp.copyTo(it) } }
+    return out
 }

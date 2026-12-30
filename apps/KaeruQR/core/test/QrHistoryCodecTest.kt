@@ -23,4 +23,12 @@ fun main() {
     val builtCard = QrHistoryCodec.buildVCardQr("Kaeru Ops", "+15550100", "ops@example.org", "ReapinOnline")
     val parsedCard = QrPayloadParser.parse(builtCard)
     check(parsedCard.kind == QrPayloadKind.CONTACT && parsedCard.title == "Kaeru Ops")
+
+    // Field injection prevention in QR builders
+    val injectedCard = QrHistoryCodec.buildVCardQr("Alice\r\nTEL:999", "+1", "a@b.c")
+    check(injectedCard.lines().none { it.trim() == "TEL:999" } && !injectedCard.contains("\r") && !injectedCard.contains("\nTEL:999")) { "vCard injection: $injectedCard" }
+    val injectedMail = QrHistoryCodec.buildEmailQr("a@b.c?bcc=evil@x.y&x=1", "Hi", "Body")
+    check(!injectedMail.contains("bcc=")) { "mailto injection: $injectedMail" }
+    val injectedSms = QrHistoryCodec.buildSmsQr("123:456\r\n789", "hi")
+    check(injectedSms == "SMSTO:123456789:hi") { "sms injection: $injectedSms" }
 }

@@ -123,7 +123,7 @@ object Casebook {
     }
 
     private fun wipeLocked(appCtx: Context) {
-        val files = requireNotNull(appCtx.filesDir.listFiles())
+        val files = appCtx.filesDir.listFiles().orEmpty()
         for (candidate in files) {
             if (candidate.name == FILE || candidate.name == LEGACY_FILE ||
                 (candidate.name.startsWith("$FILE.") && candidate.name.endsWith(".tmp"))) {

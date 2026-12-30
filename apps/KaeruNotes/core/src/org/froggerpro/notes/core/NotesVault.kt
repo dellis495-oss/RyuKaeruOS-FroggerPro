@@ -112,14 +112,14 @@ data class NotesVault(
                 append(n.attachments.joinToString(" ") { it.name })
             }.lowercase()
             q in hay
-        }.sortedWith(compareBy<NoteEntry>({ !it.pinned }, { it.updatedUtc }))
+        }.sortedWith(compareByDescending<NoteEntry> { it.pinned }.thenByDescending { it.updatedUtc })
     }
 }
 
 object NotesVaultCodec {
     val MAGIC: ByteArray = "KNV1".toByteArray(StandardCharsets.US_ASCII)
     const val VERSION = 1
-    const val DEFAULT_ITERATIONS = 200_000
+    const val DEFAULT_ITERATIONS = 600_000
     const val MIN_ITERATIONS = 1_000
     const val SALT_LEN = 16
     const val NONCE_LEN = 12
@@ -213,13 +213,29 @@ object NotesVaultCodec {
     }
 
     fun buildAttachmentFromFile(file: File, kind: String = "attachment", previewChars: Int = 240): NoteAttachment {
-        val bytes = file.readBytes()
-        val digest = sha256Hex(bytes)
+        val md = MessageDigest.getInstance("SHA-256")
+        var total = 0L
         val lower = file.name.lowercase()
         val isText = kind in setOf("transcript", "markdown", "text") ||
             listOf(".txt", ".md", ".json", ".log", ".csv").any { lower.endsWith(it) }
-        val preview = if (isText) String(bytes, StandardCharsets.UTF_8).take(previewChars) else ""
-        return NoteAttachment(name = file.name, kind = kind, sha256 = digest, bytes = bytes.size.toLong(), preview = preview)
+        val maxPreviewBytes = (previewChars * 4).coerceAtLeast(0)
+        val previewBuf = if (isText && maxPreviewBytes > 0) java.io.ByteArrayOutputStream() else null
+        file.inputStream().use { input ->
+            val buf = ByteArray(65536)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+                total += n
+                if (previewBuf != null && previewBuf.size() < maxPreviewBytes) {
+                    val take = minOf(n, maxPreviewBytes - previewBuf.size())
+                    previewBuf.write(buf, 0, take)
+                }
+            }
+        }
+        val digest = md.digest().joinToString("") { "%02x".format(it) }
+        val preview = previewBuf?.toString(StandardCharsets.UTF_8.name())?.take(previewChars).orEmpty()
+        return NoteAttachment(name = file.name, kind = kind, sha256 = digest, bytes = total, preview = preview)
     }
 
     private fun sha256Hex(bytes: ByteArray): String =
@@ -265,7 +281,11 @@ object NotesVaultCodec {
         require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
         require(iterations >= MIN_ITERATIONS) { "PBKDF2 iterations must be >= $MIN_ITERATIONS" }
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256)
-        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
     }
 
     fun encrypt(
@@ -290,12 +310,15 @@ object NotesVaultCodec {
         }.array()
 
         val key = deriveKey(passphrase, useSalt, iterations)
-        val plaintext = MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, useNonce))
-        cipher.updateAAD(header)
-        val ct = cipher.doFinal(plaintext)
-        key.fill(0)
+        val ct = try {
+            val plaintext = MiniJson.stringify(toMap(vault)).toByteArray(StandardCharsets.UTF_8)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, useNonce))
+            cipher.updateAAD(header)
+            cipher.doFinal(plaintext)
+        } finally {
+            key.fill(0)
+        }
         return header + ct
     }
 

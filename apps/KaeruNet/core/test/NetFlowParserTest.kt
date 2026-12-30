@@ -43,13 +43,25 @@ fun main() {
     check(flows6[1].remoteIp == "157.240.0.1", "expected mapped IPv4 157.240.0.1, got ${flows6[1].remoteIp}")
     check(flows6[1].classification == EndpointClass.TRACKER, "expected mapped TRACKER")
 
-    val rule = NetFlowParser.generateNftBlockRule("172.217.16.4", 443, "tcp")
-    check(rule.contains("ip daddr 172.217.16.4 tcp dport 443 counter drop"), "bad nft rule: $rule")
-    val rule6 = NetFlowParser.generateNftBlockRule("2a03:2880::1")
-    check(rule6.contains("ip6 daddr 2a03:2880::1 counter drop"), "bad nft6 rule: $rule6")
+    val rule = NetFlowParser.generateBlockRule("172.217.16.4", 443, "tcp")
+    check(rule == "iptables -w -I OUTPUT 1 -d 172.217.16.4 -p tcp --dport 443 -j REJECT", "bad rule: $rule")
+    check(NetFlowParser.generateBlockRule("2a03:2880::1").startsWith("ip6tables "), "v6 needs ip6tables")
+    check(" -d 10.0.0.0/8 " in NetFlowParser.generateBlockRule("10.0.0.0/8"), "networks are accepted")
+    for (bad in listOf("not-an-ip", "10.0.0.0/33", "1.2.3.4; reboot", "::1$(id)", "1.2.3.4/", ":::", "1::2::3", "1:2:3:4:5:6:7:8:9", "fe80::999.1.1.1")) {
+        check(runCatching { NetFlowParser.generateBlockRule(bad) }.isFailure, "must refuse: $bad")
+    }
+    check(NetFlowParser.generateBlockRule("::ffff:192.0.2.1").startsWith("ip6tables "), "v4-mapped v6 valid")
+    check(NetFlowParser.MODES.map { it.command } == listOf("ops", "hardened", "dark", "lab", "rf").map { "kaeru-mode set $it" }, "mode commands")
+
+    val dump = "== tcp\n$sampleTcp\n== tcp6\n$sampleTcp6\n== packages\norg.example.app 1000\n"
+    val rooted = NetFlowParser.parseRootDump(dump)
+    check(rooted.size == flows.size + 2, "root dump: ${rooted.size}")
+    check(rooted.any { it.uid == 1000 && it.process == "org.example.app" }, "app names from the package list")
 
     val json = NetFlowParser.toJson(flows, "2026-12-29T22:00:00Z")
     check(json.contains("\"TRACKER\": 1") && json.contains("\"TOR\": 1"), "bad summary json: $json")
+    val ctrlJson = NetFlowParser.toJson(listOf(flows[0].copy(process = "bad\u0000\u0008\u000cproc")), "2026-12-29T22:00:00Z")
+    check(ctrlJson.contains("\\u0000") && ctrlJson.contains("\\b") && ctrlJson.contains("\\f"), "control chars must be escaped: $ctrlJson")
 
     val pcap = NetFlowParser.buildPcapSnapshot(flows, 1700000000L)
     val bb = ByteBuffer.wrap(pcap, 0, 24).order(ByteOrder.LITTLE_ENDIAN)

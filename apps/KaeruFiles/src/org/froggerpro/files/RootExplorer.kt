@@ -64,6 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruAccess
 import org.froggerpro.common.KaeruRoot
 import java.io.File
 import java.text.SimpleDateFormat
@@ -94,18 +95,39 @@ object RootFs {
 
     /** Shared storage as seen from init's namespace: the FUSE view's backing directory. */
     const val SHARED_STORAGE = "/data/media/0"
-    const val EXPORT_DIR = "$SHARED_STORAGE/Download/KaeruRoot"
+    private const val USER_STORAGE = "/storage/emulated/0"
+
+    /**
+     * Working through App access, as the shell user, because there is no root. It sees shared
+     * storage as apps do, with Android/data and Android/obb, but not other apps' private data.
+     */
+    @Volatile var asShell = false
+        private set
+    private val storage get() = if (asShell) USER_STORAGE else SHARED_STORAGE
+    private val exportDir get() = "$storage/Download/KaeruRoot"
     private const val LINKS_MARK = "@@KAERU_LINKS@@"
 
     /** Paths that delete, rename and chmod refuse: losing one bricks or wipes the device. */
     private val PROTECTED = setOf(
         "/", "/system", "/system_ext", "/product", "/vendor", "/odm", "/apex", "/data", "/data/data",
-        "/data/user", "/data/user/0", "/data/media", "/data/media/0", "/data/app", "/data/system",
+        "/data/user", "/data/user/0", "/data/media", "/data/media/0", "/storage/emulated", "/storage/emulated/0",
+        "/storage/emulated/0/Android", "/storage/emulated/0/Android/data", "/storage/emulated/0/Android/obb", "/data/app", "/data/system",
         "/data/misc", "/data/adb", "/metadata", "/persist", "/mnt", "/storage", "/proc", "/sys",
         "/dev", "/sdcard", "/cache", "/linkerconfig", "/bin", "/etc", "/sbin",
     )
 
-    val bookmarks = listOf(
+    val bookmarks get() = if (asShell) shellBookmarks else rootBookmarks
+
+    private val shellBookmarks = listOf(
+        "Storage" to USER_STORAGE,
+        "Android/data" to "$USER_STORAGE/Android/data",
+        "Android/obb" to "$USER_STORAGE/Android/obb",
+        "/data/local/tmp" to "/data/local/tmp",
+        "/system" to "/system",
+        "/vendor" to "/vendor",
+    )
+
+    private val rootBookmarks = listOf(
         "/" to "/",
         "Storage" to SHARED_STORAGE,
         "/data" to "/data",
@@ -143,6 +165,7 @@ object RootFs {
     /** Maps a path in the app's shared-storage view (/storage/emulated/0/...) to init's view. */
     fun fromAppStorage(file: File): String {
         val p = file.absolutePath
+        if (asShell) return p
         val prefixes = listOf("/storage/emulated/0", "/sdcard", "/storage/self/primary")
         for (pre in prefixes) {
             if (p == pre || p.startsWith("$pre/")) return SHARED_STORAGE + p.removePrefix(pre)
@@ -151,9 +174,22 @@ object RootFs {
     }
 
     private suspend fun sh(cmd: String, timeoutSec: Long = 20, maxOut: Int = 1 shl 20): KaeruRoot.Out =
-        withContext(Dispatchers.IO) { KaeruRoot.exec(cmd, timeoutSec, initNamespace = true, maxOut = maxOut) }
+        withContext(Dispatchers.IO) {
+            if (asShell) KaeruAccess.shell(cmd, timeoutSec, maxOut) ?: KaeruRoot.Out(KaeruRoot.EXIT_NO_ROOT, KaeruAccess.HINT)
+            else KaeruRoot.exec(cmd, timeoutSec, initNamespace = true, maxOut = maxOut)
+        }
 
-    suspend fun hasRoot(): Boolean = sh("id -u", 10).let { it.ok && it.text.trim() == "0" }
+    /** Root when there is any, else App access. False when there is neither. */
+    suspend fun connect(): Boolean {
+        asShell = false
+        if (sh("id -u", 10).let { it.ok && it.text.trim() == "0" }) return true
+        val shell = withContext(Dispatchers.IO) { KaeruAccess.shell("id -u", 10) }
+        asShell = shell != null && shell.ok
+        return asShell
+    }
+
+    /** Files made by root need an owner; those of the shell user get theirs from Android. */
+    private fun asRoot(cmd: String) = if (asShell) "" else cmd
 
     /**
      * Lists [dir]: one `stat` for every entry, then the target and kind of each symlink. Names
@@ -255,7 +291,7 @@ object RootFs {
         val target = KaeruRoot.q(child(dir, name))
         val parent = KaeruRoot.q(normalize(dir))
         // New items take the parent's owner and SELinux label so the owning app can use them.
-        return sh("mkdir -- $target || exit 1; chown \"\$(stat -c %u:%g -- $parent)\" $target || exit 1; restorecon $target 2>/dev/null; exit 0")
+        return sh("mkdir -- $target || exit 1; " + asRoot("chown \"\$(stat -c %u:%g -- $parent)\" $target || exit 1; restorecon $target 2>/dev/null; ") + "exit 0")
     }
 
     suspend fun rename(path: String, newName: String): KaeruRoot.Out {
@@ -282,26 +318,31 @@ object RootFs {
         val src = normalize(path)
         val base = src.substringAfterLast('/').ifEmpty { "root" }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val dest = KaeruRoot.q("$EXPORT_DIR/$base")
-        val alt = KaeruRoot.q("$EXPORT_DIR/$stamp-$base")
+        val dest = KaeruRoot.q("$exportDir/$base")
+        val alt = KaeruRoot.q("$exportDir/$stamp-$base")
         val target = "\"\$d\""
-        val cmd = "mkdir -p ${KaeruRoot.q(EXPORT_DIR)} || exit 1; d=$dest; " +
+        val cmd = "mkdir -p ${KaeruRoot.q(exportDir)} || exit 1; d=$dest; " +
             "if [ -e $target ] || [ -L $target ]; then d=$alt; fi; ${requireVacantDestination(target)}; " +
-            "cp -RT -- ${KaeruRoot.q(src)} $target && chown -R media_rw:media_rw $target || exit 1; " +
-            "find \"\$d\" -type d -exec chmod 770 {} +; find \"\$d\" -type f -exec chmod 660 {} +; " +
-            "restorecon -R \"\$d\" 2>/dev/null; echo \"Exported to Download/KaeruRoot/\${d##*/}\""
+            "cp -RT -- ${KaeruRoot.q(src)} $target || exit 1; " +
+            asRoot(
+                "chown -R media_rw:media_rw $target || exit 1; " +
+                    "find \"\$d\" -type d -exec chmod 770 {} +; find \"\$d\" -type f -exec chmod 660 {} +; " +
+                    "restorecon -R \"\$d\" 2>/dev/null; ",
+            ) + "echo \"Exported to Download/KaeruRoot/\${d##*/}\""
         return sh(cmd, 300)
     }
 
     /** Copies (or moves) a file from shared storage into [dir], owned and labelled like [dir]. */
     suspend fun importInto(src: File, dir: String, move: Boolean): KaeruRoot.Out {
+        require(validName(src.name)) { "Invalid file name" }
         val s = KaeruRoot.q(fromAppStorage(src))
         val d = normalize(dir)
         val dest = KaeruRoot.q(child(d, src.name))
         val op = if (move) "mv -T" else "cp -RT"
         val cmd = "${requireVacantDestination(dest)}; " +
-            "$op -- $s $dest || exit 1; chown -R \"\$(stat -c %u:%g -- ${KaeruRoot.q(d)})\" $dest || exit 1; " +
-            "restorecon -R $dest 2>/dev/null; printf '%s\\n' ${KaeruRoot.q("Pasted ${src.name}")}"
+            "$op -- $s $dest || exit 1; " +
+            asRoot("chown -R \"\$(stat -c %u:%g -- ${KaeruRoot.q(d)})\" $dest || exit 1; restorecon -R $dest 2>/dev/null; ") +
+            "printf '%s\\n' ${KaeruRoot.q("Pasted ${src.name}")}"
         return sh(cmd, 300)
     }
 }
@@ -355,7 +396,7 @@ fun RootExplorerTab(
     fun report(out: KaeruRoot.Out, okText: String) {
         onMessage(
             when {
-                out.code == KaeruRoot.EXIT_NO_ROOT -> "Root access is not available."
+                out.code == KaeruRoot.EXIT_NO_ROOT -> KaeruAccess.HINT
                 out.code == KaeruRoot.EXIT_TIMEOUT -> "Timed out."
                 out.ok -> out.text.ifBlank { okText }
                 else -> out.text.ifBlank { "Failed (${out.code})" }
@@ -364,7 +405,11 @@ fun RootExplorerTab(
         reload()
     }
 
-    LaunchedEffect(Unit) { rootOk = RootFs.hasRoot() }
+    LaunchedEffect(Unit) {
+        val ok = RootFs.connect()
+        if (RootFs.asShell && path == "/") path = RootFs.bookmarks.first().second
+        rootOk = ok
+    }
     LaunchedEffect(path, nonce, rootOk) {
         if (rootOk != true) return@LaunchedEffect
         val requestedPath = path
@@ -389,10 +434,10 @@ fun RootExplorerTab(
     Column(modifier.fillMaxSize()) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         when (rootOk) {
-            null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Checking root access…") }
+            null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Checking access…") }
             false -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "Root explorer needs root. Grant KaeruFiles root in your root manager, then reopen this tab.",
+                    "This needs root, or App access in RyuHeart for Android/data and the other folders ADB can open. Allow KaeruFiles there, then reopen this tab.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -403,7 +448,7 @@ fun RootExplorerTab(
                     }
                     Column(Modifier.weight(1f).clickable(onClickLabel = "Go to a path", role = Role.Button) { goTo = path }) {
                         Text(
-                            if (writes) "ROOT · WRITES ON" else "ROOT · READ-ONLY",
+                            (if (RootFs.asShell) "ADB RIGHTS" else "ROOT") + if (writes) " · WRITES ON" else " · READ-ONLY",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = if (writes) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,

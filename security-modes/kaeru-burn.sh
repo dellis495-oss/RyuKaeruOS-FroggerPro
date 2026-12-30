@@ -189,7 +189,7 @@ destroy_keys() {
     for k in $KEYS; do
         [ -e "$ROOT$k" ] || [ -L "$ROOT$k" ] || continue
         known_path "$k" || { k_rc=3; continue; }
-        find "$ROOT$k" -xdev -type f 2>/dev/null | while read -r f; do
+        find "$ROOT$k" -xdev -type f 2>/dev/null | while IFS= read -r f; do
             secdiscard -- "$f"
             [ -e "$f" ] || continue
             dd if=/dev/urandom of="$f" bs=4096 count=16 conv=notrunc,fsync
@@ -430,7 +430,12 @@ plan() {
 case "${1:-plan}" in
     plan) plan ;;
     run)
-        [ "${2:-}" != --silent ] || SILENT=1
+        case "$#" in
+            1) ;;
+            2) [ "$2" = --silent ] || { echo "usage: kaeru-burn <plan|run [--silent]>" >&2; exit 2; }
+               SILENT=1 ;;
+            *) echo "usage: kaeru-burn <plan|run [--silent]>" >&2; exit 2 ;;
+        esac
         run
         ;;
     *) echo "usage: kaeru-burn <plan|run [--silent]>" >&2; exit 2 ;;

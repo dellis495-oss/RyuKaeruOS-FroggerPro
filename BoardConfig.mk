@@ -34,7 +34,7 @@ BOARD_BOOT_HEADER_VERSION := 4
 BOARD_INIT_BOOT_HEADER_VERSION := 4
 BOARD_KERNEL_PAGESIZE := 4096
 
-# Kernel built from source (Linux 6.6.143 + techpack modules + merged kera DTB/DTBO).
+# Kernel built from source (Linux 6.6.167 + techpack modules + merged kera DTB/DTBO).
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 # Kernel parameters only. androidboot.* go in BOARD_BOOTCONFIG (below), like stock: with
 # header v4 + bootconfig, init reads them from there (same ro.boot.* properties).
@@ -252,23 +252,15 @@ TARGET_USERIMAGES_USE_F2FS := true
 TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery/recovery.fstab
 TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 TARGET_RECOVERY_DENSITY := xxhdpi
-# Recovery selector: orangefox (default), aera, or lineage (stock Lineage recovery).
-# Legacy FROGGER_USE_AERA_RECOVERY=false maps to lineage unless FROGGER_RECOVERY is set.
-ifeq ($(FROGGER_USE_AERA_RECOVERY),false)
-FROGGER_RECOVERY ?= lineage
-else
-FROGGER_RECOVERY ?= orangefox
-endif
-$(if $(filter-out orangefox aera lineage,$(FROGGER_RECOVERY)),\
-    $(error Invalid FROGGER_RECOVERY='$(FROGGER_RECOVERY)'; expected orangefox, aera, or lineage))
-ifneq ($(filter orangefox aera,$(FROGGER_RECOVERY)),)
+# Ryu Recovery (recovery/ryu) is the only recovery.
+FROGGER_RECOVERY := ryu
+TARGET_RECOVERY_UI_LIB := librecovery_ui_ryu
 BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/bootimg.mk
-# Ship the prebuilt recovery.img in target files too, so A/B OTA payloads (sideload/updater)
+# Ship that recovery.img in target files too, so A/B OTA payloads (sideload/updater)
 # keep it instead of the Lineage recovery add_img_to_target_files would rebuild
 # (patches/0013-build-copy-recovery-image-to-target-files.patch).
 BOARD_COPY_RECOVERY_IMAGE_TO_TARGET_FILES := true
-endif
-# The prebuilt OrangeFox reports ro.product.device=froggerPro (lowercase f); its OTA check
+# Older recoveries report ro.product.device=froggerPro (lowercase f); their OTA check
 # compares that against the zip's pre-device (comma/|/: separated list) and refused
 # "Package is for product FroggerPro but expected froggerPro". Accept both spellings.
 TARGET_OTA_ASSERT_DEVICE := FroggerPro,froggerPro

@@ -41,6 +41,8 @@ fun main() {
     check(json.contains("\"id\": \"ev-test001\""))
     check(json.contains("\"plaintext_sha256\": \"${r.plaintextSha256}\""))
     check(json.contains("\"signature_hmac_sha256\": \"${r.signatureHmacSha256}\""))
+    val ctrlJson = r.copy(id = "ev\u0000\u0008\u000c").toJson()
+    check(ctrlJson.contains("\\u0000") && ctrlJson.contains("\\b") && ctrlJson.contains("\\f")) { "control chars must be escaped: $ctrlJson" }
 
     // Wrong key must fail decryption (AEAD tag mismatch)
     var wrongKeyFailed = false

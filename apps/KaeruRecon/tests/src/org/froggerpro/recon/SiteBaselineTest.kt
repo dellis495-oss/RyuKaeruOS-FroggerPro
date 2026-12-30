@@ -48,7 +48,7 @@ class SiteBaselineTest {
                 SiteBaseline.WifiEntry("AA:00:00:00:00:02", "GuestWiFi", "2.4 GHz", 1, -60, "WPA2", false),
             ),
             ble = listOf(
-                SiteBaseline.BleEntry("DE:AD:BE:EF:00:01", "UnknownTag", -70, 2),
+                SiteBaseline.BleEntry("11:11:11:11:11:11", "Own watch", -70, 9),
             ),
         )
         val currentWifi = listOf(
@@ -62,7 +62,9 @@ class SiteBaselineTest {
             SiteBaseline.WifiEntry("BB:11:22:33:44:55", "", "5 GHz", 149, -78, "WPA2", true),
         )
         val currentBle = listOf(
-            // Seen 4 times >= threshold 3 -> tracker alert!
+            // Known from the baseline -> never an alert, however often it is seen
+            SiteBaseline.BleEntry("11:11:11:11:11:11", "Own watch", -66, 40),
+            // New and seen 4 times >= threshold 3 -> alert
             SiteBaseline.BleEntry("DE:AD:BE:EF:00:01", "UnknownTag", -66, 4),
             // Seen only once -> no alert
             SiteBaseline.BleEntry("CA:FE:BA:BE:00:02", "Headset", -72, 1),
@@ -73,13 +75,13 @@ class SiteBaselineTest {
         assertEquals(1, res.downgrades.size)
         assertEquals(2, res.newBssids.size)
         assertEquals(1, res.hiddenSsids.size)
-        assertEquals(1, res.bleTrackers.size)
+        assertEquals(1, res.newBle.size)
 
         val kinds = res.alerts.map { it.kind }.toSet()
         assertTrue(SiteBaseline.AlertKind.SECURITY_DOWNGRADE in kinds)
         assertTrue(SiteBaseline.AlertKind.ROGUE_AP in kinds)
         assertTrue(SiteBaseline.AlertKind.HIDDEN_SSID in kinds)
-        assertTrue(SiteBaseline.AlertKind.BLE_TRACKER in kinds)
+        assertTrue(SiteBaseline.AlertKind.NEW_BLE in kinds)
         assertEquals(SiteBaseline.Severity.HIGH, res.alerts.first().severity)
     }
 
@@ -93,5 +95,31 @@ class SiteBaselineTest {
         val res = SiteBaseline.diff(baseline, baseline.wifi, baseline.ble)
         assertTrue(res.clean)
         assertTrue(res.alerts.isEmpty())
+    }
+
+    @Test
+    fun wifiAndBluetoothPagesShareOneBaseline() {
+        val wifi = SiteBaseline.Snapshot(site = "home", wifi = listOf(SiteBaseline.WifiEntry("AA:00:00:00:00:01", "Home", "5 GHz", 36, -50, "WPA3", false)), ble = emptyList())
+        val ble = SiteBaseline.Snapshot(site = "home", wifi = emptyList(), ble = listOf(SiteBaseline.BleEntry("11:11:11:11:11:11", "Watch", -65, 1)))
+        // A half that was never recorded raises no alerts.
+        assertTrue(SiteBaseline.diff(wifi, wifi.wifi, listOf(SiteBaseline.BleEntry("22:22:22:22:22:22", "", -65, 9))).clean)
+        assertTrue(SiteBaseline.diff(ble, wifi.wifi, ble.ble).clean)
+        val both = SiteBaseline.merge(wifi, ble)
+        assertEquals(wifi.wifi, both.wifi)
+        assertEquals(ble.ble, both.ble)
+        assertTrue(SiteBaseline.merge(wifi, ble.copy(site = "office")).wifi.isEmpty())
+    }
+
+    @Test
+    fun readsBaselinesWrittenByOldLinuxVersions() {
+        val old = """{"version": 1, "site": "x", "wifi": [], "ble": [{"mac": "aa:bb:cc:dd:ee:ff", "name": "Tag", "rssi_dbm": -61}]}"""
+        assertEquals(SiteBaseline.BleEntry("AA:BB:CC:DD:EE:FF", "Tag", -61, 1), SiteBaseline.fromJson(old)!!.ble.single())
+    }
+
+    @Test
+    fun securityRanksFollowTheScannerLabels() {
+        assertEquals(0, SiteBaseline.securityRank("OPEN"))
+        assertEquals(0, SiteBaseline.securityRank("[ESS]"))
+        assertTrue(SiteBaseline.securityRank("OWE (Enhanced Open)") > 0)
     }
 }

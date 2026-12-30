@@ -78,4 +78,15 @@ class PrivacyAuditTest {
         assertEquals(96, fallbackSize)
         assertEquals(12, PrivacyAuditEngine.wordsFor(77.0, fallbackSize))
     }
+
+    @Test fun rejectsUnsafePackageNames() {
+        assertTrue(AppControlEngine.isSafePackageName("org.example.app_1"))
+        assertTrue(!AppControlEngine.isSafePackageName(".."))
+        assertTrue(!AppControlEngine.isSafePackageName("com.example..evil"))
+        assertTrue(!AppControlEngine.isSafePackageName(".hidden"))
+        assertTrue(!AppControlEngine.isSafePackageName("trailing."))
+        assertTrue(!AppControlEngine.isSafePackageName("com.example/../../data"))
+        assertTrue(!AppControlEngine.isSafeComponentName("..", "Main"))
+        assertTrue(AppControlEngine.isSafeComponentName("org.example.app", "org.example.app.Main\$Inner"))
+    }
 }

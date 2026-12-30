@@ -277,6 +277,10 @@ ok "and the request stays" grep -aq kaeru_burn "$R/dev/block/misc"
 new_root; arm "$burn_request"; echo 5 > "$R/sys/devices/sda/sda14/size"; wipe
 ok "an unknown Linux size is left alone, Android is still reset" [ "$(grep -c '^discard' "$R/log") $(tail -n 1 "$R/log")" = "2 reboot " ]
 
+new_root; burn run --typo
+ok "unknown flag to run is refused" [ "$rc" = 2 ]
+ok "and erases nothing" not logged 'discard|service call recovery'
+
 ok "nothing outside the test directory was ever a target" no_escape
 echo "burn tests: $checks checks, $fails failed"
 [ "$fails" = 0 ]

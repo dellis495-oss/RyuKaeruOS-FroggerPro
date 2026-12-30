@@ -240,6 +240,7 @@ private enum class Mode { Local, Cloud, System }
     var drawer by remember { mutableStateOf(false) }
     var activeSlot by remember { mutableStateOf(ModelLibrary.selectedSlot(activity)) }
     var available by remember { mutableStateOf(ModelLibrary.installed(activity)) }
+    var smallReady by remember { mutableStateOf(ModelLibrary.smallReady(activity)) }
     var customInfo by remember { mutableStateOf(ModelLibrary.customInfo(activity)) }
     var customTemplate by remember { mutableStateOf(customInfo?.template ?: ChatTemplate.CHATML) }
     val list = rememberLazyListState()
@@ -553,6 +554,24 @@ private enum class Mode { Local, Cloud, System }
             task?.start()
         }
     }
+    fun downloadModel(model: PinnedModel) {
+        if (task != null) return
+        task = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                operation = if (model == PinnedModel.SMALL) "Downloading Qwen 0.5B" else "Downloading Qwen 1.5B"
+                progress = 0f
+                ModelLibrary.download(activity, model) { progress = it }
+                if (model == PinnedModel.SMALL) smallReady = true else available = true
+                chooseSlot(if (model == PinnedModel.SMALL) ModelSlot.BUNDLED_05B else ModelSlot.PINNED_15B)
+                activity.notice("Verified model ready")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                activity.notice("Download failed. ${err.message ?: "Check the connection."}")
+            } finally { progress = null; operation = ""; task = null }
+        }
+        task?.start()
+    }
     val importCustomModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && task == null) {
             task = scope.launch(start = CoroutineStart.LAZY) {
@@ -754,7 +773,7 @@ private enum class Mode { Local, Cloud, System }
                 if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                 Text(operation + if (fraction != null) " · ${(100 * fraction).toInt()}%" else "")
-                if (progress != null) TextButton(onClick = { task?.cancel() }) { Text("Cancel import") }
+                if (progress != null) TextButton(onClick = { task?.cancel() }) { Text("Cancel") }
                 return@Column
             }
             Setup(setupState, setupPage, { setupPage = it },
@@ -763,11 +782,12 @@ private enum class Mode { Local, Cloud, System }
                 activity, available, activeSlot, ::chooseSlot,
                 { runCatching { importModel.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
                 {
-                    if (ModelLibrary.file(activity).delete() || !ModelLibrary.installed(activity)) {
+                    if (ModelLibrary.file(activity, PinnedModel.LARGE).delete() || !ModelLibrary.installed(activity)) {
                         if (activeSlot == ModelSlot.PINNED_15B) chooseSlot(ModelSlot.BUNDLED_05B)
                         available = false
                     } else activity.notice("Could not remove model")
                 },
+                smallReady, ::downloadModel,
                 customInfo,
                 { runCatching { importCustomModel.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
                 {

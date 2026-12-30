@@ -89,6 +89,8 @@ import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.SuiteMenu
 
 class MainActivity : ComponentActivity() {
+    companion object { const val EXTRA_PAGE = "page" }
+
     /** Shortcut / tile / share intent waiting for the model. */
     private val pending = mutableStateOf<Intent?>(null)
     /** Default FLAG_SECURE on (blocks screenshots and recents thumbnails); user can toggle in header. */
@@ -161,6 +163,7 @@ private val Page.label: Int
     get() = when (this) {
         Page.HOME -> R.string.nav_home
         Page.TAKEOVER -> R.string.page_takeover
+        Page.ACCESS -> R.string.page_access
         Page.ENVIRONMENTS -> R.string.page_environments
         Page.PACKAGES -> R.string.page_packages
         Page.DESKTOP -> R.string.page_desktop
@@ -311,6 +314,7 @@ fun App(
                 when (page) {
                     Page.HOME -> HomeScreen(model)
                     Page.TAKEOVER -> TakeoverScreen(model)
+                    Page.ACCESS -> AccessScreen(model)
                     Page.ENVIRONMENTS -> EnvironmentsScreen(model)
                     Page.PACKAGES -> PackagesScreen(model)
                     Page.DESKTOP -> DesktopScreen(model)

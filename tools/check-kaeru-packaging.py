@@ -104,6 +104,10 @@ for bp in APPS.glob("*/Android.bp"):
         pkg = doc.get("package")
         if variant == "standalone":
             pkg = re.search(r'package_name: "([^"]+)"', source)[1]
+        bridge = {n.get(ANDROID + "name") for n in doc.findall("uses-permission")
+                  if n.get(ANDROID + "name", "").endswith(".KAERU_BRIDGE")}
+        want = "org.froggerpro." + ("ryuheart.standalone" if variant == "standalone" else "permission") + ".KAERU_BRIDGE"
+        check(bridge <= {want}, bp, f"{pkg} asks for the other flavour's bridge permission")
         app = doc.find("application")
         check(app.get(ANDROID + "allowBackup") == "false", bp, f"{pkg} backup enabled")
         check(app.get(ANDROID + "debuggable") != "true", bp, f"{pkg} debuggable")
@@ -133,6 +137,9 @@ for bp in APPS.glob("*/Android.bp"):
                 xml = component.get(ANDROID + "resource", "")
                 if xml.startswith("@xml/"):
                     check((folder / "res" / (xml[1:] + ".xml")).is_file(), bp, xml)
+launcher = ET.parse(APPS / "KaeruLauncher/standalone/AndroidManifest.xml")
+check(any(n.get(ANDROID + "name") == "org.froggerpro.ryuheart.standalone.KAERU_BRIDGE"
+          for n in launcher.findall("uses-permission")), APPS / "KaeruLauncher/Android.bp", "standalone launcher bridge")
 if errors:
     raise SystemExit("\n".join(errors))
 print(f"PASS {len(bps)} Blueprint files, {paths} literal inputs, {xml_count} XML files, {variants} app variants")

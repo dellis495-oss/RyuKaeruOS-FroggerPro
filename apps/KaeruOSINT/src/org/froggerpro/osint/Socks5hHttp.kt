@@ -51,14 +51,26 @@ internal object Socks5hHttp {
         proxyPort: Int = OsintEngine.TOR_SOCKS_PORT,
     ): SimpleHttpResponse {
         var current = urlStr
+        var headersToSend = extraHeaders
         var hops = 0
         while (true) {
-            val resp = singleRequest(current, method, extraHeaders, timeoutMs, maxBodyBytes, proxyHost, proxyPort)
+            val resp = singleRequest(current, method, headersToSend, timeoutMs, maxBodyBytes, proxyHost, proxyPort)
             val loc = resp.header("Location")
             if (followRedirects && resp.code in 300..399 && !loc.isNullOrBlank() && hops < 6) {
-                val nextUrl = URL(URL(current), loc)
+                val curUrl = URL(current)
+                val nextUrl = URL(curUrl, loc)
                 val proto = nextUrl.protocol.lowercase(Locale.US)
                 if (proto != "http" && proto != "https") throw SecurityException("Blocked redirect scheme: $proto")
+                val sameOrigin = curUrl.protocol.equals(nextUrl.protocol, ignoreCase = true) &&
+                    curUrl.host.equals(nextUrl.host, ignoreCase = true) &&
+                    (if (curUrl.port != -1) curUrl.port else curUrl.defaultPort) ==
+                    (if (nextUrl.port != -1) nextUrl.port else nextUrl.defaultPort)
+                if (!sameOrigin && headersToSend.isNotEmpty()) {
+                    headersToSend = headersToSend.filterKeys {
+                        !it.equals("Authorization", ignoreCase = true) &&
+                            !it.equals("Cookie", ignoreCase = true)
+                    }
+                }
                 current = nextUrl.toString()
                 hops++
                 continue
@@ -104,7 +116,7 @@ internal object Socks5hHttp {
                 ssl.soTimeout = timeoutMs
                 runCatching {
                     val params = ssl.sslParameters
-                    if (host.any { it.isLetter() }) {
+                    if (':' !in host && host.any { it.isLetter() }) {
                         params.serverNames = listOf(SNIHostName(host))
                     }
                     params.endpointIdentificationAlgorithm = "HTTPS"
@@ -119,7 +131,8 @@ internal object Socks5hHttp {
                 certs = session.peerCertificates.filterIsInstance<X509Certificate>()
             }
 
-            val hostHeader = if ((https && port == 443) || (!https && port == 80)) host else "$host:$port"
+            val hostAuthority = if (':' in host) "[$host]" else host
+            val hostHeader = if ((https && port == 443) || (!https && port == 80)) hostAuthority else "$hostAuthority:$port"
             fun noCrlf(s: String, what: String) {
                 if (s.any { it == '\r' || it == '\n' }) throw IOException("Rejected CRLF in HTTP $what")
             }

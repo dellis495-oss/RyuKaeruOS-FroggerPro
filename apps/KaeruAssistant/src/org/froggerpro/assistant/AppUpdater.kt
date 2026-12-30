@@ -138,7 +138,7 @@ internal object AppUpdater {
         }.getOrNull()
     }
 
-    /** Copies and verifies a user-picked APK against the installed ROM Kaeru package. */
+    /** Copies and verifies a user-picked APK against the installed Kaeru app of the same flavour. */
     suspend fun stageAndVerify(ctx: Context, uri: Uri): CheckResult = runInterruptible(Dispatchers.IO) {
         if (uri.scheme != "content") return@runInterruptible CheckResult.Rejected("Unsupported URI scheme.")
         val appCtx = ctx.applicationContext
@@ -182,7 +182,7 @@ internal object AppUpdater {
                 sizeBytes = total,
             )
             val installed = queryInstalled(pm, candidate.packageName)
-            when (val verdict = ApkUpdatePolicy.verify(installed, candidate)) {
+            when (val verdict = ApkUpdatePolicy.verify(installed, candidate, appCtx.standalone)) {
                 is ApkUpdatePolicy.Verdict.Rejected -> CheckResult.Rejected(verdict.reason)
                 is ApkUpdatePolicy.Verdict.Approved -> {
                     keepStaged = true
@@ -232,26 +232,32 @@ internal object AppUpdater {
                 setSize(staged.sizeBytes)
             }
             val sessionId = installer.createSession(params)
-            installer.openSession(sessionId).use { session ->
-                session.openWrite("base.apk", 0, staged.sizeBytes).use { out ->
-                    FileInputStream(staged.stagedFile).use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            out.write(buf, 0, n)
+            var committed = false
+            try {
+                installer.openSession(sessionId).use { session ->
+                    session.openWrite("base.apk", 0, staged.sizeBytes).use { out ->
+                        FileInputStream(staged.stagedFile).use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                            }
                         }
+                        session.fsync(out)
                     }
-                    session.fsync(out)
+                    val callbackIntent = Intent(appCtx, ApkInstallReceiver::class.java)
+                    val pending = android.app.PendingIntent.getBroadcast(
+                        appCtx,
+                        sessionId,
+                        callbackIntent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE,
+                    )
+                    session.commit(pending.intentSender)
+                    committed = true
                 }
-                val callbackIntent = Intent(appCtx, ApkInstallReceiver::class.java)
-                val pending = android.app.PendingIntent.getBroadcast(
-                    appCtx,
-                    sessionId,
-                    callbackIntent,
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE,
-                )
-                session.commit(pending.intentSender)
+            } finally {
+                if (!committed) runCatching { installer.abandonSession(sessionId) }
             }
             "Handed verified update to Android Package Installer for confirmation."
         } catch (_: SecurityException) {

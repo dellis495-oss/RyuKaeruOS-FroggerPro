@@ -10,11 +10,10 @@ java_library {
     sdk_version: "core_current",
 }
 
-android_app {
-    name: "KaeruAssistant",
+java_defaults {
+    name: "kaeru_assistant_defaults",
     srcs: ["src/**/*.kt"],
     resource_dirs: ["res"],
-    manifest: "AndroidManifest.xml",
     static_libs: [
         "kaeru-common",
         "kaeru-assistant-core",
@@ -35,4 +34,31 @@ android_app {
         shrink_resources: true,
         proguard_flags_files: ["proguard.flags"],
     },
+}
+
+android_app {
+    name: "KaeruAssistant",
+    defaults: ["kaeru_assistant_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+// For other phones. frogger-build/build-standalone-apps.sh adds the llama.cpp engine as native
+// libraries; Android only lets an app run programs it unpacked itself (extractNativeLibs).
+android_app {
+    name: "KaeruAssistantStandalone",
+    defaults: ["kaeru_standalone_release_version", "kaeru_assistant_defaults"],
+    manifest: ":kaeru_assistant_standalone_manifest",
+    package_name: "org.froggerpro.assistant.standalone",
+}
+
+genrule {
+    name: "kaeru_assistant_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaeruassistant.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e 's|org\\.froggerpro\\.assistant\\.shizuku|org.froggerpro.assistant.standalone.shizuku|g' " +
+        "-e 's|android:networkSecurityConfig=|android:extractNativeLibs=\"true\" android:networkSecurityConfig=|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.assistant.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.assistant.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.assistant.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.assistant.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.assistant.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
 }
