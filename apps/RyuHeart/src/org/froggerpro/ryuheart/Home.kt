@@ -88,6 +88,7 @@ fun HomeScreen(model: AppModel) = PageColumn {
     CommandHeroCard(model)
     TakeoverPanel(model)
     CrossSlotInboxCard(model)
+    ControlHubCard(model)
     QuickLaunchGrid(model)
     EnvironmentsPanel(model)
     OsPostureCard(model)
@@ -208,6 +209,45 @@ private fun HeroKpiTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun ControlHubCard(model: AppModel) {
+    val shape = RoundedCornerShape(14.dp)
+    val accent = KaeruTokens.Cyan
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(KaeruTokens.cardSheenBrush())
+            .border(1.dp, KaeruTokens.specularBorderBrush(accent.copy(alpha = 0.35f)), shape)
+            .clickable { model.go(Page.PHONE) }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.MonitorHeart, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Hardware & Continuity Hub", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                Text(
+                    "kaeru-doctor, YubiKey, panic dry-run, USB gadget & clipboard bridge",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            StatusPill("Open", accent)
+        }
     }
 }
 

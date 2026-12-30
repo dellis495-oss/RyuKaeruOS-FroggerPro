@@ -87,6 +87,7 @@ struct Screens::Impl {
   bool select_down = false;
   bool live = false;
   lv_obj_t* scroller = nullptr;  // set on the text screen: volume scrolls instead of moving
+  lv_obj_t* list_body = nullptr; // updated in place by UpdateListBody (e.g. sideload status)
   int drag_start = 0;
 
   // The progress screen is updated in place.
@@ -207,6 +208,7 @@ struct Screens::Impl {
     focus = 0;
     focus_shown = false;
     scroller = nullptr;
+    list_body = nullptr;
     bar = percent = lines = nullptr;
     live = true;
     battery_pill = Box(scr, 0, 30, 140, 56, kCard, 28);
@@ -752,8 +754,8 @@ void Screens::Home(const HomeState& st, std::function<void(HomeChoice)> done) {
   } tiles[] = {
     { "Install", "Update or zip", HomeChoice::kInstall, 0, 2 },
     { "Wipe", st.linux_slot != 0 ? "Android or Linux" : "Apps, files, settings", HomeChoice::kWipe, 0, 2 },
-    { "Rescue", "Crash logs", HomeChoice::kRescue, 1, 3 },
-    { "Tools", "Checks, terminal", HomeChoice::kTools, 1, 3 },
+    { "Rescue", "Logs, safe mode", HomeChoice::kRescue, 1, 3 },
+    { "Tools", "Files, flash, checks", HomeChoice::kTools, 1, 3 },
     { "Advanced", "USB, fastboot", HomeChoice::kAdvanced, 1, 3 },
   };
   int row = 0, x = kMargin;
@@ -781,6 +783,7 @@ void Screens::List(const std::string& title, const std::string& body, const std:
   m.NewScreen();
   m.Head(title, can_go_back ? std::function<void()>([done] { done(-1); }) : nullptr);
   const int top = m.Paragraph(m.scr, body, 42, false, kDim, 320, 1000) + 30;
+  if (!body.empty()) m.list_body = lv_obj_get_child(m.scr, lv_obj_get_child_count(m.scr) - 1);
   lv_obj_t* box = lv_obj_create(m.scr);
   lv_obj_set_pos(box, 0, top);
   lv_obj_set_size(box, m.w, m.h - top);
@@ -795,6 +798,13 @@ void Screens::List(const std::string& title, const std::string& body, const std:
   if (!items.empty()) {
     m.focus = (can_go_back ? 1 : 0) + std::min(selected, items.size() - 1);
     lv_obj_scroll_to_view(m.ctls[m.focus].obj, LV_ANIM_OFF);
+  }
+}
+
+void Screens::UpdateListBody(const std::string& body) {
+  Impl& m = *impl_;
+  if (m.list_body != nullptr && lv_obj_check_type(m.list_body, &lv_label_class)) {
+    lv_label_set_text(m.list_body, body.c_str());
   }
 }
 
@@ -872,6 +882,36 @@ void Screens::Confirm(const std::string& title, const std::string& body, const s
   m.Head(title, [done] { done(false); });
   m.Paragraph(m.scr, body, 48, false, kText, 380, 1700);
   m.Button(m.scr, { kMargin, 2180, m.w - 2 * kMargin, 190 }, yes, "", {}, [done] { done(true); });
+  m.Button(m.scr, { kMargin, 2400, m.w - 2 * kMargin, 190 }, "Cancel", "", Impl::Main(), [done] { done(false); });
+  m.FocusOn("Cancel");
+}
+
+void Screens::ConfirmRows(const std::string& title, const std::string& headline, const std::string& body,
+                          const std::vector<std::pair<std::string, std::string>>& rows, const std::string& yes,
+                          std::function<void(bool)> done, bool warning) {
+  Impl& m = *impl_;
+  m.NewScreen();
+  m.Head(title, [done] { done(false); });
+  const int row_h = rows.empty() ? 0 : 70 + 95 * static_cast<int>(rows.size());
+  int y = m.Paragraph(m.scr, headline, 62, true, warning ? kEraseGlow : kText, 360, 320) + 24;
+  y = m.Paragraph(m.scr, body, 44, false, kDim, y, 2060 - row_h - y) + 36;
+  if (!rows.empty()) {
+    const int width = m.w - 2 * kMargin;
+    lv_obj_t* card = Box(m.scr, kMargin, y, width, row_h, kCard, kRadius);
+    Gradient(card, warning ? kEraseCardTop : kCardTop, kCardBottom);
+    Border(card, warning ? kEraseGlow : kEdge, 2);
+    AccentBar(card, 36, 2, width - 72, 3, warning ? kEraseGlow : kEmerald, LV_OPA_90);
+    for (size_t i = 0; i < rows.size(); ++i) {
+      const int ry = 45 + 95 * static_cast<int>(i);
+      if (i > 0) Box(card, 44, ry - 26, width - 88, 2, kEdgeSubtle);
+      m.Line(card, rows[i].first, 42, false, kDim, 44, ry, 340);
+      lv_obj_t* v = m.Line(card, rows[i].second, 42, true, kText, 0, ry, width - 88 - 360);
+      lv_obj_align(v, LV_ALIGN_TOP_RIGHT, -44, ry);
+    }
+  }
+  const Impl::ButtonStyle yes_style = warning ? Impl::ButtonStyle{ kEraseCardTop, kEraseGlow, kEraseGlow, 3, 58 }
+                                              : Impl::ButtonStyle{};
+  m.Button(m.scr, { kMargin, 2180, m.w - 2 * kMargin, 190 }, yes, "", yes_style, [done] { done(true); });
   m.Button(m.scr, { kMargin, 2400, m.w - 2 * kMargin, 190 }, "Cancel", "", Impl::Main(), [done] { done(false); });
   m.FocusOn("Cancel");
 }

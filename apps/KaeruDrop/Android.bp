@@ -21,6 +21,7 @@ java_defaults {
         "androidx.compose.ui_ui",
         "androidx.core_core-ktx",
         "kotlinx_coroutines_android",
+        "Aperture_com.google.zxing_core",
     ],
     sdk_version: "current",
     min_sdk_version: "26",

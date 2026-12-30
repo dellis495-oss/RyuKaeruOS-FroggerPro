@@ -234,6 +234,7 @@ class GlyphCueReceiver : BroadcastReceiver() {
                     transferProgressPct = if (intent.hasExtra("transfer_pct")) intent.getIntExtra("transfer_pct", 0) else null,
                     sdrSignalPct = if (intent.hasExtra("sdr_pct")) intent.getIntExtra("sdr_pct", 0) else null,
                     tick = intent.getIntExtra("tick", 0),
+                    tacticalAlert = TacticalAlert.fromId(intent.getStringExtra("tactical_alert")),
                 )
                 GlyphEngine.updateTelemetry(context, telemetry, respectPrefs = true)
             }

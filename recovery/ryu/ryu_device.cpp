@@ -22,11 +22,13 @@
 #include "console.h"
 #include "hardware.h"
 #include "install_policy.h"
+#include "rescue.h"
 #include "run_tool.h"
 #include "ryu_ui.h"
 #include "slots.h"
 #include "usb_drive.h"
 
+using android::base::GetBoolProperty;
 using android::base::GetProperty;
 using android::base::SetProperty;
 
@@ -38,8 +40,10 @@ constexpr const char* kLinuxWipe = "/system/bin/kaeru-linux-wipe.sh";
 constexpr const char* kByName = "/dev/block/by-name";
 constexpr const char* kSigningKey = "/res/ryu/avb.bin";  // the public half, from the build
 constexpr const char* kUsbFolder = "/tmp/usb";
+constexpr const char* kStagingFolder = "/tmp";
 constexpr const char* kPstore = "/sys/fs/pstore";
 constexpr const char* kRecoveryLog = "/tmp/recovery.log";
+constexpr const char* kCrashOutDir = "/tmp/ryu-crash-logs";
 
 int ActiveSlot() {
   const ToolResult r = RunTool({ kSlotTool, "get-active" }, 15000);
@@ -85,6 +89,59 @@ bool SetUsbDebugging(bool on) {
   return android::base::WaitForProperty("sys.usb.state", state, std::chrono::seconds(5));
 }
 
+// Copies a validated single image to the target partition block device.
+bool WriteSingleImage(const std::string& image_path, const std::string& block_path, uint64_t expected_size,
+                      std::string* err) {
+  if (IsForbiddenDataPath(image_path) || IsForbiddenDataPath(block_path)) {
+    if (err != nullptr) *err = "Access to /data is not allowed in Ryu Recovery.";
+    return false;
+  }
+  android::base::unique_fd in(open(image_path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+  if (in.get() < 0) {
+    if (err != nullptr) *err = "Cannot open image file.";
+    return false;
+  }
+  android::base::unique_fd out(open(block_path.c_str(), O_WRONLY | O_CLOEXEC));
+  if (out.get() < 0) {
+    if (err != nullptr) *err = "Cannot open target partition for writing.";
+    return false;
+  }
+  char buf[65536];
+  uint64_t written = 0;
+  ssize_t n = 0;
+  while ((n = read(in.get(), buf, sizeof(buf))) > 0) {
+    size_t off = 0;
+    while (off < static_cast<size_t>(n)) {
+      const ssize_t w = write(out.get(), buf + off, static_cast<size_t>(n) - off);
+      if (w < 0 && errno == EINTR) continue;
+      if (w <= 0) {
+        if (err != nullptr) *err = "Write failed before finishing.";
+        return false;
+      }
+      off += static_cast<size_t>(w);
+    }
+    written += static_cast<uint64_t>(n);
+  }
+  if (n < 0 || written != expected_size || fsync(out.get()) != 0) {
+    if (err != nullptr) *err = "Image write did not complete cleanly.";
+    return false;
+  }
+  return true;
+}
+
+class ScopedWipeFlag {
+ public:
+  explicit ScopedWipeFlag(RyuRecoveryUI* ui) : ui_(ui) {
+    if (ui_ != nullptr) ui_->SetWipeActive(true);
+  }
+  ~ScopedWipeFlag() {
+    if (ui_ != nullptr) ui_->SetWipeActive(false);
+  }
+
+ private:
+  RyuRecoveryUI* ui_;
+};
+
 class RyuDevice : public Device {
  public:
   explicit RyuDevice(RyuRecoveryUI* ui) : Device(ui), ui_(ui) { ui->SetHomeItems(&home_items_); }
@@ -128,10 +185,7 @@ class RyuDevice : public Device {
 
   std::optional<bool> ConfirmUnverified() override {
     if (CheckUnsigned(GetProperty("ro.boot.verifiedbootstate", "")) == UnsignedVerdict::kRefuse) return false;
-    return Confirm("Not signed",
-                   "This package has no valid signature from this ROM. It can change or break anything on the "
-                   "phone.\n\nInstall it only if you know where it comes from.",
-                   "Install anyway");
+    return Confirm("Not signed", UnsignedWarningText(), "Install anyway");
   }
 
   std::optional<bool> ConfirmWipeData() override {
@@ -165,6 +219,12 @@ class RyuDevice : public Device {
     return linux_name_;
   }
 
+  void InitUpdateState() {
+    if (update_state_ready_) return;
+    update_state_ready_ = true;
+    update_in_progress_ = GetReason().value_or("") == "update_in_progress";
+  }
+
   // A question with the safe answer when it is interrupted. Works with the text menu too.
   bool Confirm(const std::string& title, const std::string& body, const std::string& yes) {
     if (Shell* s = shell()) {
@@ -175,17 +235,33 @@ class RyuDevice : public Device {
                              std::bind(&Device::HandleMenuKey, this, std::placeholders::_1, std::placeholders::_2)) == 1;
   }
 
+  bool ConfirmRows(const std::string& title, const std::string& headline, const std::string& body,
+                   const std::vector<std::pair<std::string, std::string>>& rows, const std::string& yes,
+                   bool warning = false) {
+    if (Shell* s = shell()) {
+      return s->Ask<bool>([=](Screens& scr, std::function<void(bool)> done) {
+                scr.ConfirmRows(title, headline, body, rows, yes, std::move(done), warning);
+              })
+          .value_or(false);
+    }
+    return Confirm(title, headline + "\n\n" + body, yes);
+  }
+
   void Say(const std::string& title, const std::string& headline, const std::string& body,
            const std::vector<std::pair<std::string, std::string>>& rows = {}) {
     if (Shell* s = shell()) {
       const bool in_tools = in_tools_;
-      return s->Tell([=](Screens& scr, std::function<void()> done) { scr.Message(title, headline, body, rows, std::move(done), in_tools ? "OK" : "Back to home"); });
+      return s->Tell([=](Screens& scr, std::function<void()> done) {
+        scr.Message(title, headline, body, rows, std::move(done), in_tools ? "OK" : "Back to home");
+      });
     }
     GetUI()->Print("%s\n%s\n%s\n", title.c_str(), headline.c_str(), body.c_str());
   }
 
   void ShowLastResult() {
+    InitUpdateState();
     const Work work = ui_->TakeWork();
+    update_in_progress_ = UpdateInProgressAfter(update_in_progress_, work);
     const auto result = DescribeResult(work);
     if (!result) return;
     std::vector<std::pair<std::string, std::string>> rows;
@@ -238,7 +314,24 @@ class RyuDevice : public Device {
   }
 
   BuiltinAction StartSlot(char letter) {
-    if (letter != 0 && ActivateSlot(letter)) return REBOOT;
+    InitUpdateState();
+    if (letter == 0) {
+      Say("Can't start it", "No slot was found for that system.", "Nothing was changed.");
+      return NO_ACTION;
+    }
+    const bool is_non_ab = GetProperty("ro.boot.slot_suffix", "").empty();
+    const bool is_virtual_ab = GetBoolProperty("ro.virtual_ab.enabled", false);
+    if (update_in_progress_ && NeedsFailedUpdateConfirm(is_non_ab, is_virtual_ab)) {
+      if (!Confirm("Please confirm",
+                   "WARNING: Previous installation has failed.\n\n"
+                   "Your device may fail to boot if you reboot now.\n\n"
+                   "Confirm reboot?",
+                   "Reboot system now")) {
+        return NO_ACTION;  // leave the original active slot untouched
+      }
+      if (ui_ != nullptr) ui_->MarkRebootConfirmed();
+    }
+    if (ActivateSlot(letter)) return REBOOT;
     Say("Can't start it", std::string("Slot ") + letter + " could not be made the active slot.",
         "Nothing else was changed. Try again, or restart the phone from Advanced.");
     return NO_ACTION;
@@ -259,6 +352,7 @@ class RyuDevice : public Device {
 
   // The script checks everything again itself and makes Android's slot active first.
   bool WipeLinux(const std::string& name, bool android_follows) {
+    ScopedWipeFlag wipe_flag(ui_);
     if (Shell* s = shell()) s->ShowProgress({ "Erasing " + name, "", -1, "" });
     const ToolResult r = RunTool({ kLinuxWipe }, 15 * 60 * 1000);
     LOG(INFO) << "Linux wipe: exit " << r.exit_code << "\n" << r.output;
@@ -274,28 +368,38 @@ class RyuDevice : public Device {
   }
 
   void RescuePage() {
-    std::vector<std::string> files, names;
-    if (DIR* dir = opendir(kPstore)) {
-      while (const dirent* e = readdir(dir)) {
-        if (e->d_name[0] != '.') files.push_back(std::string(kPstore) + "/" + e->d_name);
-      }
-      closedir(dir);
-    }
-    std::sort(files.begin(), files.end());
-    const bool crash = !files.empty();
-    files.push_back(kRecoveryLog);
-    for (const std::string& f : files) names.push_back(android::base::Basename(f));
     size_t last = 0;
     while (true) {
-      const auto i = shell()->Ask<int>([=](Screens& s, std::function<void(int)> done) {
-        s.List("Rescue",
-               crash ? "What the phone wrote before it last restarted, and the log of this recovery."
-                     : "No crash was saved. This is the log of this recovery.",
-               names, last, std::move(done));
-      });
-      if (!i || *i < 0) return;
-      last = *i;
-      GetUI()->ShowFile(files[last]);
+      const RescueReport report = InspectRescueState("", kRecoveryLog);
+      std::vector<std::string> items = { "KernelSU safe mode", "Collect crash logs" };
+      std::vector<std::string> files;
+      for (const std::string& f : report.crash_files) {
+        files.push_back(f);
+        items.push_back(android::base::Basename(f));
+      }
+      if (report.recovery_log_present) {
+        files.push_back(kRecoveryLog);
+        items.push_back(android::base::Basename(kRecoveryLog));
+      }
+      const int i = Pick("Rescue", report.headline + "\n\n" + report.details, items, last);
+      if (i < 0) return;
+      last = static_cast<size_t>(i);
+      if (i == 0) {
+        ShowText("KernelSU safe mode", KernelSuSafeModeGuide());
+      } else if (i == 1) {
+        const CrashCollection c = CollectCrashLogs(kPstore, kRecoveryLog, kCrashOutDir);
+        if (c.ok) {
+          Say("Crash logs collected",
+              std::to_string(c.crash_count) + " crash log" + (c.crash_count == 1 ? "" : "s") + " saved",
+              "Saved to " + c.out_dir + " (until restart). Connect a USB drive and use Tools -> Save logs to copy "
+              "them off the phone.");
+        } else {
+          Say("Crash logs", "Nothing collected", c.error);
+        }
+      } else {
+        const size_t fi = static_cast<size_t>(i - 2);
+        if (fi < files.size()) GetUI()->ShowFile(files[fi]);
+      }
     }
   }
 
@@ -312,17 +416,198 @@ class RyuDevice : public Device {
   void ToolsPage() {
     in_tools_ = true;
     for (int last = 0;;) {
-      last = Pick("Tools", "", { "Hardware", "Check boot partitions", "Checksums", "Save logs to a USB drive",
-                                 "Eject the USB drive", "Terminal" }, last);
+      last = Pick("Tools", "",
+                  { "Browse files (USB / /tmp)", "Flash single image", "In-place Android update", "Hardware",
+                    "Check boot partitions", "Checksums", "Save logs to a USB drive", "Eject the USB drive",
+                    "Terminal" },
+                  last);
       switch (last) {
-        case 0: HardwarePage(); break;
-        case 1: BootCheckPage(); break;
-        case 2: ChecksumPage(); break;
-        case 3: SaveLogsPage(); break;
-        case 4: EjectPage(); break;
-        case 5: TerminalPage(); break;
+        case 0: BrowseFilesPage(); break;
+        case 1: FlashSingleImagePage(); break;
+        case 2: InPlaceUpdatePage(); break;
+        case 3: HardwarePage(); break;
+        case 4: BootCheckPage(); break;
+        case 5: ChecksumPage(); break;
+        case 6: SaveLogsPage(); break;
+        case 7: EjectPage(); break;
+        case 8: TerminalPage(); break;
         default: in_tools_ = false; return;
       }
+    }
+  }
+
+  void BrowseFilesPage() {
+    const int src = Pick("Browse files", "Read-only USB or /tmp staging. /data is never touched.",
+                         { "USB drive (FAT32 / exFAT, read-only)", "Staging folder (/tmp)" });
+    if (src < 0) return;
+    std::unique_ptr<UsbDrive> usb;
+    std::string root = kStagingFolder;
+    if (src == 0) {
+      usb = std::make_unique<UsbDrive>(kUsbFolder, false);
+      if (!HaveDrive(*usb, "Browse files")) return;
+      root = usb->folder();
+    }
+    std::string rel;
+    while (true) {
+      std::string err;
+      std::vector<BrowseEntry> entries = BrowseFolder(root, rel, &err);
+      constexpr size_t kMost = 300;
+      const bool cut = entries.size() > kMost;
+      if (cut) entries.resize(kMost);
+      std::vector<std::string> names;
+      for (const BrowseEntry& e : entries) {
+        names.push_back(e.is_dir ? (e.name + "/") : (e.name + "  (" + FormatByteSize(e.size) + ")"));
+      }
+      const std::string where = rel.empty() ? root : (root + "/" + rel);
+      const std::string body = entries.empty() ? (err.empty() ? "This folder is empty." : err)
+                                               : (where + (cut ? "\nOnly the first 300 are shown." : ""));
+      const int i = Pick("Browse files", body, names);
+      if (i < 0) {
+        if (rel.empty()) return;
+        const size_t slash = rel.rfind('/');
+        rel = slash == std::string::npos ? "" : rel.substr(0, slash);
+        continue;
+      }
+      if (entries[i].is_dir) {
+        rel = entries[i].rel_path;
+        continue;
+      }
+      std::string full;
+      if (!ResolveSafeBrowsePath(root, entries[i].rel_path, &full, &err)) {
+        Say("Browse files", "Refused", err);
+        continue;
+      }
+      shell()->ShowProgress({ "Calculating", entries[i].name, -1, "" });
+      uint64_t size = 0;
+      const std::string sha = ComputeFileSha256(full, &size);
+      const std::string info = "File: " + entries[i].name + "\nPath: " + full + "\nSize: " + FormatByteSize(size) +
+                               " (" + std::to_string(size) + " bytes)\n\nSHA-256:\n" +
+                               (sha.empty() ? "could not be read" : sha);
+      ShowText("File checksum", info);
+    }
+  }
+
+  void FlashSingleImagePage() {
+    if (CheckUnsigned(GetProperty("ro.boot.verifiedbootstate", "")) == UnsignedVerdict::kRefuse) {
+      return Say("Flash single image", "Only on an unlocked phone",
+                 "Single-image flashing is blocked while the bootloader is locked.");
+    }
+    const auto& allowed = AllowedSingleImagePartitions();
+    const int p = Pick("Flash single image",
+                       "Only boot, init_boot, vendor_boot, dtbo, and recovery are allowed.\n"
+                       "persist, modem, firmware, and ryu_linux are permanently blocked.",
+                       allowed);
+    if (p < 0) return;
+    const std::string part = allowed[static_cast<size_t>(p)];
+
+    const SlotKind kind_a = ReadSlotKind("_a");
+    const SlotKind kind_b = ReadSlotKind("_b");
+    const std::string linux_name = LinuxNameNow();
+    const int s = Pick("Target slot",
+                       "Choose which slot receives " + part + ". The slot is always named explicitly.",
+                       { FormatSlotLabel("_a", kind_a, linux_name), FormatSlotLabel("_b", kind_b, linux_name) });
+    if (s < 0) return;
+    const std::string slot = s == 0 ? "_a" : "_b";
+    const SlotKind target_kind = s == 0 ? kind_a : kind_b;
+
+    std::string file_name;
+    const int src = Pick("Image source", "Select where the " + part + ".img file is located.",
+                         { "USB drive (FAT32 / exFAT, read-only)", "Staging folder (/tmp)" });
+    if (src < 0) return;
+    std::unique_ptr<UsbDrive> usb;
+    std::string root = kStagingFolder;
+    if (src == 0) {
+      usb = std::make_unique<UsbDrive>(kUsbFolder, false);
+      if (!HaveDrive(*usb, "Flash single image")) return;
+      root = usb->folder();
+    }
+    std::string rel, image_path;
+    while (image_path.empty()) {
+      std::string err;
+      std::vector<BrowseEntry> entries = BrowseFolder(root, rel, &err);
+      std::vector<std::string> names;
+      for (const BrowseEntry& e : entries) {
+        names.push_back(e.is_dir ? (e.name + "/") : (e.name + "  (" + FormatByteSize(e.size) + ")"));
+      }
+      const int i = Pick("Choose image", rel.empty() ? root : (root + "/" + rel), names);
+      if (i < 0) {
+        if (rel.empty()) return;
+        const size_t slash = rel.rfind('/');
+        rel = slash == std::string::npos ? "" : rel.substr(0, slash);
+        continue;
+      }
+      if (entries[i].is_dir) {
+        rel = entries[i].rel_path;
+        continue;
+      }
+      if (!ResolveSafeBrowsePath(root, entries[i].rel_path, &image_path, &err)) {
+        Say("Flash single image", "Refused", err);
+        return;
+      }
+      file_name = entries[i].name;
+    }
+
+    const std::string block_path = std::string(kByName) + "/" + part + slot;
+    ImageProbe probe;
+    std::string probe_err;
+    if (!ProbeImageFile(image_path, block_path, &probe, &probe_err)) {
+      return Say("Flash refused", "Cannot verify image", probe_err);
+    }
+    const SingleImageCheck check = CheckSingleImage(part, slot, target_kind, probe, linux_name);
+    if (!check.ok()) {
+      return Say("Flash refused", "Nothing was written", check.reason,
+                 { { "Partition", part }, { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) } });
+    }
+    const bool confirmed = ConfirmRows(
+        "Confirm flash", "Flash " + part + slot + "?",
+        "This overwrites " + part + slot + " on " + FormatSlotLabel(slot, target_kind, linux_name) + ".",
+        { { "File", file_name },
+          { "Partition", part },
+          { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
+          { "Image size", FormatByteSize(probe.image_size) },
+          { "Partition size", FormatByteSize(probe.partition_size) },
+          { "Sanity check", "Magic + AVBf OK" } },
+        "Flash " + part + slot, true);
+    if (!confirmed) return;
+
+    shell()->ShowProgress({ "Flashing", part + slot, -1, "" });
+    std::string write_err;
+    if (!WriteSingleImage(image_path, block_path, probe.image_size, &write_err)) {
+      return Say("Flash failed", part + slot + " may be incomplete", write_err);
+    }
+    Say("Image flashed", part + slot + " was written",
+        "Check boot partitions in Tools before restarting.",
+        { { "Partition", part + slot }, { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) } });
+  }
+
+  void InPlaceUpdatePage() {
+    const SlotKind kind_a = ReadSlotKind("_a");
+    const SlotKind kind_b = ReadSlotKind("_b");
+    const std::string linux_name = LinuxNameNow();
+    const int s = Pick("In-place Android update",
+                       "Dual-boot-safe update guard. Select the Android slot to update in place.",
+                       { FormatSlotLabel("_a", kind_a, linux_name), FormatSlotLabel("_b", kind_b, linux_name) });
+    if (s < 0) return;
+    const std::string slot = s == 0 ? "_a" : "_b";
+    const SlotKind target_kind = s == 0 ? kind_a : kind_b;
+    const std::vector<std::string> plan =
+        OrderInPlacePartitions({ "boot", "init_boot", "vendor_boot", "dtbo", "system", "recovery", "vbmeta" });
+    const InPlaceUpdateCheck check = CheckInPlaceUpdate(slot, target_kind, ui_->battery(), plan, linux_name);
+    if (!check.ok()) {
+      return Say("Update refused", "Guard blocked in-place update", check.reason + "\n\n" + check.warning,
+                 { { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
+                   { "Battery", check.battery_note } });
+    }
+    const bool ok = ConfirmRows(
+        "In-place Android update", "Dual-boot update guard passed", check.warning,
+        { { "Target slot", FormatSlotLabel(slot, target_kind, linux_name) },
+          { "Battery", ui_->battery() < 0 ? "Unknown (charge!)" : std::to_string(ui_->battery()) + "%" },
+          { "Flash last", "recovery, vbmeta" },
+          { "Linux slot", "Protected" } },
+        "Acknowledge", true);
+    if (ok) {
+      Say("In-place Android update", "Ready for Stage 2b package proof",
+          "All dual-boot, battery, and write-order guards passed.\n\nNo partitions were modified.");
     }
   }
 
@@ -376,15 +661,16 @@ class RyuDevice : public Device {
 
   void ChecksumPage() {
     const int i = Pick("Checksums", "SHA-256, to compare with the PC or a download page.",
-                       { "Boot partitions, slot A", "Boot partitions, slot B", "A file on the USB drive" });
+                       { "Boot partitions, slot A", "Boot partitions, slot B", "A file on USB or /tmp" });
     if (i < 0) return;
-    if (i == 2) return FileChecksum();
+    if (i == 2) return BrowseFilesPage();
     const std::string suffix = i == 0 ? "_a" : "_b";
     std::string text;
     for (const char* part : { "boot", "init_boot", "vendor_boot", "dtbo", "pvmfw", "recovery", "vbmeta", "vbmeta_system",
                               "vbmeta_vendor" }) {
       shell()->ShowProgress({ "Calculating", part + suffix, -1, "" });
-      text += part + suffix + "\n" + Sha256(std::string(kByName) + "/" + part + suffix) + "\n\n";
+      const std::string hash = ComputeFileSha256(std::string(kByName) + "/" + part + suffix);
+      text += part + suffix + "\n" + (hash.empty() ? Sha256(std::string(kByName) + "/" + part + suffix) : hash) + "\n\n";
     }
     ShowText("Checksums", text);
   }
@@ -393,36 +679,6 @@ class RyuDevice : public Device {
     const ToolResult r = RunTool({ "/system/bin/sha256sum", path }, 60 * 60 * 1000);
     const size_t end = r.output.find(' ');
     return r.exit_code == 0 && end == 64 ? r.output.substr(0, 64) : "could not be read";
-  }
-
-  void FileChecksum() {
-    UsbDrive usb(kUsbFolder, false);
-    if (!HaveDrive(usb, "Checksums")) return;
-    std::string folder;  // below the drive
-    while (true) {
-      constexpr size_t kMost = 300;
-      std::vector<Entry> entries = ListFolder(usb.folder() + folder);
-      const bool cut = entries.size() > kMost;
-      if (cut) entries.resize(kMost);
-      std::vector<std::string> names;
-      for (const Entry& e : entries) names.push_back(e.name + (e.folder ? "/" : ""));
-      const int i = Pick("USB drive",
-                         entries.empty() ? "This folder is empty."
-                                         : (folder.empty() ? "Choose a file." : folder) + (cut ? "\nOnly the first 300 are shown." : ""),
-                         names);
-      if (i < 0) {
-        if (folder.empty()) return;
-        folder.erase(folder.rfind('/'));
-        continue;
-      }
-      const std::string path = folder + "/" + entries[i].name;
-      if (entries[i].folder) {
-        folder = path;
-        continue;
-      }
-      shell()->ShowProgress({ "Calculating", entries[i].name, -1, "" });
-      ShowText("Checksum", entries[i].name + "\n\n" + Sha256(usb.folder() + path));
-    }
   }
 
   void SaveLogsPage() {
@@ -588,6 +844,8 @@ class RyuDevice : public Device {
   std::string linux_name_, refused_slot_;
   bool wipe_confirmed_ = false;
   bool in_tools_ = false;  // results go back to Tools, not home
+  bool update_state_ready_ = false;
+  bool update_in_progress_ = false;
 };
 
 }  // namespace

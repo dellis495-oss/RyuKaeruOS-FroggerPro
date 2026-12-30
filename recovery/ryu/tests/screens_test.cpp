@@ -541,3 +541,39 @@ TEST_F(ScreensTest, MessageWithNineRowsFits) {
   EXPECT_TRUE(Has("OK"));
   CheckLayout("message-nine-rows");
 }
+
+TEST_F(ScreensTest, UpdateListBodyUpdatesSideloadText) {
+  s->List("Install over USB", "Waiting for the PC.", { "Cancel" }, 0, [](int) {});
+  Run();
+  EXPECT_TRUE(Shows("Waiting for the PC."));
+  s->UpdateListBody("Sideload service ended.");
+  Run();
+  EXPECT_TRUE(Shows("Sideload service ended."));
+}
+
+TEST_F(ScreensTest, ConfirmRowsDefaultsToCancelAndShowsDetails) {
+  std::vector<bool> ans;
+  s->ConfirmRows("Confirm flash", "Flash boot_a?", "This overwrites boot_a.",
+                 { { "Partition", "boot" }, { "Target slot", "Slot A (Android)" }, { "Sanity check", "Magic + AVBf OK" } },
+                 "Flash boot_a", [&](bool b) { ans.push_back(b); }, true);
+  CheckLayout("confirm-rows");
+  EXPECT_TRUE(Shows("Slot A (Android)"));
+  Press(NavKey::kSelect);
+  EXPECT_FALSE(Find("Flash boot_a").focused);  // first power press never confirms
+  Tap("Cancel");
+  EXPECT_EQ(std::vector<bool>{ false }, ans);
+
+  s->ConfirmRows("Confirm flash", "Flash boot_a?", "This overwrites boot_a.",
+                 { { "Partition", "boot" }, { "Target slot", "Slot A (Android)" } },
+                 "Flash boot_a", [&](bool b) { ans.push_back(b); }, true);
+  Run();
+  Tap("Flash boot_a");
+  EXPECT_EQ((std::vector<bool>{ false, true }), ans);
+}
+
+TEST_F(ScreensTest, HomeShowsStage2Subtitles) {
+  s->Home(Dual(), [](HomeChoice) {});
+  Run();
+  EXPECT_TRUE(Shows("Logs, safe mode"));
+  EXPECT_TRUE(Shows("Files, flash, checks"));
+}

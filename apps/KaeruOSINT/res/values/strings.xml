@@ -92,4 +92,28 @@
     <string name="absent">Absent</string>
     <string name="only_found">Only found</string>
     <string name="copy_found_urls">Copy found URLs</string>
+    <!-- FieldCaseBundle (.kcase) -->
+    <string name="kcase_export_chip">Export .kcase</string>
+    <string name="kcase_import_chip">Import .kcase</string>
+    <string name="kcase_export_title">Export encrypted .kcase bundle</string>
+    <string name="kcase_export_body">Packs current casebook notes and target metadata into an AES-256-GCM encrypted .kcase archive. Passphrases are never stored or logged.</string>
+    <string name="kcase_export_action">Encrypt &amp; Save</string>
+    <string name="kcase_import_title">Unlock .kcase bundle</string>
+    <string name="kcase_import_body">Enter the bundle passphrase to decrypt and verify the manifest and every item SHA-256.</string>
+    <string name="kcase_unlock_verify">Verify</string>
+    <string name="kcase_verifying">Verifying…</string>
+    <string name="kcase_case_id">Case ID</string>
+    <string name="kcase_created_at">Created</string>
+    <string name="kcase_origin">Origin</string>
+    <string name="kcase_item_count">Items</string>
+    <string name="kcase_passphrase">Passphrase</string>
+    <string name="kcase_confirm_passphrase">Confirm passphrase</string>
+    <string name="kcase_passphrase_mismatch">Passphrases do not match.</string>
+    <string name="kcase_manifest_title">Verified .kcase Manifest</string>
+    <string name="kcase_verified_badge">VERIFIED</string>
+    <string name="kcase_sha_ok">SHA-256 OK</string>
+    <string name="kcase_copy_manifest">Copy manifest summary</string>
+    <string name="kcase_import_osint_count">Import OSINT (%1$d)</string>
+    <string name="kcase_cancel">Cancel</string>
+    <string name="kcase_close">Close</string>
 </resources>

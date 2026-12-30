@@ -277,7 +277,18 @@ object FieldCaseBundle {
     internal fun decodeManifest(json: String): CaseManifest {
         val root = JsonReader(json).parseRoot() as? Map<String, Any?> ?: error("Invalid manifest JSON")
         val caseId = root["case_id"] as? String ?: error("Missing case_id")
-        val createdAt = root["created_at"] as? String ?: error("Missing created_at")
+        val createdAt = when (val raw = root["created_at"]) {
+            is String -> raw
+            is Number -> {
+                val asDouble = raw.toDouble()
+                if (asDouble.isFinite() && asDouble == Math.rint(asDouble) && asDouble >= Long.MIN_VALUE && asDouble <= Long.MAX_VALUE) {
+                    raw.toLong().toString()
+                } else {
+                    raw.toString()
+                }
+            }
+            else -> error("Missing created_at")
+        }
         val origin = root["origin"] as? String ?: error("Missing origin")
         val rawItems = root["items"] as? List<*> ?: emptyList<Any?>()
         val items = rawItems.map { elem ->

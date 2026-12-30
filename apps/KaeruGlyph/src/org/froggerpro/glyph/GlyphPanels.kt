@@ -1247,6 +1247,7 @@ internal fun TelemetryHudCard() {
     var ssh by remember { mutableStateOf(false) }
     var ncm by remember { mutableStateOf(false) }
     var idsAlert by remember { mutableStateOf(false) }
+    var tacticalAlert by remember { mutableStateOf(TacticalAlert.NONE) }
     var transferPct by remember { mutableFloatStateOf(0.5f) }
     var sdrPct by remember { mutableFloatStateOf(0.35f) }
     var tick by remember { mutableIntStateOf(0) }
@@ -1265,15 +1266,16 @@ internal fun TelemetryHudCard() {
                 transferProgressPct = (transferPct * 100f).toInt(),
                 sdrSignalPct = (sdrPct * 100f).toInt(),
                 tick = tick,
+                tacticalAlert = tacticalAlert,
             ),
             respectPrefs = false,
         )
     }
 
-    KaeruCard(accent = if (idsAlert) KaeruTokens.Crimson else KaeruTokens.Cyan) {
-        SectionHeader("Live Telemetry HUD", accent = if (idsAlert) KaeruTokens.Crimson else KaeruTokens.Cyan)
+    KaeruCard(accent = if (idsAlert || (tacticalAlert.isActive && !tacticalAlert.covert)) KaeruTokens.Crimson else KaeruTokens.Cyan) {
+        SectionHeader("Live Telemetry HUD", accent = if (idsAlert || (tacticalAlert.isActive && !tacticalAlert.covert)) KaeruTokens.Crimson else KaeruTokens.Cyan)
         Text(
-            "Preview posture, Mic/Camera/SSH/USB-NCM indicator LEDs, IDS alert pulse, KaeruDrop progress, and KaeruSDR signal bars.",
+            "Preview posture, Mic/Camera/SSH/USB-NCM indicator LEDs, IDS/tactical alerts, KaeruDrop progress, and KaeruSDR signal bars.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1292,6 +1294,18 @@ internal fun TelemetryHudCard() {
             StudioToggleChip("IDS Alert", idsAlert, KaeruTokens.Crimson) { idsAlert = !idsAlert; push() }
         }
         Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TacticalAlert.entries.forEach { alert ->
+                val chipAccent = when {
+                    alert == TacticalAlert.NONE -> KaeruTokens.SlateMuted
+                    alert.covert -> KaeruTokens.Violet
+                    alert == TacticalAlert.RF_ANOMALY -> KaeruTokens.Amber
+                    else -> KaeruTokens.Crimson
+                }
+                StudioToggleChip(alert.label, tacticalAlert == alert, chipAccent) { tacticalAlert = alert; push() }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Text("Drop Transfer: ${(transferPct * 100f).toInt()}%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(value = transferPct, onValueChange = { transferPct = it; push() }, valueRange = 0f..1f)
         Text("SDR Signal: ${(sdrPct * 100f).toInt()}%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1301,6 +1315,98 @@ internal fun TelemetryHudCard() {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Push HUD frame")
+            }
+        }
+    }
+}
+
+/**
+ * Preview & trigger controls for the 5 tactical alert Glyph patterns:
+ * EVIL_TWIN, BLE_TRACKER, RF_ANOMALY, DURESS_COVERT, and KILLSWITCH_TRIP.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TacticalAlertsCard() {
+    val ctx = LocalContext.current
+    var selected by remember { mutableStateOf(TacticalAlert.EVIL_TWIN) }
+    var tick by remember { mutableIntStateOf(0) }
+    val previewFrame = remember(selected, tick) { GlyphTelemetryHud.renderTacticalAlert(selected, tick) }
+    val accent = when {
+        selected.covert -> KaeruTokens.Violet
+        selected == TacticalAlert.RF_ANOMALY -> KaeruTokens.Amber
+        else -> KaeruTokens.Crimson
+    }
+
+    KaeruCard(accent = accent) {
+        SectionHeader("Tactical Alerts", accent = accent) {
+            StatusPill(
+                if (selected.covert) "COVERT" else "P${selected.priority}",
+                accent,
+            )
+        }
+        Text(
+            "Distinct AW20144 alert patterns emitted by Recon, SDR, Killswitch, and Duress triggers. Covert Duress stays ultra-dim with zero Red LED.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TacticalAlert.ALERT_STATES.forEach { alert ->
+                val chipAccent = when {
+                    alert.covert -> KaeruTokens.Violet
+                    alert == TacticalAlert.RF_ANOMALY -> KaeruTokens.Amber
+                    else -> KaeruTokens.Crimson
+                }
+                StudioToggleChip(alert.label, selected == alert, chipAccent) {
+                    selected = alert
+                    tick = 0
+                    GlyphEngine.previewTacticalAlert(ctx, alert, tick = 0)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(modifier = Modifier.size(84.dp)) {
+                GlyphMatrixCanvas(
+                    grid = previewFrame.grid,
+                    interactive = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(selected.name, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = accent)
+                Text(selected.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill("${selected.cadenceMs}ms", KaeruTokens.Cyan)
+                    StatusPill(
+                        if (selected.usesRedLed) "RED LED" else "NO RED LED",
+                        if (selected.usesRedLed) KaeruTokens.Crimson else KaeruTokens.Emerald,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { GlyphEngine.triggerTacticalAlert(ctx, selected, durationMs = 3600L) },
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = MaterialTheme.colorScheme.onPrimary),
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Trigger Pulse", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            OutlinedButton(onClick = {
+                tick++
+                GlyphEngine.previewTacticalAlert(ctx, selected, tick = tick)
+            }) {
+                Text("Step Frame", fontSize = 13.sp)
+            }
+            OutlinedButton(onClick = { GlyphEngine.clearAll(ctx) }) {
+                Text("Clear", fontSize = 13.sp, color = KaeruTokens.SlateMuted)
             }
         }
     }

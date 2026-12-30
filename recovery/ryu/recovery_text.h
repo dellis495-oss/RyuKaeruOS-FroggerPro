@@ -3,6 +3,7 @@
 // Turns what the stock recovery says into what our screens show. No drawing, no phone access.
 #pragma once
 
+#include <atomic>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,6 +25,8 @@ struct MenuText {
 MenuText DescribeMenu(const std::vector<std::string>& headers, const std::vector<std::string>& items,
                       bool menu_only);
 
+bool IsFailedUpdateRebootPrompt(const MenuText& menu);
+
 // What happened since the home screen was last shown.
 struct Work {
   enum class Kind { kNone, kInstall, kErase };
@@ -38,7 +41,50 @@ struct ResultText {
 };
 std::optional<ResultText> DescribeResult(const Work& work);  // nothing if there is nothing to say
 
+// Updates whether an unfinished/failed update warning remains active after a Work event.
+bool UpdateInProgressAfter(bool before, const Work& work);
+
+// Status body for the sideload screen as the service progresses or finishes.
+std::string DescribeSideloadStatus(const std::vector<std::string>& lines, bool package_received,
+                                   bool service_ended);
+
 std::vector<std::string> LastLines(const std::vector<std::string>& lines, size_t n);
 std::string Tail(const std::string& text, size_t max);  // from the start of a line
+
+// Tracks consecutive power-key presses for the 7-press emergency reboot.
+// Resets on non-power keys and on touch activity; suppressed during an active wipe.
+class PowerRebootGuard {
+ public:
+  static constexpr int kTriggerCount = 7;
+  void SetEnabled(bool enabled) { enabled_ = enabled; }
+  void SetWipeActive(bool active) {
+    wipe_active_ = active;
+    if (active) count_ = 0;
+  }
+  void Reset() { count_ = 0; }
+  void OnTouch() { count_ = 0; }
+  void OnOtherKey() { count_ = 0; }
+  bool OnPowerKey(bool is_long_press) {
+    if (is_long_press) return false;
+    if (!enabled_ || wipe_active_) {
+      count_ = 0;
+      return false;
+    }
+    const int n = ++count_;
+    if (n >= kTriggerCount) {
+      count_ = 0;
+      return true;
+    }
+    return false;
+  }
+  int count() const { return count_; }
+  bool wipe_active() const { return wipe_active_; }
+  bool enabled() const { return enabled_; }
+
+ private:
+  std::atomic<bool> enabled_{ true };
+  std::atomic<bool> wipe_active_{ false };
+  std::atomic<int> count_{ 0 };
+};
 
 }  // namespace ryu

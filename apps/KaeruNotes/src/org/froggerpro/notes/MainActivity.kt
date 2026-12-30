@@ -27,12 +27,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,8 +66,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.froggerpro.common.AutoLock
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.HeroPanel
@@ -75,11 +80,12 @@ import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.StatusPill
-import org.froggerpro.common.VaultSession
-import org.froggerpro.common.VaultUnlockCard
+import org.froggerpro.common.VaultFiles
 import org.froggerpro.notes.core.NoteEntry
 import org.froggerpro.notes.core.NotesVault
 import org.froggerpro.notes.core.NotesVaultCodec
+import org.froggerpro.notes.core.NotesYubiKey
+import org.froggerpro.notes.core.YubiKeyMeta
 
 class MainActivity : ComponentActivity() {
     /** Shared text that waits until the notebook is open. */
@@ -140,9 +146,7 @@ private fun KaeruNotesApp(
 
     var flagSecure by remember { mutableStateOf(true) }
     var tab by remember { mutableIntStateOf(0) }
-    val session = remember {
-        VaultSession(vaultFile, { v: NotesVault, pw -> NotesVaultCodec.encrypt(v, pw) }, NotesVaultCodec::decrypt, { NotesVault() })
-    }
+    val session = remember { NotesVaultSession(vaultFile, context) }
     val vault = session.value
 
     var searchQuery by remember { mutableStateOf("") }
@@ -151,6 +155,26 @@ private fun KaeruNotesApp(
     var showEditor by remember { mutableStateOf(false) }
     /** What the open editor holds, so locking the notebook does not lose it. */
     var draft by remember { mutableStateOf<NoteEntry?>(null) }
+    var ykUsbStatus by remember { mutableStateOf<String?>(null) }
+    var ykHeader by remember { mutableStateOf<YubiKeyMeta?>(null) }
+    var syncStatusMsg by remember { mutableStateOf("") }
+    var showDuressDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tab, vault) {
+        if (tab == 3) {
+            ykUsbStatus = withContext(Dispatchers.IO) { detectUsbYubiKey(context) }
+            ykHeader = withContext(Dispatchers.IO) {
+                if (!vaultFile.isFile) null
+                else runCatching {
+                    vaultFile.inputStream().use { ins ->
+                        val head = ByteArray(4096)
+                        val n = ins.read(head)
+                        if (n > 0) NotesYubiKey.peekYubiKeyMeta(head.copyOf(n)) else null
+                    }
+                }.getOrNull()
+            }
+        }
+    }
 
     fun change(message: String, edit: (NotesVault) -> NotesVault) =
         session.update(edit) { failure -> scope.launch { snackbar.showSnackbar(failure ?: message) } }
@@ -196,6 +220,7 @@ private fun KaeruNotesApp(
             KaeruNavItem("Notes", Icons.Filled.Description),
             KaeruNavItem("Templates", Icons.Filled.ListAlt),
             KaeruNavItem("Burn", Icons.Filled.LocalFireDepartment, badgeCount = burnCount),
+            KaeruNavItem("Tools", Icons.Filled.Build),
         )
     }
 
@@ -205,7 +230,7 @@ private fun KaeruNotesApp(
         topBar = {
             KaeruTopBar(
                 title = "KaeruNotes",
-                subtitle = if (vault == null) "KNV1 Notebook Locked" else "${vault.notes.size} encrypted notes",
+                subtitle = if (vault == null) "Notebook Locked" else "${vault.notes.size} encrypted notes",
                 icon = Icons.Filled.Description,
                 liveDot = vault != null,
                 flagSecure = flagSecure,
@@ -249,15 +274,15 @@ private fun KaeruNotesApp(
                     val active = vault
                     if (active == null) {
                         HeroPanel(
-                            eyebrow = "ZERO-NETWORK KNV1",
+                            eyebrow = "ZERO-NETWORK NOTEBOOK",
                             title = if (session.exists) "Unlock Field Notebook" else "Create Notebook",
                             body = "Encrypted Markdown notes with Burn timers. Cross-compatible with Linux kaeru-notes.",
                         )
-                        VaultUnlockCard(session, "Notebook Passphrase", "Create Notebook")
+                        NotesUnlockCard(session, "Notebook Passphrase", "Create Notebook")
                     } else {
                         val burnCount = active.notes.count { it.burnAtEpoch > 0L }
                         HeroPanel(
-                            eyebrow = "FIELD OPS · KNV1",
+                            eyebrow = "FIELD OPS",
                             title = "${active.notes.size} Encrypted Notes",
                             body = "$burnCount burn-timed · 4 Markdown templates · transcript import ready",
                         )
@@ -391,6 +416,91 @@ private fun KaeruNotesApp(
                         }
                     }
                 }
+                3 -> {
+                    HeroPanel(
+                        eyebrow = "HARDWARE & SYNC",
+                        title = "Notebook Tools",
+                        body = "YubiKey KNV2 status and conflict-safe cross-slot ryu-shared sync.",
+                    )
+                    KaeruCard {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("YubiKey & Cross-Slot Sync", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                            StatusPill(
+                                if (ykUsbStatus != null) "USB READY" else "NFC / STANDBY",
+                                if (ykUsbStatus != null) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            ykUsbStatus?.let { "Detected: $it" }
+                                ?: "No USB-C YubiKey (VID 0x1050) attached. KNV2 challenge-response vaults supported.",
+                            fontSize = 12.sp,
+                            color = KaeruTokens.TextSecondary,
+                        )
+                        val hdr = ykHeader
+                        if (hdr != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Notebook bound to YubiKey ${hdr.serial ?: "any"} (slot ${hdr.slot}, ${hdr.mode})",
+                                fontSize = 11.sp,
+                                color = KaeruTokens.Cyan,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    ykUsbStatus = detectUsbYubiKey(context)
+                                    scope.launch {
+                                        snackbar.showSnackbar(ykUsbStatus?.let { "YubiKey attached: $it" } ?: "No USB-C YubiKey detected.")
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Check Key") }
+                            OutlinedButton(
+                                enabled = vault != null,
+                                onClick = {
+                                    val syncDir = File("/data/local/ryu-shared/sync/notes")
+                                    session.syncWithShared(syncDir) { msg ->
+                                        syncStatusMsg = msg
+                                        scope.launch { snackbar.showSnackbar(msg) }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Backup & Sync") }
+                        }
+                        if (syncStatusMsg.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(syncStatusMsg, fontSize = 11.sp, color = KaeruTokens.TextSecondary)
+                        }
+                    }
+
+                    if (vault != null && !session.isDecoySession) {
+                        KaeruCard {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Secondary / Duress Notebook", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                                StatusPill(
+                                    if (session.hasDualSlots) "DUAL-SLOT" else "SINGLE",
+                                    if (session.hasDualSlots) KaeruTokens.Emerald else KaeruTokens.SlateMuted,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Store an indistinguishable decoy notebook behind a separate passphrase. Unlocking the decoy triggers covert cleanup silently.",
+                                fontSize = 12.sp,
+                                color = KaeruTokens.TextSecondary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showDuressDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (session.hasDualSlots) "Update Decoy Notebook" else "Enable Decoy Notebook")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -410,6 +520,144 @@ private fun KaeruNotesApp(
             },
         )
     }
+
+    if (showDuressDialog && vault != null && !session.isDecoySession) {
+        NotesDuressSetupDialog(
+            onDismiss = { showDuressDialog = false },
+            onSave = { dp, dr, name, title, body, reportError ->
+                session.configureDuress(dp, dr, name, title, body) { err ->
+                    if (err != null) {
+                        reportError(err)
+                    } else {
+                        showDuressDialog = false
+                        scope.launch { snackbar.showSnackbar("Dual-slot notebook updated.") }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun NotesUnlockCard(session: NotesVaultSession, title: String, createLabel: String) {
+    var pass by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    KaeruCard {
+        Text(title, color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = pass,
+            onValueChange = { pass = it; session.error = "" },
+            label = { Text("Passphrase") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!session.exists) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = repeat,
+                onValueChange = { repeat = it; session.error = "" },
+                label = { Text("Repeat passphrase") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "At least ${VaultFiles.MIN_PASSPHRASE} characters. If you forget it, nobody can open this file.",
+                color = KaeruTokens.TextSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        if (session.error.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(session.error, color = KaeruTokens.Crimson, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            enabled = !session.busy && pass.isNotEmpty(),
+            onClick = {
+                val p = pass
+                val r = repeat
+                pass = ""
+                repeat = ""
+                session.unlock(p, r)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (session.busy) "Working…" else if (session.exists) "Unlock" else createLabel) }
+    }
+}
+
+@Composable
+private fun NotesDuressSetupDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String, String, (String) -> Unit) -> Unit,
+) {
+    var dp by remember { mutableStateOf("") }
+    var dr by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("Personal Notes") }
+    var noteTitle by remember { mutableStateOf("") }
+    var noteBody by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = {
+            dp = ""
+            dr = ""
+            onDismiss()
+        },
+        containerColor = KaeruTokens.Surface,
+        title = { Text("Configure Decoy Notebook", color = KaeruTokens.TextPrimary) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Both slots share identical KDF settings and padded sizes with zero plaintext markers.",
+                    fontSize = 12.sp,
+                    color = KaeruTokens.TextSecondary,
+                )
+                OutlinedTextField(
+                    dp, { dp = it; err = "" },
+                    label = { Text("Decoy passphrase (min ${VaultFiles.MIN_PASSPHRASE} chars)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    dr, { dr = it; err = "" },
+                    label = { Text("Repeat decoy passphrase") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(name, { name = it }, label = { Text("Decoy notebook name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(noteTitle, { noteTitle = it }, label = { Text("Starter note title (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(noteBody, { noteBody = it }, label = { Text("Starter note body (optional)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                if (err.isNotEmpty()) {
+                    Text(err, color = KaeruTokens.Crimson, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = dp.isNotEmpty() && dr.isNotEmpty(),
+                onClick = {
+                    val p = dp
+                    val r = dr
+                    dp = ""
+                    dr = ""
+                    onSave(p, r, name, noteTitle, noteBody) { msg -> err = msg }
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                dp = ""
+                dr = ""
+                onDismiss()
+            }) { Text("Cancel") }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -32,6 +32,7 @@ class Shell {
     std::string input_dir;               // "" = no keys or touch panel of our own (tests)
     std::string screenshot_dir;          // "" = no screenshots
     std::function<void(Light)> light;    // called on the screen thread
+    std::function<void()> on_touch;      // called on the screen thread on touch activity
     std::function<bool()> interrupted;   // recovery's own "stop waiting" flag
     int dim_after_ms = 120000;
     int off_after_ms = 240000;

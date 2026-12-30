@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Pure-Kotlin rules, validators, and parsers for RyuHeart Wave-2 addons (Shared Contracts #27).
+// Pure-Kotlin rules, validators, and parsers for RyuHeart Wave-2/Wave-3 addons
+// (Shared Contracts #27 + Ephemeral Clipboard Bridge + Panic Self-Test).
 package org.froggerpro.ryuheart
 
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -16,10 +19,14 @@ internal object AddonRules {
         "net", "sdr", "osint", "drop", "files", "camera",
     )
     val USB_GADGET_PROFILES = listOf("lockdown", "ncm", "hid", "mass-storage-ro", "adb")
+    val YUBIKEY_MODES = listOf("hmac-sha1-composite", "hmac-sha1-only")
+    val CLIP_TTL_OPTIONS = listOf(60L, 120L, 300L, 600L)
 
     const val HANDOFF_TTL_SEC = 300L
     const val BOOT_INTENT_TTL_SEC = 600L
     const val MAX_HANDOFF_TEXT = 16_384
+    const val CLIP_DEFAULT_TTL_SEC = 120L
+    const val MAX_CLIP_BYTES = 65_536
 
     data class HandoffPayload(
         val kind: String,
@@ -27,6 +34,20 @@ internal object AddonRules {
         val createdAt: Long,
         val ttlSec: Long = HANDOFF_TTL_SEC,
         val origin: String = "android",
+    ) {
+        fun isExpired(nowSec: Long): Boolean = nowSec > createdAt + ttlSec
+    }
+
+    data class ClipPayload(
+        val origin: String,
+        val label: String,
+        val once: Boolean,
+        val createdAt: Long,
+        val ttlSec: Long,
+        val nonce: String,
+        val dataB64: String,
+        val hmac: String,
+        val text: String,
     ) {
         fun isExpired(nowSec: Long): Boolean = nowSec > createdAt + ttlSec
     }
@@ -48,6 +69,55 @@ internal object AddonRules {
         val warnCount: Int,
         val failCount: Int,
         val tamperDetected: Boolean,
+        val lines: List<String>,
+        val checks: List<Pair<String, String>> = emptyList(),
+    ) {
+        val statusLevel: String
+            get() = when {
+                tamperDetected -> "TAMPER"
+                failCount > 0 -> "FAIL"
+                warnCount > 0 -> "WARN"
+                else -> "OK"
+            }
+    }
+
+    data class YubiKeyStatus(
+        val present: Boolean,
+        val count: Int,
+        val enrolled: Boolean,
+        val target: String,
+        val serial: String,
+        val slot: String,
+        val mode: String,
+        val allowUsb: Boolean,
+        val lockOnRemove: Boolean,
+        val challengeSet: Boolean,
+    )
+
+    data class UsbGadgetStatus(
+        val available: Boolean,
+        val udc: String,
+        val funcs: String,
+        val sysUsbConfig: String,
+        val massStorageRo: String,
+    ) {
+        val activeProfileLabel: String
+            get() = when {
+                !available -> "unavailable"
+                funcs.isBlank() || funcs == "none" -> "lockdown"
+                "ncm" in funcs -> "ncm"
+                "hid" in funcs -> "hid"
+                "mass_storage" in funcs -> if (massStorageRo == "1") "mass-storage-ro" else "mass-storage"
+                "adb" in sysUsbConfig -> "adb"
+                else -> funcs
+            }
+    }
+
+    data class PanicStatus(
+        val available: Boolean,
+        val stateLabel: String,
+        val level: String, // "OK" | "WARN" | "FAIL" | "UNKNOWN"
+        val dryRunPassed: Boolean?,
         val lines: List<String>,
     )
 
@@ -97,6 +167,54 @@ internal object AddonRules {
         return if (p.isExpired(nowSec)) null else p
     }
 
+    /** Validates an ephemeral clipboard slot name against path traversal and shell metacharacters. */
+    fun validateClipSlot(slot: String): String? {
+        val s = slot.trim()
+        if (!CLIP_SLOT_RE.matches(s)) return "Slot must be 1-32 chars of A-Z, a-z, 0-9, '_' or '-'"
+        return null
+    }
+
+    fun computeClipHmac(key: ByteArray, canonical: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return mac.doFinal(canonical.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Strict parser for `ryu-shared.sh clip-get` JSON envelope.
+     * Verifies version, origin, TTL bounds, expiry, nonce/HMAC format, optional HMAC key, and Base64 payload.
+     */
+    fun parseClipJson(raw: String, nowSec: Long, hmacKeyHex: ByteArray? = null): ClipPayload? {
+        val v = extractLongField(raw, "v") ?: return null
+        if (v != 1L) return null
+        val origin = extractStringField(raw, "origin") ?: return null
+        if (origin != "android" && origin != "linux") return null
+        val label = extractStringField(raw, "label") ?: return null
+        if (!CLIP_LABEL_RE.matches(label)) return null
+        val once = extractBoolField(raw, "once") ?: return null
+        val createdAt = extractLongField(raw, "created_at") ?: return null
+        val ttlSec = extractLongField(raw, "ttl_sec") ?: return null
+        if (ttlSec !in 1L..3600L) return null
+        val nonce = extractStringField(raw, "nonce") ?: return null
+        if (!HEX_LOWER_RE.matches(nonce)) return null
+        val dataB64 = extractStringField(raw, "data_b64") ?: return null
+        val hmac = extractStringField(raw, "hmac") ?: return null
+        if (!HMAC_HEX_RE.matches(hmac)) return null
+        if (nowSec > createdAt + ttlSec) return null
+        if (hmacKeyHex != null) {
+            val onceNum = if (once) "1" else "0"
+            val canonical = "1|$origin|$label|$onceNum|$createdAt|$ttlSec|$nonce|$dataB64"
+            val expected = computeClipHmac(hmacKeyHex, canonical)
+            if (!MessageDigest.isEqual(hmac.toByteArray(Charsets.US_ASCII), expected.toByteArray(Charsets.US_ASCII))) {
+                return null
+            }
+        }
+        val decodedBytes = runCatching { Base64.getDecoder().decode(dataB64) }.getOrNull() ?: return null
+        if (decodedBytes.size > MAX_CLIP_BYTES) return null
+        val text = decodedBytes.toString(Charsets.UTF_8)
+        return ClipPayload(origin, label, once, createdAt, ttlSec, nonce, dataB64, hmac, text)
+    }
+
     fun computeBootIntentHmac(key: ByteArray, canonical: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key, "HmacSHA256"))
@@ -134,6 +252,46 @@ internal object AddonRules {
         }
     }
 
+    /** Validates `kaeru-yubikey enroll` arguments strictly to match the device helper. */
+    fun validateYubiKeyEnrollArgs(
+        target: String,
+        serial: String,
+        slot: String,
+        challengeHex: String = "",
+        mode: String = "hmac-sha1-composite",
+    ): String? {
+        val tgt = target.trim()
+        val targetOk = tgt == "ryu-shared" ||
+            (tgt.startsWith("vault:") && VAULT_NAME_RE.matches(tgt.removePrefix("vault:")))
+        if (!targetOk) return "Target must be 'ryu-shared' or 'vault:<name>'"
+        val ser = serial.trim()
+        if (!YK_SERIAL_RE.matches(ser)) return "Serial must be 1-16 numeric digits"
+        if (slot.trim() != "1" && slot.trim() != "2") return "Slot must be 1 or 2"
+        val chal = challengeHex.trim()
+        if (chal.isNotEmpty() && !YK_CHALLENGE_RE.matches(chal)) {
+            return "Challenge hex must be blank (auto) or exactly 64 hex chars"
+        }
+        if (mode.trim() !in YUBIKEY_MODES) return "Unsupported YubiKey mode: $mode"
+        return null
+    }
+
+    /** Parses `kaeru-yubikey status` key=value output. */
+    fun parseYubiKeyStatus(output: String): YubiKeyStatus {
+        val kv = parseKvLines(output)
+        return YubiKeyStatus(
+            present = kv["present"] == "1",
+            count = kv["count"]?.toIntOrNull() ?: 0,
+            enrolled = kv["enrolled"] == "1",
+            target = kv["target"].orEmpty(),
+            serial = kv["serial"].orEmpty(),
+            slot = kv["slot"].orEmpty(),
+            mode = kv["mode"].orEmpty().ifBlank { "hmac-sha1-composite" },
+            allowUsb = kv["allow_usb"] == "1",
+            lockOnRemove = kv["lock_on_remove"] == "1",
+            challengeSet = kv["challenge_set"] == "1",
+        )
+    }
+
     /** Validates USB gadget profile and optional ISO path for `kaeru-usb-gadget.sh`. */
     fun validateUsbGadgetArgs(profile: String, isoPath: String? = null): String? {
         val p = profile.trim().lowercase()
@@ -149,23 +307,164 @@ internal object AddonRules {
         return null
     }
 
-    /** Parses `kaeru-doctor.sh` text output into pass/warn/fail counts + tamper flag. */
+    /** Parses `kaeru-usb-gadget status` key=value output. */
+    fun parseUsbGadgetStatus(output: String): UsbGadgetStatus {
+        val kv = parseKvLines(output)
+        return UsbGadgetStatus(
+            available = kv["gadget"] == "ok",
+            udc = kv["udc"].orEmpty(),
+            funcs = kv["funcs"].orEmpty(),
+            sysUsbConfig = kv["sys_usb_config"].orEmpty(),
+            massStorageRo = kv["mass_storage_ro"].orEmpty(),
+        )
+    }
+
+    /** Parses `kaeru-panic --status` or `--dry-run` output into a structured UI state. */
+    fun parsePanicStatus(output: String, exitCode: Int = 0): PanicStatus {
+        val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) {
+            return PanicStatus(
+                available = exitCode != 127,
+                stateLabel = if (exitCode == 127) "NOT INSTALLED" else if (exitCode == 0) "READY" else "EXIT $exitCode",
+                level = if (exitCode == 0) "OK" else if (exitCode == 127) "UNKNOWN" else "FAIL",
+                dryRunPassed = if (exitCode == 0) true else null,
+                lines = emptyList(),
+            )
+        }
+        val joined = lines.joinToString("\n")
+        val upper = joined.uppercase()
+        val isDryRun = "DRY-RUN" in upper || "DRY RUN" in upper || "DRY_RUN" in upper
+        val failWord = exitCode != 0 || "ERROR" in upper || "FAILED" in upper || "FAIL:" in upper || "[FAIL]" in upper
+        val warnWord = "WARN" in upper || "MISSING" in upper || "NOT ARMED" in upper || "PARTIAL" in upper
+        val dryRunPassed: Boolean? = if (isDryRun) !failWord else null
+        val stateLabel = when {
+            exitCode == 127 || "NOT INSTALLED" in upper -> "NOT INSTALLED"
+            failWord -> if (isDryRun) "DRY-RUN FAIL" else "CHECK FAIL"
+            warnWord -> "WARN"
+            isDryRun -> "DRY-RUN OK"
+            "ARMED" in upper || "READY" in upper || "OK" in upper -> "READY"
+            else -> if (exitCode == 0) "OK" else "UNKNOWN"
+        }
+        val level = when {
+            exitCode == 127 -> "UNKNOWN"
+            failWord -> "FAIL"
+            warnWord -> "WARN"
+            else -> "OK"
+        }
+        return PanicStatus(
+            available = exitCode != 127,
+            stateLabel = stateLabel,
+            level = level,
+            dryRunPassed = dryRunPassed,
+            lines = lines,
+        )
+    }
+
+    /**
+     * Parses `kaeru-doctor.sh` output (supports `check` key=value, `json`, and legacy PASS/WARN/FAIL lines)
+     * into pass/warn/fail counts + tamper flag + structured check chips.
+     */
     fun parseDoctorOutput(output: String): DoctorSummary {
         var pass = 0
         var warn = 0
         var fail = 0
         var tamper = false
+        val checks = mutableListOf<Pair<String, String>>()
         val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+        // Detect JSON format produced by `kaeru-doctor json`.
+        val jsonLine = lines.firstOrNull { it.startsWith("{") && it.endsWith("}") }
+        val kv = if (jsonLine != null) {
+            buildMap {
+                for (k in listOf(
+                    "selinux", "posture", "guard", "ota_guard", "ota_other_slot",
+                    "ota_allow_over_linux", "slotb_luks", "ryu_shared", "verified_boot",
+                    "flash_locked", "tripwire", "tripwire_detail",
+                )) {
+                    extractStringField(jsonLine, k)?.let { put(k, it) }
+                }
+                extractBoolField(jsonLine, "tamper")?.let { put("tamper", it.toString()) }
+            }
+        } else {
+            parseKvLines(output)
+        }
+
+        if (kv.isNotEmpty() && ("selinux" in kv || "tripwire" in kv || "slotb_luks" in kv || "ota_guard" in kv)) {
+            kv["selinux"]?.let { v ->
+                checks += "SELinux" to v
+                if (v.equals("Enforcing", ignoreCase = true)) pass++ else fail++
+            }
+            kv["tripwire"]?.let { v ->
+                checks += "Tripwire" to v
+                when (v.lowercase()) {
+                    "ok" -> pass++
+                    "no_baseline" -> warn++
+                    "tamper" -> { fail++; tamper = true }
+                    else -> warn++
+                }
+            }
+            if (kv["tamper"] == "true") tamper = true
+            kv["ota_guard"]?.let { v ->
+                checks += "OTA guard" to v
+                when (v.lowercase()) {
+                    "ok" -> pass++
+                    "warn_allow_over_linux", "missing" -> warn++
+                    else -> fail++
+                }
+            }
+            kv["slotb_luks"]?.let { v ->
+                checks += "Slot B LUKS" to v
+                when (v.lowercase()) {
+                    "luks2" -> pass++
+                    "unreadable" -> warn++
+                    else -> fail++
+                }
+            }
+            kv["ryu_shared"]?.let { v ->
+                checks += "ryu_shared" to v
+                when (v.lowercase()) {
+                    "unlocked", "locked" -> pass++
+                    "uninitialized", "unavailable", "absent" -> warn++
+                    else -> warn++
+                }
+            }
+            kv["verified_boot"]?.let { v ->
+                checks += "AVB" to v
+                when (v.lowercase()) {
+                    "green" -> pass++
+                    "yellow", "orange" -> warn++
+                    "red" -> fail++
+                    else -> Unit
+                }
+            }
+        }
+
+        // Also honor legacy PASS/WARN/FAIL/ERROR lines and explicit tamper markers on non-JSON lines.
         for (line in lines) {
+            if (line.startsWith("{") && line.endsWith("}")) continue
             val upper = line.uppercase()
             when {
                 upper.startsWith("PASS") || upper.startsWith("[PASS]") || upper.startsWith("OK:") -> pass++
                 upper.startsWith("WARN") || upper.startsWith("[WARN]") -> warn++
                 upper.startsWith("FAIL") || upper.startsWith("[FAIL]") || upper.startsWith("ERROR") -> fail++
             }
-            if ("TAMPER" in upper || "MISMATCH" in upper || "DIGEST" in upper && "FAIL" in upper) tamper = true
+            if ("TAMPER DETECTED" in upper || "TAMPER" in upper || "MISMATCH" in upper || ("DIGEST" in upper && "FAIL" in upper)) {
+                tamper = true
+            }
         }
-        return DoctorSummary(pass, warn, fail, tamper, lines)
+        return DoctorSummary(pass, warn, fail, tamper, lines, checks)
+    }
+
+    private fun parseKvLines(text: String): Map<String, String> = buildMap {
+        for (rawLine in text.lines()) {
+            val line = rawLine.trim()
+            val eq = line.indexOf('=')
+            if (eq > 0 && !line.startsWith("{") && !line.startsWith("[")) {
+                val k = line.substring(0, eq).trim()
+                val v = line.substring(eq + 1).trim()
+                if (KV_KEY_RE.matches(k)) put(k, v)
+            }
+        }
     }
 
     private fun randomHex(bytes: Int): String {
@@ -221,6 +520,27 @@ internal object AddonRules {
         return if (p > start) json.substring(start, p).toLongOrNull() else null
     }
 
+    private fun extractBoolField(json: String, name: String): Boolean? {
+        val needle = "\"$name\""
+        val idx = json.indexOf(needle)
+        if (idx < 0) return null
+        var p = idx + needle.length
+        while (p < json.length && (json[p].isWhitespace() || json[p] == ':')) p++
+        return when {
+            json.startsWith("true", p) -> true
+            json.startsWith("false", p) -> false
+            else -> null
+        }
+    }
+
     private val HEX_RE = Regex("^[0-9a-fA-F]{16,128}$")
+    private val HEX_LOWER_RE = Regex("^[0-9a-f]{16,128}$")
+    private val HMAC_HEX_RE = Regex("^[0-9a-f]{64}$")
+    private val CLIP_SLOT_RE = Regex("^[A-Za-z0-9_-]{1,32}$")
+    private val CLIP_LABEL_RE = Regex("^[A-Za-z0-9._ -]{1,64}$")
+    private val YK_SERIAL_RE = Regex("^[0-9]{1,16}$")
+    private val YK_CHALLENGE_RE = Regex("^[0-9a-fA-F]{64}$")
+    private val VAULT_NAME_RE = Regex("^[A-Za-z0-9_-]{1,64}$")
+    private val KV_KEY_RE = Regex("^[a-z0-9_]+$")
     private val SAFE_PATH_RE = Regex("^/[A-Za-z0-9._/\\-]+$")
 }

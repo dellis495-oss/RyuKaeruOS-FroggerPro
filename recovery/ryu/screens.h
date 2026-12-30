@@ -35,10 +35,14 @@ class Screens {
   void Home(const HomeState& state, std::function<void(HomeChoice)> done);
   void List(const std::string& title, const std::string& body, const std::vector<std::string>& items,
             size_t selected, std::function<void(int)> done, bool can_go_back = true);  // -1 = back
+  void UpdateListBody(const std::string& body);  // updates body text on the active List screen
   void Wipe(bool has_linux, const std::string& linux_name,
             std::function<void(std::optional<WipeTarget>)> done);
   void Confirm(const std::string& title, const std::string& body, const std::string& yes,
                std::function<void(bool)> done);
+  void ConfirmRows(const std::string& title, const std::string& headline, const std::string& body,
+                   const std::vector<std::pair<std::string, std::string>>& rows, const std::string& yes,
+                   std::function<void(bool)> done, bool warning = false);
   // Like Confirm, but red and with the slide. what is "Android" or "Ryu Arch".
   void Erase(const std::string& title, const std::string& body, const std::string& what,
              std::function<void(bool)> done);

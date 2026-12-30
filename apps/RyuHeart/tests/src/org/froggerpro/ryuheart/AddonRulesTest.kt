@@ -3,7 +3,9 @@
 package org.froggerpro.ryuheart
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Base64
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,6 +27,37 @@ class AddonRulesTest {
         assertTrue(runCatching { AddonRules.buildHandoffJson("exec", "id", 1000L) }.isFailure)
     }
 
+    @Test fun clipValidationRoundTripExpiryAndHmac() {
+        assertNull(AddonRules.validateClipSlot("default"))
+        assertNull(AddonRules.validateClipSlot("work_01-a"))
+        assertNotNull(AddonRules.validateClipSlot("../evil"))
+        assertNotNull(AddonRules.validateClipSlot("a/b"))
+        assertNotNull(AddonRules.validateClipSlot(".hidden"))
+        assertNotNull(AddonRules.validateClipSlot(""))
+
+        val keyHex = "aa".repeat(32)
+        val keyBytes = keyHex.toByteArray(Charsets.UTF_8)
+        val secret = "s3cr3t-token\nline2"
+        val b64 = Base64.getEncoder().encodeToString(secret.toByteArray(Charsets.UTF_8))
+        val nonce = "0123456789abcdef0123456789abcdef"
+        val mac = AddonRules.computeClipHmac(keyBytes, "1|linux|tok|1|1000|120|$nonce|$b64")
+        val json = """{"v":1,"origin":"linux","label":"tok","once":true,"created_at":1000,"ttl_sec":120,"nonce":"$nonce","data_b64":"$b64","hmac":"$mac"}"""
+
+        val ok = AddonRules.parseClipJson(json, nowSec = 1050L, hmacKeyHex = keyBytes)
+        assertNotNull(ok)
+        assertEquals(secret, ok!!.text)
+        assertEquals("linux", ok.origin)
+        assertTrue(ok.once)
+
+        // Expired
+        assertNull(AddonRules.parseClipJson(json, nowSec = 1121L, hmacKeyHex = keyBytes))
+        // Wrong key / HMAC mismatch
+        assertNull(AddonRules.parseClipJson(json, nowSec = 1050L, hmacKeyHex = "bb".repeat(32).toByteArray(Charsets.UTF_8)))
+        // Tampered data
+        val tampered = json.replace(b64, Base64.getEncoder().encodeToString("evil".toByteArray(Charsets.UTF_8)))
+        assertNull(AddonRules.parseClipJson(tampered, nowSec = 1050L, hmacKeyHex = keyBytes))
+    }
+
     @Test fun bootIntentEnforcesAllowlistsAndHmac() {
         val key = ByteArray(32) { it.toByte() }
         val json = AddonRules.buildBootIntentJson("linux", "dark", "osint", 1000L, key, nonce = "ab".repeat(16))
@@ -37,19 +70,88 @@ class AddonRulesTest {
         assertTrue(runCatching { AddonRules.buildBootIntentJson("linux", null, "kaeru-osint", 1000L, key) }.isFailure)
     }
 
-    @Test fun usbGadgetValidation() {
+    @Test fun yubiKeyStatusAndEnrollValidation() {
+        val st = AddonRules.parseYubiKeyStatus(
+            "present=1\ncount=1\nenrolled=1\ntarget=ryu-shared\nserial=12345678\nslot=2\nmode=hmac-sha1-composite\nallow_usb=1\nlock_on_remove=0\nchallenge_set=1\n"
+        )
+        assertTrue(st.present)
+        assertEquals(1, st.count)
+        assertTrue(st.enrolled)
+        assertEquals("ryu-shared", st.target)
+        assertEquals("12345678", st.serial)
+        assertEquals("2", st.slot)
+        assertTrue(st.allowUsb)
+        assertFalse(st.lockOnRemove)
+        assertTrue(st.challengeSet)
+
+        assertNull(AddonRules.validateYubiKeyEnrollArgs("ryu-shared", "12345678", "2", "", "hmac-sha1-composite"))
+        assertNull(AddonRules.validateYubiKeyEnrollArgs("vault:ops_1", "999", "1", "a0".repeat(32), "hmac-sha1-only"))
+        assertNotNull(AddonRules.validateYubiKeyEnrollArgs("vault:../bad", "123", "2"))
+        assertNotNull(AddonRules.validateYubiKeyEnrollArgs("ryu-shared", "abc", "2"))
+        assertNotNull(AddonRules.validateYubiKeyEnrollArgs("ryu-shared", "123", "3"))
+        assertNotNull(AddonRules.validateYubiKeyEnrollArgs("ryu-shared", "123", "2", "deadbeef"))
+        assertNotNull(AddonRules.validateYubiKeyEnrollArgs("ryu-shared", "123", "2", "", "plain"))
+    }
+
+    @Test fun usbGadgetValidationAndStatus() {
         assertNull(AddonRules.validateUsbGadgetArgs("lockdown"))
         assertNull(AddonRules.validateUsbGadgetArgs("mass-storage-ro", "/data/local/tmp/live.iso"))
         assertNotNull(AddonRules.validateUsbGadgetArgs("mass-storage-ro", "/data/../evil.iso"))
         assertNotNull(AddonRules.validateUsbGadgetArgs("mass-storage-ro", "/data/local/tmp/file.bin"))
         assertNotNull(AddonRules.validateUsbGadgetArgs("badmode"))
+
+        val gs = AddonRules.parseUsbGadgetStatus("gadget=ok\nudc=a600000.dwc3\nfuncs=ncm.gs6\nsys_usb_config=none\n")
+        assertTrue(gs.available)
+        assertEquals("ncm", gs.activeProfileLabel)
+        val unavail = AddonRules.parseUsbGadgetStatus("gadget=unavailable\n")
+        assertFalse(unavail.available)
+        assertEquals("unavailable", unavail.activeProfileLabel)
     }
 
-    @Test fun doctorSummaryDetectsTamper() {
+    @Test fun doctorSummaryDetectsTamperAndKeyValueAndJson() {
         val s = AddonRules.parseDoctorOutput("PASS OTA guard\nWARN USB debug on\nFAIL Boot digest TAMPER mismatch\n")
         assertEquals(1, s.passCount)
         assertEquals(1, s.warnCount)
         assertEquals(1, s.failCount)
         assertTrue(s.tamperDetected)
+        assertEquals("TAMPER", s.statusLevel)
+
+        val kvOk = AddonRules.parseDoctorOutput(
+            "selinux=Enforcing\nposture=hardened\nguard=hardened\nota_guard=ok\nslotb_luks=luks2\nryu_shared=unlocked\nverified_boot=green\ntripwire=ok\n"
+        )
+        assertEquals("OK", kvOk.statusLevel)
+        assertEquals(0, kvOk.failCount)
+        assertEquals(0, kvOk.warnCount)
+        assertFalse(kvOk.tamperDetected)
+        assertTrue(kvOk.passCount >= 5)
+
+        val jsonWarn = AddonRules.parseDoctorOutput(
+            """{"selinux":"Enforcing","ota_guard":"ok","slotb_luks":"luks2","ryu_shared":"locked","verified_boot":"orange","tripwire":"no_baseline","tamper":false}"""
+        )
+        assertEquals("WARN", jsonWarn.statusLevel)
+        assertFalse(jsonWarn.tamperDetected)
+
+        val jsonTamper = AddonRules.parseDoctorOutput(
+            """{"selinux":"Enforcing","ota_guard":"ok","slotb_luks":"luks2","ryu_shared":"locked","verified_boot":"green","tripwire":"tamper","tripwire_detail":"boot_a:changed","tamper":true}"""
+        )
+        assertEquals("TAMPER", jsonTamper.statusLevel)
+        assertTrue(jsonTamper.tamperDetected)
+    }
+
+    @Test fun panicStatusParsing() {
+        val ok = AddonRules.parsePanicStatus("kaeru-panic dry-run: OK\nmode=dry-run\n", exitCode = 0)
+        assertTrue(ok.available)
+        assertEquals("DRY-RUN OK", ok.stateLabel)
+        assertEquals("OK", ok.level)
+        assertEquals(true, ok.dryRunPassed)
+
+        val fail = AddonRules.parsePanicStatus("ERROR: vault close failed during dry-run\n", exitCode = 1)
+        assertEquals("DRY-RUN FAIL", fail.stateLabel)
+        assertEquals("FAIL", fail.level)
+        assertEquals(false, fail.dryRunPassed)
+
+        val missing = AddonRules.parsePanicStatus("kaeru-panic not installed", exitCode = 127)
+        assertFalse(missing.available)
+        assertEquals("UNKNOWN", missing.level)
     }
 }

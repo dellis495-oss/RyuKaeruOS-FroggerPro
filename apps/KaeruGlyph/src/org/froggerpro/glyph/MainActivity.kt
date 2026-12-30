@@ -1383,6 +1383,9 @@ private fun TriggersTab(uiState: GlyphUiState) {
         // Live Telemetry & Security HUD
         TelemetryHudCard()
 
+        // Tactical Alert Patterns (EVIL_TWIN, BLE_TRACKER, RF_ANOMALY, DURESS_COVERT, KILLSWITCH_TRIP)
+        TacticalAlertsCard()
+
         // Per-App Notification Cue Rules
         PerAppRulesCard()
 

@@ -70,6 +70,13 @@ sh_binary {
     system_ext_specific: true,
 }
 
+sh_binary {
+    name: "kaeru_panic",
+    src: "kaeru-panic.sh",
+    filename: "kaeru-panic",
+    system_ext_specific: true,
+}
+
 cc_binary {
     name: "kaeru_button",
     stem: "kaeru-button",
@@ -112,6 +119,7 @@ sh_binary {
         "kaeru_yubikey",
         "kaeru_doctor",
         "kaeru_usb_gadget",
+        "kaeru_panic",
         "kaeru_button",
         "kaeru_duress",
     ],

@@ -43,7 +43,11 @@ data class YubiKeyMeta(
         private val CHALLENGE_HEX_RE = Regex("^[0-9a-fA-F]{64}$")
 
         fun fromMap(m: Map<String, Any?>): YubiKeyMeta = YubiKeyMeta(
-            serial = (m["serial"] as? Number)?.toLong(),
+            serial = when (val s = m["serial"]) {
+                is Number -> s.toLong()
+                is String -> s.trim().toLongOrNull()
+                else -> null
+            },
             slot = ((m["slot"] as? Number)?.toInt() ?: throw IllegalArgumentException("Missing yubikey.slot")),
             challengeHex = (m["challenge_hex"] as? String ?: throw IllegalArgumentException("Missing yubikey.challenge_hex")).lowercase(),
             mode = (m["mode"] as? String) ?: MODE_COMPOSITE,
@@ -291,9 +295,141 @@ object NotesYubiKey {
         }
     }
 
-    /** Decrypts either a legacy KNV1 passphrase-only vault or a KNV2 (optional YubiKey) vault. */
+    /** Safely extracts YubiKey metadata from either single-slot or dual-slot KNV2, or null for KNV1/plain. */
+    @Suppress("UNCHECKED_CAST")
+    fun peekYubiKeyMeta(blob: ByteArray): YubiKeyMeta? {
+        if (blob.size < 8 || !isKnv2(blob)) return null
+        val headerLen = ByteBuffer.wrap(blob, 4, 4).order(ByteOrder.BIG_ENDIAN).int
+        if (headerLen !in 2..MAX_HEADER_BYTES || 8 + headerLen > blob.size) return null
+        return runCatching {
+            val json = String(blob, 8, headerLen, StandardCharsets.UTF_8)
+            val map = MiniJson.parse(json) as? Map<String, Any?> ?: return@runCatching null
+            val ykMap = map["yubikey"] as? Map<String, Any?> ?: return@runCatching null
+            YubiKeyMeta.fromMap(ykMap)
+        }.getOrNull()
+    }
+
+    fun hasDualSlots(blob: ByteArray): Boolean = NotesDuressEnvelope.isDualSlot(blob, KNV2_MAGIC)
+
+    /** Seals real and decoy notebooks into an indistinguishable dual-slot KNV2 envelope. */
+    fun encryptWithDuress(
+        vault: NotesVault,
+        passphrase: String,
+        decoyVault: NotesVault,
+        decoyPassphrase: String,
+        iterations: Int = NotesVaultCodec.DEFAULT_ITERATIONS,
+        yubikey: YubiKeyMeta? = null,
+        hmacResponse: ByteArray? = null,
+        swap: Boolean? = null,
+        salt0: ByteArray? = null,
+        nonce0: ByteArray? = null,
+        salt1: ByteArray? = null,
+        nonce1: ByteArray? = null,
+    ): ByteArray {
+        val primaryBytes = NotesVaultCodec.encryptPayloadBytes(vault)
+        val decoyBytes = NotesVaultCodec.encryptPayloadBytes(decoyVault)
+        return try {
+            NotesDuressEnvelope.sealDualSlot(
+                KNV2_MAGIC,
+                primaryBytes,
+                passphrase,
+                decoyBytes,
+                decoyPassphrase,
+                iterations = iterations,
+                yubikey = yubikey,
+                hmacResponse = hmacResponse,
+                swap = swap,
+                salt0 = salt0,
+                nonce0 = nonce0,
+                salt1 = salt1,
+                nonce1 = nonce1,
+            )
+        } finally {
+            primaryBytes.fill(0)
+            decoyBytes.fill(0)
+        }
+    }
+
+    /** Seals a real notebook alongside random chaff in an indistinguishable dual-slot KNV2 envelope. */
+    fun encryptWithChaff(
+        vault: NotesVault,
+        passphrase: String,
+        iterations: Int = NotesVaultCodec.DEFAULT_ITERATIONS,
+        yubikey: YubiKeyMeta? = null,
+        hmacResponse: ByteArray? = null,
+        swap: Boolean? = null,
+        salt0: ByteArray? = null,
+        nonce0: ByteArray? = null,
+        salt1: ByteArray? = null,
+        nonce1: ByteArray? = null,
+        chaffBytes: ByteArray? = null,
+    ): ByteArray {
+        val primaryBytes = NotesVaultCodec.encryptPayloadBytes(vault)
+        return try {
+            NotesDuressEnvelope.sealChaffSlot(
+                KNV2_MAGIC,
+                primaryBytes,
+                passphrase,
+                iterations = iterations,
+                yubikey = yubikey,
+                hmacResponse = hmacResponse,
+                swap = swap,
+                salt0 = salt0,
+                nonce0 = nonce0,
+                salt1 = salt1,
+                nonce1 = nonce1,
+                chaffBytes = chaffBytes,
+            )
+        } finally {
+            primaryBytes.fill(0)
+        }
+    }
+
+    /** Opens KNV1, single-slot KNV2, or dual-slot KNV2 and returns [NotesVaultOpenResult]. */
+    fun decryptOpen(blob: ByteArray, passphrase: String, hmacResponse: ByteArray? = null): NotesVaultOpenResult {
+        require(blob.size >= 4) { "Notes vault is too short or truncated" }
+        if (NotesDuressEnvelope.isDualSlot(blob, KNV2_MAGIC)) {
+            val res = NotesDuressEnvelope.openDualSlot(blob, KNV2_MAGIC, passphrase, hmacResponse)
+            return try {
+                NotesVaultOpenResult(
+                    vault = NotesVaultCodec.decryptPayloadBytes(res.payload),
+                    isDuress = res.isDuress,
+                    hasDualSlots = true,
+                    format = "KNV2",
+                    slotIndex = res.slotIndex,
+                )
+            } finally {
+                res.payload.fill(0)
+            }
+        }
+        val v2 = isKnv2(blob)
+        val vault = if (v2) decryptKnv2(blob, passphrase, hmacResponse) else NotesVaultCodec.decrypt(blob, passphrase)
+        return NotesVaultOpenResult(vault = vault, isDuress = false, hasDualSlots = false, format = if (v2) "KNV2" else "KNV1")
+    }
+
+    /** Updates ONLY the unlocked slot in a dual-slot KNV2 blob, preserving the sibling untouched. */
+    fun updateDualSlot(
+        blob: ByteArray,
+        openResult: NotesVaultOpenResult,
+        updatedVault: NotesVault,
+        passphrase: String,
+        hmacResponse: ByteArray? = null,
+        newNonce: ByteArray? = null,
+    ): ByteArray {
+        val slotIdx = openResult.slotIndex ?: error("Notes vault is not a dual-slot KNV2 envelope")
+        require(openResult.hasDualSlots) { "Notes vault is not a dual-slot KNV2 envelope" }
+        val role = if (openResult.isDuress) NotesDuressEnvelope.ROLE_DECOY else NotesDuressEnvelope.ROLE_PRIMARY
+        val payload = NotesVaultCodec.encryptPayloadBytes(updatedVault)
+        return try {
+            NotesDuressEnvelope.updateSlot(blob, KNV2_MAGIC, slotIdx, role, payload, passphrase, hmacResponse, newNonce)
+        } finally {
+            payload.fill(0)
+        }
+    }
+
+    /** Decrypts either a legacy KNV1 passphrase-only vault or a KNV2 (single or dual-slot) vault. */
     fun decryptAuto(blob: ByteArray, passphrase: String, hmacResponse: ByteArray? = null): NotesVault =
-        if (isKnv2(blob)) decryptKnv2(blob, passphrase, hmacResponse) else NotesVaultCodec.decrypt(blob, passphrase)
+        decryptOpen(blob, passphrase, hmacResponse).vault
 
     private fun toHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 

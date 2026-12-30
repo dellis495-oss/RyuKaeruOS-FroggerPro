@@ -58,4 +58,12 @@ fun main() {
 
     val ipv6 = QrPayloadParser.parse("http://[::1]:8080/admin")
     check(ipv6.kind == QrPayloadKind.URL && ipv6.risk == QrRiskLevel.HIGH) { "got ${ipv6.risk}" }
+
+    // 7. KQR1 air-gap frames parse as AIRGAP with sensitive chunk metadata
+    val kqrFrame = "KQR1|0123456789abcdef|1/4|049a7b8a|8bf6f203c112fe84|S1FFMAALcnl1X3ZlYy5iaW4AAABo6B4OFwNrut_3okXpNrBz-CZNWj-zKlzIL_Uz"
+    val parsedStream = QrPayloadParser.parse(kqrFrame)
+    check(parsedStream.kind == QrPayloadKind.AIRGAP && parsedStream.risk == QrRiskLevel.SAFE)
+    check(parsedStream.fields.any { it.label == "Chunk Data" && it.sensitive })
+    val badStream = QrPayloadParser.parse("KQR1|0123456789abcdef|1/4|00000000|8bf6f203c112fe84|S1FF")
+    check(badStream.kind == QrPayloadKind.AIRGAP && badStream.risk == QrRiskLevel.HIGH)
 }

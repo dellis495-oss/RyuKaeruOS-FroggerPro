@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <gtest/gtest.h>
 #include <stdlib.h>
+#include <sys/mount.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -225,4 +226,61 @@ TEST_F(Tools, HardwareText) {
     EXPECT_NE(std::string::npos, t.find(want)) << want << "\nin\n" << t;
   }
   EXPECT_NE(std::string::npos, DescribeHardware({}, dir + "/x", dir + "/x", dir + "/x").find("Battery: unknown"));
+}
+
+TEST_F(Tools, UsbMountFlagsAndOptionsEnforceNoSuidNoDevNoExec) {
+  const unsigned long ro = UsbMountFlags(false);
+  EXPECT_NE(0ul, ro & MS_RDONLY);
+  EXPECT_NE(0ul, ro & MS_NOSUID);
+  EXPECT_NE(0ul, ro & MS_NODEV);
+  EXPECT_NE(0ul, ro & MS_NOEXEC);
+  const unsigned long rw = UsbMountFlags(true);
+  EXPECT_EQ(0ul, rw & MS_RDONLY);
+  EXPECT_NE(0ul, rw & MS_NOSUID);
+  EXPECT_NE(0ul, rw & MS_NODEV);
+  EXPECT_NE(0ul, rw & MS_NOEXEC);
+  EXPECT_STREQ("utf8=1", UsbMountOptions("vfat"));
+  EXPECT_STREQ("", UsbMountOptions("exfat"));
+}
+
+TEST_F(Tools, SafeBrowseAndSha256AndDataGuard) {
+  EXPECT_TRUE(IsForbiddenDataPath("/data"));
+  EXPECT_TRUE(IsForbiddenDataPath("/data/app"));
+  EXPECT_TRUE(IsForbiddenDataPath("/data//local"));
+  EXPECT_TRUE(IsForbiddenDataPath("/userdata"));
+  EXPECT_TRUE(IsForbiddenDataPath("/data_mirror/data_ce"));
+  EXPECT_FALSE(IsForbiddenDataPath("/tmp"));
+  EXPECT_FALSE(IsForbiddenDataPath("/tmp/usb/file.zip"));
+
+  std::string out, err;
+  EXPECT_FALSE(ResolveSafeBrowsePath("/data", "", &out, &err));
+  EXPECT_FALSE(ResolveSafeBrowsePath(dir, "../etc/passwd", &out, &err));
+  EXPECT_FALSE(ResolveSafeBrowsePath(dir, "sub/../../etc", &out, &err));
+  EXPECT_FALSE(ResolveSafeBrowsePath(dir, "/etc/passwd", &out, &err));
+  EXPECT_TRUE(ResolveSafeBrowsePath(dir, "sub/boot.img", &out, &err));
+  EXPECT_EQ(dir + "/sub/boot.img", out);
+
+  Put("browse/dir/a.txt", "hello");
+  Put("browse/abc.txt", "abc");
+  Put("browse/.hidden", "secret");
+  fs::create_symlink(dir + "/browse/abc.txt", dir + "/browse/link.txt");
+
+  const auto entries = BrowseFolder(dir + "/browse", "", &err);
+  ASSERT_EQ(2u, entries.size());  // symlink and .hidden excluded
+  EXPECT_EQ("dir", entries[0].name);
+  EXPECT_TRUE(entries[0].is_dir);
+  EXPECT_EQ("abc.txt", entries[1].name);
+  EXPECT_EQ(3u, entries[1].size);
+
+  uint64_t sz = 0;
+  EXPECT_EQ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ComputeFileSha256(dir + "/browse/abc.txt", &sz));
+  EXPECT_EQ(3u, sz);
+  EXPECT_EQ("", ComputeFileSha256(dir + "/browse/link.txt"));
+  EXPECT_EQ("", ComputeFileSha256(dir + "/browse/dir"));
+  EXPECT_EQ("", ComputeFileSha256("/data/local/tmp/x"));
+
+  EXPECT_EQ("512 B", FormatByteSize(512));
+  EXPECT_EQ("2.0 KB", FormatByteSize(2048));
+  EXPECT_EQ("3.0 MB", FormatByteSize(3 * 1024 * 1024));
 }

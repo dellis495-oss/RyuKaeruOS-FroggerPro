@@ -140,12 +140,14 @@ internal fun BleRadarTab(
     val rawDevices = remember { LinkedHashMap<String, ReconEngine.BleDevice>() }
     val firstSeenMap = remember { LinkedHashMap<String, Long>() }
     val hitCountMap = remember { LinkedHashMap<String, Int>() }
+    val windowSightingsMap = remember { LinkedHashMap<String, SiteBaseline.BleWindowSighting>() }
     val dirtyFlag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var sortedDevices by remember { mutableStateOf<List<ReconEngine.BleDevice>>(emptyList()) }
     var persistenceSnapshot by remember { mutableStateOf<Map<String, Pair<Long, Int>>>(emptyMap()) }
+    var windowSightingsSnapshot by remember { mutableStateOf<List<SiteBaseline.BleWindowSighting>>(emptyList()) }
 
     fun publishSnapshot() {
-        val (snap, pSnap) = synchronized(rawDevices) {
+        val (snap, pSnap, wSnap) = synchronized(rawDevices) {
             dirtyFlag.set(false)
             val list = rawDevices.values.sortedWith(
                 compareByDescending<ReconEngine.BleDevice> { it.trackerAlert != null && it.address !in trustedAddrs }
@@ -156,10 +158,11 @@ internal fun BleRadarTab(
             for ((addr, first) in firstSeenMap) {
                 p[addr] = first to (hitCountMap[addr] ?: 1)
             }
-            list to p
+            Triple(list, p, windowSightingsMap.values.toList())
         }
         sortedDevices = snap
         persistenceSnapshot = pSnap
+        windowSightingsSnapshot = wSnap
     }
 
     val callback = remember {
@@ -180,6 +183,24 @@ internal fun BleRadarTab(
                     }
                     firstSeenMap.putIfAbsent(d.address, d.lastSeenMs)
                     hitCountMap[d.address] = (hitCountMap[d.address] ?: 0) + 1
+                    val bucket = d.lastSeenMs / SiteBaseline.DEFAULT_TRACKER_WINDOW_MS
+                    val windowId = "t$bucket"
+                    val fp = SiteBaseline.bleFingerprint(d.name, d.services, d.trackerAlert)
+                    val sKey = "${d.address}|$windowId"
+                    val prev = windowSightingsMap[sKey]
+                    if (prev == null || d.rssi > prev.rssi) {
+                        windowSightingsMap[sKey] = SiteBaseline.BleWindowSighting(
+                            address = d.address,
+                            name = d.name,
+                            fingerprint = fp,
+                            rssi = d.rssi,
+                            windowId = windowId,
+                            timestampMs = d.lastSeenMs,
+                        )
+                        while (windowSightingsMap.size > 1024) {
+                            windowSightingsMap.remove(windowSightingsMap.keys.first())
+                        }
+                    }
                     rawDevices[d.address] = d
                     dirtyFlag.set(true)
                 }
@@ -343,11 +364,13 @@ internal fun BleRadarTab(
                 rawDevices.clear()
                 firstSeenMap.clear()
                 hitCountMap.clear()
+                windowSightingsMap.clear()
                 dirtyFlag.set(false)
             }
             bleRssiHistory.clear()
             sortedDevices = emptyList()
             persistenceSnapshot = emptyMap()
+            windowSightingsSnapshot = emptyList()
         }) { Text(stringResource(R.string.clear)) }
         FilterChip(
             selected = showConfig,
@@ -530,7 +553,12 @@ internal fun BleRadarTab(
                 val counts = remember(persistenceSnapshot) {
                     persistenceSnapshot.mapValues { it.value.second }
                 }
-                SiteBaselineCard(ctx = ctx, bleDevices = sortedDevices, bleSeenCounts = counts)
+                SiteBaselineCard(
+                    ctx = ctx,
+                    bleDevices = sortedDevices,
+                    bleSeenCounts = counts,
+                    bleSightings = windowSightingsSnapshot,
+                )
             }
             if (followingTrackers.isNotEmpty()) {
                 item(key = "following_alert") {

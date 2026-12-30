@@ -456,8 +456,11 @@ object GlyphEngine {
             return
         }
         // Only OS security-posture cues are gated by isSecurityCues(); Flip-to-Glyph/boot ("frog"),
-        // notifications, calls, and charging have their own independent toggles.
-        val isSecurityCue = c in setOf("ops", "hardened", "dark", "lab", "rf", "tor", "vault", "warn", "burn", "alert")
+        // notifications, calls, charging, and covert duress have their own handling.
+        val isSecurityCue = c in setOf(
+            "ops", "hardened", "dark", "lab", "rf", "tor", "vault", "warn", "burn", "alert",
+            "evil_twin", "ble_tracker", "rf_anomaly", "killswitch_trip",
+        )
         if (isSecurityCue && !GlyphPrefs.isSecurityCues(appCtx)) {
             return
         }
@@ -470,6 +473,11 @@ object GlyphEngine {
             "tor" -> startPresetLoopLocked(appCtx, GlyphPreset.TOR_ONION, 2800L, honorQuietMute = true)
             "vault" -> startPresetLoopLocked(appCtx, GlyphPreset.VAULT, 2400L, honorQuietMute = true)
             "warn", "burn", "alert" -> startPresetLoopLocked(appCtx, GlyphPreset.ALERT, 3400L, honorQuietMute = true)
+            "evil_twin" -> triggerTacticalAlertLocked(appCtx, TacticalAlert.EVIL_TWIN, 3600L)
+            "ble_tracker" -> triggerTacticalAlertLocked(appCtx, TacticalAlert.BLE_TRACKER, 4000L)
+            "rf_anomaly" -> triggerTacticalAlertLocked(appCtx, TacticalAlert.RF_ANOMALY, 3200L)
+            "duress_covert" -> triggerTacticalAlertLocked(appCtx, TacticalAlert.DURESS_COVERT, 4800L)
+            "killswitch_trip" -> triggerTacticalAlertLocked(appCtx, TacticalAlert.KILLSWITCH_TRIP, 4000L)
             "charge" -> startPresetLoopLocked(appCtx, GlyphPreset.BATTERY, 4000L, honorQuietMute = true)
             "notif" -> {
                 val id = GlyphPrefs.getNotifPresetId(appCtx)
@@ -894,12 +902,87 @@ object GlyphEngine {
         }
     }
 
-    /** Render a live telemetry/security HUD frame (posture, active sensors, drop/SDR bars, IDS alert). */
+    /** Preview a single frame of a [TacticalAlert] pattern (covert duress keeps status discreet & zero Red LED). */
+    fun previewTacticalAlert(ctx: Context, alert: TacticalAlert, tick: Int = 0) {
+        val appCtx = ctx.applicationContext
+        scope.launch {
+            stopLevelSensorLocked()
+            activeJob?.cancel()
+            activeJob = null
+            val frame = GlyphTelemetryHud.renderTacticalAlert(alert, tick = tick)
+            val scale = if (alert.covert) 1.0f else effectiveBrightness(appCtx)
+            _state.update {
+                it.copy(
+                    liveGrid = frame.grid,
+                    redLedLevel = frame.redLedLevel,
+                    utilityMode = LiveUtilityMode.NONE,
+                    statusText = if (alert.covert) "HUD: Normal" else "Alert: ${alert.label}",
+                )
+            }
+            sendFrameAndSyncStats(frame.grid, scale)
+            GlyphHalClient.setRedLed(frame.redLedLevel)
+        }
+    }
+
+    /** Animate a [TacticalAlert] pattern at its defined cadence for [durationMs] ms. */
+    fun triggerTacticalAlert(ctx: Context, alert: TacticalAlert, durationMs: Long = 3200L) {
+        val appCtx = ctx.applicationContext
+        scope.launch {
+            triggerTacticalAlertLocked(appCtx, alert, durationMs)
+        }
+    }
+
+    private fun triggerTacticalAlertLocked(appCtx: Context, alert: TacticalAlert, durationMs: Long) {
+        if (!alert.isActive) {
+            clearAllLocked()
+            return
+        }
+        stopLevelSensorLocked()
+        activeJob?.cancel()
+        val safeDuration = durationMs.coerceAtLeast(alert.cadenceMs)
+        _state.update {
+            it.copy(
+                activePreset = null,
+                torchOn = false,
+                utilityMode = LiveUtilityMode.NONE,
+                activeDiagPattern = null,
+                countdownRunning = false,
+                statusText = if (alert.covert) "HUD: Normal" else "Alert: ${alert.label}",
+            )
+        }
+        activeJob = scope.launch {
+            GlyphHalClient.setAlwaysOn(false)
+            val startMs = System.currentTimeMillis()
+            var tick = 0
+            var lastRed = -1
+            while (isActive) {
+                val frame = GlyphTelemetryHud.renderTacticalAlert(alert, tick)
+                val scale = if (alert.covert) 1.0f else effectiveBrightness(appCtx)
+                _state.update { it.copy(liveGrid = frame.grid, redLedLevel = frame.redLedLevel) }
+                sendFrameAndSyncStats(frame.grid, scale)
+                if (frame.redLedLevel != lastRed) {
+                    GlyphHalClient.setRedLed(frame.redLedLevel)
+                    lastRed = frame.redLedLevel
+                }
+                tick++
+                if (System.currentTimeMillis() - startMs >= safeDuration) break
+                delay(alert.cadenceMs.coerceAtLeast(80L))
+            }
+            if (isActive) {
+                resumeIdleOrClearLocked(appCtx)
+            }
+        }
+    }
+
+    /** Render a live telemetry/security HUD frame (posture, active sensors, drop/SDR bars, IDS & tactical alerts). */
     fun updateTelemetry(ctx: Context, telemetry: TelemetryState, respectPrefs: Boolean = true) {
         val appCtx = ctx.applicationContext
         scope.launch {
-            if (respectPrefs && (!GlyphPrefs.isMasterEnabled(appCtx) || !GlyphPrefs.isSecurityCues(appCtx))) return@launch
-            if (respectPrefs && !telemetry.idsAlert && isQuietMuted(appCtx)) {
+            val isDuress = telemetry.tacticalAlert == TacticalAlert.DURESS_COVERT
+            val isCritical = isDuress || telemetry.tacticalAlert == TacticalAlert.KILLSWITCH_TRIP || telemetry.idsAlert
+            if (respectPrefs && !GlyphPrefs.isMasterEnabled(appCtx)) return@launch
+            if (respectPrefs && !isDuress && !GlyphPrefs.isSecurityCues(appCtx)) return@launch
+            if (respectPrefs && !isCritical && isQuietMuted(appCtx)) {
                 _state.update { it.copy(quietHoursActive = true, statusText = "Quiet Hours (Muted)") }
                 return@launch
             }
@@ -907,13 +990,19 @@ object GlyphEngine {
             activeJob?.cancel()
             activeJob = null
             val frame = GlyphTelemetryHud.render(telemetry)
-            val scale = effectiveBrightness(appCtx)
+            val scale = if (isDuress) 1.0f else effectiveBrightness(appCtx)
+            val status = when {
+                isDuress -> "HUD: Normal"
+                telemetry.tacticalAlert.isActive -> "HUD: ${telemetry.tacticalAlert.label.uppercase()}"
+                telemetry.idsAlert -> "HUD: IDS ALERT"
+                else -> "HUD: ${telemetry.posture.label}"
+            }
             _state.update {
                 it.copy(
                     liveGrid = frame.grid,
                     redLedLevel = frame.redLedLevel,
                     utilityMode = LiveUtilityMode.NONE,
-                    statusText = if (telemetry.idsAlert) "HUD: IDS ALERT" else "HUD: ${telemetry.posture.label}",
+                    statusText = status,
                 )
             }
             sendFrameAndSyncStats(frame.grid, scale)

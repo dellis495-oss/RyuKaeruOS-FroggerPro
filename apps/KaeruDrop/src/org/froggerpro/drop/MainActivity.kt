@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -81,6 +82,7 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.LanAccessCard
 import org.froggerpro.common.StatusPill
+import org.froggerpro.common.copyText
 import org.froggerpro.drop.core.DropCrypto
 import org.froggerpro.drop.core.DropSession
 import org.froggerpro.drop.core.TransferResult
@@ -213,6 +215,7 @@ private fun KaeruDropApp(incoming: Incoming?, onIncomingTaken: () -> Unit) {
         listOf(
             KaeruNavItem("Send", Icons.Default.Upload),
             KaeruNavItem("Receive", Icons.Default.Download),
+            KaeruNavItem("Air-Gap", Icons.Default.QrCode2),
             KaeruNavItem("History", Icons.Default.History),
         )
     }
@@ -379,9 +382,8 @@ private fun KaeruDropApp(incoming: Incoming?, onIncomingTaken: () -> Unit) {
                         Spacer(Modifier.height(8.dp))
                         Button(
                             onClick = {
-                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("KaeruDrop URI", recvUri))
-                                Toast.makeText(ctx, "URI copied", Toast.LENGTH_SHORT).show()
+                                copyText(ctx, "KaeruDrop URI", recvUri)
+                                Toast.makeText(ctx, "URI copied (sensitive)", Toast.LENGTH_SHORT).show()
                             },
                             enabled = recvUri.startsWith("kaerudrop://"),
                             colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.SurfaceHighest, contentColor = KaeruTokens.TextPrimary),
@@ -399,6 +401,7 @@ private fun KaeruDropApp(incoming: Incoming?, onIncomingTaken: () -> Unit) {
                         Text(recvStatus, color = KaeruTokens.TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                     }
                 }
+                2 -> AirGapTab()
                 else -> LazyColumn(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (history.isEmpty()) {
                         item {
