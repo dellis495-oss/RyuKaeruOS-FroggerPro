@@ -25,6 +25,31 @@ data class RfAnomalySummary(
     val events: List<RfBurstEvent>,
 )
 
+data class ReplayFrame(
+    val timestampUtc: String,
+    val centerHz: Double,
+    val sampleRateHz: Double,
+    val binsDb: FloatArray,
+    val band: String = "",
+)
+
+data class ReplaySummary(
+    val frameCount: Int,
+    val binCount: Int,
+    val centerHz: Double,
+    val sampleRateHz: Double,
+    val overallFloorDb: Float,
+    val occupancyCutoffDb: Float,
+    val maxPeakDb: Float,
+    val busiestBinIndex: Int,
+    val busiestFreqHz: Double,
+    val maxOccupancyPct: Float,
+    val peakHoldDb: FloatArray,
+    val avgDb: FloatArray,
+    val occupancyPct: FloatArray,
+    val anomalies: List<RfBurstEvent>,
+)
+
 /**
  * Stateful RF burst / power-spike anomaly watcher.
  * Computes median noise floor per PSD frame, flags local spikes exceeding [spikeThresholdDb],
@@ -187,6 +212,225 @@ class RfAnomalyDetector(
         const val DEFAULT_SPIKE_THRESHOLD_DB = 15f
         const val DEFAULT_COOLDOWN_MS = 1_000L
         const val DEFAULT_MAX_EVENTS = 100
+        const val MAX_REPLAY_BYTES = 8 * 1024 * 1024
+
+        /** Parse recorded spectrum sweep CSV (`rtl_power`/`hackrf_sweep`) or JSON frames (fail-closed, 8 MiB cap). */
+        @Suppress("UNCHECKED_CAST")
+        fun parseReplayFrames(text: String): List<ReplayFrame> {
+            require(text.isNotBlank()) { "Replay input is empty" }
+            require(text.toByteArray(Charsets.UTF_8).size <= MAX_REPLAY_BYTES) { "Replay input exceeds 8 MiB limit" }
+            val trimmed = text.trim()
+            if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                val parsed = SimpleReplayJson(trimmed).parseRoot()
+                val rawList: List<Any?> = when {
+                    parsed is Map<*, *> && parsed["frames"] is List<*> -> parsed["frames"] as List<Any?>
+                    parsed is List<*> -> parsed
+                    parsed is Map<*, *> -> listOf(parsed)
+                    else -> throw IllegalArgumentException("Malformed replay JSON")
+                }
+                require(rawList.isNotEmpty()) { "Replay JSON contains no frames" }
+                return rawList.mapIndexed { idx, elem ->
+                    val m = elem as? Map<String, Any?> ?: throw IllegalArgumentException("Replay frame $idx must be an object")
+                    val rawBins = (m["bins_db"] ?: m["bins_dbfs"]) as? List<*>
+                        ?: throw IllegalArgumentException("Replay frame $idx missing bins_db/bins_dbfs")
+                    require(rawBins.size >= 3) { "Replay frame $idx needs at least 3 bins" }
+                    val bins = FloatArray(rawBins.size) { i ->
+                        val v = (rawBins[i] as? Number)?.toFloat()
+                            ?: throw IllegalArgumentException("Replay frame $idx has non-numeric bin")
+                        require(v.isFinite()) { "Replay frame $idx has non-finite bin" }
+                        v
+                    }
+                    val centerHz = (m["center_hz"] as? Number)?.toDouble() ?: 0.0
+                    val sampleRateHz = (m["sample_rate_hz"] as? Number)?.toDouble() ?: 0.0
+                    require(centerHz > 0.0 && sampleRateHz > 0.0) { "Replay frame $idx requires positive center_hz and sample_rate_hz" }
+                    ReplayFrame(
+                        timestampUtc = (m["timestamp_utc"] ?: m["captured_at_utc"] ?: "").toString(),
+                        centerHz = centerHz,
+                        sampleRateHz = sampleRateHz,
+                        binsDb = bins,
+                        band = (m["band"] ?: m["band_name"] ?: "").toString(),
+                    )
+                }
+            }
+            val frames = ArrayList<ReplayFrame>()
+            for (line in trimmed.lineSequence()) {
+                val cols = line.split(',')
+                if (cols.size < 7) continue
+                val lowHz = cols[2].trim().toDoubleOrNull() ?: continue
+                val highHz = cols[3].trim().toDoubleOrNull() ?: continue
+                if (highHz <= lowHz) continue
+                val binValues = cols.drop(6).mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() }?.toFloatOrNull() }
+                if (binValues.size < 3 || binValues.any { !it.isFinite() }) continue
+                val dateS = cols[0].trim()
+                val timeS = cols[1].trim()
+                val ts = if (dateS.isNotEmpty() && timeS.isNotEmpty()) "${dateS}T${timeS}Z" else ""
+                frames.add(
+                    ReplayFrame(
+                        timestampUtc = ts,
+                        centerHz = (lowHz + highHz) / 2.0,
+                        sampleRateHz = highHz - lowHz,
+                        binsDb = binValues.toFloatArray(),
+                    ),
+                )
+            }
+            require(frames.isNotEmpty()) { "No valid spectrum replay frames found in CSV input" }
+            return frames
+        }
+
+        /** Replay spectrum frames computing per-bucket peak-hold, average, occupancy %, and burst anomalies. */
+        fun replaySpectrum(
+            text: String,
+            occupancyAboveFloorDb: Float = 10f,
+            spikeThresholdDb: Float = 15f,
+        ): ReplaySummary {
+            val frames = parseReplayFrames(text)
+            val binCount = frames.first().binsDb.size
+            val centerHz = frames.first().centerHz
+            val sampleRateHz = frames.first().sampleRateHz
+            val detector = RfAnomalyDetector(spikeThresholdDb = spikeThresholdDb, cooldownMs = 0L)
+
+            val resampled = ArrayList<FloatArray>(frames.size)
+            frames.forEachIndexed { idx, fr ->
+                val arr = if (fr.binsDb.size == binCount) fr.binsDb else FloatArray(binCount) { i ->
+                    val pos = i.toDouble() * (fr.binsDb.size - 1) / (binCount - 1).coerceAtLeast(1)
+                    val lo = pos.toInt().coerceIn(0, fr.binsDb.lastIndex)
+                    val hi = (lo + 1).coerceIn(0, fr.binsDb.lastIndex)
+                    val frac = (pos - lo).toFloat()
+                    fr.binsDb[lo] * (1f - frac) + fr.binsDb[hi] * frac
+                }
+                resampled.add(arr)
+                detector.analyze(arr, fr.centerHz, fr.sampleRateHz, timestampMs = idx * 1_000L, bandId = fr.band)
+            }
+
+            val allVals = FloatArray(resampled.size * binCount)
+            var cursor = 0
+            for (row in resampled) {
+                System.arraycopy(row, 0, allVals, cursor, binCount)
+                cursor += binCount
+            }
+            val floorDb = medianNoiseFloor(allVals)
+            val occCutoff = floorDb + occupancyAboveFloorDb
+            val peakHold = FloatArray(binCount) { Float.NEGATIVE_INFINITY }
+            val avg = FloatArray(binCount)
+            val occ = FloatArray(binCount)
+            for (i in 0 until binCount) {
+                var sum = 0.0
+                var hits = 0
+                var maxV = Float.NEGATIVE_INFINITY
+                for (row in resampled) {
+                    val v = row[i]
+                    sum += v
+                    if (v > maxV) maxV = v
+                    if (v >= occCutoff) hits++
+                }
+                peakHold[i] = round2(maxV)
+                avg[i] = round2((sum / resampled.size).toFloat())
+                occ[i] = round2((hits * 100f) / resampled.size)
+            }
+            var busiestIdx = 0
+            for (i in 1 until binCount) {
+                if (occ[i] > occ[busiestIdx] || (occ[i] == occ[busiestIdx] && peakHold[i] > peakHold[busiestIdx])) {
+                    busiestIdx = i
+                }
+            }
+            val lowHz = centerHz - sampleRateHz / 2.0
+            val busiestFreq = lowHz + busiestIdx * (sampleRateHz / binCount.toDouble())
+            return ReplaySummary(
+                frameCount = frames.size,
+                binCount = binCount,
+                centerHz = centerHz,
+                sampleRateHz = sampleRateHz,
+                overallFloorDb = round2(floorDb),
+                occupancyCutoffDb = round2(occCutoff),
+                maxPeakDb = peakHold.maxOrNull() ?: -120f,
+                busiestBinIndex = busiestIdx,
+                busiestFreqHz = busiestFreq,
+                maxOccupancyPct = occ.maxOrNull() ?: 0f,
+                peakHoldDb = peakHold,
+                avgDb = avg,
+                occupancyPct = occ,
+                anomalies = detector.events(),
+            )
+        }
+
+        private class SimpleReplayJson(private val s: String) {
+            private var p = 0
+            fun parseRoot(): Any? {
+                ws(); val v = value(); ws()
+                require(p == s.length) { "Trailing JSON at $p" }
+                return v
+            }
+            private fun ws() { while (p < s.length && s[p].isWhitespace()) p++ }
+            private fun value(): Any? {
+                ws(); require(p < s.length) { "Unexpected EOF" }
+                return when (s[p]) {
+                    '{' -> obj()
+                    '[' -> arr()
+                    '"' -> str()
+                    't' -> lit("true", true)
+                    'f' -> lit("false", false)
+                    'n' -> lit("null", null)
+                    '-', in '0'..'9' -> num()
+                    else -> throw IllegalArgumentException("Bad JSON char at $p")
+                }
+            }
+            private fun lit(t: String, v: Any?): Any? {
+                require(s.startsWith(t, p)) { "Expected $t" }
+                p += t.length; return v
+            }
+            private fun obj(): Map<String, Any?> {
+                p++; val m = LinkedHashMap<String, Any?>(); ws()
+                if (p < s.length && s[p] == '}') { p++; return m }
+                while (true) {
+                    ws(); require(p < s.length && s[p] == '"') { "Expected key" }
+                    val k = str(); ws(); require(p < s.length && s[p] == ':') { "Expected ':'" }; p++
+                    m[k] = value(); ws(); require(p < s.length) { "Unterminated object" }
+                    when (s[p++]) { ',' -> continue; '}' -> return m; else -> throw IllegalArgumentException("Bad separator") }
+                }
+            }
+            private fun arr(): List<Any?> {
+                p++; val l = ArrayList<Any?>(); ws()
+                if (p < s.length && s[p] == ']') { p++; return l }
+                while (true) {
+                    l.add(value()); ws(); require(p < s.length) { "Unterminated array" }
+                    when (s[p++]) { ',' -> continue; ']' -> return l; else -> throw IllegalArgumentException("Bad separator") }
+                }
+            }
+            private fun str(): String {
+                p++; val sb = StringBuilder()
+                while (p < s.length) {
+                    val c = s[p++]
+                    if (c == '"') return sb.toString()
+                    if (c == '\\') {
+                        require(p < s.length) { "Unterminated escape" }
+                        when (val e = s[p++]) {
+                            '"', '\\', '/' -> sb.append(e)
+                            'b' -> sb.append('\b'); 'f' -> sb.append('\u000C')
+                            'n' -> sb.append('\n'); 'r' -> sb.append('\r'); 't' -> sb.append('\t')
+                            'u' -> {
+                                require(p + 4 <= s.length) { "Bad \\u escape" }
+                                sb.append(s.substring(p, p + 4).toInt(16).toChar()); p += 4
+                            }
+                            else -> throw IllegalArgumentException("Invalid escape")
+                        }
+                    } else sb.append(c)
+                }
+                throw IllegalArgumentException("Unterminated string")
+            }
+            private fun num(): Number {
+                val st = p
+                if (s[p] == '-') p++
+                while (p < s.length && s[p].isDigit()) p++
+                var flt = false
+                if (p < s.length && s[p] == '.') { flt = true; p++; while (p < s.length && s[p].isDigit()) p++ }
+                if (p < s.length && (s[p] == 'e' || s[p] == 'E')) {
+                    flt = true; p++; if (p < s.length && (s[p] == '+' || s[p] == '-')) p++
+                    while (p < s.length && s[p].isDigit()) p++
+                }
+                val tok = s.substring(st, p)
+                return if (flt) tok.toDouble() else tok.toLong()
+            }
+        }
 
         /** Median dBFS power across all bins. */
         fun medianNoiseFloor(binsDb: FloatArray): Float {

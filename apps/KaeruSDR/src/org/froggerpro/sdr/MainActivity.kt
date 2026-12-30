@@ -190,6 +190,43 @@ private fun SdrApp() {
         }
     }
 
+    var replayStatus by remember { mutableStateOf<String?>(null) }
+    val replayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val stream = ctx.contentResolver.openInputStream(uri) ?: error("Cannot open replay file")
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        stream.use { inp ->
+                            while (true) {
+                                val n = inp.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                require(total <= RfAnomalyDetector.MAX_REPLAY_BYTES) { "Replay file exceeds 8 MiB limit" }
+                                out.write(buf, 0, n)
+                            }
+                        }
+                        RfAnomalyDetector.replaySpectrum(out.toString(Charsets.UTF_8.name()), spikeThresholdDb = spikeThresholdDb)
+                    }
+                }
+                res.onSuccess { summary ->
+                    replayStatus = "Replay: ${summary.frameCount} frames · peak ${summary.maxPeakDb} dBFS · " +
+                        "busiest ${SdrPresets.formatFreqMhz(summary.busiestFreqHz)} (${summary.maxOccupancyPct}%) · " +
+                        "${summary.anomalies.size} burst(s)"
+                    psd = summary.peakHoldDb
+                    running = false
+                }.onFailure { err ->
+                    replayStatus = "Replay error: ${err.message ?: "invalid capture"}"
+                }
+            }
+        }
+    }
+
     fun disconnect(note: String) {
         connecting?.cancel()
         connecting = null
@@ -539,11 +576,16 @@ private fun SdrApp() {
                         thresholdDb = spikeThresholdDb,
                         activeProfile = activeProfile,
                         autoScan = autoScan,
+                        replayStatus = replayStatus,
                         onThresholdChange = { spikeThresholdDb = it },
                         onToggleAutoScan = { autoScan = !autoScan },
                         onClear = {
                             anomalyDetector.clear()
                             anomalySummary = anomalyDetector.summary()
+                            replayStatus = null
+                        },
+                        onReplay = {
+                            replayLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
                         },
                         onExportKcase = {
                             exportLauncher.launch("sdr-capture-${preset.id}.kcase")
@@ -766,9 +808,11 @@ private fun AnomalyWatchCard(
     thresholdDb: Float,
     activeProfile: ScannerProfile?,
     autoScan: Boolean,
+    replayStatus: String?,
     onThresholdChange: (Float) -> Unit,
     onToggleAutoScan: () -> Unit,
     onClear: () -> Unit,
+    onReplay: () -> Unit,
     onExportKcase: () -> Unit,
 ) {
     val hasBursts = summary.burstCount > 0
@@ -828,6 +872,10 @@ private fun AnomalyWatchCard(
                 }
             }
         }
+        if (replayStatus != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(replayStatus, fontSize = 12.sp, color = KaeruTokens.Cyan)
+        }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
@@ -837,7 +885,10 @@ private fun AnomalyWatchCard(
             ) {
                 Text("Export .kcase")
             }
-            OutlinedButton(onClick = onClear, enabled = hasBursts) {
+            OutlinedButton(onClick = onReplay) {
+                Text("Replay")
+            }
+            OutlinedButton(onClick = onClear, enabled = hasBursts || replayStatus != null) {
                 Text("Clear")
             }
         }

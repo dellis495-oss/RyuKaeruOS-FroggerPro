@@ -177,5 +177,27 @@ fun main() {
     assertTrue(runCatching { QrStreamCodec.unpackArchive(kqaBlob.copyOf(kqaBlob.size - 1)) }.isFailure, "truncated KQA1 rejected")
     assertTrue(runCatching { QrStreamCodec.unpackArchive(kqaBlob + byteArrayOf(0)) }.isFailure, "trailing KQA1 byte rejected")
 
+    // 7. Resumable KQR1 receiver session JSON save/load + tamper rejection
+    val partial = QrStreamCodec.StreamReassembler()
+    partial.addFrame(vecPlainFrames[2])
+    partial.addFrame(vecPlainFrames[0])
+    val sessJson = QrStreamCodec.saveSessionJson(partial)
+    val resumed = QrStreamCodec.loadSessionJson(sessJson)
+    assertEq(resumed.transferId, "0123456789abcdef", "resumed tid")
+    assertEq(resumed.total, 4, "resumed total")
+    assertEq(resumed.missingIndices, listOf(2, 4), "resumed missing")
+    resumed.addFrame(vecPlainFrames[1])
+    assertTrue(resumed.addFrame(vecPlainFrames[3]).complete, "resumed completes")
+    assertTrue(resumed.assemble().data.contentEquals(vecPt), "resumed payload verified")
+
+    assertTrue(runCatching { QrStreamCodec.saveSessionJson(QrStreamCodec.StreamReassembler()) }.isFailure, "empty session rejected")
+    assertTrue(runCatching { QrStreamCodec.loadSessionJson(sessJson.replace("049a7b8a", "deadbeef")) }.isFailure, "tampered CRC rejected")
+    assertTrue(
+        runCatching {
+            QrStreamCodec.loadSessionJson(sessJson.replace("\"transfer_id\":\"0123456789abcdef\"", "\"transfer_id\":\"aaaaaaaaaaaaaaaa\""))
+        }.isFailure,
+        "mismatched header tid rejected",
+    )
+
     println("QrStreamCodecTest: all checks passed")
 }

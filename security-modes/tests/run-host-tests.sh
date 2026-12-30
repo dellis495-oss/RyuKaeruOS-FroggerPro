@@ -25,6 +25,7 @@ status=0
 "$shell" "$here/doctor-test.sh" || status=1
 "$shell" "$here/usb-gadget-test.sh" || status=1
 "$shell" "$here/panic-test.sh" || status=1
+"$shell" "$here/usb-linux-test.sh" || status=1
 # Burn runs against stubs in a throwaway directory only, never as root.
 if [ "$(id -u)" != 0 ]; then
     BURN_SHELL=$shell bash "$here/burn-test.sh" || status=1

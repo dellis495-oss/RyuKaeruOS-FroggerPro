@@ -52,6 +52,7 @@ private val FIND_YUBIKEY = Root.findTool("YK", "kaeru-yubikey")
 private val FIND_DOCTOR = Root.findTool("DOC", "kaeru-doctor")
 private val FIND_GADGET = Root.findTool("UG", "kaeru-usb-gadget")
 private val FIND_SHARED = Root.findTool("RS", "ryu-shared.sh")
+private val FIND_USB_LINUX = Root.findTool("UL", "kaeru-usb-linux")
 private val FIND_PANIC =
     "KP=''; _d='/system_ext/bin /system/bin'; " +
         "[ \"$(getprop ro.kaeru.release_hardened)\" = 1 ] || _d=\"\$_d /data/local/kaeru\"; " +
@@ -650,6 +651,17 @@ internal fun KaeruAddonsSection(model: AppModel) {
                     }
                 },
             ) { Text("Status") }
+            OutlinedButton(
+                enabled = !panicBusy && isRoot,
+                onClick = {
+                    scope.launch {
+                        panicBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_PANIC}sh \"\$KP\" --deadman-status", 20) }
+                        panicStatus = AddonRules.parsePanicStatus((r.out + "\n" + r.err).trim(), r.code)
+                        panicBusy = false
+                    }
+                },
+            ) { Text("Dead-Man") }
             Button(
                 enabled = !panicBusy && isRoot,
                 onClick = {
@@ -768,12 +780,215 @@ internal fun KaeruAddonsSection(model: AppModel) {
     }
 
     // --- 6. Cross-OS Encrypted Vault Backup & Snapshot Manager ---
-    VaultBackupsCard(isRoot = isRoot)
+    var backupVerifyForScore by remember { mutableStateOf<AddonRules.BackupVerifyResult?>(null) }
+    var privacyBaselineJson by remember { mutableStateOf("") }
+
+    // --- 0. Unified DeviceReadiness Scorecard (never fakes unchecked states) ---
+    DeviceReadinessCard(
+        doctor = doctorSummary,
+        deadman = panicStatus,
+        backupVerify = backupVerifyForScore,
+        privacyBaselineJson = privacyBaselineJson,
+        onPrivacyJsonChange = { privacyBaselineJson = it },
+    )
+
+    VaultBackupsCard(isRoot = isRoot, onVerifyResult = { backupVerifyForScore = it })
+
+    // --- 7. Change Linux from USB (ryu-field-kit-v1) ---
+    UsbLinuxInstallCard(model = model, isRoot = isRoot)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VaultBackupsCard(isRoot: Boolean) {
+private fun DeviceReadinessCard(
+    doctor: AddonRules.DoctorSummary?,
+    deadman: AddonRules.PanicStatus?,
+    backupVerify: AddonRules.BackupVerifyResult?,
+    privacyBaselineJson: String,
+    onPrivacyJsonChange: (String) -> Unit,
+) {
+    val score = AddonRules.computeDeviceReadiness(
+        doctor = doctor,
+        deadman = deadman,
+        backupVerify = backupVerify,
+        privacyBaselineJson = privacyBaselineJson.takeIf { it.isNotBlank() },
+    )
+    Panel(
+        "Device Readiness Scorecard",
+        "Live status across boot audit, dead-man policy, backups & privacy (${score.checkedCount}/${score.totalCount} checked)",
+        icon = Icons.Default.HealthAndSafety,
+        action = {
+            val (label, col) = when (score.overallLevel) {
+                "OK" -> "READY" to KaeruTokens.Emerald
+                "FAIL" -> "ACTION REQ" to KaeruTokens.Crimson
+                "WARN" -> "PARTIAL/WARN" to KaeruTokens.Amber
+                else -> "UNCHECKED" to KaeruTokens.SlateMuted
+            }
+            StatusPill(label, col)
+        },
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            score.items.forEach { item ->
+                val col = when (item.level) {
+                    "OK" -> KaeruTokens.Emerald
+                    "WARN" -> KaeruTokens.Amber
+                    "FAIL" -> KaeruTokens.Crimson
+                    else -> KaeruTokens.SlateMuted
+                }
+                StatusPill("${item.name}: ${item.detail}", col)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value = privacyBaselineJson,
+            onValueChange = onPrivacyJsonChange,
+            label = { Text("Optional KaeruPrivacyAudit KPA1 baseline JSON") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UsbLinuxInstallCard(model: AppModel, isRoot: Boolean) {
+    val scope = rememberCoroutineScope()
+    var kits by remember { mutableStateOf<List<AddonRules.UsbLinuxKit>>(emptyList()) }
+    var selectedKitDir by remember { mutableStateOf("") }
+    var statusMsg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var dryRunOk by remember { mutableStateOf(false) }
+    var confirmInstall by remember { mutableStateOf(false) }
+    var installDone by remember { mutableStateOf(false) }
+
+    Panel(
+        "Change Linux from USB",
+        "Scan, verify & install a ryu-field-kit-v1 Linux bundle to Slot B (Android stays untouched)",
+        icon = Icons.Default.Usb,
+        action = {
+            val (lbl, col) = when {
+                installDone -> "INSTALLED" to KaeruTokens.Emerald
+                dryRunOk -> "PREFLIGHT OK" to KaeruTokens.Cyan
+                kits.isNotEmpty() -> "${kits.size} FOUND" to KaeruTokens.Amber
+                else -> "STANDBY" to KaeruTokens.SlateMuted
+            }
+            StatusPill(lbl, col)
+        },
+    ) {
+        if (kits.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                kits.forEach { k ->
+                    FilterChip(
+                        selected = selectedKitDir == k.dir,
+                        onClick = { selectedKitDir = k.dir; dryRunOk = false; installDone = false },
+                        label = { Text("${k.distro} (${k.kitId})") },
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = selectedKitDir,
+            onValueChange = { selectedKitDir = it; dryRunOk = false; installDone = false },
+            label = { Text("Field-kit path (/mnt/media_rw/.../KaeruOS/field-kit)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(
+                enabled = !busy && isRoot,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_USB_LINUX}sh \"\$UL\" --list", 20) }
+                        kits = AddonRules.parseUsbLinuxKits(r.out)
+                        if (kits.isNotEmpty() && selectedKitDir.isBlank()) selectedKitDir = kits.first().dir
+                        statusMsg = if (kits.isNotEmpty()) {
+                            "Found ${kits.size} Linux field kit(s)."
+                        } else {
+                            (r.err + "\n" + r.out).trim().ifBlank { "No Linux field kits found on USB." }
+                        }
+                        busy = false
+                    }
+                },
+            ) { Text("Scan USB Kits") }
+            OutlinedButton(
+                enabled = !busy && isRoot && selectedKitDir.isNotBlank(),
+                onClick = {
+                    val err = AddonRules.validateUsbKitPath(selectedKitDir)
+                    if (err != null) { statusMsg = err; return@OutlinedButton }
+                    val dir = selectedKitDir.trim()
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_USB_LINUX}sh \"\$UL\" --verify ${Root.q(dir)}", 90) }
+                        statusMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Kit verified." else "Verify failed (${r.code})" }
+                        busy = false
+                    }
+                },
+            ) { Text("Verify Kit") }
+            OutlinedButton(
+                enabled = !busy && isRoot && selectedKitDir.isNotBlank(),
+                onClick = {
+                    val err = AddonRules.validateUsbKitPath(selectedKitDir)
+                    if (err != null) { statusMsg = err; return@OutlinedButton }
+                    val dir = selectedKitDir.trim()
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_USB_LINUX}sh \"\$UL\" --install ${Root.q(dir)} --dry-run", 90) }
+                        dryRunOk = r.ok && "DRY_RUN=OK" in r.out
+                        statusMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Dry-run OK." else "Preflight failed (${r.code})" }
+                        busy = false
+                    }
+                },
+            ) { Text("Dry-Run Preflight") }
+            Button(
+                enabled = !busy && isRoot && dryRunOk && selectedKitDir.isNotBlank(),
+                onClick = { confirmInstall = true },
+            ) { Text("Install Linux to Slot B") }
+            if (installDone) {
+                Button(onClick = { model.go(Page.HOME) }) { Text("Boot into Linux") }
+            }
+        }
+        if (statusMsg.isNotBlank()) {
+            Text(statusMsg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        }
+        if (!isRoot) Hint("Needs root to run kaeru-usb-linux.")
+    }
+
+    if (confirmInstall) {
+        AlertDialog(
+            onDismissRequest = { confirmInstall = false },
+            title = { Text("Install Linux to Slot B?") },
+            text = {
+                Text(
+                    "Replaces ryu_linux and the inactive Linux boot slot using the verified USB Field Kit:\n\n" +
+                        selectedKitDir.trim() +
+                        "\n\nYour active Android slot stays untouched. Keep the device powered and USB connected until verification completes."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmInstall = false
+                    val dir = selectedKitDir.trim()
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_USB_LINUX}sh \"\$UL\" --install ${Root.q(dir)}", 600) }
+                        installDone = r.ok && "INSTALL_OK" in r.out
+                        statusMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Install complete." else "Install failed (${r.code})" }
+                        busy = false
+                    }
+                }) { Text("Install Now") }
+            },
+            dismissButton = { TextButton(onClick = { confirmInstall = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VaultBackupsCard(
+    isRoot: Boolean,
+    onVerifyResult: (AddonRules.BackupVerifyResult) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var backupApp by remember { mutableStateOf("kaeru-pass") }
     var srcPath by remember { mutableStateOf("") }
@@ -868,6 +1083,7 @@ private fun VaultBackupsCard(isRoot: Boolean) {
                         val r = withContext(Dispatchers.IO) { Root.run("${FIND_SHARED}sh \"\$RS\" backup-verify --app ${Root.q(app)}", 45) }
                         val vr = AddonRules.parseBackupVerify((r.out + "\n" + r.err).trim(), r.code)
                         verifyResult = vr
+                        onVerifyResult(vr)
                         backupMsg = vr.lines.takeLast(3).joinToString("\n")
                         backupBusy = false
                     }

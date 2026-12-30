@@ -105,6 +105,12 @@ data class VoiceIndexEntry(
     val sha256: String = "",
 )
 
+data class PiiScanResult(
+    val spans: List<RedactSpan>,
+    val counts: Map<String, Int>,
+    val totalMatches: Int,
+)
+
 object VoiceForensic {
     const val MAX_WAV_BYTES = 64 * 1024 * 1024
     const val BEEP_FREQ_HZ = 1000L
@@ -465,6 +471,83 @@ object VoiceForensic {
         atomicWrite0600(localFile, payload)
         atomicWrite0600(sharedFile, payload)
         return merged to backup
+    }
+
+    // ------------------------------------------------------------ Transcript PII / Keyword Auto-Redaction Mapper
+
+    private val PII_PATTERNS: List<Pair<String, Regex>> = listOf(
+        "email" to Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""),
+        "ssn" to Regex("""(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)"""),
+        "phone" to Regex("""(?<!\w)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}(?!\w)"""),
+        "gps" to Regex("""(?<![\w.])-?(?:90(?:\.0+)?|[1-8]?\d\.\d{4,})\s*,\s*-?(?:180(?:\.0+)?|(?:1[0-7]\d|[1-9]?\d)\.\d{4,})(?![\w.])"""),
+        "credit_card" to Regex("""(?<!\d)(?:\d[ -]?){13,19}(?!\d)"""),
+    )
+
+    private fun mergeSpans(spans: List<RedactSpan>): List<RedactSpan> {
+        if (spans.isEmpty()) return emptyList()
+        val ordered = spans.sortedWith(compareBy({ it.startMs }, { it.endMs }, { it.mode }))
+        val merged = ArrayList<RedactSpan>(ordered.size)
+        merged.add(ordered.first())
+        for (cur in ordered.drop(1)) {
+            val prev = merged.last()
+            if (cur.mode == prev.mode && cur.startMs <= prev.endMs) {
+                merged[merged.lastIndex] = RedactSpan(prev.startMs, maxOf(prev.endMs, cur.endMs), prev.mode)
+            } else {
+                merged.add(cur)
+            }
+        }
+        return merged
+    }
+
+    /**
+     * Scans timestamped [TranscriptSegment]s for PII/custom keywords.
+     * Privacy guarantee: returns merged spans + category-only counts — NEVER returns or logs raw PII strings.
+     */
+    fun detectPiiRedactionSpans(
+        segments: List<TranscriptSegment>,
+        keywords: List<String> = emptyList(),
+        mode: String = "silence",
+    ): PiiScanResult {
+        val normMode = mode.trim().lowercase()
+        require(normMode in ALLOWED_MODES) { "Unsupported redaction mode: $mode" }
+        val kwPatterns = keywords.mapNotNull { raw ->
+            val clean = raw.trim()
+            if (clean.isEmpty()) null
+            else Regex("""(?<!\w)${Regex.escape(clean)}(?!\w)""", RegexOption.IGNORE_CASE)
+        }
+        val counts = sortedMapOf<String, Int>()
+        val rawSpans = ArrayList<RedactSpan>()
+        for (seg in segments) {
+            if (seg.startMs < 0 || seg.endMs <= seg.startMs || seg.text.isEmpty()) continue
+            var matchedAny = false
+            for ((category, pat) in PII_PATTERNS) {
+                var hits = 0
+                for (m in pat.findAll(seg.text)) {
+                    if (category == "credit_card") {
+                        val digits = m.value.count { it.isDigit() }
+                        if (digits !in 13..19) continue
+                    }
+                    hits++
+                }
+                if (hits > 0) {
+                    counts[category] = (counts[category] ?: 0) + hits
+                    matchedAny = true
+                }
+            }
+            var kwHits = 0
+            for (pat in kwPatterns) {
+                kwHits += pat.findAll(seg.text).count()
+            }
+            if (kwHits > 0) {
+                counts["keyword"] = (counts["keyword"] ?: 0) + kwHits
+                matchedAny = true
+            }
+            if (matchedAny) {
+                rawSpans.add(RedactSpan(seg.startMs, seg.endMs, normMode))
+            }
+        }
+        val merged = mergeSpans(rawSpans)
+        return PiiScanResult(merged, counts.toMap(), counts.values.sum())
     }
 
     internal fun jsonString(s: String): String = buildString(s.length + 2) {

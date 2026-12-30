@@ -206,4 +206,38 @@ class AddonRulesTest {
         val failExit = AddonRules.parseBackupVerify("ERROR: missing key\n", exitCode = 1)
         assertEquals("FAIL", failExit.statusLevel)
     }
+
+    @Test fun usbLinuxKitsAndDeviceReadiness() {
+        assertNull(AddonRules.validateUsbKitPath("/mnt/media_rw/USB1/KaeruOS/field-kit-nethunter"))
+        assertNotNull(AddonRules.validateUsbKitPath("relative/kit"))
+        assertNotNull(AddonRules.validateUsbKitPath("/mnt/../evil"))
+
+        val kits = AddonRules.parseUsbLinuxKits(
+            "KIT|20261230-nh|nethunter|ryu_linux|/mnt/media_rw/USB1/KaeruOS/field-kit-nh\n" +
+                "KIT|bad|arch|super|/mnt/media_rw/USB1/KaeruOS/bad\n" +
+                "KIT|trav|arch|ryu_linux|/mnt/../evil\n"
+        )
+        assertEquals(1, kits.size)
+        assertEquals("20261230-nh", kits[0].kitId)
+        assertEquals("nethunter", kits[0].distro)
+
+        val unchecked = AddonRules.computeDeviceReadiness(null, null, null, null)
+        assertEquals("UNCHECKED", unchecked.overallLevel)
+        assertEquals(0, unchecked.checkedCount)
+        assertEquals(4, unchecked.totalCount)
+
+        val docOk = AddonRules.parseDoctorOutput("selinux=Enforcing\nota_guard=ok\nslotb_luks=luks2\nryu_shared=locked\nverified_boot=green\ntripwire=ok\n")
+        val dmOk = AddonRules.parsePanicStatus("deadman=OK armed=1\n", exitCode = 0)
+        val bkOk = AddonRules.parseBackupVerify("OK app=kaeru-pass id=s1 bytes=10\nchecked=1 ok=1 failed=0\n", exitCode = 0)
+        val allGreen = AddonRules.computeDeviceReadiness(docOk, dmOk, bkOk, """{"score":92}""")
+        assertEquals("OK", allGreen.overallLevel)
+        assertEquals(4, allGreen.checkedCount)
+
+        val partial = AddonRules.computeDeviceReadiness(docOk, null, bkOk, null)
+        assertEquals("WARN", partial.overallLevel)
+        assertEquals(2, partial.checkedCount)
+
+        val failed = AddonRules.computeDeviceReadiness(docOk, dmOk, bkOk, """{"score":35}""")
+        assertEquals("FAIL", failed.overallLevel)
+    }
 }

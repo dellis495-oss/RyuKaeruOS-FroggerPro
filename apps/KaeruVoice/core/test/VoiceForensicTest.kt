@@ -163,4 +163,28 @@ class VoiceForensicTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun matchesSharedPythonPiiRedactionVector() {
+        val segs = listOf(
+            TranscriptSegment(0, 2000, "Call 555-234-5678 or email alice@example.org"),
+            TranscriptSegment(1500, 3500, "Meet at 37.7749, -122.4194 with Project Falcon"),
+            TranscriptSegment(5000, 7000, "SSN 123-45-6789 card 4111-1111-1111-1111"),
+            TranscriptSegment(8000, 9500, "Nothing sensitive here"),
+        )
+        val res = VoiceForensic.detectPiiRedactionSpans(segs, keywords = listOf("project falcon"), mode = "silence")
+        assertEquals(
+            listOf(RedactSpan(0, 3500, "silence"), RedactSpan(5000, 7000, "silence")),
+            res.spans,
+        )
+        assertEquals(
+            mapOf("credit_card" to 1, "email" to 1, "gps" to 1, "keyword" to 1, "phone" to 1, "ssn" to 1),
+            res.counts,
+        )
+        assertEquals(6, res.totalMatches)
+        val asText = res.toString()
+        for (secret in listOf("555-234-5678", "alice@example.org", "37.7749", "123-45-6789", "4111-1111-1111-1111", "Falcon")) {
+            assertFalse("must not leak raw PII: $secret", asText.contains(secret))
+        }
+    }
 }

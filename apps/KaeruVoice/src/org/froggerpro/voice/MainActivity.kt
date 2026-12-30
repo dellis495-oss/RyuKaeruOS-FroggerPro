@@ -88,6 +88,7 @@ import org.froggerpro.common.StatusPill
 import org.froggerpro.common.VaultFiles
 import org.froggerpro.common.copyText
 import org.froggerpro.voice.core.RedactSpan
+import org.froggerpro.voice.core.TranscriptSegment
 import org.froggerpro.voice.core.VoiceCaseBundle
 import org.froggerpro.voice.core.VoiceForensic
 import org.froggerpro.voice.core.VoiceMetadata
@@ -154,6 +155,9 @@ private fun VoiceApp(vaultDir: File) {
     var redactStartText by remember { mutableStateOf("0") }
     var redactEndText by remember { mutableStateOf("500") }
     var redactMode by remember { mutableStateOf("silence") }
+    var redactKeywordsText by remember { mutableStateOf("") }
+    var detectedPiiSpans by remember { mutableStateOf<List<RedactSpan>>(emptyList()) }
+    var piiPreviewText by remember { mutableStateOf("") }
     var pendingKcaseUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var kcasePassInput by remember { mutableStateOf("") }
     var kcaseHmacInput by remember { mutableStateOf("") }
@@ -417,6 +421,8 @@ private fun VoiceApp(vaultDir: File) {
                                 onClick = {
                                     redactStartText = "0"
                                     redactEndText = minOf(500, memo?.stats?.durationMs ?: 500).toString()
+                                    detectedPiiSpans = emptyList()
+                                    piiPreviewText = ""
                                     showRedactDialog = true
                                 },
                                 modifier = Modifier.weight(1f),
@@ -544,22 +550,58 @@ private fun VoiceApp(vaultDir: File) {
                         FilterChip(selected = redactMode == "silence", onClick = { redactMode = "silence" }, label = { Text("Silence") })
                         FilterChip(selected = redactMode == "beep", onClick = { redactMode = "beep" }, label = { Text("1 kHz beep") })
                     }
+                    OutlinedTextField(
+                        value = redactKeywordsText,
+                        onValueChange = { redactKeywordsText = it.take(256) },
+                        label = { Text("Custom keywords (comma-separated)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val cur = memo ?: return@OutlinedButton
+                            if (transcript.isBlank()) {
+                                detectedPiiSpans = emptyList()
+                                piiPreviewText = "No transcript text available for PII scan."
+                                return@OutlinedButton
+                            }
+                            val kws = redactKeywordsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                            val seg = TranscriptSegment(0, cur.stats.durationMs.coerceAtLeast(1), transcript)
+                            val scan = VoiceForensic.detectPiiRedactionSpans(listOf(seg), kws, redactMode)
+                            detectedPiiSpans = scan.spans
+                            piiPreviewText = if (scan.spans.isEmpty()) {
+                                "No PII or keyword matches found."
+                            } else {
+                                val cats = scan.counts.entries.joinToString(", ") { "${it.key}=${it.value}" }
+                                "Found ${scan.spans.size} span(s): $cats"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Auto-detect PII spans") }
+                    if (piiPreviewText.isNotEmpty()) {
+                        Text(piiPreviewText, fontSize = 12.sp, color = KaeruTokens.Cyan)
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     val cur = memo ?: return@Button
-                    val sMs = redactStartText.toIntOrNull()
-                    val eMs = redactEndText.toIntOrNull()
-                    if (sMs == null || eMs == null || eMs <= sMs) {
-                        status = "Enter valid start/end ms"
-                        return@Button
+                    val toApply = if (detectedPiiSpans.isNotEmpty()) {
+                        detectedPiiSpans
+                    } else {
+                        val sMs = redactStartText.toIntOrNull()
+                        val eMs = redactEndText.toIntOrNull()
+                        if (sMs == null || eMs == null || eMs <= sMs) {
+                            status = "Enter valid start/end ms"
+                            return@Button
+                        }
+                        listOf(RedactSpan(sMs, eMs, redactMode))
                     }
                     showRedactDialog = false
                     var updatedWav: ByteArray? = null
                     var applied: List<RedactSpan> = emptyList()
                     run({
-                        val (w, sp) = VoiceForensic.redactWavSpans(cur.wav, listOf(RedactSpan(sMs, eMs, redactMode)))
+                        val (w, sp) = VoiceForensic.redactWavSpans(cur.wav, toApply)
                         updatedWav = w
                         applied = sp
                     }) {
@@ -568,7 +610,7 @@ private fun VoiceApp(vaultDir: File) {
                             memo = Memo(w, title, transcript, cur.file)
                             redactedSpans = redactedSpans + applied
                             lastReceipt = VoiceForensic.buildReceipt(w, redactedSpans)
-                            status = "Redacted $sMs–$eMs ms ($redactMode)"
+                            status = "Redacted ${applied.size} span(s) ($redactMode)"
                         } else {
                             status = "Span outside audio duration"
                         }
