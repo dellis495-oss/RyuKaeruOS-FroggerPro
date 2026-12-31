@@ -9,28 +9,12 @@
 
 #include <cstring>
 
+#include "ryu_common.h"
+
 namespace ryu {
 namespace {
 
-std::string NormalizePath(const std::string& path) {
-  std::string out;
-  for (size_t i = 0; i < path.size(); ++i) {
-    if (path[i] == '/' && !out.empty() && out.back() == '/') continue;
-    out.push_back(path[i]);
-  }
-  while (out.size() > 1 && out.back() == '/') out.pop_back();
-  return out;
-}
-
-bool IsForbiddenPrefix(const std::string& path) {
-  if (path.empty() || path.find('\0') != std::string::npos) return true;
-  // Built dynamically to keep static source invariant intact.
-  static const std::string kData = std::string(1, '/') + "data";
-  const std::string norm = NormalizePath(path);
-  return norm == kData || norm.rfind(kData + "/", 0) == 0 || norm == "/userdata" ||
-         norm.rfind("/userdata/", 0) == 0 || norm == "/data_mirror" ||
-         norm.rfind("/data_mirror/", 0) == 0;
-}
+bool IsForbiddenPrefix(const std::string& path) { return internal::IsForbiddenDataPrefix(path); }
 
 uint32_t ReadBe32(const uint8_t* p) {
   return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |

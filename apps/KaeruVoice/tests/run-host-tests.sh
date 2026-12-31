@@ -10,8 +10,9 @@ LIBS="$ROOT/prebuilts/devtools/tools/lib/junit-4.12.jar:$ROOT/prebuilts/devtools
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
+COMMON="$DIR/../KaeruCommon/src/org/froggerpro/common/KaeruCaseBundle.kt"
 mapfile -t SOURCES < <(find "$DIR/core/src" "$DIR/core/test" -name '*.kt')
-"$ROOT/external/kotlinc/bin/kotlinc" -nowarn -cp "$LIBS" -d "$OUT" "${SOURCES[@]}"
+"$ROOT/external/kotlinc/bin/kotlinc" -nowarn -cp "$LIBS" -d "$OUT" "$COMMON" "${SOURCES[@]}"
 mapfile -t TESTS < <(sed -n 's/^package //p' "$DIR"/core/test/*.kt | sort -u | while read -r pkg; do
     for f in "$DIR"/core/test/*Test.kt; do echo "$pkg.$(basename "$f" .kt)"; done
 done)

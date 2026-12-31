@@ -4,8 +4,6 @@
 // KCASE1\0\0 encrypted compliance audit exporter (zero Android deps for host JVM testing).
 package org.froggerpro.privacyaudit
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -13,21 +11,11 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
-import javax.crypto.AEADBadTagException
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
+import org.froggerpro.common.KaeruCaseBundle
 
 data class AppPostureFlags(
     val pkg: String,
@@ -331,44 +319,20 @@ object PostureBaseline {
     }
 }
 
-/** Pure-Kotlin FieldCaseBundle-compatible (.kcase) packer & verifier for KaeruPrivacyAudit. */
+/** Pure-Kotlin FieldCaseBundle-compatible (.kcase) packer & verifier delegating to KaeruCaseBundle. */
 object PrivacyCaseBundle {
-    val MAGIC: ByteArray = byteArrayOf('K'.code.toByte(), 'C'.code.toByte(), 'A'.code.toByte(), 'S'.code.toByte(), 'E'.code.toByte(), '1'.code.toByte(), 0, 0)
-    const val SALT_LEN = 16
-    const val NONCE_LEN = 12
-    const val HEADER_LEN = 8 + SALT_LEN + NONCE_LEN
-    const val DEFAULT_ITERATIONS = 210_000
-    private const val GCM_TAG_BITS = 128
-    private const val MAX_UNPACK_BYTES = 32 * 1024 * 1024
-    val ALLOWED_KINDS: Set<String> = setOf(
-        "camera_receipt", "recon_baseline", "sdr_capture", "osint", "voice_note", "mbtiles_ref",
-    )
-    private val rng = SecureRandom()
+    val MAGIC: ByteArray = KaeruCaseBundle.MAGIC
+    const val SALT_LEN = KaeruCaseBundle.SALT_LEN
+    const val NONCE_LEN = KaeruCaseBundle.NONCE_LEN
+    const val HEADER_LEN = KaeruCaseBundle.HEADER_LEN
+    const val DEFAULT_ITERATIONS = KaeruCaseBundle.DEFAULT_ITERATIONS
+    val ALLOWED_KINDS: Set<String> = KaeruCaseBundle.ALLOWED_KINDS
 
     data class UnpackedPrivacyCase(
         val caseId: String,
         val createdAt: String,
         val files: Map<String, ByteArray>,
     )
-
-    private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(passphrase, salt, iterations, 256)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
-    }
-
-    private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
-    private fun isSafeRelPath(path: String): Boolean {
-        if (path.isEmpty() || path == "manifest.json" || path.startsWith('/') || path.startsWith('\\') || '\\' in path) return false
-        if (path.any { it.code < 0x20 }) return false
-        val parts = path.split('/')
-        return parts.none { it.isEmpty() || it == "." || it == ".." }
-    }
 
     fun pack(
         caseId: String,
@@ -377,141 +341,40 @@ object PrivacyCaseBundle {
         driftReport: PostureDriftReport? = null,
         iterations: Int = DEFAULT_ITERATIONS,
     ): ByteArray {
-        require(caseId.isNotBlank() && caseId.length <= 128) { "Invalid caseId" }
-        require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
-        require(iterations >= 1_000) { "PBKDF2 iterations must be >= 1000" }
-        val pwCopy = passphrase.copyOf()
-        val entries = LinkedHashMap<String, ByteArray>()
-        entries["privacy/posture.json"] = PostureBaseline.serialize(snapshot).toByteArray(StandardCharsets.UTF_8)
-        if (driftReport != null) {
-            entries["privacy/drift.json"] = PostureBaseline.serializeDrift(driftReport).toByteArray(StandardCharsets.UTF_8)
-        }
-        val manifestJson = buildString {
-            append('{')
-            append("\"case_id\":").append(PostureBaseline.jsonStr(caseId))
-            append(",\"created_at\":").append(Instant.now().epochSecond)
-            append(",\"items\":[")
-            entries.entries.forEachIndexed { i, (p, bytes) ->
-                if (i > 0) append(',')
-                append('{')
-                append("\"bytes\":").append(bytes.size)
-                append(",\"kind\":\"recon_baseline\"")
-                append(",\"path\":").append(PostureBaseline.jsonStr(p))
-                append(",\"sha256\":").append(PostureBaseline.jsonStr(sha256Hex(bytes)))
-                append('}')
-            }
-            append("],\"origin\":\"android\"")
-            append(",\"version\":1}")
-        }.toByteArray(StandardCharsets.UTF_8)
-
-        val zipOut = ByteArrayOutputStream()
-        ZipOutputStream(zipOut).use { zos ->
-            zos.putNextEntry(ZipEntry("manifest.json"))
-            zos.write(manifestJson)
-            zos.closeEntry()
-            for ((p, data) in entries) {
-                require(isSafeRelPath(p)) { "Unsafe path: $p" }
-                zos.putNextEntry(ZipEntry(p))
-                zos.write(data)
-                zos.closeEntry()
+        val inputs = ArrayList<KaeruCaseBundle.CaseBundleInput>(2)
+        val postureBytes = PostureBaseline.serialize(snapshot).toByteArray(StandardCharsets.UTF_8)
+        inputs += KaeruCaseBundle.CaseBundleInput("recon_baseline", "privacy/posture.json", postureBytes)
+        val driftBytes = driftReport?.let {
+            PostureBaseline.serializeDrift(it).toByteArray(StandardCharsets.UTF_8).also { bytes ->
+                inputs += KaeruCaseBundle.CaseBundleInput("recon_baseline", "privacy/drift.json", bytes)
             }
         }
-        val zipBytes = zipOut.toByteArray()
-        val salt = ByteArray(SALT_LEN).also { rng.nextBytes(it) }
-        val nonce = ByteArray(NONCE_LEN).also { rng.nextBytes(it) }
-        val header = MAGIC + salt + nonce
-        val key = deriveKey(pwCopy, salt, iterations)
         return try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, nonce))
-            cipher.updateAAD(header)
-            header + cipher.doFinal(zipBytes)
+            KaeruCaseBundle.pack(
+                caseId = caseId,
+                createdAt = Instant.now().epochSecond.toString(),
+                origin = "android",
+                inputs = inputs,
+                passphrase = passphrase,
+                iterations = iterations,
+            )
         } finally {
-            pwCopy.fill('\u0000')
-            key.fill(0)
-            zipBytes.fill(0)
-            entries.values.forEach { it.fill(0) }
+            postureBytes.fill(0)
+            driftBytes?.fill(0)
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
     fun unpackAndVerify(
         blob: ByteArray,
         passphrase: CharArray,
         iterations: Int = DEFAULT_ITERATIONS,
     ): UnpackedPrivacyCase {
-        require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
-        require(iterations >= 1_000) { "PBKDF2 iterations must be >= 1000" }
-        require(blob.size > HEADER_LEN + 16) { "Case bundle too short" }
-        for (i in MAGIC.indices) require(blob[i] == MAGIC[i]) { "Invalid KCASE1 magic" }
-        val header = blob.copyOfRange(0, HEADER_LEN)
-        val salt = blob.copyOfRange(MAGIC.size, MAGIC.size + SALT_LEN)
-        val nonce = blob.copyOfRange(MAGIC.size + SALT_LEN, HEADER_LEN)
-        val ct = blob.copyOfRange(HEADER_LEN, blob.size)
-        val pwCopy = passphrase.copyOf()
-        val key = deriveKey(pwCopy, salt, iterations)
-        val zipBytes = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, nonce))
-            cipher.updateAAD(header)
-            cipher.doFinal(ct)
-        } catch (exc: AEADBadTagException) {
-            throw IllegalArgumentException("Wrong passphrase or tampered .kcase bundle", exc)
-        } finally {
-            pwCopy.fill('\u0000')
-            key.fill(0)
-        }
-        return try {
-            val rawFiles = LinkedHashMap<String, ByteArray>()
-            var total = 0L
-            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
-                while (true) {
-                    val entry = zis.nextEntry ?: break
-                    val name = entry.name
-                    if (name != "manifest.json" && !isSafeRelPath(name)) {
-                        throw IllegalArgumentException("Unsafe path in .kcase: $name")
-                    }
-                    require(name !in rawFiles) { "Duplicate entry in .kcase: $name" }
-                    val buf = ByteArrayOutputStream()
-                    val chunk = ByteArray(8192)
-                    while (true) {
-                        val n = zis.read(chunk)
-                        if (n <= 0) break
-                        total += n
-                        require(total <= MAX_UNPACK_BYTES) { ".kcase exceeds unpack cap" }
-                        buf.write(chunk, 0, n)
-                    }
-                    rawFiles[name] = buf.toByteArray()
-                    zis.closeEntry()
-                }
-            }
-            val manifestBytes = rawFiles.remove("manifest.json") ?: error("Missing manifest.json")
-            val root = StrictJson.parse(String(manifestBytes, StandardCharsets.UTF_8)) as? Map<String, Any?>
-                ?: error("Malformed manifest.json")
-            val caseId = root["case_id"] as? String ?: error("Missing case_id")
-            val createdAt = when (val raw = root["created_at"]) {
-                is String -> raw
-                is Number -> raw.toLong().toString()
-                else -> error("Missing created_at")
-            }
-            val items = root["items"] as? List<*> ?: error("Missing items")
-            for (item in items) {
-                val m = item as? Map<String, Any?> ?: error("Malformed item")
-                val kind = m["kind"] as? String ?: error("Missing kind")
-                require(kind in ALLOWED_KINDS) { "Unsupported kind: $kind" }
-                val path = m["path"] as? String ?: error("Missing path")
-                require(isSafeRelPath(path)) { "Unsafe path: $path" }
-                val wantSha = (m["sha256"] as? String)?.lowercase(Locale.US) ?: error("Missing sha256")
-                val data = rawFiles[path] ?: error("Missing archive file: $path")
-                val gotSha = sha256Hex(data)
-                require(MessageDigest.isEqual(gotSha.toByteArray(StandardCharsets.US_ASCII), wantSha.toByteArray(StandardCharsets.US_ASCII))) {
-                    "SHA-256 mismatch for $path"
-                }
-            }
-            UnpackedPrivacyCase(caseId, createdAt, rawFiles)
-        } finally {
-            zipBytes.fill(0)
-        }
+        val unpacked = KaeruCaseBundle.unpackAndVerify(blob, passphrase, iterations)
+        return UnpackedPrivacyCase(
+            caseId = unpacked.manifest.caseId,
+            createdAt = unpacked.manifest.createdAt,
+            files = unpacked.files,
+        )
     }
 }
 

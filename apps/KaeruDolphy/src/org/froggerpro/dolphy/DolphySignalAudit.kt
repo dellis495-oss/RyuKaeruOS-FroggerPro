@@ -4,21 +4,8 @@
 // static DuckyScript risk scanner, and KCASE1 .kcase audit bundle packer/verifier.
 package org.froggerpro.dolphy
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
-import java.security.SecureRandom
-import java.time.Instant
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
+import org.froggerpro.common.KaeruCaseBundle
 
 enum class DolphySecurityClass {
     FIXED_CLONEABLE,
@@ -441,27 +428,12 @@ object DolphySignalAudit {
     }
 }
 
-/** KCASE1\\0\\0 encrypted .kcase bundle packer/verifier compatible with kaeru_casebook.py (kind="sdr_capture"). */
+/** KCASE1\\0\\0 encrypted .kcase bundle packer/verifier delegating to KaeruCommon.KaeruCaseBundle (kind="sdr_capture"). */
 object DolphyKcaseBundle {
-    private val MAGIC = byteArrayOf('K'.code.toByte(), 'C'.code.toByte(), 'A'.code.toByte(), 'S'.code.toByte(), 'E'.code.toByte(), '1'.code.toByte(), 0, 0)
-    const val SALT_LEN = 16
-    const val NONCE_LEN = 12
-    const val DEFAULT_ITERATIONS = 210_000
-    private val ALLOWED_KINDS = setOf("camera_receipt", "recon_baseline", "sdr_capture", "osint", "voice_note", "mbtiles_ref")
+    const val SALT_LEN = KaeruCaseBundle.SALT_LEN
+    const val NONCE_LEN = KaeruCaseBundle.NONCE_LEN
+    const val DEFAULT_ITERATIONS = KaeruCaseBundle.DEFAULT_ITERATIONS
     private val SAFE_CASE_RE = Regex("^[A-Za-z0-9._-]{1,64}$")
-    private val rng = SecureRandom()
-
-    private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(passphrase, salt, iterations, 256)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
-    }
-
-    private fun sha256Hex(data: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
     fun packAudit(
         caseId: String,
@@ -471,105 +443,26 @@ object DolphyKcaseBundle {
         passphrase: CharArray,
         iterations: Int = DEFAULT_ITERATIONS,
     ): ByteArray {
-        require(passphrase.isNotEmpty()) { "Passphrase required" }
         require(captureBytes.size <= DolphySignalAudit.MAX_AUDIT_BYTES) { "Capture exceeds 4 MiB limit" }
         val safeCase = caseId.filter { it.isLetterOrDigit() || it in "._-" }.ifEmpty { "kaerudolphy-audit" }.take(64)
         require(SAFE_CASE_RE.matches(safeCase) && ".." !in safeCase) { "Invalid caseId" }
         val ext = filename.substringAfterLast('.', "txt").lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(8).ifEmpty { "txt" }
-        val capPath = "dolphy/capture.$ext"
-        val auditPath = "dolphy/audit.json"
-        val createdAt = Instant.now().toString()
-        val manifest = buildString {
-            append("{\"case_id\":\"$safeCase\",\"created_at\":\"$createdAt\",\"items\":[")
-            append("{\"kind\":\"${DolphySignalAudit.CASEBOOK_KIND}\",\"path\":\"$auditPath\",\"sha256\":\"${sha256Hex(auditJson)}\",\"size\":${auditJson.size}},")
-            append("{\"kind\":\"${DolphySignalAudit.CASEBOOK_KIND}\",\"path\":\"$capPath\",\"sha256\":\"${sha256Hex(captureBytes)}\",\"size\":${captureBytes.size}}")
-            append("],\"version\":1}")
-        }.toByteArray(Charsets.UTF_8)
-
-        val zipOut = ByteArrayOutputStream()
-        ZipOutputStream(zipOut).use { zos ->
-            for ((path, data) in listOf("manifest.json" to manifest, auditPath to auditJson, capPath to captureBytes)) {
-                zos.putNextEntry(ZipEntry(path))
-                zos.write(data)
-                zos.closeEntry()
-            }
-        }
-        val zipBytes = zipOut.toByteArray()
-        val salt = ByteArray(SALT_LEN).also { rng.nextBytes(it) }
-        val nonce = ByteArray(NONCE_LEN).also { rng.nextBytes(it) }
-        val header = MAGIC + salt + nonce
-        val key = deriveKey(passphrase, salt, iterations)
-        return try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-            cipher.updateAAD(header)
-            val ct = cipher.doFinal(zipBytes)
-            ByteBuffer.allocate(header.size + ct.size).order(ByteOrder.BIG_ENDIAN).put(header).put(ct).array()
-        } finally {
-            key.fill(0)
-            zipBytes.fill(0)
-        }
+        return KaeruCaseBundle.pack(
+            caseId = safeCase,
+            origin = "KaeruDolphy",
+            inputs = listOf(
+                KaeruCaseBundle.CaseBundleInput(DolphySignalAudit.CASEBOOK_KIND, "dolphy/audit.json", auditJson),
+                KaeruCaseBundle.CaseBundleInput(DolphySignalAudit.CASEBOOK_KIND, "dolphy/capture.$ext", captureBytes),
+            ),
+            passphrase = passphrase,
+            iterations = iterations,
+        )
     }
 
     data class UnpackedBundle(val manifestJson: String, val files: Map<String, ByteArray>)
 
     fun unpackAndVerify(blob: ByteArray, passphrase: CharArray, iterations: Int = DEFAULT_ITERATIONS): UnpackedBundle {
-        require(blob.size > MAGIC.size + SALT_LEN + NONCE_LEN + 16) { "Truncated .kcase bundle" }
-        require(blob.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) { "Invalid .kcase magic" }
-        val salt = blob.copyOfRange(MAGIC.size, MAGIC.size + SALT_LEN)
-        val nonce = blob.copyOfRange(MAGIC.size + SALT_LEN, MAGIC.size + SALT_LEN + NONCE_LEN)
-        val header = blob.copyOfRange(0, MAGIC.size + SALT_LEN + NONCE_LEN)
-        val ct = blob.copyOfRange(header.size, blob.size)
-        val key = deriveKey(passphrase, salt, iterations)
-        val zipBytes = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-            cipher.updateAAD(header)
-            cipher.doFinal(ct)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Failed to decrypt .kcase bundle: wrong passphrase or tampered data", e)
-        } finally {
-            key.fill(0)
-        }
-        val files = LinkedHashMap<String, ByteArray>()
-        try {
-            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
-                while (true) {
-                    val entry = zis.nextEntry ?: break
-                    val name = entry.name
-                    require(!name.startsWith("/") && ".." !in name && '\\' !in name) { "Unsafe ZIP entry: $name" }
-                    require(name !in files) { "Duplicate ZIP entry: $name" }
-                    val buf = ByteArrayOutputStream()
-                    val tmp = ByteArray(4096)
-                    while (true) {
-                        val n = zis.read(tmp)
-                        if (n <= 0) break
-                        require(buf.size() + n <= DolphySignalAudit.MAX_AUDIT_BYTES + 65536) { "ZIP entry too large" }
-                        buf.write(tmp, 0, n)
-                    }
-                    files[name] = buf.toByteArray()
-                }
-            }
-        } finally {
-            zipBytes.fill(0)
-        }
-        val manifestBytes = files.remove("manifest.json") ?: error("Missing manifest.json")
-        val manifestStr = manifestBytes.toString(Charsets.UTF_8)
-        // Verify every manifest entry kind, existence, and SHA-256 (accepts string or numeric created_at).
-        val itemRe = Regex("\\{[^}]*\"kind\"\\s*:\\s*\"([^\"]+)\"[^}]*\"path\"\\s*:\\s*\"([^\"]+)\"[^}]*\"sha256\"\\s*:\\s*\"([0-9a-fA-F]{64})\"[^}]*\\}")
-        val matches = itemRe.findAll(manifestStr).toList()
-        require(matches.isNotEmpty()) { "Manifest contains no items" }
-        for (m in matches) {
-            val kind = m.groupValues[1]
-            val path = m.groupValues[2]
-            val expectedSha = m.groupValues[3].lowercase()
-            require(kind in ALLOWED_KINDS) { "Disallowed manifest kind: $kind" }
-            val actualBytes = files[path] ?: error("Manifest references missing file: $path")
-            val actualSha = sha256Hex(actualBytes)
-            require(MessageDigest.isEqual(actualSha.toByteArray(Charsets.US_ASCII), expectedSha.toByteArray(Charsets.US_ASCII))) {
-                "SHA-256 mismatch for $path"
-            }
-        }
-        return UnpackedBundle(manifestStr, files)
+        val unpacked = KaeruCaseBundle.unpackAndVerify(blob, passphrase, iterations)
+        return UnpackedBundle(KaeruCaseBundle.encodeManifest(unpacked.manifest), unpacked.files)
     }
 }

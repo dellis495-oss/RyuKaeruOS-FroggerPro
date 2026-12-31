@@ -17,21 +17,15 @@
 #include <cstring>
 #include <sstream>
 
+#include "ryu_common.h"
+
 namespace ryu {
 namespace {
 
+using internal::NormalizeAbsolutePrefix;
+
 bool IsAllowedSegment(const std::string& seg) {
   return !seg.empty() && seg != "." && seg != "..";
-}
-
-std::string NormalizeAbsolutePrefix(const std::string& path) {
-  std::string out;
-  for (size_t i = 0; i < path.size(); ++i) {
-    if (path[i] == '/' && !out.empty() && out.back() == '/') continue;
-    out.push_back(path[i]);
-  }
-  while (out.size() > 1 && out.back() == '/') out.pop_back();
-  return out;
 }
 
 }  // namespace
@@ -47,12 +41,7 @@ const char* UsbMountOptions(const char* fstype) {
 }
 
 bool IsForbiddenDataPath(const std::string& path) {
-  if (path.empty()) return false;
-  if (path.find('\0') != std::string::npos) return true;
-  static const std::string kData = std::string(1, '/') + "data";
-  const std::string norm = NormalizeAbsolutePrefix(path);
-  return norm == kData || norm.rfind(kData + "/", 0) == 0 || norm == "/userdata" || norm.rfind("/userdata/", 0) == 0 ||
-         norm == "/data_mirror" || norm.rfind("/data_mirror/", 0) == 0;
+  return !path.empty() && internal::IsForbiddenDataPrefix(path);
 }
 
 bool ResolveSafeBrowsePath(const std::string& root, const std::string& rel_path, std::string* out_path,

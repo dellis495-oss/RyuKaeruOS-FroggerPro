@@ -18,11 +18,15 @@
 
 #include "boot_backup.h"
 #include "rollback_guard.h"
+#include "ryu_common.h"
 #include "sparse_flash.h"
 #include "usb_drive.h"
 
 namespace ryu {
 namespace {
+
+using internal::HexDigest;
+using internal::IsHex64;
 
 constexpr const char* kKitFormat = "ryu-field-kit-v1";
 constexpr size_t kMaxManifestBytes = 128 * 1024;
@@ -42,25 +46,6 @@ bool IsForbiddenPartition(const std::string& part) {
     if (p == r || p.rfind(r, 0) == 0) return true;
   }
   return false;
-}
-
-bool IsHex64(const std::string& s) {
-  if (s.size() != 64) return false;
-  for (unsigned char c : s) {
-    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
-  }
-  return true;
-}
-
-std::string HexDigest(const unsigned char* digest, unsigned int len) {
-  static constexpr char kHex[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(len * 2);
-  for (unsigned int i = 0; i < len; ++i) {
-    out.push_back(kHex[(digest[i] >> 4) & 0xf]);
-    out.push_back(kHex[digest[i] & 0xf]);
-  }
-  return out;
 }
 
 class JsonReader {
