@@ -103,6 +103,9 @@ import org.froggerpro.pass.core.PassVaultCodec
 import org.froggerpro.pass.core.PasswordGen
 import org.froggerpro.pass.core.SshInspector
 import org.froggerpro.pass.core.Totp
+import org.froggerpro.pass.core.TotpSpec
+import org.froggerpro.pass.core.VaultHealthAudit
+import org.froggerpro.pass.core.VaultHealthReport
 import org.froggerpro.pass.core.VaultSyncEngine
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 
@@ -217,6 +220,19 @@ private fun KaeruPassApp(
     var syncStatusMsg by remember { mutableStateOf("") }
     var showDuressDialog by remember { mutableStateOf(false) }
     var showShamirDialog by remember { mutableStateOf(false) }
+    var showTotpRingDialog by remember { mutableStateOf(false) }
+    var showHealthDetails by remember { mutableStateOf(false) }
+    var healthReport by remember { mutableStateOf<VaultHealthReport?>(null) }
+
+    LaunchedEffect(tab, vault, session.isDecoySession) {
+        if (tab == 2 && vault != null && !session.isDecoySession) {
+            healthReport = withContext(Dispatchers.Default) { VaultHealthAudit.audit(vault) }
+        } else if (vault == null || session.isDecoySession) {
+            healthReport = null
+            showHealthDetails = false
+            showTotpRingDialog = false
+        }
+    }
 
     LaunchedEffect(tab, vault) {
         if (tab == 2) {
@@ -645,6 +661,97 @@ private fun KaeruPassApp(
                     }
 
                     if (vault != null && !session.isDecoySession) {
+                        val hr = healthReport
+                        val hrColor = when (hr?.rating) {
+                            "Strong" -> KaeruTokens.Emerald
+                            "Good" -> KaeruTokens.Cyan
+                            "Fair" -> KaeruTokens.Amber
+                            else -> KaeruTokens.Crimson
+                        }
+                        KaeruCard(accent = hrColor.takeIf { hr != null && hr.score < 65 }) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Vault Health Scorecard", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                                StatusPill(
+                                    if (hr != null) "${hr.score}/100 · ${hr.rating}" else "CHECKING",
+                                    if (hr != null) hrColor else KaeruTokens.SlateMuted,
+                                )
+                            }
+                            if (hr != null) {
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = { (hr.score / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                    color = hrColor,
+                                    trackColor = KaeruTokens.BorderSubtle,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "Reused: ${hr.reusedCount} · Weak (<50b): ${hr.weakEntries.size} · Stale (>180d): ${hr.staleEntries.size} · No TOTP: ${hr.missingTotpEntries.size}",
+                                    fontSize = 11.sp,
+                                    color = KaeruTokens.TextSecondary,
+                                )
+                                if (showHealthDetails) {
+                                    Spacer(Modifier.height(6.dp))
+                                    if (hr.reusedGroups.isNotEmpty()) {
+                                        hr.reusedGroups.forEach { g ->
+                                            Text(
+                                                "Reused (${g.count}): ${g.entries.joinToString(", ") { it.title }}",
+                                                fontSize = 11.sp,
+                                                color = KaeruTokens.Crimson,
+                                            )
+                                        }
+                                    }
+                                    if (hr.weakEntries.isNotEmpty()) {
+                                        Text(
+                                            "Weak: ${hr.weakEntries.joinToString(", ") { "${it.title} (${it.bits.toInt()}b)" }}",
+                                            fontSize = 11.sp,
+                                            color = KaeruTokens.Amber,
+                                        )
+                                    }
+                                    if (hr.staleEntries.isNotEmpty()) {
+                                        Text(
+                                            "Stale: ${hr.staleEntries.joinToString(", ") { "${it.title} (${it.ageDays}d)" }}",
+                                            fontSize = 11.sp,
+                                            color = KaeruTokens.TextSecondary,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { showHealthDetails = !showHealthDetails },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(if (showHealthDetails) "Hide Details" else "Details") }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                healthReport = withContext(Dispatchers.Default) { VaultHealthAudit.audit(vault) }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("Re-audit") }
+                                }
+                            }
+                        }
+
+                        KaeruCard {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Encrypted TOTP Ring", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                                StatusPill("KOTP1", KaeruTokens.Cyan)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Export or import otpauth:// authenticator seeds in an AES-256-GCM KOTP1 bundle shared with Linux.",
+                                fontSize = 12.sp,
+                                color = KaeruTokens.TextSecondary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showTotpRingDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Export / Import KOTP1") }
+                        }
+
                         KaeruCard {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Secondary / Duress Vault", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
@@ -795,6 +902,31 @@ private fun KaeruPassApp(
         ShamirRecoveryDialog(
             onCopySecret = { lbl, sec -> copySecret(lbl, sec) },
             onDismiss = { showShamirDialog = false },
+        )
+    }
+
+    if (showTotpRingDialog && vault != null && !session.isDecoySession) {
+        TotpRingDialog(
+            vault = vault,
+            onCopySecret = { lbl, sec -> copySecret(lbl, sec) },
+            onImportSpecs = { specs: List<TotpSpec> ->
+                var added = 0
+                change("Imported TOTP ring") { current ->
+                    val existing = current.entries.map { it.totpUri.trim() }.toSet()
+                    var next = current
+                    for (spec in specs) {
+                        val uri = spec.toUri()
+                        if (uri !in existing) {
+                            val title = listOf(spec.issuer, spec.account).filter { it.isNotBlank() }.joinToString(": ").ifBlank { "Imported 2FA" }
+                            next = next.upsert(PassEntry(title = title, totpUri = uri, group = "2FA"))
+                            added += 1
+                        }
+                    }
+                    next
+                }
+                scope.launch { snackbar.showSnackbar("Imported $added new TOTP entry(s).") }
+            },
+            onDismiss = { showTotpRingDialog = false },
         )
     }
 }

@@ -389,9 +389,12 @@ private fun KaeruNotesApp(
                         OutlinedButton(
                             enabled = vault != null,
                             onClick = {
-                                val burned = vault?.pruneExpired()?.second.orEmpty()
-                                if (burned.isNotEmpty()) change("Burned ${burned.size} note(s)") { it.pruneExpired().first }
-                                else scope.launch { snackbar.showSnackbar("No expired notes") }
+                                val sweep = vault?.sweepExpiredBurnNotes(nowEpoch)
+                                if (sweep != null && sweep.sweptCount > 0) {
+                                    change("Swept ${sweep.sweptCount} expired burn note(s)") { it.sweepExpiredBurnNotes(nowEpoch).vault }
+                                } else {
+                                    scope.launch { snackbar.showSnackbar("No expired notes") }
+                                }
                             },
                             modifier = Modifier.weight(1f),
                         ) { Text("Purge Expired") }

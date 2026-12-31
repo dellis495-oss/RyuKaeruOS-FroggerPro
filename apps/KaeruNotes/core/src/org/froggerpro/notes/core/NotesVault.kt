@@ -55,6 +55,14 @@ data class NoteEntry(
         if (burnAtEpoch <= 0L) -1L else (burnAtEpoch - nowEpoch).coerceAtLeast(0L)
 }
 
+data class BurnSweepResult(
+    val vault: NotesVault,
+    val sweptCount: Int,
+    val burnedIds: List<String>,
+    val remainingCount: Int,
+    val checkedEpoch: Long,
+)
+
 data class NotesVault(
     val name: String = "Field Notebook",
     val notes: List<NoteEntry> = emptyList(),
@@ -83,6 +91,21 @@ data class NotesVault(
         if (burned.isEmpty()) return this to emptyList()
         val kept = notes.filterNot { it.isExpired(nowEpoch) }
         return copy(notes = kept, updatedUtc = NotesVaultCodec.utcNow()) to burned
+    }
+
+    /**
+     * Deterministically purge all expired burn notes and return a sanitized summary.
+     * Never exposes purged note titles or bodies.
+     */
+    fun sweepExpiredBurnNotes(nowEpoch: Long = System.currentTimeMillis() / 1000L): BurnSweepResult {
+        val (pruned, burnedIds) = pruneExpired(nowEpoch)
+        return BurnSweepResult(
+            vault = pruned,
+            sweptCount = burnedIds.size,
+            burnedIds = burnedIds,
+            remainingCount = pruned.notes.size,
+            checkedEpoch = nowEpoch,
+        )
     }
 
     fun tags(): List<String> = notes

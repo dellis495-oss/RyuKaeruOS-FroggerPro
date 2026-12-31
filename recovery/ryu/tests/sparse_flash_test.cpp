@@ -169,3 +169,30 @@ TEST_F(SparseFlashTest, RejectsInvalidHeadersBoundsTrailingAndSymlinks) {
   const std::string bad_prefix = std::string(1, '/') + "data";
   EXPECT_FALSE(FlashSparseImage({ dir + "/good.simg" }, bad_prefix + "/target", true).ok);
 }
+
+TEST_F(SparseFlashTest, ByteProgressCallbackIsMonotonicAndReaches100Percent) {
+  const std::string raw = MakeSparseAllChunks(4096);
+  const std::string simg = dir + "/prog.simg";
+  const std::string target = dir + "/prog_target";
+  Put(simg, raw);
+  Put(target, std::string(16384, '\0'));
+
+  std::vector<std::pair<uint64_t, uint64_t>> write_events, verify_events;
+  const SparseFlashResult r = FlashSparseStream(
+      { simg }, target, true, 0,
+      [&](uint64_t done, uint64_t total, const std::string& phase) {
+        if (phase == "write") write_events.emplace_back(done, total);
+        if (phase == "verify") verify_events.emplace_back(done, total);
+      });
+  ASSERT_TRUE(r.ok) << r.error;
+  ASSERT_FALSE(write_events.empty());
+  ASSERT_FALSE(verify_events.empty());
+  for (size_t i = 1; i < write_events.size(); ++i) {
+    EXPECT_GE(write_events[i].first, write_events[i - 1].first);
+  }
+  EXPECT_EQ(write_events.back().first, write_events.back().second);
+  for (size_t i = 1; i < verify_events.size(); ++i) {
+    EXPECT_GE(verify_events[i].first, verify_events[i - 1].first);
+  }
+  EXPECT_EQ(verify_events.back().first, verify_events.back().second);
+}

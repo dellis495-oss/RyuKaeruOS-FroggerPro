@@ -194,5 +194,23 @@ else
     ok "sparse_refuse_small_target"
 fi
 
+# 13. Regression (#124): multi-part kit inside a path containing spaces works cleanly
+SPACE_KIT="$SUB/usb with spaces/KaeruOS/field-kit space test"
+mkdir -p "$(dirname "$SPACE_KIT")"
+cp -r "$KIT" "$SPACE_KIT"
+dd if=/dev/zero of="$SUB/fake_root/parts/ryu_linux" bs=4096 count=4 2>/dev/null
+if KAERU_SPARSE_WRITER="$BIN" KAERU_PROC_MOUNTS="$SUB/empty_mounts" sh "$SCRIPT" --list --usb-root "$SUB/usb with spaces" | grep -q "field-kit space test"; then
+    ok "list_kit_with_spaces"
+else
+    bad "list_kit_with_spaces" "failed listing spaced path"
+fi
+if KAERU_SPARSE_WRITER="$BIN" KAERU_PROC_MOUNTS="$SUB/empty_mounts" sh "$SCRIPT" --install "$SPACE_KIT" --root "$SUB/fake_root" --slot-suffix _a >"$SUB/out" 2>&1; then
+    WANT_RAW=$(sha256sum "$RAW_IMG" | awk '{print $1}')
+    GOT_RAW=$(sha256sum "$SUB/fake_root/parts/ryu_linux" | awk '{print $1}')
+    [ "$WANT_RAW" = "$GOT_RAW" ] && ok "install_multipart_with_spaces" || bad "install_multipart_with_spaces" "hash mismatch"
+else
+    bad "install_multipart_with_spaces" "$(cat "$SUB/out")"
+fi
+
 echo "usb-linux tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -96,6 +96,9 @@ internal fun DorksCasebookTab(
     var kcaseImportBlob by remember { mutableStateOf<ByteArray?>(null) }
     var kcaseImportError by remember { mutableStateOf<String?>(null) }
     var kcaseInspected by remember { mutableStateOf<UnpackedCaseBundle?>(null) }
+    var showCorrelateDialog by remember { mutableStateOf(false) }
+    var correlateInput by remember { mutableStateOf("") }
+    var correlateReport by remember { mutableStateOf<IocCorrelator.CorrelationReport?>(null) }
 
     // Selectable Dork Engine, Categories & Custom Dork Composer
     var engineId by tabStringPreference("dorks_engine", SearchEngine.DUCKDUCKGO.id)
@@ -259,6 +262,72 @@ internal fun DorksCasebookTab(
             onDismiss = { clearInspectedBundle() },
         )
     }
+    if (showCorrelateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCorrelateDialog = false },
+            title = { Text("Cross-Case IOC Correlator") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Separate cases with '=== case-name ===' lines. Defangs URLs/domains/IPv4 offline.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = correlateInput,
+                        onValueChange = { correlateInput = it.take(100_000) },
+                        label = { Text("Cases & notes") },
+                        minLines = 5,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val rep = correlateReport
+                    if (rep != null) {
+                        Text(
+                            rep.toMarkdown(),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = KaeruTokens.Cyan,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { org.froggerpro.common.copyText(ctx, "IOC overlap report", rep.toMarkdown()) }) {
+                                Text("Copy MD")
+                            }
+                            TextButton(onClick = { org.froggerpro.common.copyText(ctx, "IOC overlap JSON", rep.toCanonicalJson()) }) {
+                                Text("Copy JSON")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val cases = LinkedHashMap<String, String>()
+                    var curId = "case-1"
+                    val buf = ArrayList<String>()
+                    for (line in correlateInput.lineSequence()) {
+                        val trimmed = line.trim()
+                        if (trimmed.startsWith("===") && trimmed.endsWith("===") && trimmed.length > 6) {
+                            if (buf.isNotEmpty()) cases[curId] = buf.joinToString("\n")
+                            curId = trimmed.trim('=').trim().ifEmpty { "case-${cases.size + 1}" }
+                            buf.clear()
+                        } else {
+                            buf.add(line)
+                        }
+                    }
+                    if (buf.isNotEmpty()) cases[curId] = buf.joinToString("\n")
+                    correlateReport = if (cases.size >= 2) IocCorrelator.correlate(cases) else null
+                    if (cases.size < 2) {
+                        Toast.makeText(ctx, "Add at least 2 '=== case-name ===' sections", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Correlate") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCorrelateDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
@@ -502,6 +571,15 @@ internal fun DorksCasebookTab(
                         },
                         label = { Text(stringResource(R.string.kcase_import_chip), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Filled.FolderOpen, null) },
+                    )
+                    AssistChip(
+                        enabled = !wiping && !kcaseBusy,
+                        onClick = {
+                            correlateInput = notes
+                            correlateReport = null
+                            showCorrelateDialog = true
+                        },
+                        label = { Text("Correlate IOCs", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly && notes.isNotEmpty(),

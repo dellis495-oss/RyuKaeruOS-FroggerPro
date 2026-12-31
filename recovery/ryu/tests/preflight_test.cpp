@@ -142,3 +142,34 @@ TEST(Preflight, InPlaceAndFieldKitModes) {
   ota.target_slot_kind = SlotKind::kLinux;
   EXPECT_EQ(PreflightVerdict::kRefuse, RunPreflight(ota).verdict);
 }
+
+TEST(Preflight, IntegratesRollbackGuardRowsAndVerdict) {
+  PreflightInput pf;
+  pf.mode = PreflightMode::kUsbFieldKitAndroidRepair;
+  pf.target_slot = "_a";
+  pf.target_slot_kind = SlotKind::kAndroid;
+  pf.verified_boot_state = "green";
+  pf.battery_percent = 80;
+  pf.hashes_verified = true;
+  pf.avb_verified = true;
+  pf.partitions = { "boot", "vbmeta" };
+  pf.installed_vbmeta_rb = 100;
+  pf.candidate_vbmeta_rb = 95;
+  pf.other_slot_rb = 100;
+
+  auto refused = RunPreflight(pf);
+  EXPECT_EQ(PreflightVerdict::kRefuse, refused.verdict);
+  bool found_rb_row = false;
+  for (const auto& [k, v] : refused.rows) {
+    if (k == "Rollback") found_rb_row = true;
+  }
+  EXPECT_TRUE(found_rb_row);
+
+  pf.verified_boot_state = "orange";
+  auto warned = RunPreflight(pf);
+  EXPECT_EQ(PreflightVerdict::kWarnAllow, warned.verdict);
+
+  pf.candidate_vbmeta_rb = 100;
+  pf.verified_boot_state = "green";
+  EXPECT_EQ(PreflightVerdict::kAllow, RunPreflight(pf).verdict);
+}

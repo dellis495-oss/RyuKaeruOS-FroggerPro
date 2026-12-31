@@ -458,6 +458,9 @@ internal fun VaultScreen(decode: (ByteArray) -> Bitmap?, onClose: () -> Unit) {
                                     if (cr.exifScrubbed) "EXIF OK" else "EXIF PRESENT",
                                     if (cr.exifScrubbed) KaeruTokens.Emerald else KaeruTokens.Amber,
                                 )
+                                if (cr.sourceSha256 != null) {
+                                    StatusPill("SRC ${cr.sourceSha256.take(8)}", KaeruTokens.EmeraldGlow)
+                                }
                                 if (vr?.sealChecked == true) {
                                     StatusPill(
                                         if (vr.sealValid == true) "SEAL OK" else "SEAL BAD",

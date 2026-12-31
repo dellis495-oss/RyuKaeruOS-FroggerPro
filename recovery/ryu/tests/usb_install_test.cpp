@@ -247,3 +247,26 @@ TEST_F(UsbInstallTest, RejectsForbiddenPartitionBadOrderAndTraversal) {
       "],\"version\":\"1\"},\"created_utc\":\"2026\",\"format\":\"ryu-field-kit-v1\",\"kit_id\":\"k\"}");
   EXPECT_FALSE(LoadFieldKit(kit_dir, &kit, &err));
 }
+
+TEST_F(UsbInstallTest, StreamsByteProgressAndReportsPhases) {
+  BuildDualKit(true);
+  FieldKit kit;
+  std::string err;
+  ASSERT_TRUE(LoadFieldKit(kit_dir, &kit, &err)) << err;
+
+  bool saw_write = false, saw_verify = false;
+  KitInstallEnv env;
+  env.by_name_dir = by_name;
+  env.target_slot = "_b";
+  env.target_slot_kind = SlotKind::kEmpty;
+  env.verified_boot_state = "orange";
+  env.byte_progress = [&](uint64_t done, uint64_t total, const std::string& phase) {
+    EXPECT_LE(done, total);
+    if (phase.find("write") != std::string::npos) saw_write = true;
+    if (phase.find("verify") != std::string::npos) saw_verify = true;
+  };
+  const KitInstallResult res = InstallLinuxFromKit(kit, env);
+  ASSERT_TRUE(res.ok) << res.error;
+  EXPECT_TRUE(saw_write);
+  EXPECT_TRUE(saw_verify);
+}

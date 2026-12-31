@@ -92,6 +92,7 @@ import org.froggerpro.net.core.OpSecProfileKey
 import org.froggerpro.net.core.OpSecRisk
 import org.froggerpro.net.core.PcapLeakInspector
 import org.froggerpro.net.core.PcapLeakReport
+import org.froggerpro.net.core.ResolverAuditReport
 import org.froggerpro.net.core.WireGuardValidation
 import java.io.File
 import java.text.SimpleDateFormat
@@ -403,6 +404,13 @@ private fun FirewallTab(
     val ksRules = remember(selectedProfile, ksBackend, wgIface) {
         runCatching { NetOpSec.generateKillswitchRules(selectedProfile, backend = ksBackend, wgInterface = wgIface) }
     }
+    var dnsTarget by remember { mutableStateOf("") }
+    var dnsProto by remember { mutableStateOf("auto") }
+    var dnssecOn by remember { mutableStateOf(true) }
+    var dnsFallback by remember { mutableStateOf(false) }
+    var dnsVerifyTls by remember { mutableStateOf(true) }
+    var dnsReport by remember { mutableStateOf<ResolverAuditReport?>(null) }
+    var dnsError by remember { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -454,6 +462,76 @@ private fun FirewallTab(
                 colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = KaeruTokens.Obsidian),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Copy killswitch ruleset") }
+        }
+        KaeruCard {
+            Text("OFFLINE DOH / DOT RESOLVER AUDITOR", color = KaeruTokens.Cyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = dnsTarget,
+                onValueChange = { dnsTarget = it },
+                label = { Text("Resolver URL / host / IP (offline only)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("auto", "doh", "dot", "dnscrypt", "plain").forEach { proto ->
+                    FilterChip(selected = dnsProto == proto, onClick = { dnsProto = proto }, label = { Text(proto) })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = dnssecOn, onClick = { dnssecOn = !dnssecOn }, label = { Text("DNSSEC") })
+                FilterChip(selected = dnsFallback, onClick = { dnsFallback = !dnsFallback }, label = { Text("Plaintext fallback") })
+                FilterChip(selected = dnsVerifyTls, onClick = { dnsVerifyTls = !dnsVerifyTls }, label = { Text("Verify TLS") })
+            }
+            Spacer(Modifier.height(6.dp))
+            Button(
+                onClick = {
+                    runCatching {
+                        NetOpSec.auditDnsResolver(
+                            target = dnsTarget,
+                            protocol = dnsProto,
+                            dnssec = dnssecOn,
+                            plaintextFallback = dnsFallback,
+                            verifyTls = dnsVerifyTls,
+                        )
+                    }.onSuccess {
+                        dnsReport = it
+                        dnsError = null
+                    }.onFailure {
+                        dnsReport = null
+                        dnsError = it.message ?: "Invalid resolver"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Audit resolver offline") }
+            dnsError?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = KaeruTokens.Crimson, fontSize = 12.sp)
+            }
+            dnsReport?.let { rep ->
+                Spacer(Modifier.height(8.dp))
+                val pillColor = when (rep.level) {
+                    "LOW" -> KaeruTokens.EmeraldGlow
+                    "MEDIUM" -> KaeruTokens.Amber
+                    else -> KaeruTokens.Crimson
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill("${rep.level} RISK", pillColor)
+                    StatusPill("${rep.score}/100 · ${rep.transport.uppercase()}", KaeruTokens.Cyan)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    buildString {
+                        appendLine("Provider: ${rep.provider} · Logs: ${rep.logPolicy} · Host: ${rep.host}")
+                        rep.findings.forEach { appendLine("• $it") }
+                    }.trim(),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    color = KaeruTokens.TextPrimary,
+                )
+            }
         }
         KaeruCard {
             Text("WIREGUARD CONFIG VALIDATOR", color = KaeruTokens.Cyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)

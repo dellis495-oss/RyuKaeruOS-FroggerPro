@@ -17,6 +17,7 @@
 #include <set>
 
 #include "boot_backup.h"
+#include "rollback_guard.h"
 #include "sparse_flash.h"
 #include "usb_drive.h"
 
@@ -709,6 +710,38 @@ KitInstallResult InstallLinuxFromKit(
     image_srcs.push_back(src);
   }
 
+  // Check vbmeta rollback safety if requested and both headers are valid AVB0 (or explicitly supplied).
+  if (env.check_rollback) {
+    for (size_t i = 0; i < kit.linux_payload.images.size(); ++i) {
+      if (kit.linux_payload.images[i].partition != "vbmeta") continue;
+      VbmetaHeaderInfo cand_hdr, inst_hdr, other_hdr;
+      std::string rb_err;
+      if (!ReadVbmetaHeaderFromFile(image_srcs[i], &cand_hdr, &rb_err)) break;
+      std::optional<uint64_t> inst_rb = env.installed_vbmeta_rb;
+      if (!inst_rb.has_value() && ReadVbmetaHeaderFromFile(image_devs[i], &inst_hdr, &rb_err)) {
+        inst_rb = inst_hdr.rollback_index;
+      }
+      std::optional<uint64_t> other_rb = env.other_slot_rb;
+      if (!other_rb.has_value()) {
+        const std::string other = env.target_slot == "_a" ? "_b" : "_a";
+        std::string other_dev;
+        if (ResolvePartitionPath(env.by_name_dir + "/vbmeta" + other, "vbmeta" + other, env.sys_block_dir,
+                                 &other_dev, &rb_err) &&
+            ReadVbmetaHeaderFromFile(other_dev, &other_hdr, &rb_err)) {
+          other_rb = other_hdr.rollback_index;
+        }
+      }
+      if (inst_rb.has_value()) {
+        const RollbackCheckResult rbc =
+            CheckRollbackSafety(*inst_rb, cand_hdr.rollback_index, env.verified_boot_state != "orange", other_rb);
+        if (!rbc.ok()) {
+          res.error = rbc.reason;
+          return res;
+        }
+      }
+    }
+  }
+
   // Flash rootfs stream to ryu_linux.
   std::vector<std::string> rootfs_paths;
   for (const KitRootfsPart& p : kit.linux_payload.rootfs_parts) {
@@ -717,10 +750,11 @@ KitInstallResult InstallLinuxFromKit(
     rootfs_paths.push_back(full);
   }
   if (kit.linux_payload.rootfs_sparse) {
-    const SparseFlashResult sr = FlashSparseImage(
+    const SparseFlashResult sr = FlashSparseStream(
         rootfs_paths, rootfs_dev, env.verify_readback, 0,
-        [&](uint64_t done, uint64_t total) {
-          if (progress) progress("ryu_linux", done, total);
+        [&](uint64_t done, uint64_t total, const std::string& phase) {
+          if (env.byte_progress) env.byte_progress(done, total, "ryu_linux " + phase);
+          if (progress && phase == "write") progress("ryu_linux", done, total);
         });
     if (!sr.ok) {
       res.error = "ryu_linux sparse flash failed: " + sr.error;
@@ -743,11 +777,13 @@ KitInstallResult InstallLinuxFromKit(
   for (size_t i = 0; i < kit.linux_payload.images.size(); ++i) {
     const KitImage& img = kit.linux_payload.images[i];
     if (progress) progress(img.partition + env.target_slot, 0, img.bytes);
+    if (env.byte_progress) env.byte_progress(0, img.bytes, img.partition + env.target_slot + " write");
     if (!WriteRawImageWithReadback(image_srcs[i], image_devs[i], img.bytes, img.sha256, env.verify_readback,
                                    &res.error)) {
       return res;
     }
     res.written_partitions.push_back(img.partition + env.target_slot);
+    if (env.byte_progress) env.byte_progress(img.bytes, img.bytes, img.partition + env.target_slot + " verify");
     if (progress) progress(img.partition + env.target_slot, img.bytes, img.bytes);
   }
 
@@ -805,14 +841,48 @@ KitInstallResult InstallAndroidRepairFromKit(
     image_srcs.push_back(src);
   }
 
+  // Check vbmeta rollback safety if requested and both headers are valid AVB0 (or explicitly supplied).
+  if (env.check_rollback) {
+    for (size_t i = 0; i < kit.android_payload.images.size(); ++i) {
+      if (kit.android_payload.images[i].partition != "vbmeta") continue;
+      VbmetaHeaderInfo cand_hdr, inst_hdr, other_hdr;
+      std::string rb_err;
+      if (!ReadVbmetaHeaderFromFile(image_srcs[i], &cand_hdr, &rb_err)) break;
+      std::optional<uint64_t> inst_rb = env.installed_vbmeta_rb;
+      if (!inst_rb.has_value() && ReadVbmetaHeaderFromFile(image_devs[i], &inst_hdr, &rb_err)) {
+        inst_rb = inst_hdr.rollback_index;
+      }
+      std::optional<uint64_t> other_rb = env.other_slot_rb;
+      if (!other_rb.has_value()) {
+        const std::string other = env.target_slot == "_a" ? "_b" : "_a";
+        std::string other_dev;
+        if (ResolvePartitionPath(env.by_name_dir + "/vbmeta" + other, "vbmeta" + other, env.sys_block_dir,
+                                 &other_dev, &rb_err) &&
+            ReadVbmetaHeaderFromFile(other_dev, &other_hdr, &rb_err)) {
+          other_rb = other_hdr.rollback_index;
+        }
+      }
+      if (inst_rb.has_value()) {
+        const RollbackCheckResult rbc =
+            CheckRollbackSafety(*inst_rb, cand_hdr.rollback_index, env.verified_boot_state != "orange", other_rb);
+        if (!rbc.ok()) {
+          res.error = rbc.reason;
+          return res;
+        }
+      }
+    }
+  }
+
   for (size_t i = 0; i < kit.android_payload.images.size(); ++i) {
     const KitImage& img = kit.android_payload.images[i];
     if (progress) progress(img.partition + env.target_slot, 0, img.bytes);
+    if (env.byte_progress) env.byte_progress(0, img.bytes, img.partition + env.target_slot + " write");
     if (!WriteRawImageWithReadback(image_srcs[i], image_devs[i], img.bytes, img.sha256, env.verify_readback,
                                    &res.error)) {
       return res;
     }
     res.written_partitions.push_back(img.partition + env.target_slot);
+    if (env.byte_progress) env.byte_progress(img.bytes, img.bytes, img.partition + env.target_slot + " verify");
     if (progress) progress(img.partition + env.target_slot, img.bytes, img.bytes);
   }
 

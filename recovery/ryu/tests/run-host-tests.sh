@@ -16,7 +16,7 @@ export OTA_GUARD=$src/../../ota-guard/kaeru-ota-guard.sh
 [ -f "$build/gmain.o" ] || "$CXX" -std=c++20 -O1 -I"$gt/include" -c "$gt/src/gtest_main.cc" -o "$build/gmain.o"
 
 core() {
-    "$CXX" "${flags[@]}" "$src"/{slots,install_policy,preflight,recovery_text,rescue,run_tool,settings}.cpp "$here"/{slots,install_policy,preflight,recovery_text,rescue,run_tool,settings}_test.cpp \
+    "$CXX" "${flags[@]}" "$src"/{slots,install_policy,preflight,recovery_text,rescue,rollback_guard,run_tool,settings}.cpp "$here"/{slots,install_policy,preflight,recovery_text,rescue,rollback_guard,run_tool,settings}_test.cpp \
         "$build"/{gtest,gmain}.o -lpthread -o "$build/core"
     "$build/core" --gtest_brief=1
 }
@@ -46,7 +46,7 @@ tools() {
         objs+=("$build/avb-$(basename "$f").o")
         [ -f "${objs[-1]}" ] || "$CC" -O2 -w -DAVB_COMPILATION -I"$avb" -I"$avb/libavb" -I"$avb/libavb/crypto" -c "$f" -o "${objs[-1]}"
     done
-    "$CXX" "${flags[@]}" -isystem "$avb" "$src"/{boot_backup,boot_check,console,rescue_bundle,sparse_flash,usb_drive,usb_install,hardware}.cpp "$here"/{tools,boot_backup,rescue_bundle,sparse_flash,usb_install}_test.cpp "${objs[@]}" \
+    "$CXX" "${flags[@]}" -isystem "$avb" "$src"/{boot_backup,boot_check,console,rescue_bundle,rollback_guard,sparse_flash,usb_drive,usb_install,hardware}.cpp "$here"/{tools,boot_backup,rescue_bundle,sparse_flash,usb_install}_test.cpp "${objs[@]}" \
         "$build"/{gtest,gmain}.o -lcrypto -lpthread -o "$build/tools"
     RYU_AVB=$build/avb "$build/tools" --gtest_brief=1
 }

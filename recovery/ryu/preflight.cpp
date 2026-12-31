@@ -8,6 +8,7 @@
 #include <set>
 
 #include "install_policy.h"
+#include "rollback_guard.h"
 
 namespace ryu {
 namespace {
@@ -210,6 +211,23 @@ PreflightReport RunPreflight(const PreflightInput& in) {
     refuse("Battery is at " + std::to_string(in.battery_percent) + "% (50% minimum).");
   }
 
+  // 5b. Rollback index guard (when vbmeta rollback indexes are supplied).
+  std::string rollback_row;
+  if (in.installed_vbmeta_rb.has_value() && in.candidate_vbmeta_rb.has_value()) {
+    const RollbackCheckResult rb = CheckRollbackSafety(
+        *in.installed_vbmeta_rb, *in.candidate_vbmeta_rb, !unlocked, in.other_slot_rb);
+    if (!rb.ok()) {
+      refuse(rb.reason);
+      rollback_row = "REFUSED (" + std::to_string(*in.candidate_vbmeta_rb) + " < " +
+                     std::to_string(*in.installed_vbmeta_rb) + ")";
+    } else if (rb.verdict == RollbackVerdict::kWarnAllow) {
+      warn(rb.reason);
+      rollback_row = "WARN (" + std::to_string(*in.candidate_vbmeta_rb) + ")";
+    } else {
+      rollback_row = "OK (" + std::to_string(*in.candidate_vbmeta_rb) + ")";
+    }
+  }
+
   // 6. Verdict & structured rows for Screens::ConfirmRows.
   if (!r.reasons.empty()) {
     r.verdict = PreflightVerdict::kRefuse;
@@ -233,6 +251,7 @@ PreflightReport RunPreflight(const PreflightInput& in) {
   r.rows.emplace_back("Integrity",
                       is_kit ? (in.hashes_verified ? "SHA-256 OK" : "Unverified")
                              : (in.avb_verified ? "Magic + AVBf OK" : "Unverified"));
+  if (!rollback_row.empty()) r.rows.emplace_back("Rollback", rollback_row);
   r.rows.emplace_back("Verdict", PreflightVerdictLabel(r.verdict));
   return r;
 }

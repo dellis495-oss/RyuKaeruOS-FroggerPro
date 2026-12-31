@@ -29,6 +29,7 @@
 #include "preflight.h"
 #include "rescue.h"
 #include "rescue_bundle.h"
+#include "rollback_guard.h"
 #include "run_tool.h"
 #include "ryu_ui.h"
 #include "settings.h"
@@ -604,6 +605,29 @@ class RyuDevice : public Device {
     } else {
       for (const KitImage& img : kit.android_payload.images) pf.partitions.push_back(img.partition);
     }
+    {
+      const auto& imgs = code == 0 ? kit.linux_payload.images : kit.android_payload.images;
+      VbmetaHeaderInfo cand_hdr, inst_hdr, other_hdr;
+      std::string rb_err, dev_path, cand_path;
+      for (const KitImage& img : imgs) {
+        if (img.partition != "vbmeta") continue;
+        if (ResolveSafeBrowsePath(kit.dir, img.file, &cand_path, &rb_err) &&
+            ReadVbmetaHeaderFromFile(cand_path, &cand_hdr, &rb_err)) {
+          pf.candidate_vbmeta_rb = cand_hdr.rollback_index;
+        }
+      }
+      if (ResolvePartitionPath(std::string(kByName) + "/vbmeta" + slot, "vbmeta" + slot, "/sys/class/block",
+                               &dev_path, &rb_err) &&
+          ReadVbmetaHeaderFromFile(dev_path, &inst_hdr, &rb_err)) {
+        pf.installed_vbmeta_rb = inst_hdr.rollback_index;
+      }
+      const std::string other = slot == "_a" ? "_b" : "_a";
+      if (ResolvePartitionPath(std::string(kByName) + "/vbmeta" + other, "vbmeta" + other, "/sys/class/block",
+                               &dev_path, &rb_err) &&
+          ReadVbmetaHeaderFromFile(dev_path, &other_hdr, &rb_err)) {
+        pf.other_slot_rb = other_hdr.rollback_index;
+      }
+    }
     const PreflightReport pfr = RunPreflight(pf);
     if (!pfr.ok()) {
       return Say("Preflight refused", "Stopped before writing", pfr.warning, pfr.rows);
@@ -624,12 +648,15 @@ class RyuDevice : public Device {
     env.verified_boot_state = vb;
     env.avb_key_path = kSigningKey;
     env.verify_readback = true;
+    env.check_rollback = true;
+    env.installed_vbmeta_rb = pf.installed_vbmeta_rb;
+    env.other_slot_rb = pf.other_slot_rb;
+    env.byte_progress = [&](uint64_t done, uint64_t total, const std::string& phase) {
+      const float frac = total > 0 ? static_cast<float>(done) / static_cast<float>(total) : -1.0f;
+      shell()->ShowProgress({ code == 0 ? "Installing Linux" : "Repairing Android", phase, frac, "" });
+    };
     const KitInstallResult ir =
-        (code == 0 ? InstallLinuxFromKit : InstallAndroidRepairFromKit)(
-            kit, env, [&](const std::string& step, uint64_t done, uint64_t total) {
-              shell()->ShowProgress({ code == 0 ? "Installing Linux" : "Repairing Android", step,
-                                      total > 0 ? static_cast<float>(done) / total : -1.0f, "" });
-            });
+        (code == 0 ? InstallLinuxFromKit : InstallAndroidRepairFromKit)(kit, env, nullptr);
     if (!ir.ok) {
       return Say("Field Kit failed", "Stopped safely", ir.error);
     }

@@ -112,6 +112,114 @@ object SiteBaseline {
         }
     }
 
+    data class OuiInfo(
+        val oui: String,
+        val vendor: String,
+        val locallyAdministered: Boolean,
+        val rogueRisk: Boolean,
+    )
+
+    data class ChannelRiskSummary(
+        val maxScore: Int,
+        val riskLevel: String,
+        val best24GhzChannel: Int,
+        val best5GhzChannel: Int,
+        val scores24Ghz: Map<Int, Int>,
+        val scores5Ghz: Map<Int, Int>,
+    )
+
+    private val CURATED_OUI_TABLE: Map<String, Pair<String, Boolean>> = mapOf(
+        "24:0A:C4" to ("Espressif" to true),
+        "30:AE:A4" to ("Espressif" to true),
+        "84:CC:A8" to ("Espressif" to true),
+        "A4:CF:12" to ("Espressif" to true),
+        "EC:FA:BC" to ("Espressif" to true),
+        "00:C0:CA" to ("Alfa Network" to true),
+        "00:13:37" to ("Hak5 / Pineapple" to true),
+        "80:E1:26" to ("Flipper Devices" to true),
+        "80:E1:27" to ("Flipper Devices" to true),
+        "B8:27:EB" to ("Raspberry Pi" to true),
+        "DC:A6:32" to ("Raspberry Pi" to true),
+        "E4:5F:01" to ("Raspberry Pi" to true),
+        "D8:3A:DD" to ("Raspberry Pi" to true),
+        "04:18:D6" to ("Ubiquiti" to false),
+        "18:E8:29" to ("Ubiquiti" to false),
+        "78:8A:20" to ("Ubiquiti" to false),
+        "F0:9F:C2" to ("Ubiquiti" to false),
+        "00:1B:D5" to ("Cisco" to false),
+        "00:26:99" to ("Cisco" to false),
+        "58:BF:EA" to ("Cisco" to false),
+        "F4:CF:E2" to ("Cisco" to false),
+        "00:1C:B3" to ("Apple" to false),
+        "3C:15:C2" to ("Apple" to false),
+        "F0:18:98" to ("Apple" to false),
+        "3C:5A:B4" to ("Google" to false),
+        "54:60:09" to ("Google" to false),
+        "F4:F5:D8" to ("Google" to false),
+        "2C:BE:EB" to ("Nothing" to false),
+        "A0:A2:3C" to ("Nothing" to false),
+    )
+
+    /** Classify MAC/BSSID for locally-administered bit (0x02), curated vendor, and rogue hardware risk. */
+    fun classifyMacOui(mac: String): OuiInfo {
+        val parts = mac.trim().uppercase().replace('-', ':').split(':')
+        val hex2 = Regex("""^[0-9A-F]{2}$""")
+        if (parts.size < 3 || !hex2.matches(parts[0]) || !hex2.matches(parts[1]) || !hex2.matches(parts[2])) {
+            return OuiInfo("", "Unknown", locallyAdministered = false, rogueRisk = false)
+        }
+        val firstOctet = parts[0].toInt(16)
+        val locallyAdmin = (firstOctet and 0x02) != 0
+        val oui = "${parts[0]}:${parts[1]}:${parts[2]}"
+        val hit = CURATED_OUI_TABLE[oui]
+        return if (hit != null) {
+            OuiInfo(oui, hit.first, locallyAdmin, hit.second)
+        } else if (locallyAdmin) {
+            OuiInfo(oui, "Locally Administered (Randomized)", true, false)
+        } else {
+            OuiInfo(oui, "Unknown", false, false)
+        }
+    }
+
+    /** Analyze 2.4/5 GHz channel congestion & overlap risk and recommend cleanest channels. */
+    fun analyzeChannelRisk(aps: List<WifiEntry>): ChannelRiskSummary {
+        val scores24 = linkedMapOf<Int, Int>()
+        for (ch in listOf(1, 6, 11)) {
+            var weight = 0.0
+            for (ap in aps) {
+                if (!ap.band.contains("2.4") || ap.channel <= 0) continue
+                val diff = kotlin.math.abs(ap.channel - ch)
+                if (diff <= 4) {
+                    val strength = ((ap.rssi + 100) / 60.0).coerceIn(0.1, 1.0)
+                    val overlap = if (diff == 0) 1.0 else (1.0 - diff / 5.0) * 0.65
+                    weight += strength * overlap * 24.0
+                }
+            }
+            scores24[ch] = kotlin.math.round(weight).toInt().coerceIn(0, 100)
+        }
+        val best24 = scores24.entries.minWithOrNull(compareBy({ it.value }, { it.key }))?.key ?: 1
+
+        val cands5 = listOf(36, 40, 44, 48, 149, 153, 157, 161)
+        val scores5 = linkedMapOf<Int, Int>()
+        for (ch in cands5) {
+            var weight = 0.0
+            for (ap in aps) {
+                if (!ap.band.contains("5") || ap.channel != ch) continue
+                val strength = ((ap.rssi + 100) / 60.0).coerceIn(0.1, 1.0)
+                weight += strength * 22.0
+            }
+            scores5[ch] = kotlin.math.round(weight).toInt().coerceIn(0, 100)
+        }
+        val best5 = scores5.entries.minWithOrNull(compareBy({ it.value }, { it.key }))?.key ?: 36
+
+        val maxScore = maxOf(scores24.values.maxOrNull() ?: 0, scores5.values.maxOrNull() ?: 0)
+        val level = when {
+            maxScore >= 70 -> "HIGH"
+            maxScore >= 35 -> "MODERATE"
+            else -> "LOW"
+        }
+        return ChannelRiskSummary(maxScore, level, best24, best5, scores24, scores5)
+    }
+
     /** Build a snapshot from live KaeruRecon Wi-Fi and BLE scan lists. */
     fun capture(
         site: String,

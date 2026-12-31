@@ -116,6 +116,28 @@ data class ProfileAuditReport(
     val findings: List<String>,
 )
 
+data class ResolverCatalogEntry(
+    val provider: String,
+    val logPolicy: String, // none | limited | logs | configurable
+    val dnssecDefault: Boolean,
+    val jurisdiction: String,
+    val notes: String,
+)
+
+data class ResolverAuditReport(
+    val target: String,
+    val host: String,
+    val transport: String, // doh | dot | dnscrypt | plain | unknown
+    val score: Int,        // 0..100 (higher = more private)
+    val level: String,     // LOW | MEDIUM | HIGH risk
+    val provider: String,
+    val logPolicy: String,
+    val dnssec: Boolean,
+    val plaintextFallback: Boolean,
+    val verifyTls: Boolean,
+    val findings: List<String>,
+)
+
 object NetOpSec {
     private val IFACE_RE = Regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$")
     private val B64_KEY_RE = Regex("^[A-Za-z0-9+/]{43}=$")
@@ -682,5 +704,201 @@ object NetOpSec {
             else -> "FAIL"
         }
         return ProfileAuditReport(profile, status, finalScore, findings)
+    }
+
+    private val RESOLVER_CATALOG: Map<String, ResolverCatalogEntry> = mapOf(
+        "9.9.9.9" to ResolverCatalogEntry("Quad9", "none", true, "CH", "No-log, DNSSEC, malware-blocking."),
+        "149.112.112.112" to ResolverCatalogEntry("Quad9", "none", true, "CH", "No-log, DNSSEC, malware-blocking."),
+        "2620:fe::fe" to ResolverCatalogEntry("Quad9", "none", true, "CH", "No-log, DNSSEC, malware-blocking."),
+        "2620:fe::9" to ResolverCatalogEntry("Quad9", "none", true, "CH", "No-log, DNSSEC, malware-blocking."),
+        "dns.quad9.net" to ResolverCatalogEntry("Quad9", "none", true, "CH", "No-log, DNSSEC, malware-blocking."),
+        "194.242.2.2" to ResolverCatalogEntry("Mullvad DNS", "none", true, "SE", "No-log, DNSSEC, Swedish jurisdiction."),
+        "194.242.2.3" to ResolverCatalogEntry("Mullvad DNS", "none", true, "SE", "No-log, DNSSEC, ad-blocking."),
+        "194.242.2.4" to ResolverCatalogEntry("Mullvad DNS", "none", true, "SE", "No-log, DNSSEC, base."),
+        "dns.mullvad.net" to ResolverCatalogEntry("Mullvad DNS", "none", true, "SE", "No-log, DNSSEC, Swedish jurisdiction."),
+        "adblock.dns.mullvad.net" to ResolverCatalogEntry("Mullvad DNS", "none", true, "SE", "No-log, DNSSEC, ad-blocking."),
+        "base.dns.mullvad.net" to ResolverCatalogEntry("Mullvad DNS", "none", true, "SE", "No-log, DNSSEC, base."),
+        "94.140.14.14" to ResolverCatalogEntry("AdGuard DNS", "none", true, "CY", "No-log, DNSSEC."),
+        "94.140.15.15" to ResolverCatalogEntry("AdGuard DNS", "none", true, "CY", "No-log, DNSSEC."),
+        "dns.adguard-dns.com" to ResolverCatalogEntry("AdGuard DNS", "none", true, "CY", "No-log, DNSSEC."),
+        "76.76.2.0" to ResolverCatalogEntry("Control D", "none", true, "CA", "No-log, DNSSEC."),
+        "76.76.10.0" to ResolverCatalogEntry("Control D", "none", true, "CA", "No-log, DNSSEC."),
+        "freedns.controld.com" to ResolverCatalogEntry("Control D", "none", true, "CA", "No-log, DNSSEC."),
+        "1.1.1.1" to ResolverCatalogEntry("Cloudflare", "limited", true, "US", "Limited/aggregated logs (24h), DNSSEC."),
+        "1.0.0.1" to ResolverCatalogEntry("Cloudflare", "limited", true, "US", "Limited/aggregated logs (24h), DNSSEC."),
+        "2606:4700:4700::1111" to ResolverCatalogEntry("Cloudflare", "limited", true, "US", "Limited/aggregated logs (24h), DNSSEC."),
+        "2606:4700:4700::1001" to ResolverCatalogEntry("Cloudflare", "limited", true, "US", "Limited/aggregated logs (24h), DNSSEC."),
+        "cloudflare-dns.com" to ResolverCatalogEntry("Cloudflare", "limited", true, "US", "Limited/aggregated logs (24h), DNSSEC."),
+        "one.one.one.one" to ResolverCatalogEntry("Cloudflare", "limited", true, "US", "Limited/aggregated logs (24h), DNSSEC."),
+        "dns.nextdns.io" to ResolverCatalogEntry("NextDNS", "configurable", true, "US", "Logging depends on profile settings."),
+        "8.8.8.8" to ResolverCatalogEntry("Google Public DNS", "logs", true, "US", "Retains temporary/telemetry logs."),
+        "8.8.4.4" to ResolverCatalogEntry("Google Public DNS", "logs", true, "US", "Retains temporary/telemetry logs."),
+        "2001:4860:4860::8888" to ResolverCatalogEntry("Google Public DNS", "logs", true, "US", "Retains temporary/telemetry logs."),
+        "dns.google" to ResolverCatalogEntry("Google Public DNS", "logs", true, "US", "Retains temporary/telemetry logs."),
+        "208.67.222.222" to ResolverCatalogEntry("OpenDNS", "logs", false, "US", "Cisco Umbrella / retains query logs."),
+        "208.67.220.220" to ResolverCatalogEntry("OpenDNS", "logs", false, "US", "Cisco Umbrella / retains query logs."),
+        "doh.opendns.com" to ResolverCatalogEntry("OpenDNS", "logs", true, "US", "Cisco Umbrella / retains query logs."),
+        "127.0.0.1" to ResolverCatalogEntry("Local Stub", "none", true, "LOCAL", "Loopback resolver; audit its upstream."),
+        "::1" to ResolverCatalogEntry("Local Stub", "none", true, "LOCAL", "Loopback resolver; audit its upstream."),
+        "localhost" to ResolverCatalogEntry("Local Stub", "none", true, "LOCAL", "Loopback resolver; audit its upstream."),
+    )
+
+    private fun parseResolverTarget(target: String, explicitProtocol: String): Pair<String, String> {
+        val raw = target.trim()
+        val low = raw.lowercase()
+        val proto = explicitProtocol.trim().lowercase()
+        var inferred = ""
+        var hostPart = raw
+        var port: Int? = null
+
+        when {
+            low.startsWith("https://") -> {
+                inferred = "doh"
+                hostPart = raw.substring(8).substringBefore('/').substringBefore('?')
+            }
+            low.startsWith("http://") -> {
+                inferred = "plain"
+                hostPart = raw.substring(7).substringBefore('/').substringBefore('?')
+            }
+            low.startsWith("tls://") -> {
+                inferred = "dot"
+                hostPart = raw.substring(6).substringBefore('/')
+            }
+            low.startsWith("sdns://") -> {
+                inferred = "dnscrypt"
+                hostPart = raw.substring(7).substringBefore('/')
+            }
+            low.startsWith("udp://") || low.startsWith("tcp://") -> {
+                inferred = "plain"
+                hostPart = raw.substring(6).substringBefore('/')
+            }
+        }
+
+        val host: String
+        if (hostPart.startsWith('[') && ']' in hostPart) {
+            val close = hostPart.indexOf(']')
+            host = hostPart.substring(1, close).trim().lowercase()
+            val rest = hostPart.substring(close + 1)
+            if (rest.startsWith(':')) port = rest.substring(1).toIntOrNull()
+        } else if (hostPart.count { it == ':' } == 1) {
+            host = hostPart.substringBefore(':').trim().lowercase()
+            port = hostPart.substringAfter(':').toIntOrNull()
+        } else {
+            host = hostPart.trim().lowercase().trimEnd('.')
+        }
+
+        if (inferred.isEmpty()) {
+            inferred = when (port) {
+                853 -> "dot"
+                443 -> "doh"
+                53 -> "plain"
+                else -> ""
+            }
+        }
+        val transport = if (proto in setOf("doh", "dot", "dnscrypt", "plain")) proto else inferred.ifEmpty { "unknown" }
+        return host to transport
+    }
+
+    fun auditDnsResolver(
+        target: String,
+        protocol: String = "auto",
+        dnssec: Boolean = true,
+        plaintextFallback: Boolean = false,
+        noLog: Boolean? = null,
+        qnameMinimization: Boolean = true,
+        ecsEnabled: Boolean = false,
+        verifyTls: Boolean = true,
+    ): ResolverAuditReport {
+        val cleaned = target.trim()
+        require(cleaned.isNotEmpty()) { "Resolver target cannot be empty" }
+        val (host, transport) = parseResolverTarget(cleaned, protocol)
+        require(host.isNotEmpty()) { "Resolver host cannot be empty" }
+
+        val entry = RESOLVER_CATALOG[host]
+        val provider = entry?.provider ?: "Unknown"
+        val logPolicy = when {
+            noLog == true -> "none"
+            noLog == false -> "logs"
+            entry != null -> entry.logPolicy
+            else -> "unknown"
+        }
+
+        var score = 100
+        val findings = mutableListOf<String>()
+
+        when (transport) {
+            "plain" -> {
+                score -= 45
+                findings.add("Plaintext DNS (port 53/HTTP) exposes all queries on-path.")
+            }
+            "unknown" -> {
+                score -= 20
+                findings.add("Encrypted transport (DoH/DoT/DNSCrypt) not explicitly configured.")
+            }
+        }
+        if (plaintextFallback) {
+            score -= 25
+            findings.add("Plaintext DNS fallback enabled — vulnerable to downgrade/leak.")
+        }
+        if (!dnssec) {
+            score -= 15
+            findings.add("DNSSEC validation disabled.")
+        } else if (entry != null && !entry.dnssecDefault) {
+            score -= 10
+            findings.add("${entry.provider} endpoint lacks default DNSSEC validation.")
+        }
+        when (logPolicy) {
+            "logs" -> {
+                score -= 20
+                findings.add("Resolver retains query logs or telemetry.")
+            }
+            "limited" -> {
+                score -= 10
+                findings.add("Resolver uses limited/aggregated query logging.")
+            }
+            "configurable" -> {
+                score -= 5
+                findings.add("Resolver logging is configurable — confirm logs are disabled.")
+            }
+            "unknown" -> {
+                score -= 10
+                findings.add("Unknown resolver: privacy/no-log policy cannot be verified offline.")
+            }
+        }
+        if (transport in setOf("doh", "dot") && !verifyTls) {
+            score -= 30
+            findings.add("TLS certificate/hostname verification disabled — MITM risk.")
+        }
+        if (ecsEnabled) {
+            score -= 10
+            findings.add("EDNS Client Subnet (ECS) leaks client subnet prefix to authoritative servers.")
+        }
+        if (!qnameMinimization) {
+            score -= 5
+            findings.add("QNAME minimization disabled.")
+        }
+        if (entry != null && entry.jurisdiction == "LOCAL") {
+            findings.add("Local loopback stub: verify its upstream uses encrypted no-log transport.")
+        }
+
+        val clamped = score.coerceIn(0, 100)
+        val level = when {
+            clamped >= 80 -> "LOW"
+            clamped >= 50 -> "MEDIUM"
+            else -> "HIGH"
+        }
+        return ResolverAuditReport(
+            target = cleaned,
+            host = host,
+            transport = transport,
+            score = clamped,
+            level = level,
+            provider = provider,
+            logPolicy = logPolicy,
+            dnssec = dnssec,
+            plaintextFallback = plaintextFallback,
+            verifyTls = verifyTls,
+            findings = findings,
+        )
     }
 }
