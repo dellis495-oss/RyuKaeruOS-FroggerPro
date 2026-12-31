@@ -49,6 +49,8 @@ genrule {
     out: ["AndroidManifest-kaerugallery.xml"],
     cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
         "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|g' " +
+        "-e 's|org\\.froggerpro\\.gallery\\.share|org.froggerpro.gallery.standalone.share|g' " +
+        "-e 's|org\\.froggerpro\\.calculator|org.froggerpro.calculator.standalone|g' " +
         "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.gallery.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.gallery.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.gallery.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.gallery.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
         "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.gallery.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
         "$(in) > $(out)",
