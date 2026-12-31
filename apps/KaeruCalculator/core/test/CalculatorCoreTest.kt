@@ -160,6 +160,26 @@ private fun backup(tmp: File) {
     refused("not a backup", pass, ByteArray(100))
     refused("damage in the middle", pass, blob.copyOf().also { it[200_000] = (it[200_000].toInt() xor 1).toByte() })
 
+    fun sealPayload(payload: ByteArray): ByteArray {
+        val salt = VaultStore.random(16)
+        val spec = javax.crypto.spec.PBEKeySpec(pass.toCharArray(), salt, 600_000, 256)
+        val k = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        val out = ByteArrayOutputStream()
+        out.write("KCB1".toByteArray(Charsets.US_ASCII))
+        out.write(salt)
+        SealedFile.seal(k, ByteArrayInputStream(payload), out)
+        k.fill(0)
+        return out.toByteArray()
+    }
+    fun payloadBytes(write: (java.io.DataOutputStream) -> Unit) =
+        ByteArrayOutputStream().also { java.io.DataOutputStream(it).use(write) }.toByteArray()
+    refused("negative item count", pass, sealPayload(payloadBytes { it.writeInt(-1) }))
+    refused("negative item size", pass, sealPayload(payloadBytes {
+        it.writeInt(1); it.writeUTF("a"); it.writeUTF("text/plain"); it.writeLong(-5); it.writeLong(1)
+    }))
+    refused("trailing bytes", pass, sealPayload(payloadBytes { it.writeInt(0); it.writeByte(42) }))
+
     eq(3, VaultBackup.restore(to, pass, ByteArrayInputStream(blob), dir), "restored")
     for (i in to.items()) {
         val out = ByteArrayOutputStream()

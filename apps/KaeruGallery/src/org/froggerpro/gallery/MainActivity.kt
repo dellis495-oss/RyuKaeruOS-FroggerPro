@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
     internal var partly by mutableStateOf(false)
     internal var working by mutableStateOf<String?>(null)
     internal var hiddenAlbums by mutableStateOf<Set<String>>(emptySet())
+    internal var hideTargetEnabled by mutableStateOf(false)
 
     /** A picture another app asked us to show. */
     internal var single by mutableStateOf<Pair<Uri, Boolean>?>(null)
@@ -142,6 +143,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        hideTargetEnabled = canHide()
         refresh()
     }
 
@@ -355,7 +357,7 @@ private fun Actions(activity: MainActivity, list: List<Media>, done: () -> Unit)
     TextButton({ activity.shareClean(list); done() }) { Text("Share") }
     TextButton({ activity.favorite(list, !favorite); done() }) { Text(if (favorite) "Not a favorite" else "Favorite") }
     TextButton({ activity.trash(list, true); done() }) { Text("Trash") }
-    if (remember { activity.canHide() }) TextButton({ activity.sendToCalculator(list); done() }) { Text("Calculator") }
+    if (activity.hideTargetEnabled) TextButton({ activity.sendToCalculator(list); done() }) { Text("Calculator") }
 }
 
 @Composable

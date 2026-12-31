@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.veil.core
 
@@ -21,6 +22,11 @@ fun main() {
 
     same("home.example" to 51820, Endpoint.split("home.example:51820"))
     same("2001:db8::1" to 5, Endpoint.split("[2001:db8::1]:5"))
+    same("home.example", Endpoint.hostOf("home.example:51820"))
+    same("bad-endpoint", Endpoint.hostOf("bad-endpoint"))
+    check(runCatching { Endpoint.split("home.example") }.isFailure)
+    check(runCatching { Endpoint.split("home.example:0") }.isFailure)
+    check(runCatching { Endpoint.split("home.example:70000") }.isFailure)
     same("[fe80::1]:5", Endpoint.join("fe80::1%wlan0", 5))
     same("1.2.3.4:5", Endpoint.join("1.2.3.4", 5))
 

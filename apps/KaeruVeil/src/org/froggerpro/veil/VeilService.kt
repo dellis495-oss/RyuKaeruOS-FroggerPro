@@ -44,6 +44,7 @@ class VeilService : VpnService() {
     private var server: Server? = null
     private var resolved = emptyMap<String, String>()
     private var retry: ScheduledFuture<*>? = null
+    private var serverCheck: ScheduledFuture<*>? = null
     private var fails = 0
     private var network: Network? = null
     private var watching = false
@@ -86,7 +87,7 @@ class VeilService : VpnService() {
         if (!watching) {
             watching = true
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
-            worker.scheduleWithFixedDelay({ runCatching { checkServer() } }, 60, 60, TimeUnit.SECONDS)
+            serverCheck = worker.scheduleWithFixedDelay({ runCatching { checkServer() } }, 60, 60, TimeUnit.SECONDS)
         }
         profile = Profile(this).load()
         server = profile?.let { Profile.check(this, it).getOrNull() }?.takeIf { it.problem == null }
@@ -202,6 +203,8 @@ class VeilService : VpnService() {
     private fun finish() {
         mode = Mode.OFF
         retry?.cancel(false)
+        serverCheck?.cancel(false)
+        serverCheck = null
         if (watching) runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks) }
         watching = false
         engine?.stop()

@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
         Address.host(url)?.let { plainAllowed += it }
         tab.problem = null
         tab.plainOffer = null
-        tab.web.loadUrl(url)
+        tab.web.loadUrl(url, mapOf("DNT" to "1", "Sec-GPC" to "1"))
     }
 
     internal fun closeTab(index: Int) {
@@ -249,6 +249,12 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().run { removeAllCookies(null); flush() }
         WebStorage.getInstance().deleteAllData()
         GeolocationPermissions.getInstance().clearAll()
+        android.webkit.WebViewDatabase.getInstance(this).run {
+            @Suppress("DEPRECATION")
+            clearFormData()
+            @Suppress("DEPRECATION")
+            clearHttpAuthUsernamePassword()
+        }
         WebView(this).run { clearCache(true); destroy() }
     }
 
@@ -300,6 +306,10 @@ class MainActivity : ComponentActivity() {
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
             setGeolocationEnabled(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = true
@@ -327,7 +337,15 @@ class MainActivity : ComponentActivity() {
     private inner class Client(private val tab: Tab) : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             if (request.isForMainFrame) {
-                tab.page = request.url.host?.lowercase()
+                val scheme = request.url.scheme?.lowercase()
+                val host = request.url.host?.lowercase()
+                val blocked = scheme !in listOf("http", "https") || host == null ||
+                    (Address.isOnion(host) && !tor) ||
+                    (scheme == "http" && !Address.isLocal(host) && !Address.isOnion(host) && host !in plainAllowed)
+                if (blocked) {
+                    return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                }
+                tab.page = host
                 return null
             }
             return check(request.url, tab)
@@ -384,6 +402,9 @@ class MainActivity : ComponentActivity() {
         override fun onProgressChanged(view: WebView, newProgress: Int) { tab.progress = newProgress; tab.blockedShown = tab.blocked.get() }
         override fun onReceivedTitle(view: WebView, title: String?) { tab.title = title.orEmpty() }
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            callback.invoke(origin, false, false)
+        }
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (!isUserGesture) return false
@@ -418,42 +439,67 @@ class MainActivity : ComponentActivity() {
     internal fun save(url: String, name: String) {
         val viaTor = tor
         val agent = tabs.getOrNull(current)?.web?.settings?.userAgentString
-        val cookies = CookieManager.getInstance().getCookie(url)
-        say("Downloading $name")
+        val safeName = Address.safeDownloadName(name)
+        say("Downloading $safeName")
         lifecycleScope.launch {
-            val problem = withContext(Dispatchers.IO) { runCatching { fetch(url, name, viaTor, agent, cookies) }.exceptionOrNull() }
-            say(if (problem == null) "$name is in Downloads" else "Download failed: ${problem.message}")
+            val problem = withContext(Dispatchers.IO) { runCatching { fetch(url, safeName, viaTor, agent) }.exceptionOrNull() }
+            say(if (problem == null) "$safeName is in Downloads" else "Download failed: ${problem.message}")
         }
     }
 
-    private fun fetch(url: String, name: String, viaTor: Boolean, agent: String?, cookies: String?) {
-        if (!url.startsWith("https://") && Address.host(url)?.let { Address.isLocal(it) || Address.isOnion(it) || it in plainAllowed } != true) {
-            throw IOException("only encrypted downloads are allowed")
-        }
+    private fun fetch(url: String, name: String, viaTor: Boolean, agent: String?) {
+        val initialHost = Address.host(url) ?: throw IOException("invalid download address")
+        val initialLocal = Address.isLocal(initialHost)
         val proxy = if (viaTor) Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("127.0.0.1", TOR_PORT)) else Proxy.NO_PROXY
-        val c = URL(url).openConnection(proxy) as HttpURLConnection
-        c.connectTimeout = 60_000
-        c.readTimeout = 60_000
-        agent?.let { c.setRequestProperty("User-Agent", it) }
-        cookies?.let { c.setRequestProperty("Cookie", it) }
-        try {
-            if (c.responseCode != 200) throw IOException("the site answered ${c.responseCode}")
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.IS_PENDING, 1)
+        var currentUrl = url
+        var hops = 0
+        while (true) {
+            val hopUri = Uri.parse(currentUrl)
+            val hopScheme = hopUri.scheme?.lowercase()
+            val hopHost = Address.host(currentUrl) ?: throw IOException("invalid download address")
+            if (hopScheme != "https" && hopScheme != "http") throw IOException("unsupported download scheme")
+            if (Address.isOnion(hopHost) && !viaTor) throw IOException(".onion downloads require Tor")
+            if (hopScheme == "http" && !Address.isLocal(hopHost) && !Address.isOnion(hopHost) && hopHost !in plainAllowed) {
+                throw IOException("only encrypted downloads are allowed")
             }
-            val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no space")
+            if (!initialLocal && Address.isLocal(hopHost)) {
+                throw IOException("blocked redirect to local network")
+            }
+            val c = URL(currentUrl).openConnection(proxy) as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 60_000
+            c.readTimeout = 60_000
+            c.setRequestProperty("DNT", "1")
+            c.setRequestProperty("Sec-GPC", "1")
+            agent?.let { c.setRequestProperty("User-Agent", it) }
+            CookieManager.getInstance().getCookie(currentUrl)?.let { c.setRequestProperty("Cookie", it) }
             try {
-                val got = contentResolver.openOutputStream(target)!!.use { out -> c.inputStream.use { it.copyTo(out) } }
-                val want = c.contentLengthLong
-                if (want >= 0 && got != want) throw IOException("the connection was cut")
-                contentResolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-            } catch (e: Exception) {
-                contentResolver.delete(target, null, null)
-                throw e
+                val code = c.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    if (++hops > 5) throw IOException("too many redirects")
+                    val loc = c.getHeaderField("Location") ?: throw IOException("redirect missing target")
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    continue
+                }
+                if (code != 200) throw IOException("the site answered $code")
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, Address.safeDownloadName(name))
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no space")
+                try {
+                    val got = contentResolver.openOutputStream(target)!!.use { out -> c.inputStream.use { it.copyTo(out) } }
+                    val want = c.contentLengthLong
+                    if (want >= 0 && got != want) throw IOException("the connection was cut")
+                    contentResolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                } catch (e: Exception) {
+                    contentResolver.delete(target, null, null)
+                    throw e
+                }
+                return
+            } finally {
+                c.disconnect()
             }
-        } finally {
-            c.disconnect()
         }
     }
 }

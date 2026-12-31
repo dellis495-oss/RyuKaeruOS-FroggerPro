@@ -140,7 +140,9 @@ internal object CleanShare {
                 val format = extractor.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
                 if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue
-                if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) room = maxOf(room, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                    room = minOf(maxOf(room, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)), 32 * 1024 * 1024)
+                }
                 tracks[i] = out.addTrack(format)
                 extractor.selectTrack(i)
             }

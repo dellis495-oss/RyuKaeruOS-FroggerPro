@@ -38,6 +38,23 @@ fun main() {
         check(JpegCleaner.clean(clean)!!.contentEquals(clean)) { "cleaning twice" }
     }
     check(JpegCleaner.orientation(JpegCleaner.clean(plain)!!) == 1)
+    // Repeated 0xFF fill bytes before APP1 Exif must still preserve orientation.
+    val ffExif = byteArrayOf(0xFF.toByte(), 0xFF.toByte()) + seg(
+        0xE1,
+        "Exif\u0000\u0000".toByteArray() +
+            byteArrayOf(0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 3, 0, 0, 0, 0, 0, 0),
+    )
+    check(JpegCleaner.orientation(plain.copyOf(2) + ffExif + plain.copyOfRange(2, plain.size)) == 3) { "FF fill orientation" }
+    // Malformed TIFF magic must return orientation 1.
+    val badTiff = seg(0xE1, "Exif\u0000\u0000".toByteArray() + byteArrayOf('X'.code.toByte(), 'X'.code.toByte(), 0, 42, 0, 0, 0, 8))
+    check(JpegCleaner.orientation(plain.copyOf(2) + badTiff + plain.copyOfRange(2, plain.size)) == 1) { "bad TIFF magic" }
+    // Embedded JFIF uncompressed thumbnail must be stripped while keeping density header and pixels intact.
+    val jfifBody = "JFIF\u0000".toByteArray() + byteArrayOf(1, 2, 1, 0, 72, 0, 72, 2, 2) + "SECRETTHUMB!".toByteArray()
+    val jfifDirty = plain.copyOf(2) + seg(0xE0, jfifBody) + plain.copyOfRange(2, plain.size)
+    val jfifClean = JpegCleaner.clean(jfifDirty)!!
+    check(!has(jfifClean, "SECRETTHUMB")) { "JFIF thumbnail left" }
+    check(has(jfifClean, "JFIF\u0000")) { "JFIF header lost" }
+    check(pixels(jfifClean).contentEquals(pixels(plain))) { "JFIF pixels changed" }
     check(JpegCleaner.clean(plain.copyOf(plain.size / 2)) == null) { "cut file" }
     check(JpegCleaner.clean(ByteArray(0)) == null && JpegCleaner.clean("not a jpeg".toByteArray()) == null)
     for (n in 2 until minOf(plain.size, 700)) JpegCleaner.clean(plain.copyOf(n)) // must never crash
@@ -53,5 +70,6 @@ fun main() {
     check(Library.albums(list)[1].cover.id == 1L)
     check(Library.search(list, "pic CAT").map { it.id } == listOf(3L) && Library.search(list, " ").size == 3)
     check(Library.duration(61_000) == "1:01" && Library.duration(3_661_000) == "1:01:01" && Library.duration(900) == "0:00")
+    check(Library.duration(-5000) == "0:00")
     println("GalleryCoreTest OK")
 }

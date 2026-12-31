@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
 package main
 
 import (
@@ -36,9 +38,9 @@ func (o TorOptions) torrc() (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "DataDirectory \"%s\"\n", filepath.Join(o.Dir, "data"))
-	fmt.Fprintf(&b, "SocksPort \"unix:%s\"\n", o.socksPath())
+	fmt.Fprintf(&b, "SocksPort \"unix:%s\" IsolateDestAddr\n", o.socksPath())
 	if o.AppPort {
-		fmt.Fprintf(&b, "SocksPort %s\n", appPort)
+		fmt.Fprintf(&b, "SocksPort %s IsolateClientAddr IsolateDestAddr\n", appPort)
 	}
 	fmt.Fprintf(&b, "ControlSocket \"%s\"\n", o.controlPath())
 	fmt.Fprintf(&b, "DNSPort %s\n", o.DNSAddr)

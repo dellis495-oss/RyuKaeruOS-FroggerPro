@@ -31,8 +31,14 @@ object SealedFile {
     fun hmac(key: ByteArray, data: ByteArray): ByteArray =
         Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); doFinal(data) }
 
-    private fun fileKey(key: ByteArray, header: ByteArray) =
-        SecretKeySpec(hmac(key, "file".toByteArray() + header), "AES")
+    private fun fileKey(key: ByteArray, header: ByteArray): SecretKeySpec {
+        val raw = hmac(key, "file".toByteArray() + header)
+        return try {
+            SecretKeySpec(raw, "AES")
+        } finally {
+            raw.fill(0)
+        }
+    }
 
     private fun cipher(mode: Int, key: SecretKeySpec, header: ByteArray, index: Long, last: Boolean): Cipher =
         Cipher.getInstance("AES/GCM/NoPadding").apply {

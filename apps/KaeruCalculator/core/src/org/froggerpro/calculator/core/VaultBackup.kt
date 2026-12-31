@@ -22,6 +22,7 @@ object VaultBackup {
     const val MIN_PASSPHRASE = 12
     private const val ROUNDS = 600_000
     private const val SALT = 16
+    private const val MAX_ITEMS = 100_000
     private val MAGIC = "KCB1".toByteArray(Charsets.US_ASCII)
 
     private fun key(passphrase: String, salt: ByteArray): ByteArray {
@@ -65,21 +66,26 @@ object VaultBackup {
         val head = ByteArray(MAGIC.size + SALT)
         d.readFully(head)
         if (!head.copyOf(MAGIC.size).contentEquals(MAGIC)) throw IOException("This is not a vault backup")
+        workDir.listFiles { f -> f.name.startsWith("restore") && f.name.endsWith(VaultStore.PART) }?.forEach { it.delete() }
         val copy = File.createTempFile("restore", VaultStore.PART, workDir)
         val key = key(passphrase, head.copyOfRange(MAGIC.size, head.size))
         val added = ArrayList<Item>()
         try {
             copy.outputStream().use { d.copyTo(it) }
             DataInputStream(ReaderStream(SealedFile.Reader(key, copy))).use { s ->
-                repeat(s.readInt()) {
+                val count = s.readInt()
+                if (count !in 0..MAX_ITEMS) throw IOException("The backup is damaged")
+                repeat(count) {
                     val name = s.readUTF()
                     val mime = s.readUTF()
                     val size = s.readLong()
+                    if (size < 0) throw IOException("The backup is damaged")
                     val at = s.readLong()
                     val item = vault.add(name, mime, Limited(s, size), at)
                     added += item
                     if (item.size != size) throw IOException("The backup is damaged")
                 }
+                if (s.read() != -1) throw IOException("The backup is damaged")
             }
             return added.size
         } catch (e: Exception) {

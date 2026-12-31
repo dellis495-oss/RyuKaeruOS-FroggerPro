@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
                 }) { Text("Use this server") }
             }, dismissButton = { TextButton({ offer = null }) { Text("Cancel") } },
                 title = { Text(if (hasServer) "Replace your server?" else "Add this server?") },
-                text = { Text("Your internet traffic will go to ${s.endpoints.joinToString { Endpoint.split(it).first }}. Only add a server that is yours.") })
+                text = { Text("Your internet traffic will go to ${s.endpoints.joinToString { Endpoint.hostOf(it) }}. Only add a server that is yours.") })
         }
         if (removing) AlertDialog({ removing = false }, {
             TextButton({

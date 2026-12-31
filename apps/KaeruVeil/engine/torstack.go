@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
 package main
 
 import (
@@ -38,6 +40,7 @@ type TorStack struct {
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
 	closed bool
+	dnsSem chan struct{}
 }
 
 func NewTorStack(hub *Hub, mtu int, dns string,
@@ -50,7 +53,8 @@ func NewTorStack(hub *Hub, mtu int, dns string,
 	s.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &TorStack{hub: hub, stack: s, link: channel.New(1024, uint32(mtu), ""),
-		ctx: ctx, cancel: cancel, dial: dial, dns: dns, conns: map[net.Conn]struct{}{}}
+		ctx: ctx, cancel: cancel, dial: dial, dns: dns, conns: map[net.Conn]struct{}{},
+		dnsSem: make(chan struct{}, 128)}
 	fail := func(e tcpip.Error) (*TorStack, error) {
 		cancel()
 		s.Close()
@@ -88,6 +92,9 @@ type errString string
 func (e errString) Error() string { return string(e) }
 
 func (t *TorStack) Inbound(pkt []byte) {
+	if len(pkt) == 0 {
+		return
+	}
 	var proto tcpip.NetworkProtocolNumber
 	switch pkt[0] >> 4 {
 	case 4:
@@ -147,13 +154,20 @@ func (t *TorStack) onTCP(r *tcp.ForwarderRequest) {
 }
 
 func (t *TorStack) onDNS(r *udp.ForwarderRequest) {
+	select {
+	case t.dnsSem <- struct{}{}:
+	default:
+		return
+	}
 	var wq waiter.Queue
 	ep, e := r.CreateEndpoint(&wq)
 	if e != nil {
+		<-t.dnsSem
 		return
 	}
 	in := gonet.NewUDPConn(&wq, ep)
 	go func() {
+		defer func() { <-t.dnsSem }()
 		out, err := net.Dial("udp", t.dns)
 		if err != nil {
 			in.Close()

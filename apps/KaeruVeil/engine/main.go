@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
 // Veil's engine. The app starts it, hands it the phone's tunnel over a private
 // socket, then sends one JSON command per line and reads one JSON event per line.
 package main
@@ -55,12 +57,16 @@ func check(text string) (r CheckResult) {
 // receiveTunnel waits for the app to hand over the tunnel. The socket sits in the
 // app's own folder, and only a caller with our own user id is accepted.
 func receiveTunnel(path string, ready func()) (*os.File, error) {
+	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
 	_ = os.Remove(path)
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, err
 	}
 	defer l.Close()
+	defer os.Remove(path)
 	if err := os.Chmod(path, 0o600); err != nil {
 		return nil, err
 	}

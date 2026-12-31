@@ -1,9 +1,12 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
 package main
 
 import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -155,11 +158,11 @@ func ParseWG(text string) (*WGConfig, error) {
 }
 
 func cutPort(v string) (host, port string, ok bool) {
-	i := strings.LastIndexByte(v, ':')
-	if i < 0 {
+	h, p, err := net.SplitHostPort(v)
+	if err != nil {
 		return "", "", false
 	}
-	return strings.Trim(v[:i], "[]"), v[i+1:], true
+	return h, p, true
 }
 
 // CarriesAll tells whether the server takes all internet traffic of this kind.
