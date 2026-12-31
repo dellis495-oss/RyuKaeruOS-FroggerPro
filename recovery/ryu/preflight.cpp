@@ -174,6 +174,8 @@ PreflightReport RunPreflight(const PreflightInput& in) {
       case PreflightMode::kUsbFieldKitLinux:
         if (in.target_slot_kind == SlotKind::kAndroid) {
           refuse("Refusing Linux install onto the Android slot.");
+        } else if (in.target_slot_kind == SlotKind::kUnknown) {
+          refuse("Target slot can't be read, so it may hold Android.");
         }
         break;
       case PreflightMode::kUsbFieldKitOtaZip:

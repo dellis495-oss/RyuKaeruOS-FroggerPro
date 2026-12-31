@@ -125,7 +125,52 @@ val KaeruShapes = Shapes(
 /** The one theme every Kaeru app wraps its content in. */
 @Composable
 fun KaeruTheme(colorScheme: ColorScheme = KaeruColors, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colorScheme, shapes = KaeruShapes, typography = KaeruTypography, content = content)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val uri = remember(ctx) {
+        val host = if (ctx.packageName.endsWith(".standalone")) "org.froggerpro.ryuheart.standalone" else "org.froggerpro.ryuheart"
+        android.net.Uri.parse("content://$host.appearance/style")
+    }
+    val style = androidx.compose.runtime.produceState("", ctx) {
+        val signal = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val observer = object : android.database.ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) { signal.trySend(Unit) }
+        }
+        runCatching { ctx.contentResolver.registerContentObserver(uri, false, observer) }
+        signal.trySend(Unit)
+        try {
+            for (event in signal) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        ctx.contentResolver.query(uri, null, null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else ""
+                        }
+                    }.getOrNull().orEmpty()
+                }
+            }
+        } finally {
+            ctx.contentResolver.unregisterContentObserver(observer)
+            signal.close()
+        }
+    }.value
+    val palette = when (style.substringBefore('|')) {
+        "Sky" -> colorScheme.copy(primary = Color(0xFF82D6FF), onPrimary = Color.Black)
+        "Amber" -> colorScheme.copy(primary = Color(0xFFFFCB78), onPrimary = Color.Black)
+        "Wallpaper" -> if (android.os.Build.VERSION.SDK_INT >= 31)
+            androidx.compose.material3.dynamicDarkColorScheme(ctx) else colorScheme
+        else -> colorScheme
+    }
+    val colors = if ("|black|" in style) palette.copy(background = Color.Black, surface = Color.Black) else palette
+    val type = remember(style) {
+        when (style.substringAfterLast('|')) {
+            "System" -> Typography()
+            "Mono" -> KaeruTypography.copy(
+                bodyLarge = KaeruTypography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                bodyMedium = KaeruTypography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                bodySmall = KaeruTypography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+            else -> KaeruTypography
+        }
+    }
+    MaterialTheme(colorScheme = colors, shapes = KaeruShapes, typography = type, content = content)
 }
 
 /** Titled card for one section, with an optional icon well and a slot at the end of the title row. */

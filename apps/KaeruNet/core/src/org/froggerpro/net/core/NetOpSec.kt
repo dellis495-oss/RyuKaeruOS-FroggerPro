@@ -774,6 +774,9 @@ object NetOpSec {
             }
         }
 
+        // "https://dns.quad9.net:x@other.example/" goes to other.example.
+        hostPart = hostPart.substringBefore('#').substringAfterLast('@')
+
         val host: String
         if (hostPart.startsWith('[') && ']' in hostPart) {
             val close = hostPart.indexOf(']')
@@ -795,7 +798,12 @@ object NetOpSec {
                 else -> ""
             }
         }
-        val transport = if (proto in setOf("doh", "dot", "dnscrypt", "plain")) proto else inferred.ifEmpty { "unknown" }
+        // The scheme in the address decides what is really used, whatever protocol was picked.
+        val transport = when {
+            "://" in raw && inferred.isNotEmpty() -> inferred
+            proto in setOf("doh", "dot", "dnscrypt", "plain") -> proto
+            else -> inferred.ifEmpty { "unknown" }
+        }
         return host to transport
     }
 

@@ -3,6 +3,7 @@
 // Pure-Kotlin DER/ASN.1 X.509 Certificate Inspector (zero openssl CLI dependency, 256 KiB cap).
 package org.froggerpro.net.core
 
+import java.math.BigInteger
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneOffset
@@ -71,23 +72,32 @@ data class CertInfo(
 object CertInspector {
     const val MAX_CERT_BYTES = 256 * 1024
 
+    private const val MAX_SAN = 64
+    private const val MAX_OID_BYTES = 64
+
     private val SIG_OIDS = mapOf(
+        "1.2.840.113549.1.1.2" to ("md2WithRSAEncryption" to true),
         "1.2.840.113549.1.1.4" to ("md5WithRSAEncryption" to true),
         "1.2.840.113549.1.1.5" to ("sha1WithRSAEncryption" to true),
+        "1.2.840.113549.1.1.10" to ("RSASSA-PSS" to false),
         "1.2.840.113549.1.1.11" to ("sha256WithRSAEncryption" to false),
         "1.2.840.113549.1.1.12" to ("sha384WithRSAEncryption" to false),
         "1.2.840.113549.1.1.13" to ("sha512WithRSAEncryption" to false),
+        "1.2.840.10040.4.3" to ("dsa-with-SHA1" to true),
         "1.2.840.10045.4.1" to ("ecdsa-with-SHA1" to true),
         "1.2.840.10045.4.3.2" to ("ecdsa-with-SHA256" to false),
         "1.2.840.10045.4.3.3" to ("ecdsa-with-SHA384" to false),
         "1.2.840.10045.4.3.4" to ("ecdsa-with-SHA512" to false),
         "1.3.101.112" to ("Ed25519" to false),
+        "1.3.101.113" to ("Ed448" to false),
     )
 
     private val PK_OIDS = mapOf(
         "1.2.840.113549.1.1.1" to "RSA",
         "1.2.840.10045.2.1" to "EC",
         "1.3.101.112" to "Ed25519",
+        "1.3.101.113" to "Ed448",
+        "1.2.840.10040.4.1" to "DSA",
     )
 
     private val PEM_RE = Regex("-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", RegexOption.DOT_MATCHES_ALL)
@@ -121,21 +131,33 @@ object CertInspector {
         return Tlv(tag, pos, valEnd, valEnd)
     }
 
+    /** Text from the certificate, without characters that could fake extra lines or reorder what is shown. */
+    private fun printable(s: String): String = buildString(s.length) {
+        for (c in s) {
+            when (Character.getType(c).toByte()) {
+                Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> append('\uFFFD')
+                else -> append(c)
+            }
+        }
+    }
+
     private fun decodeOid(buf: ByteArray, start: Int, end: Int): String {
         if (start >= end) throw CertParseException("Empty ASN.1 OID")
+        if (end - start > MAX_OID_BYTES) throw CertParseException("Oversized ASN.1 OID")
         val first = buf[start].toInt() and 0xFF
         val a0 = minOf(2, first / 40)
-        val arcs = mutableListOf(a0, first - 40 * a0)
-        var cur = 0L
+        val arcs = mutableListOf(a0.toString(), (first - 40 * a0).toString())
+        // Unbounded, or a huge number would wrap round to a well-known one.
+        var cur = BigInteger.ZERO
         var inNum = false
         for (i in (start + 1) until end) {
             val b = buf[i].toInt() and 0xFF
             if (!inNum && b == 0x80) throw CertParseException("Non-minimal OID subidentifier")
-            cur = (cur shl 7) or (b.toLong() and 0x7FL)
+            cur = cur.shiftLeft(7).or(BigInteger.valueOf((b and 0x7F).toLong()))
             inNum = true
             if ((b and 0x80) == 0) {
-                arcs.add(cur.toInt())
-                cur = 0L
+                arcs.add(cur.toString())
+                cur = BigInteger.ZERO
                 inNum = false
             }
         }
@@ -157,7 +179,8 @@ object CertInspector {
                 val oid = readTlv(buf, attr.valStart, attr.valEnd)
                 if (oid.tag != 0x06 || decodeOid(buf, oid.valStart, oid.valEnd) != "2.5.4.3") continue
                 val value = readTlv(buf, oid.nextPos, attr.valEnd)
-                return String(buf, value.valStart, value.valEnd - value.valStart, Charsets.UTF_8).trim()
+                val charset = if (value.tag == 0x1E) Charsets.UTF_16BE else Charsets.UTF_8 // BMPString or the rest
+                return printable(String(buf, value.valStart, value.valEnd - value.valStart, charset).trim())
             }
         }
         return ""
@@ -208,12 +231,12 @@ object CertInspector {
             pos = g.nextPos
             when (g.tag) {
                 0x82 -> {
-                    val name = String(buf, g.valStart, g.valEnd - g.valStart, Charsets.US_ASCII).trim()
-                    if (name.isNotEmpty() && dnsList.size < 64) dnsList.add(name)
+                    val name = printable(String(buf, g.valStart, g.valEnd - g.valStart, Charsets.US_ASCII).trim())
+                    if (name.isNotEmpty()) dnsList.add(name)
                 }
                 0x87 -> {
                     val len = g.valEnd - g.valStart
-                    if ((len == 4 || len == 16) && ipList.size < 64) {
+                    if (len == 4 || len == 16) {
                         val ip = if (len == 4) {
                             (0 until 4).joinToString(".") { (buf[g.valStart + it].toInt() and 0xFF).toString() }
                         } else {
@@ -276,6 +299,7 @@ object CertInspector {
         val sigOidTlv = readTlv(der, sigAlg.valStart, sigAlg.valEnd)
         if (sigOidTlv.tag != 0x06) throw CertParseException("Expected signature algorithm OID")
         val sigOid = decodeOid(der, sigOidTlv.valStart, sigOidTlv.valEnd)
+        val sigAlgDer = der.copyOfRange(tbs.nextPos, sigAlg.nextPos)
         val sigVal = readTlv(der, sigAlg.nextPos, cert.valEnd)
         if (sigVal.tag != 0x03 || sigVal.nextPos != cert.valEnd) {
             throw CertParseException("Expected signatureValue BIT STRING with no trailing data")
@@ -325,18 +349,13 @@ object CertInspector {
         if (pkAlg == "RSA") {
             val rStart = pkb.valStart + 1
             val rSeq = readTlv(der, rStart, pkb.valEnd)
-            if (rSeq.tag == 0x30 && rSeq.nextPos == pkb.valEnd) {
-                val modTlv = readTlv(der, rSeq.valStart, rSeq.valEnd)
-                if (modTlv.tag == 0x02) {
-                    var ms = modTlv.valStart
-                    while (ms < modTlv.valEnd && der[ms].toInt() == 0) ms++
-                    if (ms < modTlv.valEnd) {
-                        val firstByte = der[ms].toInt() and 0xFF
-                        val leadBits = 32 - Integer.numberOfLeadingZeros(firstByte)
-                        rsaBits = leadBits + (modTlv.valEnd - ms - 1) * 8
-                    }
-                }
-            }
+            if (rSeq.tag != 0x30 || rSeq.nextPos != pkb.valEnd) throw CertParseException("Malformed RSA public key")
+            val modTlv = readTlv(der, rSeq.valStart, rSeq.valEnd)
+            var ms = modTlv.valStart
+            while (ms < modTlv.valEnd && der[ms].toInt() == 0) ms++
+            if (modTlv.tag != 0x02 || ms == modTlv.valEnd) throw CertParseException("Malformed RSA public key")
+            val leadBits = 32 - Integer.numberOfLeadingZeros(der[ms].toInt() and 0xFF)
+            rsaBits = leadBits + (modTlv.valEnd - ms - 1) * 8
         }
 
         // Optional [3] extensions
@@ -383,6 +402,13 @@ object CertInspector {
         if (selfSigned) warnings.add("Self-signed certificate (subject DN equals issuer DN).")
         if (weakSig) warnings.add("Weak signature algorithm: $sigName.")
         if (weakKey) warnings.add("Weak RSA key length: $rsaBits bits (< 2048).")
+        if (sigOid !in SIG_OIDS) warnings.add("Signature algorithm not recognised: $sigOid.")
+        if (!sigAlgDer.contentEquals(der.copyOfRange(field.nextPos, innerSig.nextPos))) {
+            warnings.add("The signed and the outer signature algorithm differ.")
+        }
+        if (sanDns.size > MAX_SAN || sanIp.size > MAX_SAN) {
+            warnings.add("Only the first $MAX_SAN of ${maxOf(sanDns.size, sanIp.size)} alternative names are shown.")
+        }
 
         return CertInfo(
             subjectCn = subjectCn,
@@ -398,8 +424,8 @@ object CertInspector {
             publicKeyAlgorithm = pkAlg,
             rsaBits = rsaBits,
             weakKey = weakKey,
-            sanDns = sanDns,
-            sanIp = sanIp,
+            sanDns = sanDns.take(MAX_SAN),
+            sanIp = sanIp.take(MAX_SAN),
             certSha256Hex = certSha,
             spkiSha256Hex = spkiHex,
             spkiPinB64 = spkiPinB64,

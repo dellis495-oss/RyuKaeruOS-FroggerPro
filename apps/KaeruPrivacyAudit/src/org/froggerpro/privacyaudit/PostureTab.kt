@@ -134,8 +134,21 @@ internal fun PostureTab() {
     // refresh so returning from a Fix screen updates the score.
     LaunchedEffect(nonce) {
         items = withContext(Dispatchers.IO) { PrivacyAuditEngine.readPosture(ctx) }
-        val snap = runCatching { PrivacyAuditEngine.capturePostureSnapshot(ctx) }.getOrNull()
-        val base = withContext(Dispatchers.IO) { runCatching { PostureBaseline.load(baselineFile) }.getOrNull() }
+        val captured = runCatching { PrivacyAuditEngine.capturePostureSnapshot(ctx) }
+        captured.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+        val snap = captured.getOrNull()
+        // A damaged baseline is not the same as none: say so instead of offering a fresh start.
+        val loaded = withContext(Dispatchers.IO) {
+            if (java.nio.file.Files.exists(baselineFile.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                runCatching { PostureBaseline.load(baselineFile) }
+            } else {
+                null
+            }
+        }
+        val base = loaded?.getOrNull()
+        val problem = captured.exceptionOrNull()?.let { "Scan failed: ${it.message ?: it.javaClass.simpleName}" }
+            ?: loaded?.exceptionOrNull()?.let { "The saved baseline is damaged: ${it.message ?: it.javaClass.simpleName}" }
+        if (problem != null) baselineStatus = problem
         currentSnap = snap
         savedBaseline = base
         driftReport = if (snap != null && base != null) PostureBaseline.diff(base, snap) else null
@@ -357,16 +370,19 @@ private fun PostureBaselineCard(
     KaeruCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Posture Baseline & Drift (KPA1)", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            val score = current?.score ?: 0
+            val score = current?.score
             val color = when {
+                score == null -> KaeruTokens.SlateMuted
                 score >= 80 -> KaeruTokens.Emerald
                 score >= 55 -> KaeruTokens.Amber
                 else -> KaeruTokens.Crimson
             }
-            StatusPill("SCORE $score/100", color)
+            StatusPill(if (score == null) "NOT SCANNED" else "SCORE $score/100", color)
         }
         Spacer(Modifier.height(6.dp))
-        if (baseline == null || drift == null) {
+        if (baseline != null && drift == null) {
+            Text("The saved baseline cannot be compared until this phone is scanned.", fontSize = 12.sp, color = KaeruTokens.SlateMuted)
+        } else if (baseline == null || drift == null) {
             Text("No saved baseline yet. Save one to detect permission, tracker, CA cert, and flag drift.", fontSize = 12.sp, color = KaeruTokens.SlateMuted)
         } else {
             val alerts = drift.alerts

@@ -159,7 +159,7 @@ object PassVaultCodec {
         val metaJson = String(blob, 8, hdrLen, StandardCharsets.UTF_8)
         val root = runCatching { MiniJson.parse(metaJson) as? Map<String, Any?> }.getOrNull() ?: return null
         val yk = root["yubikey"] as? Map<String, Any?> ?: return null
-        val serial = yk["serial"]?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        val serial = yk["serial"]?.toString()?.trim().orEmpty()
         val slot = (yk["slot"] as? Number)?.toInt() ?: return null
         val challengeHex = yk["challenge_hex"] as? String ?: return null
         val mode = (yk["mode"] as? String) ?: YubiKeyVaultHeader.MODE_COMPOSITE

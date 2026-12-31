@@ -346,7 +346,15 @@ object DropSession {
         val t0 = System.currentTimeMillis()
         val keys = s.keys
         fun refuse(reason: String): Nothing {
-            runCatching { writeFrame(s.out, MSG_ERROR, reason.toByteArray(Charsets.UTF_8)) }
+            runCatching {
+                writeFrame(s.out, MSG_ERROR, reason.toByteArray(Charsets.UTF_8))
+                // Closing with unread data resets the connection, and the sender would lose the reason.
+                s.conn.shutdownOutput()
+                s.conn.soTimeout = 500
+                val sink = ByteArray(65_536)
+                val until = System.currentTimeMillis() + 2_000
+                while (System.currentTimeMillis() < until && s.inp.read(sink) >= 0) Unit
+            }
             throw DropException(reason)
         }
         val safeName = DropCrypto.sanitizeFilename(jsonString(s.meta, "name"))

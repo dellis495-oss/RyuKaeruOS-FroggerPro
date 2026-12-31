@@ -14,6 +14,7 @@ export PATH
 
 SPARSE_WRITER="${KAERU_SPARSE_WRITER:-/system_ext/bin/ryu-sparse-write}"
 PROC_MOUNTS="${KAERU_PROC_MOUNTS:-/proc/mounts}"
+STAGE_ROOT="${KAERU_STAGE_ROOT:-/data/local/kaeru}"
 ROOT_PREFIX=""
 DRY_RUN=0
 USB_ROOT=""
@@ -21,6 +22,16 @@ FORCE_SLOT_SUFFIX=""
 
 log() { echo "[kaeru-usb-linux] $*"; }
 die() { echo "[kaeru-usb-linux] ERROR: $*" >&2; exit 1; }
+
+_ksl_dir=$(dirname -- "$0")
+for _ksl_cand in "$_ksl_dir/kaeru-shell-lib.sh" /system_ext/bin/kaeru-shell-lib.sh /system/bin/kaeru-shell-lib.sh; do
+    if [ -f "$_ksl_cand" ] && [ ! -L "$_ksl_cand" ]; then
+        # shellcheck disable=SC1090
+        . "$_ksl_cand"
+        break
+    fi
+done
+command -v kaeru_refuse_symlink_tree >/dev/null 2>&1 || die "missing kaeru-shell-lib.sh"
 
 # Minimal JSON extractors (no python3/jq required on Android).
 json_str() {
@@ -31,37 +42,14 @@ json_num() {
     sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$1" | head -n 1
 }
 
-valid_relpath() {
-    case "${1:-}" in
-        ""|/*|*\\*|..|../*|*/..|*/../*|./*|*/./*|*//*) return 1 ;;
-    esac
-    return 0
-}
-
-valid_sha256() {
-    case "${1:-}" in
-        *[!0-9a-f]*) return 1 ;;
-    esac
-    [ "${#1}" -eq 64 ]
-}
+valid_relpath() { kaeru_validate_safe_relpath "$1"; }
+valid_sha256() { kaeru_validate_sha256 "$1"; }
 
 refuse_symlink_tree() {
-    _rst_base="$1"
-    _rst_target="$2"
-    [ ! -L "$_rst_base" ] || die "refusing symlink directory: $_rst_base"
-    _rst_cur="$_rst_target"
-    while [ "$_rst_cur" != "$_rst_base" ] && [ "$_rst_cur" != "/" ] && [ "$_rst_cur" != "." ]; do
-        [ ! -L "$_rst_cur" ] || die "refusing symlink: $_rst_cur"
-        _rst_next=$(dirname "$_rst_cur")
-        [ "$_rst_next" != "$_rst_cur" ] || break
-        _rst_cur="$_rst_next"
-    done
-    [ ! -L "$_rst_target" ] || die "refusing symlink: $_rst_target"
+    kaeru_refuse_symlink_tree "$2" "$1" || die "refusing symlink: $2"
 }
 
-sha256_of() {
-    sha256sum "$1" | awk '{print $1}'
-}
+sha256_of() { kaeru_sha256_file "$1" || die "failed hashing $1"; }
 
 is_linux_allowlisted() {
     case "$1" in
@@ -97,6 +85,8 @@ verify_kit() {
     refuse_symlink_tree "$_vk_dir" "$_vk_man"
     refuse_symlink_tree "$_vk_dir" "$_vk_sums"
     [ -f "$_vk_man" ] && [ -f "$_vk_sums" ] || die "missing manifest.json or SHA256SUMS in $_vk_dir"
+    # What is written later is compared with this copy, not with what the drive says by then.
+    SUMS_TEXT=$(cat "$_vk_sums") || die "cannot read $_vk_sums"
 
     _vk_fmt=$(json_str "$_vk_man" format)
     [ "$_vk_fmt" = "ryu-field-kit-v1" ] || die "unsupported kit format '${_vk_fmt:-none}'"
@@ -120,6 +110,9 @@ verify_kit() {
         # Note: SHA256SUMS may be sorted alphabetically (vbmeta before vendor_boot);
         # cmd_install enforces the strict flash order with vbmeta strictly LAST.
         case "$_vk_rel" in
+            linux/*/*)
+                die "unexpected file in kit SHA256SUMS: $_vk_rel"
+                ;;
             linux/*.img)
                 _vk_part=$(basename "$_vk_rel" .img)
                 if is_hard_refused "$_vk_part"; then
@@ -172,6 +165,12 @@ list_one_root() {
     done
 }
 
+# SHA-256 that the checked SHA256SUMS lists for a file, or nothing.
+sum_for() {
+    printf '%s\n' "$SUMS_TEXT" | awk -v want="$1" \
+        '{ f = substr($0, 67); sub(/^\.\//, "", f); if (f == want) { print tolower($1); exit } }'
+}
+
 cmd_list() {
     if [ -n "$USB_ROOT" ]; then
         list_one_root "$USB_ROOT"
@@ -220,10 +219,10 @@ resolve_partition_node() {
     # Confirm sysfs partition name matches when available (or basename matches in fake root).
     _rpn_devbase=$(basename "$_rpn_real")
     _rpn_uevent="/sys/class/block/$_rpn_devbase/uevent"
-    if [ -z "$ROOT_PREFIX" ] && [ -r "$_rpn_uevent" ]; then
-        _rpn_pn=$(sed -n 's/^PARTNAME=//p' "$_rpn_uevent" | head -n 1)
-        [ -z "$_rpn_pn" ] || [ "$_rpn_pn" = "$_rpn_name" ] || die "by-name $_rpn_name points to partition '$_rpn_pn'"
-    elif [ -n "$ROOT_PREFIX" ]; then
+    if [ -z "$ROOT_PREFIX" ]; then
+        _rpn_pn=$(sed -n 's/^PARTNAME=//p' "$_rpn_uevent" 2>/dev/null | head -n 1)
+        [ "$_rpn_pn" = "$_rpn_name" ] || die "by-name $_rpn_name points to partition '${_rpn_pn:-unknown}'"
+    else
         case "$_rpn_devbase" in
             *"$_rpn_name"*) ;;
             *) die "fake by-name $_rpn_name points to unexpected node '$_rpn_devbase'" ;;
@@ -232,11 +231,65 @@ resolve_partition_node() {
     echo "$_rpn_real"
 }
 
+# Prints android, linux, empty or unknown: the same test as ota-guard and Ryu Recovery (slots.cpp).
+slot_kind() {
+    _sk_node=$(resolve_partition_node "boot$1") || return 1
+    _sk_hex=$(head -c 4096 "$_sk_node" 2>/dev/null | od -An -v -tx1 | tr -d ' \n')
+    if [ "${#_sk_hex}" -ne 8192 ]; then echo unknown; return 0; fi
+    case "$_sk_hex" in
+        *[!0]*) ;;
+        *) echo empty; return 0 ;;
+    esac
+    boot_kind "$_sk_node"
+}
+
+# Prints android, linux or unknown for the boot image in a file or partition.
+boot_kind() {
+    _bk_text=$(head -c 4096 "$1" 2>/dev/null | tr '\000' '\n' | tr -cd '\n -~')
+    case "$_bk_text" in
+        ANDROID!*) ;;
+        *) echo unknown; return 0 ;;
+    esac
+    if printf '%s\n' "$_bk_text" | grep -Eq 'pmos_(boot|root)|(^| )root=|plymouth|systemd\.'; then
+        echo linux
+    else
+        echo android
+    fi
+}
+
+# Rollback index of a vbmeta image or partition as 16 hex digits, or nothing.
+rollback_hex() {
+    [ "$(head -c 4 "$1" 2>/dev/null)" = AVB0 ] || return 0
+    od -An -v -tx1 -j 112 -N 8 "$1" 2>/dev/null | tr -d ' \n'
+}
+
 check_not_mounted() {
-    [ -r "$PROC_MOUNTS" ] || return 0
+    [ -r "$PROC_MOUNTS" ] || die "cannot read $PROC_MOUNTS, so ryu_linux may be mounted"
     if grep -Eq '(ryu-shared|ryu_shared|ryu_linux)' "$PROC_MOUNTS"; then
         die "ryu_linux or ryu_shared is currently mounted; lock/unmount it before installing"
     fi
+}
+
+# Copies a boot image off the drive and checks the copy; only the copy is written later.
+stage_image() {
+    _si_rel="$1"
+    _si_dst="$2"
+    _si_want=$(sum_for "$_si_rel")
+    valid_sha256 "$_si_want" || die "SHA256SUMS does not list $_si_rel"
+    cat "$_kit/$_si_rel" > "$_si_dst" || die "cannot copy $_si_rel to $STAGE"
+    [ "$(sha256_of "$_si_dst")" = "$_si_want" ] || die "the USB drive returned different data than before: $_si_rel"
+}
+
+node_size() {
+    if [ -b "$1" ]; then blockdev --getsize64 "$1" 2>/dev/null; else stat -c %s "$1" 2>/dev/null; fi
+}
+
+check_fits() {
+    _cf_sz=$(stat -c %s "$1" 2>/dev/null)
+    _cf_dsz=$(node_size "$2")
+    [ "${_cf_sz:-0}" -gt 0 ] || die "empty image for $3"
+    [ "${_cf_dsz:-0}" -gt 0 ] || die "cannot read the size of $3"
+    [ "$_cf_sz" -le "$_cf_dsz" ] || die "image for $3 ($_cf_sz B) exceeds target size ($_cf_dsz B)"
 }
 
 flash_raw_image_verified() {
@@ -245,15 +298,10 @@ flash_raw_image_verified() {
     _fri_label="$3"
     _fri_want=$(sha256_of "$_fri_src")
     _fri_sz=$(stat -c %s "$_fri_src" 2>/dev/null || echo 0)
-    [ "$_fri_sz" -gt 0 ] || die "empty image: $_fri_src"
-    if [ -f "$_fri_dst" ] || [ -b "$_fri_dst" ]; then
-        _fri_dsz=$(stat -c %s "$_fri_dst" 2>/dev/null || echo 0)
-        if [ -f "$_fri_dst" ] && [ "$_fri_sz" -gt "$_fri_dsz" ]; then
-            die "image $_fri_label (${_fri_sz} B) exceeds target size ($_fri_dsz B)"
-        fi
-    fi
     dd if="$_fri_src" of="$_fri_dst" bs=1048576 conv=notrunc,fsync 2>/dev/null \
         || die "failed writing $_fri_label to $_fri_dst"
+    # Read it back from the storage, not from memory.
+    [ ! -b "$_fri_dst" ] || blockdev --flushbufs "$_fri_dst" || die "cannot flush $_fri_label"
     _fri_got=$(head -c "$_fri_sz" "$_fri_dst" | sha256sum | awk '{print $1}')
     [ "$_fri_got" = "$_fri_want" ] || die "read-back SHA-256 mismatch on $_fri_label"
     log "VERIFIED $_fri_label (${_fri_sz} B)"
@@ -273,6 +321,14 @@ cmd_install() {
     [ "$_target" != "$_active" ] || die "refusing to overwrite active Android slot $_active"
     log "Active Android slot: $_active (untouched); target Linux slot: $_target"
 
+    # The other slot may hold a second Android (an update that waits for a restart).
+    _kind=$(slot_kind "$_target") || exit 1
+    case "$_kind" in
+        linux|empty) ;;
+        android) die "slot $_target holds Android, not Linux; refusing to overwrite it" ;;
+        *) die "slot $_target cannot be read; refusing to overwrite it" ;;
+    esac
+
     check_not_mounted
 
     _ryu_linux_node=$(resolve_partition_node "ryu_linux") || exit 1
@@ -287,6 +343,13 @@ cmd_install() {
             [ -f "$_p" ] && set -- "$@" "$_p"
         done
     fi
+    # Only files that were checked, each with its SHA-256.
+    for _p in "$@"; do
+        shift
+        _psum=$(sum_for "linux/${_p##*/}")
+        valid_sha256 "$_psum" || die "SHA256SUMS does not list linux/${_p##*/}"
+        set -- "$@" --sha256 "$_psum" "$_p"
+    done
     [ "$#" -gt 0 ] || die "no sparse rootfs files found in $_kit/linux"
 
     # Gather allowlisted boot images strictly in order, vbmeta LAST.
@@ -295,11 +358,26 @@ cmd_install() {
     for _bp in $_boot_order; do
         if [ -f "$_kit/linux/${_bp}.img" ]; then
             _bnode=$(resolve_partition_node "${_bp}${_target}") || exit 1
+            valid_sha256 "$(sum_for "linux/${_bp}.img")" || die "SHA256SUMS does not list linux/${_bp}.img"
+            check_fits "$_kit/linux/${_bp}.img" "$_bnode" "${_bp}${_target}"
             log "Will flash ${_bp}${_target} -> $_bnode"
             _to_flash="${_to_flash:+$_to_flash }$_bp"
         fi
     done
     [ -n "$_to_flash" ] || die "kit has no allowlisted Linux boot images"
+    if [ -f "$_kit/linux/boot.img" ] && [ "$(boot_kind "$_kit/linux/boot.img")" != linux ]; then
+        die "linux/boot.img is not a Linux boot image"
+    fi
+    # On a locked bootloader the higher index would lock the other slot out for good.
+    _state=$(getprop ro.boot.verifiedbootstate 2>/dev/null)
+    if [ "$_state" != orange ] && [ -f "$_kit/linux/vbmeta.img" ]; then
+        _rb_node=$(resolve_partition_node "vbmeta$_active") || exit 1
+        _rb_kit=$(rollback_hex "$_kit/linux/vbmeta.img")
+        _rb_have=$(rollback_hex "$_rb_node")
+        [ -n "$_rb_kit" ] && [ "$_rb_kit" = "$_rb_have" ] ||
+            die "locked bootloader: rollback index of the kit (${_rb_kit:-none}) and of Android (${_rb_have:-none}) differ"
+        log "WARNING: locked bootloader: Linux starts only if this kit is signed with the key of this phone"
+    fi
 
     if [ "$DRY_RUN" = 1 ]; then
         echo "DRY_RUN=OK active=$_active target=$_target ryu_linux=$_ryu_linux_node images=$_to_flash"
@@ -307,12 +385,23 @@ cmd_install() {
     fi
 
     [ -x "$SPARSE_WRITER" ] || die "sparse writer not found/executable at $SPARSE_WRITER"
+
+    # All boot images are copied and checked before the first write, so a pulled drive or a bad
+    # copy cannot leave the slot with half of them.
+    mkdir -p "$STAGE_ROOT" || die "cannot create $STAGE_ROOT"
+    STAGE=$(mktemp -d "$STAGE_ROOT/.usb-linux.XXXXXX") || die "cannot create a folder in $STAGE_ROOT"
+    trap 'rm -rf "$STAGE"' EXIT
+    trap 'exit 1' HUP INT TERM
+    for _bp in $_to_flash; do
+        stage_image "linux/${_bp}.img" "$STAGE/${_bp}.img"
+    done
+
     log "Streaming sparse rootfs to ryu_linux..."
     "$SPARSE_WRITER" "$_ryu_linux_node" "$@" || die "ryu-sparse-write failed on ryu_linux"
 
     for _bp in $_to_flash; do
         _bnode=$(resolve_partition_node "${_bp}${_target}") || exit 1
-        flash_raw_image_verified "$_kit/linux/${_bp}.img" "$_bnode" "${_bp}${_target}"
+        flash_raw_image_verified "$STAGE/${_bp}.img" "$_bnode" "${_bp}${_target}"
     done
 
     echo "INSTALL_OK active=$_active target=$_target images=$_to_flash"
@@ -332,6 +421,9 @@ while [ $# -gt 0 ]; do
         *) die "usage: kaeru-usb-linux <--list [--usb-root <dir>] | --verify <kit_dir> | --install <kit_dir> [--dry-run] [--root <dir>] [--slot-suffix <_a|_b>]>" ;;
     esac
 done
+
+# Only for the tests: on the phone the running slot is never a matter of opinion.
+[ -z "$FORCE_SLOT_SUFFIX" ] || [ -n "$ROOT_PREFIX" ] || die "--slot-suffix needs --root"
 
 case "$MODE" in
     list)    cmd_list ;;

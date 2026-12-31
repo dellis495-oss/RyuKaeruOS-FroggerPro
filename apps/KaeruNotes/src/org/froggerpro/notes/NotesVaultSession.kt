@@ -63,6 +63,7 @@ class NotesVaultSession(
     var error by mutableStateOf("")
     var exists by mutableStateOf(file.isFile)
         private set
+    /** What the UI shows: always false in a decoy session, where "dual slot" would give the real one away. */
     var hasDualSlots by mutableStateOf(false)
         private set
 
@@ -74,7 +75,7 @@ class NotesVaultSession(
     private var writeSeq = 0L
     private var committedSeq = 0L
 
-    /** True only when unlocked with the decoy slot (used strictly to suppress duress setup UI). */
+    /** True only when unlocked with the decoy slot (never sealed again or synced: that would reach the real slot). */
     val isDecoySession: Boolean
         get() = openResult?.isDuress == true
 
@@ -112,7 +113,7 @@ class NotesVaultSession(
                 passphrase = pass
                 openResult = res
                 rawSnapshot = bytes
-                hasDualSlots = res.hasDualSlots
+                hasDualSlots = res.hasDualSlots && !res.isDuress
                 value = res.vault
                 error = ""
                 onOpen(res.vault)
@@ -170,10 +171,13 @@ class NotesVaultSession(
         done: (String?) -> Unit,
     ) {
         val activeVault = value ?: return done("Unlock notebook first")
-        if (isDecoySession) return done("Operation unavailable")
         val problem = VaultFiles.newPassphraseProblem(decoyPassphrase, decoyRepeat)
         if (problem != null) return done(problem)
         if (decoyPassphrase == passphrase) return done("Secondary passphrase must differ from primary passphrase")
+        if (isDecoySession) {
+            // Sealing again would destroy the real slot. Say only what an ordinary write error says.
+            return done("Failed: could not write the notebook file")
+        }
 
         val primaryPass = passphrase
         val cleanName = decoyName.trim().ifBlank { "Personal Notes" }
@@ -183,6 +187,7 @@ class NotesVaultSession(
             emptyList()
         }
         val decoyVault = NotesVault(name = cleanName, notes = notes)
+        val gen = lockGen
         busy = true
         SCOPE.launch {
             val failure = WRITES.withLock {
@@ -191,9 +196,13 @@ class NotesVaultSession(
                         val blob = NotesYubiKey.encryptWithDuress(activeVault, primaryPass, decoyVault, decoyPassphrase)
                         writeNotesAtomic0600(file, blob)
                         val reopened = NotesYubiKey.decryptOpen(blob, primaryPass)
-                        rawSnapshot = blob
-                        openResult = reopened
-                        hasDualSlots = reopened.hasDualSlots
+                        withContext(Dispatchers.Main) {
+                            if (gen == lockGen) { // a lock meanwhile must not get the opened vault back
+                                rawSnapshot = blob
+                                openResult = reopened
+                                hasDualSlots = reopened.hasDualSlots
+                            }
+                        }
                     }.exceptionOrNull()
                 }
             }
@@ -204,16 +213,15 @@ class NotesVaultSession(
 
     /** Deterministic cross-slot sync with `ryu_shared/sync/notes` and encrypted 0600 pre-sync backup. */
     fun syncWithShared(syncDir: File, deviceId: String = "android", done: (String) -> Unit) {
-        val current = value ?: return done("Unlock notebook first")
+        if (value == null) return done("Unlock notebook first")
         val pass = passphrase
         val gen = lockGen
-        if (isDecoySession) {
-            done("Sync complete · no remote changes.")
-            return
-        }
+        val decoy = isDecoySession
         SCOPE.launch {
             val msg = WRITES.withLock {
                 if (gen != lockGen) return@withLock "Session locked."
+                val current = value ?: return@withLock "Session locked."
+                val seenSeq = writeSeq
                 val activeOpen = openResult
                 val prevRaw = rawSnapshot
                 withContext(Dispatchers.IO) {
@@ -231,6 +239,12 @@ class NotesVaultSession(
                             }.sortedBy { it.name }
                         } else {
                             emptyList()
+                        }
+                        val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing notebook file"
+                        if (decoy) {
+                            // Never merge or export from a decoy session, but answer like a sync that found nothing readable.
+                            return@runCatching if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
+                            else "$bakNote · Merged 0/${remotes.size} (+0, 0 conflicts)."
                         }
                         var mergedRecords = NotesSync.toRecords(current, deviceId)
                         var updatedFromRemote = 0
@@ -251,6 +265,12 @@ class NotesVaultSession(
                             notes = mergedRecords.mapNotNull { if (!it.deleted) it.entry else null },
                         )
                         if (readableRemotes > 0) {
+                            // Before the write, so an edit made from here on starts from the merged notebook.
+                            withContext(Dispatchers.Main) {
+                                if (gen != lockGen) throw IOException("session locked")
+                                if (writeSeq != seenSeq) throw IOException("the notebook was edited meanwhile, sync again")
+                                value = mergedVault
+                            }
                             val updatedBytes = if (activeOpen != null && activeOpen.hasDualSlots && prevRaw != null) {
                                 NotesYubiKey.updateDualSlot(prevRaw, activeOpen, mergedVault, pass)
                             } else {
@@ -258,9 +278,6 @@ class NotesVaultSession(
                             }
                             writeNotesAtomic0600(file, updatedBytes)
                             if (gen == lockGen) rawSnapshot = updatedBytes
-                            withContext(Dispatchers.Main) {
-                                if (gen == lockGen) value = mergedVault
-                            }
                         }
                         if (syncDir.isDirectory || syncDir.mkdirs()) {
                             if (!Files.isSymbolicLink(syncDir.toPath())) {
@@ -268,7 +285,6 @@ class NotesVaultSession(
                                 writeNotesAtomic0600(File(syncDir, ownName), syncBlob)
                             }
                         }
-                        val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing notebook file"
                         if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
                         else "$bakNote · Merged $readableRemotes/${remotes.size} (+$updatedFromRemote, $conflictsResolved conflicts)."
                     }.getOrElse { "Sync failed: ${it.message ?: it.javaClass.simpleName}" }

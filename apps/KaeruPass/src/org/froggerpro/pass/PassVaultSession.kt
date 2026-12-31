@@ -50,6 +50,7 @@ class PassVaultSession(
     var error by mutableStateOf("")
     var exists by mutableStateOf(file.isFile)
         private set
+    /** What the UI shows: always false in a decoy session, where "dual slot" would give the real one away. */
     var hasDualSlots by mutableStateOf(false)
         private set
 
@@ -61,7 +62,7 @@ class PassVaultSession(
     private var writeSeq = 0L
     private var committedSeq = 0L
 
-    /** True only when unlocked with the decoy slot (used strictly to suppress duress setup UI). */
+    /** True only when unlocked with the decoy slot (never sealed again or synced: that would reach the real slot). */
     val isDecoySession: Boolean
         get() = openResult?.isDuress == true
 
@@ -99,7 +100,7 @@ class PassVaultSession(
                 passphrase = pass
                 openResult = res
                 rawSnapshot = bytes
-                hasDualSlots = res.hasDualSlots
+                hasDualSlots = res.hasDualSlots && !res.isDuress
                 value = res.vault
                 error = ""
                 onOpen(res.vault)
@@ -159,10 +160,13 @@ class PassVaultSession(
         done: (String?) -> Unit,
     ) {
         val activeVault = value ?: return done("Unlock vault first")
-        if (isDecoySession) return done("Operation unavailable")
         val problem = VaultFiles.newPassphraseProblem(decoyPassphrase, decoyRepeat)
         if (problem != null) return done(problem)
         if (decoyPassphrase == passphrase) return done("Secondary passphrase must differ from primary passphrase")
+        if (isDecoySession) {
+            // Sealing again would destroy the real slot. Say only what an ordinary write error says.
+            return done("Failed: could not write the vault file")
+        }
 
         val primaryPass = passphrase
         val cleanName = decoyVaultName.trim().ifBlank { "Personal Vault" }
@@ -179,6 +183,7 @@ class PassVaultSession(
             emptyList()
         }
         val decoyVault = PassVault(name = cleanName, entries = entries)
+        val gen = lockGen
         busy = true
         SCOPE.launch {
             val failure = WRITES.withLock {
@@ -187,9 +192,13 @@ class PassVaultSession(
                         val blob = PassVaultCodec.encryptWithDuress(activeVault, primaryPass, decoyVault, decoyPassphrase)
                         writeVaultAtomic0600(file, blob)
                         val reopened = PassVaultCodec.decryptOpen(blob, primaryPass)
-                        rawSnapshot = blob
-                        openResult = reopened
-                        hasDualSlots = reopened.hasDualSlots
+                        withContext(Dispatchers.Main) {
+                            if (gen == lockGen) { // a lock meanwhile must not get the opened vault back
+                                rawSnapshot = blob
+                                openResult = reopened
+                                hasDualSlots = reopened.hasDualSlots
+                            }
+                        }
                     }.exceptionOrNull()
                 }
             }
@@ -200,17 +209,15 @@ class PassVaultSession(
 
     /** Deterministic cross-slot sync with `ryu-shared/sync/pass` and encrypted 0600 pre-sync backup. */
     fun syncWithShared(syncDir: File, deviceId: String = "android", done: (String) -> Unit) {
-        val current = value ?: return done("Unlock vault first")
+        if (value == null) return done("Unlock vault first")
         val pass = passphrase
         val gen = lockGen
-        if (isDecoySession) {
-            // Never export or merge the real sync stream during a decoy session.
-            done("Sync complete · no remote changes.")
-            return
-        }
+        val decoy = isDecoySession
         SCOPE.launch {
             val msg = WRITES.withLock {
                 if (gen != lockGen) return@withLock "Session locked."
+                val current = value ?: return@withLock "Session locked."
+                val seenSeq = writeSeq
                 val activeOpen = openResult
                 val prevRaw = rawSnapshot
                 withContext(Dispatchers.IO) {
@@ -220,6 +227,12 @@ class PassVaultSession(
                         } else null
                         val ownName = "$deviceId.sync.kpv"
                         val remotes = VaultSyncEngine.listRemoteSyncFiles(syncDir, ownName)
+                        val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing vault file"
+                        if (decoy) {
+                            // Never merge or export from a decoy session, but answer like a sync that found nothing readable.
+                            return@runCatching if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
+                            else "$bakNote · Merged 0/${remotes.size} (+0 ~0 -0)."
+                        }
                         var mergedRecords = VaultSyncEngine.toSyncRecords(current, deviceId)
                         var totalAdded = 0
                         var totalUpdated = 0
@@ -241,6 +254,12 @@ class PassVaultSession(
                             entries = mergedRecords.mapNotNull { if (!it.deleted) it.entry else null },
                         )
                         if (readableRemotes > 0) {
+                            // Before the write, so an edit made from here on starts from the merged vault.
+                            withContext(Dispatchers.Main) {
+                                if (gen != lockGen) throw IOException("session locked")
+                                if (writeSeq != seenSeq) throw IOException("the vault was edited meanwhile, sync again")
+                                value = mergedVault
+                            }
                             val updatedBytes = if (activeOpen != null && activeOpen.hasDualSlots && prevRaw != null) {
                                 PassVaultCodec.updateDualSlot(prevRaw, activeOpen, mergedVault, pass)
                             } else {
@@ -248,9 +267,6 @@ class PassVaultSession(
                             }
                             writeVaultAtomic0600(file, updatedBytes)
                             if (gen == lockGen) rawSnapshot = updatedBytes
-                            withContext(Dispatchers.Main) {
-                                if (gen == lockGen) value = mergedVault
-                            }
                         }
                         if (syncDir.isDirectory || syncDir.mkdirs()) {
                             if (!Files.isSymbolicLink(syncDir.toPath())) {
@@ -258,7 +274,6 @@ class PassVaultSession(
                                 VaultSyncEngine.writeEncryptedSyncFile(File(syncDir, ownName), syncBlob)
                             }
                         }
-                        val bakNote = backup?.let { "Backup: ${it.name}" } ?: "No existing vault file"
                         if (remotes.isEmpty()) "$bakNote · No remote sync blobs in ryu-shared."
                         else "$bakNote · Merged $readableRemotes/${remotes.size} (+$totalAdded ~$totalUpdated -$totalDeleted)."
                     }.getOrElse { "Sync failed: ${it.message ?: it.javaClass.simpleName}" }

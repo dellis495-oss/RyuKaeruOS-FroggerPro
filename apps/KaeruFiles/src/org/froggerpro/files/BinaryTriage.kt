@@ -92,7 +92,10 @@ object BinaryTriage {
         val hasSections: Boolean = false,
         val stripped: Boolean = false,
         val error: String = "",
-    )
+    ) {
+        /** Object files, kernel modules and core dumps are never started, so they carry none of these protections. */
+        val hardeningApplies: Boolean get() = valid && (elfType == "ET_EXEC" || elfType == "ET_DYN")
+    }
 
     data class TriageReport(
         val name: String,
@@ -456,7 +459,7 @@ object BinaryTriage {
         if (trailing.truncated) {
             warnings += "Truncated ${trailing.containerType} container (end marker missing)"
         }
-        if (elf != null && elf.valid) {
+        if (elf != null && elf.hardeningApplies) {
             if (!elf.isPie) warnings += "ELF is not PIE (ET_DYN)"
             if (!elf.nxEnabled) warnings += "ELF stack is executable or missing PT_GNU_STACK"
             if (!elf.hasRelro) warnings += "ELF is missing PT_GNU_RELRO"

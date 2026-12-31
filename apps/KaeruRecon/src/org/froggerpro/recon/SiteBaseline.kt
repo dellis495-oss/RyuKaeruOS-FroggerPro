@@ -157,7 +157,6 @@ object SiteBaseline {
         "54:60:09" to ("Google" to false),
         "F4:F5:D8" to ("Google" to false),
         "2C:BE:EB" to ("Nothing" to false),
-        "A0:A2:3C" to ("Nothing" to false),
     )
 
     /** Classify MAC/BSSID for locally-administered bit (0x02), curated vendor, and rogue hardware risk. */

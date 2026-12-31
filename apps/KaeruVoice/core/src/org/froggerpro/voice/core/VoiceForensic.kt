@@ -234,7 +234,9 @@ object VoiceForensic {
         for (sp in normalized) {
             val sr = layout.sampleRate.toLong()
             val startFrame = minOf(layout.frameCount.toLong(), (sp.startMs.toLong() * sr) / 1000L).toInt()
-            val endFrame = minOf(layout.frameCount.toLong(), (sp.endMs.toLong() * sr) / 1000L).toInt()
+            // The length in ms is rounded down: a span up to it must also cover the last samples.
+            val endFrame = if (sp.endMs >= layout.durationMs) layout.frameCount
+                else ((sp.endMs.toLong() * sr) / 1000L).toInt()
             if (endFrame <= startFrame) continue
             if (sp.mode == "silence") {
                 val bStart = layout.dataOffset + startFrame * layout.blockAlign
@@ -253,7 +255,8 @@ object VoiceForensic {
                     }
                 }
             }
-            applied.add(sp)
+            // The receipt states what was overwritten, not what was asked for.
+            applied.add(sp.copy(endMs = minOf(sp.endMs, maxOf(layout.durationMs, sp.startMs + 1))))
         }
         return out to applied
     }

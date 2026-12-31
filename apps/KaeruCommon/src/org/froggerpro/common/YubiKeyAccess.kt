@@ -362,13 +362,14 @@ object YubiKeyApdu {
  * `yubikey: {serial, slot (1|2), challenge_hex (64 hex chars = 32 bytes), mode}`
  */
 data class YubiKeyVaultHeader(
+    /** Empty when the vault was bound without a serial (optional on Linux and in Notes 1.0.10): any key may answer. */
     val serial: String,
     val slot: Int,
     val challengeHex: String,
     val mode: String = MODE_COMPOSITE,
 ) {
     init {
-        require(serial.isNotBlank() && serial.length <= 32) { "Invalid YubiKey serial" }
+        require(serial.length <= 32) { "Invalid YubiKey serial" }
         require(slot == YubiKeyApdu.SLOT_1 || slot == YubiKeyApdu.SLOT_2) { "YubiKey slot must be 1 or 2" }
         require(CHALLENGE_HEX_RE.matches(challengeHex)) { "challenge_hex must be 64 hex chars (32 bytes)" }
         require(mode == MODE_COMPOSITE || mode == MODE_HMAC_ONLY) { "Unsupported YubiKey vault mode: $mode" }

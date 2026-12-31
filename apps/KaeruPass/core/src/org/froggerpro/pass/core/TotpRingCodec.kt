@@ -150,4 +150,18 @@ object TotpRingCodec {
             Totp.parseOtpAuth(uri)
         }
     }
+
+    /** The [specs] that [vault] does not hold yet. One code can be written as several URIs, so they are compared parsed. */
+    fun missingSpecs(vault: PassVault, specs: List<TotpSpec>): List<TotpSpec> {
+        val seen = vault.entries.filter { it.totpUri.isNotBlank() }.mapTo(HashSet()) { e ->
+            runCatching { Totp.parseOtpAuth(e.totpUri).toUri() }.getOrDefault(e.totpUri.trim())
+        }
+        return specs.filter { seen.add(it.toUri()) }
+    }
+
+    fun addSpecs(vault: PassVault, specs: List<TotpSpec>): PassVault =
+        missingSpecs(vault, specs).fold(vault) { all, spec ->
+            val title = listOf(spec.issuer, spec.account).filter { it.isNotBlank() }.joinToString(": ").ifBlank { "Imported 2FA" }
+            all.upsert(PassEntry(title = title, totpUri = spec.toUri(), group = "2FA"))
+        }
 }

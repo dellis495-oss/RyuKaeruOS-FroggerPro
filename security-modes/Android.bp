@@ -85,6 +85,13 @@ sh_binary {
 }
 
 sh_binary {
+    name: "kaeru_shell_lib",
+    src: "kaeru-shell-lib.sh",
+    filename: "kaeru-shell-lib.sh",
+    system_ext_specific: true,
+}
+
+sh_binary {
     name: "kaeru_usb_backup",
     src: "kaeru-usb-backup.sh",
     filename: "kaeru-usb-backup",
@@ -148,6 +155,7 @@ sh_binary {
         "kaeru_usb_gadget",
         "kaeru_panic",
         "kaeru_usb_linux",
+        "kaeru_shell_lib",
         "kaeru_usb_backup",
         "ryu_sparse_write",
         "kaeru_button",

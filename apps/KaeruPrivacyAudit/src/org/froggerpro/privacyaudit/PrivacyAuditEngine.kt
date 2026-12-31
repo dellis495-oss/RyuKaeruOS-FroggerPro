@@ -816,8 +816,10 @@ object PrivacyAuditEngine {
                 flagsList += AppPostureFlags(a.pkg, cleartext = clear, debuggable = dbg, sideloaded = a.isSideloaded)
             }
         }
-        val userCerts = runCatching { CertAudit.review(CertAudit.read(), System.currentTimeMillis()).added.map { it.sha256 } }
-            .getOrDefault(emptyList())
+        // An unreadable store must not be saved or scored as "no added certificates".
+        val certs = CertAudit.review(CertAudit.read(), System.currentTimeMillis())
+        check(!certs.unreadable) { "Could not read the certificate store" }
+        val userCerts = certs.added.map { it.sha256 }
         PostureBaseline.buildSnapshot(permsMap, trackersMap, flagsList, userCerts)
     }
 

@@ -72,6 +72,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,6 +119,7 @@ internal fun AirGapTab() {
     var chunkBytes by remember { mutableIntStateOf(QrStreamCodec.DEFAULT_CHUNK_BYTES) }
     var fps by remember { mutableIntStateOf(4) }
     var frames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var framesEncrypted by remember { mutableStateOf(false) }
     var frameIdx by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(true) }
     var currentBmp by remember { mutableStateOf<Bitmap?>(null) }
@@ -131,6 +133,8 @@ internal fun AirGapTab() {
     var recvTotal by remember { mutableIntStateOf(0) }
     var recvStatus by remember { mutableStateOf("Paste KQR1|... frames in any order. Kept in memory only.") }
     var recvError by remember { mutableStateOf(false) }
+    var verifyJob by remember { mutableStateOf<Job?>(null) }
+    var verifying by remember { mutableStateOf(false) }
     var verifiedPayload by remember { mutableStateOf<QrStreamPayload?>(null) }
     var archiveEntries by remember { mutableStateOf<List<QrStreamCodec.ArchiveEntry>?>(null) }
     var pendingSave by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
@@ -140,17 +144,61 @@ internal fun AirGapTab() {
         selectedFiles = emptyList()
     }
 
-    fun clearReceived() {
-        assembler.reset()
+    fun clearVerified() {
         verifiedPayload?.data?.fill(0)
         verifiedPayload = null
         archiveEntries?.forEach { it.data.fill(0) }
         archiveEntries = null
+    }
+
+    fun clearReceived() {
+        verifyJob?.cancel()
+        verifyJob = null
+        verifying = false
+        assembler.reset()
+        clearVerified()
         pendingSave = null
         recvInput = ""
         recvPass = ""
         recvReceived = 0
         recvTotal = 0
+    }
+
+    // The sender picks the PBKDF2 rounds (up to 2 million), so this never runs on the main thread.
+    fun verifyReceived() {
+        val chunks = assembler.snapshot()
+        val pass = recvPass.ifEmpty { null }
+        verifying = true
+        recvError = false
+        recvStatus = "All chunks received. Verifying…"
+        verifyJob = scope.launch {
+            val res = withContext(Dispatchers.Default) {
+                val payload = runCatching { chunks.assemble(pass) }
+                chunks.reset()
+                payload.map { p ->
+                    p to if (QrStreamCodec.isArchivePayload(p.data)) runCatching { QrStreamCodec.unpackArchive(p.data) } else null
+                }
+            }
+            verifying = false
+            clearVerified()
+            res.onSuccess { (verified, unpacked) ->
+                verifiedPayload = verified
+                if (unpacked == null) {
+                    recvStatus = "Verified: ${verified.filename} (${verified.data.size} B) · ${verified.payloadSha256.take(16)}…"
+                } else {
+                    unpacked.onSuccess { entries ->
+                        archiveEntries = entries
+                        recvStatus = "Verified KQA1 archive: ${entries.size} file(s), ${verified.data.size} B total."
+                    }.onFailure { err ->
+                        recvError = true
+                        recvStatus = "Archive verify failed: ${err.message}"
+                    }
+                }
+            }.onFailure { err ->
+                recvError = true
+                recvStatus = "Verify failed: ${err.message}"
+            }
+        }
     }
 
     DisposableEffect(Unit) {
@@ -219,9 +267,10 @@ internal fun AirGapTab() {
         val target = pendingSave ?: verifiedPayload?.let { it.filename to it.data } ?: return@rememberLauncherForActivityResult
         pendingSave = null
         if (uri == null) return@rememberLauncherForActivityResult
+        val data = target.second.copyOf() // Reset or leaving the tab wipes the original
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(target.second) } }.isSuccess
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }.isSuccess.also { data.fill(0) }
             }
             Toast.makeText(ctx, if (ok) "Saved ${target.first}" else "Save failed", Toast.LENGTH_SHORT).show()
         }
@@ -323,7 +372,8 @@ internal fun AirGapTab() {
                 onClick = {
                     encoding = true
                     sendError = null
-                    val filesSnap = selectedFiles
+                    // Own copies: clearing or replacing the selection wipes the originals.
+                    val filesSnap = selectedFiles.map { (name, bytes) -> name to bytes.copyOf() }
                     val noteSnap = noteText
                     val pw = sendPass.ifEmpty { null }
                     scope.launch {
@@ -334,11 +384,12 @@ internal fun AirGapTab() {
                                     filesSnap.size == 1 -> QrStreamCodec.encodeStream(data = filesSnap[0].second, filename = filesSnap[0].first, chunkBytes = chunkBytes, passphrase = pw)
                                     else -> QrStreamCodec.encodeStream(data = noteSnap.toByteArray(Charsets.UTF_8), filename = "note.txt", chunkBytes = chunkBytes, passphrase = pw)
                                 }
-                            }
+                            }.also { filesSnap.forEach { (_, bytes) -> bytes.fill(0) } }
                         }
                         encoding = false
                         res.onSuccess { list ->
                             frames = list
+                            framesEncrypted = pw != null
                             frameIdx = 0
                             playing = list.size > 1
                         }.onFailure { err ->
@@ -360,7 +411,7 @@ internal fun AirGapTab() {
             KaeruCard(accent = KaeruTokens.Emerald) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     StatusPill("FRAME ${frameIdx + 1}/${frames.size}", KaeruTokens.EmeraldGlow)
-                    if (sendPass.isNotEmpty()) StatusPill("AES-256-GCM", KaeruTokens.Cyan)
+                    StatusPill(if (framesEncrypted) "AES-256-GCM" else "NOT ENCRYPTED", if (framesEncrypted) KaeruTokens.Cyan else KaeruTokens.Amber)
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(
@@ -426,6 +477,7 @@ internal fun AirGapTab() {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
+                    enabled = !verifying,
                     onClick = {
                         val lines = recvInput.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
                         var errText: String? = null
@@ -444,44 +496,14 @@ internal fun AirGapTab() {
                         recvReceived = assembler.receivedCount
                         recvTotal = assembler.total ?: 0
                         if (assembler.isComplete) {
-                            runCatching { assembler.assemble(recvPass.ifEmpty { null }) }
-                                .onSuccess { verified ->
-                                    verifiedPayload?.data?.fill(0)
-                                    archiveEntries?.forEach { it.data.fill(0) }
-                                    verifiedPayload = verified
-                                    if (QrStreamCodec.isArchivePayload(verified.data)) {
-                                        runCatching { QrStreamCodec.unpackArchive(verified.data) }
-                                            .onSuccess { entries ->
-                                                archiveEntries = entries
-                                                recvError = false
-                                                recvStatus = "Verified KQA1 archive: ${entries.size} file(s), ${verified.data.size} B total."
-                                            }
-                                            .onFailure { err ->
-                                                archiveEntries = null
-                                                recvError = true
-                                                recvStatus = "Archive verify failed: ${err.message}"
-                                            }
-                                    } else {
-                                        archiveEntries = null
-                                        recvError = false
-                                        recvStatus = "Verified: ${verified.filename} (${verified.data.size} B) · ${verified.payloadSha256.take(16)}…"
-                                    }
-                                }
-                                .onFailure { err ->
-                                    verifiedPayload?.data?.fill(0)
-                                    archiveEntries?.forEach { it.data.fill(0) }
-                                    verifiedPayload = null
-                                    archiveEntries = null
-                                    recvError = true
-                                    recvStatus = "Verify failed: ${err.message}"
-                                }
+                            verifyReceived()
                         } else if (recvTotal > 0) {
                             recvError = false
                             recvStatus = "Collected $recvReceived/$recvTotal chunks. Missing: ${assembler.missingIndices.take(10)}"
                         }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("Add / Verify") }
+                ) { Text(if (verifying) "Verifying…" else "Add / Verify") }
                 OutlinedButton(
                     onClick = {
                         clearReceived()
@@ -649,12 +671,15 @@ private fun CoverCarrierCard() {
     val saveCarrierLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         val out = packedOut ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
+        val data = out.copyOf() // leaving the tab wipes the original
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(out) } }.isSuccess
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }.isSuccess.also { data.fill(0) }
             }
-            out.fill(0)
-            packedOut = null
+            if (ok && packedOut === out) { // after a failed save it stays here to try again
+                out.fill(0)
+                packedOut = null
+            }
             Toast.makeText(ctx, if (ok) "Carrier PNG saved" else "Save failed", Toast.LENGTH_SHORT).show()
         }
     }
@@ -683,9 +708,10 @@ private fun CoverCarrierCard() {
     val saveExtractedLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val item = unpacked ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
+        val data = item.data.copyOf() // another unpack or leaving the tab wipes the original
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(item.data) } }.isSuccess
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }.isSuccess.also { data.fill(0) }
             }
             Toast.makeText(ctx, if (ok) "Extracted ${item.filename}" else "Save failed", Toast.LENGTH_SHORT).show()
         }
@@ -715,8 +741,9 @@ private fun CoverCarrierCard() {
         Button(
             enabled = !packBusy && coverBytes != null && payloadBytes != null && packPass.isNotEmpty(),
             onClick = {
-                val c = coverBytes ?: return@Button
-                val p = payloadBytes ?: return@Button
+                // Own copies: picking another file or leaving the tab wipes the originals.
+                val c = coverBytes?.copyOf() ?: return@Button
+                val p = payloadBytes?.copyOf() ?: return@Button
                 val name = payloadName ?: "payload.bin"
                 val pwChars = packPass.toCharArray()
                 packPass = ""
@@ -726,6 +753,8 @@ private fun CoverCarrierCard() {
                         try {
                             runCatching { CoverCarrier.pack(c, p, pwChars, filename = name) }
                         } finally {
+                            c.fill(0)
+                            p.fill(0)
                             pwChars.fill('\u0000')
                         }
                     }
@@ -778,7 +807,7 @@ private fun CoverCarrierCard() {
         Button(
             enabled = !unpackBusy && carrierBytes != null && unpackPass.isNotEmpty(),
             onClick = {
-                val c = carrierBytes ?: return@Button
+                val c = carrierBytes?.copyOf() ?: return@Button
                 val pwChars = unpackPass.toCharArray()
                 unpackPass = ""
                 unpackBusy = true

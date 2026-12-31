@@ -3,6 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.froggerpro.ryuheart">
 
+    <permission android:name="org.froggerpro.ryuheart.READ_STYLE" android:protectionLevel="signature" />
     <permission
         android:name="org.froggerpro.permission.KAERU_BRIDGE"
         android:protectionLevel="signature" />
@@ -39,6 +40,10 @@
         <package android:name="com.termux.x11" />
     </queries>
 
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
@@ -49,6 +54,11 @@
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
 
+        <activity android:name=".ToolboxActivity" android:exported="false" />
+        <provider android:name=".AppearanceProvider" android:permission="org.froggerpro.ryuheart.READ_STYLE" android:authorities="org.froggerpro.ryuheart.appearance" android:exported="true" />
+        <service android:name=".RoutineService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local device routines, battery history and game frame overlay" />
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"

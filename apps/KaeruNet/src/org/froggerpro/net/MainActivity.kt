@@ -524,7 +524,8 @@ private fun FirewallTab(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     buildString {
-                        appendLine("Provider: ${rep.provider} · Logs: ${rep.logPolicy} · Host: ${rep.host}")
+                        appendLine("Provider: ${rep.provider} · Stated logging: ${rep.logPolicy} · Host: ${rep.host}")
+                        appendLine("From a built-in list and your choices above. The resolver was not contacted.")
                         rep.findings.forEach { appendLine("• $it") }
                     }.trim(),
                     fontFamily = FontFamily.Monospace,
@@ -775,7 +776,7 @@ private fun ExportTab(flowCount: Int, status: String, onExport: () -> Unit, onCo
                 Spacer(Modifier.height(8.dp))
                 val pillColor = if (info.warnings.isEmpty()) KaeruTokens.EmeraldGlow else if (info.expired || info.weakSignature || info.weakKey) KaeruTokens.Crimson else KaeruTokens.Amber
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(if (info.warnings.isEmpty()) "OK" else "${info.warnings.size} WARN", pillColor)
+                    StatusPill(if (info.warnings.isEmpty()) "NO WARNINGS" else "${info.warnings.size} WARN", pillColor)
                     if (info.selfSigned) StatusPill("SELF-SIGNED", KaeruTokens.Amber)
                 }
                 Spacer(Modifier.height(6.dp))

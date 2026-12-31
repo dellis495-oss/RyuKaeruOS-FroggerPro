@@ -75,8 +75,9 @@ struct KitInstallEnv {
   SlotKind target_slot_kind = SlotKind::kUnknown;
   std::string verified_boot_state;    // ro.boot.verifiedbootstate ("orange" = unlocked)
   std::string avb_key_path;           // optional /res/ryu/avb.bin for locked-bootloader checks
-  // Optional custom AVB check hook (returns true iff image passes verification).
-  std::function<bool(const std::string& image_path, const std::string& partition, std::string* err)> avb_check;
+  // Optional custom AVB check hook (returns true iff image passes verification). It gets the bytes
+  // that will be written, not a path that would have to be read from the drive again.
+  std::function<bool(const uint8_t* data, size_t size, const std::string& partition, std::string* err)> avb_check;
   bool verify_readback = true;
   bool check_rollback = true;
   std::optional<uint64_t> installed_vbmeta_rb;
@@ -87,6 +88,7 @@ struct KitInstallEnv {
 
 struct KitInstallResult {
   bool ok = false;
+  bool started_writing = false;  // false on failure: nothing was changed
   std::vector<std::string> written_partitions;
   std::string error;
 };
@@ -108,7 +110,10 @@ VerifyKitResult VerifyFieldKit(
     std::function<void(const std::string& file, size_t idx, size_t total)> progress = nullptr);
 
 // Installs Linux rootfs (sparse stream to ryu_linux) + allowlisted boot images to target_slot.
-// Refuses Android slot, verifies all files before writing, resolves by-name links, vbmeta LAST.
+// Only a slot that holds Linux or is empty is accepted. Before the first write, every boot image is in
+// memory, checked and known to fit, so a pulled USB drive cannot leave a half-written slot.
+// The rootfs is too big for that: it is written first and compared with its SHA-256 on the way, and
+// the boot images follow only if it was right. vbmeta LAST.
 KitInstallResult InstallLinuxFromKit(
     const FieldKit& kit, const KitInstallEnv& env,
     std::function<void(const std::string& step, uint64_t done, uint64_t total)> progress = nullptr);

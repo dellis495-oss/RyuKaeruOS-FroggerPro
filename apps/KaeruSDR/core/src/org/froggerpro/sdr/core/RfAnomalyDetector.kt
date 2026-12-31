@@ -5,6 +5,7 @@ package org.froggerpro.sdr.core
 
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 data class RfBurstEvent(
@@ -213,6 +214,13 @@ class RfAnomalyDetector(
         const val DEFAULT_COOLDOWN_MS = 1_000L
         const val DEFAULT_MAX_EVENTS = 100
         const val MAX_REPLAY_BYTES = 8 * 1024 * 1024
+        const val MAX_REPLAY_BINS = 16_384
+        private const val MAX_REPLAY_CELLS = 64_000_000
+        /** Drawn at the bottom of the graph where a sweep has a gap. */
+        const val NO_DATA_DB = -120f
+
+        private fun plausibleBand(centerHz: Double, widthHz: Double): Boolean =
+            centerHz > 0.0 && centerHz <= 1e12 && widthHz >= 1.0 && widthHz <= 1e12
 
         /** Parse recorded spectrum sweep CSV (`rtl_power`/`hackrf_sweep`) or JSON frames (fail-closed, 8 MiB cap). */
         @Suppress("UNCHECKED_CAST")
@@ -242,7 +250,7 @@ class RfAnomalyDetector(
                     }
                     val centerHz = (m["center_hz"] as? Number)?.toDouble() ?: 0.0
                     val sampleRateHz = (m["sample_rate_hz"] as? Number)?.toDouble() ?: 0.0
-                    require(centerHz > 0.0 && sampleRateHz > 0.0) { "Replay frame $idx requires positive center_hz and sample_rate_hz" }
+                    require(plausibleBand(centerHz, sampleRateHz)) { "Replay frame $idx requires positive center_hz and sample_rate_hz" }
                     ReplayFrame(
                         timestampUtc = (m["timestamp_utc"] ?: m["captured_at_utc"] ?: "").toString(),
                         centerHz = centerHz,
@@ -258,8 +266,9 @@ class RfAnomalyDetector(
                 if (cols.size < 7) continue
                 val lowHz = cols[2].trim().toDoubleOrNull() ?: continue
                 val highHz = cols[3].trim().toDoubleOrNull() ?: continue
-                if (highHz <= lowHz) continue
-                val binValues = cols.drop(6).mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() }?.toFloatOrNull() }
+                if (!plausibleBand((lowHz + highHz) / 2.0, highHz - lowHz)) continue
+                // An unreadable value drops the row: skipping only the value would shift every later frequency.
+                val binValues = cols.drop(6).map { it.trim() }.filter { it.isNotEmpty() }.map { it.toFloatOrNull() ?: Float.NaN }
                 if (binValues.size < 3 || binValues.any { !it.isFinite() }) continue
                 val dateS = cols[0].trim()
                 val timeS = cols[1].trim()
@@ -284,57 +293,81 @@ class RfAnomalyDetector(
             spikeThresholdDb: Float = 15f,
         ): ReplaySummary {
             val frames = parseReplayFrames(text)
-            val binCount = frames.first().binsDb.size
-            val centerHz = frames.first().centerHz
-            val sampleRateHz = frames.first().sampleRateHz
             val detector = RfAnomalyDetector(spikeThresholdDb = spikeThresholdDb, cooldownMs = 0L)
-
-            val resampled = ArrayList<FloatArray>(frames.size)
             frames.forEachIndexed { idx, fr ->
-                val arr = if (fr.binsDb.size == binCount) fr.binsDb else FloatArray(binCount) { i ->
-                    val pos = i.toDouble() * (fr.binsDb.size - 1) / (binCount - 1).coerceAtLeast(1)
-                    val lo = pos.toInt().coerceIn(0, fr.binsDb.lastIndex)
-                    val hi = (lo + 1).coerceIn(0, fr.binsDb.lastIndex)
-                    val frac = (pos - lo).toFloat()
-                    fr.binsDb[lo] * (1f - frac) + fr.binsDb[hi] * frac
-                }
-                resampled.add(arr)
-                detector.analyze(arr, fr.centerHz, fr.sampleRateHz, timestampMs = idx * 1_000L, bandId = fr.band)
+                detector.analyze(fr.binsDb, fr.centerHz, fr.sampleRateHz, timestampMs = idx * 1_000L, bandId = fr.band)
             }
 
-            val allVals = FloatArray(resampled.size * binCount)
+            // rtl_power and hackrf_sweep write one row per frequency segment. Put every row at its own
+            // place on one axis; a segment seen again starts the next sweep.
+            val lowHz = frames.minOf { it.centerHz - it.sampleRateHz / 2.0 }
+            val sampleRateHz = frames.maxOf { it.centerHz + it.sampleRateHz / 2.0 } - lowHz
+            val centerHz = lowHz + sampleRateHz / 2.0
+            val sweepOf = IntArray(frames.size)
+            val seen = HashSet<Double>()
+            var sweep = 0
+            frames.forEachIndexed { idx, fr ->
+                if (!seen.add(fr.centerHz)) {
+                    sweep++
+                    seen.clear()
+                    seen.add(fr.centerHz)
+                }
+                sweepOf[idx] = sweep
+            }
+            val finestHz = frames.minOf { it.sampleRateHz / it.binsDb.size }
+            val binCount = ceil(sampleRateHz / finestHz - 1e-6)
+                .coerceAtMost(minOf(MAX_REPLAY_BINS, MAX_REPLAY_CELLS / (sweep + 1)).toDouble())
+                .toInt().coerceAtLeast(3)
+            val binHz = sampleRateHz / binCount
+
+            val allVals = FloatArray(frames.sumOf { it.binsDb.size })
             var cursor = 0
-            for (row in resampled) {
-                System.arraycopy(row, 0, allVals, cursor, binCount)
-                cursor += binCount
+            for (fr in frames) {
+                fr.binsDb.copyInto(allVals, cursor)
+                cursor += fr.binsDb.size
             }
             val floorDb = medianNoiseFloor(allVals)
             val occCutoff = floorDb + occupancyAboveFloorDb
-            val peakHold = FloatArray(binCount) { Float.NEGATIVE_INFINITY }
-            val avg = FloatArray(binCount)
+            val peakHold = FloatArray(binCount) { NO_DATA_DB }
+            val avg = FloatArray(binCount) { NO_DATA_DB }
             val occ = FloatArray(binCount)
-            for (i in 0 until binCount) {
-                var sum = 0.0
-                var hits = 0
-                var maxV = Float.NEGATIVE_INFINITY
-                for (row in resampled) {
-                    val v = row[i]
-                    sum += v
-                    if (v > maxV) maxV = v
-                    if (v >= occCutoff) hits++
+            val sums = DoubleArray(binCount)
+            val hits = IntArray(binCount)
+            val counts = IntArray(binCount)
+            val row = FloatArray(binCount) { Float.NaN }
+            for (idx in frames.indices) {
+                val fr = frames[idx]
+                val srcHz = fr.sampleRateHz / fr.binsDb.size
+                val start = fr.centerHz - fr.sampleRateHz / 2.0 - lowHz
+                for (j in fr.binsDb.indices) {
+                    val from = ((start + j * srcHz) / binHz + 1e-6).toInt().coerceIn(0, binCount - 1)
+                    val to = ceil((start + (j + 1) * srcHz) / binHz - 1e-6).toInt().coerceIn(from + 1, binCount)
+                    for (i in from until to) if (row[i].isNaN() || fr.binsDb[j] > row[i]) row[i] = fr.binsDb[j]
                 }
-                peakHold[i] = round2(maxV)
-                avg[i] = round2((sum / resampled.size).toFloat())
-                occ[i] = round2((hits * 100f) / resampled.size)
+                if (idx < frames.lastIndex && sweepOf[idx + 1] == sweepOf[idx]) continue
+                for (i in 0 until binCount) {
+                    val v = row[i]
+                    if (v.isNaN()) continue
+                    if (counts[i] == 0 || v > peakHold[i]) peakHold[i] = v
+                    counts[i]++
+                    sums[i] += v
+                    if (v >= occCutoff) hits[i]++
+                    row[i] = Float.NaN
+                }
             }
-            var busiestIdx = 0
-            for (i in 1 until binCount) {
-                if (occ[i] > occ[busiestIdx] || (occ[i] == occ[busiestIdx] && peakHold[i] > peakHold[busiestIdx])) {
+            var busiestIdx = -1
+            for (i in 0 until binCount) {
+                if (counts[i] == 0) continue
+                peakHold[i] = round2(peakHold[i])
+                avg[i] = round2((sums[i] / counts[i]).toFloat())
+                occ[i] = round2((hits[i] * 100f) / counts[i])
+                if (busiestIdx < 0 || occ[i] > occ[busiestIdx] ||
+                    (occ[i] == occ[busiestIdx] && peakHold[i] > peakHold[busiestIdx])
+                ) {
                     busiestIdx = i
                 }
             }
-            val lowHz = centerHz - sampleRateHz / 2.0
-            val busiestFreq = lowHz + busiestIdx * (sampleRateHz / binCount.toDouble())
+            val busiestFreq = lowHz + busiestIdx * binHz
             return ReplaySummary(
                 frameCount = frames.size,
                 binCount = binCount,
@@ -342,7 +375,7 @@ class RfAnomalyDetector(
                 sampleRateHz = sampleRateHz,
                 overallFloorDb = round2(floorDb),
                 occupancyCutoffDb = round2(occCutoff),
-                maxPeakDb = peakHold.maxOrNull() ?: -120f,
+                maxPeakDb = round2(allVals.max()),
                 busiestBinIndex = busiestIdx,
                 busiestFreqHz = busiestFreq,
                 maxOccupancyPct = occ.maxOrNull() ?: 0f,

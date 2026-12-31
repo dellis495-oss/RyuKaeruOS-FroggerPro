@@ -57,7 +57,8 @@ bool ParseVbmetaHeader(const uint8_t* data, size_t len, VbmetaHeaderInfo* out, s
 bool ReadVbmetaHeaderFromFile(const std::string& path, VbmetaHeaderInfo* out, std::string* err);
 
 // Checks rollback index safety for candidate vs installed vbmeta (and optional other dual-boot slot).
-// Hard-refuses downgrades on locked bootloaders; warns loudly on unlocked bootloaders.
+// Locked bootloader: refuses downgrades, and any index that differs from the other slot's (as the PC
+// flash tool does), because the higher one would lock the other slot out. Unlocked: only warns.
 RollbackCheckResult CheckRollbackSafety(uint64_t installed_vbmeta_rb, uint64_t candidate_vbmeta_rb,
                                         bool bootloader_locked,
                                         std::optional<uint64_t> other_slot_rb = std::nullopt);

@@ -120,12 +120,12 @@ object KaeruDuressEnvelope {
             "version" to VERSION_DUAL,
         )
         if (ykHeader != null) {
-            meta["yubikey"] = linkedMapOf(
-                "challenge_hex" to ykHeader.challengeHex.lowercase(),
-                "mode" to ykHeader.mode,
-                "serial" to ykHeader.serial,
-                "slot" to ykHeader.slot,
-            )
+            meta["yubikey"] = linkedMapOf<String, Any?>().apply {
+                put("challenge_hex", ykHeader.challengeHex.lowercase())
+                put("mode", ykHeader.mode)
+                if (ykHeader.serial.isNotBlank()) put("serial", ykHeader.serial)
+                put("slot", ykHeader.slot)
+            }
         }
         val metaBytes = jsonStringify(meta).toByteArray(StandardCharsets.UTF_8)
         require(metaBytes.size <= MAX_HEADER_BYTES) { "Envelope header metadata exceeds maximum size" }
@@ -151,7 +151,7 @@ object KaeruDuressEnvelope {
     @Suppress("UNCHECKED_CAST")
     private fun parseYubiKey(meta: Map<String, Any?>): YubiKeyVaultHeader? {
         val yk = meta["yubikey"] as? Map<String, Any?> ?: return null
-        val serial = yk["serial"]?.toString()?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("Invalid yubikey.serial")
+        val serial = yk["serial"]?.toString()?.trim().orEmpty() // optional: 1.0.10 Notes and Linux bind without one
         val slot = (yk["slot"] as? Number)?.toInt() ?: throw IllegalArgumentException("Missing yubikey.slot")
         val challengeHex = yk["challenge_hex"] as? String ?: throw IllegalArgumentException("Missing yubikey.challenge_hex")
         val mode = (yk["mode"] as? String) ?: YubiKeyVaultHeader.MODE_COMPOSITE

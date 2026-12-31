@@ -408,7 +408,13 @@ class AccessSetupService : Service() {
 /** Starts access again after a restart, only when the user chose that. */
 class AccessBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED && PhoneAccess.startsAtBoot(ctx)) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val pending = goAsync()
+        Thread({
+            try { runCatching { ctx.applicationContext.captureBootReport() } }
+            finally { pending.finish() }
+        }, "KaeruBootHealth").start()
+        if (PhoneAccess.startsAtBoot(ctx)) {
             runCatching { AccessSetupService.run(ctx, AccessSetupService.BOOT) }
         }
     }

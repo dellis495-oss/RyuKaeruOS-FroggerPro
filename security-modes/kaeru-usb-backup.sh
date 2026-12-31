@@ -20,6 +20,16 @@ FORMAT="ryu-usb-vault-backup-v1"
 log() { echo "[kaeru-usb-backup] $*"; }
 die() { echo "[kaeru-usb-backup] ERROR: $*" >&2; exit 1; }
 
+_ksl_dir=$(dirname -- "$0")
+for _ksl_cand in "$_ksl_dir/kaeru-shell-lib.sh" /system_ext/bin/kaeru-shell-lib.sh /system/bin/kaeru-shell-lib.sh; do
+    if [ -f "$_ksl_cand" ] && [ ! -L "$_ksl_cand" ]; then
+        # shellcheck disable=SC1090
+        . "$_ksl_cand"
+        break
+    fi
+done
+command -v kaeru_refuse_symlink_tree >/dev/null 2>&1 || die "missing kaeru-shell-lib.sh"
+
 valid_app() {
     case "${1:-}" in
         kaeru-pass|kaeru-notes|kaeru-osint|kaeru-camera|kaeru-recon|kaeru-sdr|vault) return 0 ;;
@@ -27,12 +37,7 @@ valid_app() {
     esac
 }
 
-valid_label() {
-    case "${1:-}" in
-        ""|.*|*..*|*[!A-Za-z0-9._-]*) return 1 ;;
-    esac
-    [ "${#1}" -le 64 ]
-}
+valid_label() { kaeru_validate_safe_label "$1"; }
 
 valid_snap_file() {
     case "${1:-}" in
@@ -42,19 +47,8 @@ valid_snap_file() {
     esac
 }
 
-valid_relpath() {
-    case "${1:-}" in
-        ""|/*|*\\*|..|../*|*/..|*/../*|./*|*/./*|*//*) return 1 ;;
-    esac
-    return 0
-}
-
-valid_sha256() {
-    case "${1:-}" in
-        *[!0-9a-f]*) return 1 ;;
-    esac
-    [ "${#1}" -eq 64 ]
-}
+valid_relpath() { kaeru_validate_safe_relpath "$1"; }
+valid_sha256() { kaeru_validate_sha256 "$1"; }
 
 json_str() {
     sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$1" | head -n 1
@@ -73,33 +67,41 @@ refuse_symlink_and_hardlink() {
 }
 
 refuse_symlink_ancestors() {
-    _rsa_base="$1"
-    _rsa_target="$2"
-    [ ! -L "$_rsa_base" ] || die "refusing symlink directory: $_rsa_base"
-    _rsa_cur="$_rsa_target"
-    while [ "$_rsa_cur" != "$_rsa_base" ] && [ "$_rsa_cur" != "/" ] && [ "$_rsa_cur" != "." ]; do
-        [ ! -L "$_rsa_cur" ] || die "refusing symlink: $_rsa_cur"
-        _rsa_next=$(dirname "$_rsa_cur")
-        [ "$_rsa_next" != "$_rsa_cur" ] || break
-        _rsa_cur="$_rsa_next"
-    done
-    [ ! -L "$_rsa_target" ] || die "refusing symlink: $_rsa_target"
+    kaeru_refuse_symlink_tree "$2" "$1" || die "refusing symlink: $2"
 }
 
-sha256_of() {
-    sha256sum "$1" | awk '{print $1}'
-}
+sha256_of() { kaeru_sha256_file "$1" || die "failed hashing $1"; }
 
+# $3: what the copy must hash to. It is checked before the copy takes the place of an existing file.
 copy_atomic_0600() {
     _ca_src="$1"
     _ca_dst="$2"
+    _ca_want="$3"
     _ca_dir=$(dirname "$_ca_dst")
     [ ! -L "$_ca_dir" ] || die "refusing symlink dir: $_ca_dir"
     [ ! -L "$_ca_dst" ] || die "refusing symlink destination: $_ca_dst"
     _ca_tmp=$(mktemp "$_ca_dir/.bk.XXXXXX") || die "cannot create temp file in $_ca_dir"
-    if ! chmod 0600 "$_ca_tmp" || ! cat "$_ca_src" > "$_ca_tmp" || ! mv -f "$_ca_tmp" "$_ca_dst"; then
+    if ! chmod 0600 "$_ca_tmp" || ! cat "$_ca_src" > "$_ca_tmp" ||
+        [ "$(sha256_of "$_ca_tmp")" != "$_ca_want" ] || ! mv -f "$_ca_tmp" "$_ca_dst"; then
         rm -f "$_ca_tmp"
         die "failed writing $_ca_dst"
+    fi
+}
+
+# Sets _cr_hash, _cr_rel and _cr_target from a SHA256SUMS line. Every read of the bundle goes through
+# here: a drive may return something else than when verify_bundle looked at it.
+restore_target() {
+    _cr_hash=$(printf '%s\n' "$1" | awk '{print $1}' | tr 'A-F' 'a-f')
+    _cr_rel=$(printf '%s\n' "$1" | sed -E 's/^[0-9a-fA-F]{64}[[:space:]][ *](\.\/)?//')
+    _cr_app="${_cr_rel%%/*}"
+    _cr_target="$_dst/$_cr_rel"
+    valid_sha256 "$_cr_hash" || die "malformed SHA-256 in SHA256SUMS"
+    valid_relpath "$_cr_rel" && valid_app "$_cr_app" && valid_snap_file "${_cr_rel#*/}" ||
+        die "unsafe path in SHA256SUMS: $_cr_rel"
+    [ ! -L "$_dst/$_cr_app" ] || die "refusing symlink app dir: $_dst/$_cr_app"
+    [ ! -L "$_cr_target" ] || die "refusing symlink destination file: $_cr_target"
+    if [ -e "$_cr_target" ] && [ "$_force" != 1 ]; then
+        die "destination file already exists: $_cr_rel (pass --force to overwrite)"
     fi
 }
 
@@ -121,12 +123,13 @@ cmd_export() {
     _out="$_base/$_label"
     [ ! -e "$_out" ] && [ ! -L "$_out" ] || die "bundle already exists: $_out"
 
-    mkdir -p "$_out" || die "cannot create $_out"
+    mkdir -p "$_base" && mkdir "$_out" || die "cannot create $_out"
+    # This folder is new, so an export that fails (a full drive) takes its unfinished bundle with it.
+    trap 'rm -rf "$_out"' EXIT
+    trap 'exit 1' HUP INT TERM
     chmod 0700 "$_out" 2>/dev/null || true
 
     _sums_tmp=$(mktemp "$_out/.sums.XXXXXX") || die "cannot create temp SHA256SUMS"
-    trap 'rm -f "$_sums_tmp"' EXIT
-    trap 'rm -f "$_sums_tmp"; exit 1' INT TERM
     chmod 0600 "$_sums_tmp"
 
     _file_count=0
@@ -150,10 +153,10 @@ cmd_export() {
                 _made_app=1
             fi
             _dst_fp="$_app_out/$_bn"
-            copy_atomic_0600 "$_fp" "$_dst_fp"
-            _sha=$(sha256_of "$_dst_fp")
+            _sha=$(sha256_of "$_fp")
             valid_sha256 "$_sha" || die "invalid sha256 computed for $_app/$_bn"
-            printf '%s  %s/%s\n' "$_sha" "$_app" "$_bn" >> "$_sums_tmp"
+            copy_atomic_0600 "$_fp" "$_dst_fp" "$_sha"
+            printf '%s  %s/%s\n' "$_sha" "$_app" "$_bn" >> "$_sums_tmp" || die "cannot write SHA256SUMS"
             _file_count=$((_file_count + 1))
             case "$_bn" in
                 *.manifest.json) _snap_count=$((_snap_count + 1)) ;;
@@ -162,9 +165,6 @@ cmd_export() {
     done
 
     if [ "$_file_count" -eq 0 ] || [ "$_snap_count" -eq 0 ]; then
-        rm -f "$_sums_tmp"
-        trap - EXIT INT TERM
-        rm -rf "$_out"
         die "no encrypted snapshots found to export in $_src"
     fi
 
@@ -172,12 +172,13 @@ cmd_export() {
     _man_tmp=$(mktemp "$_out/.man.XXXXXX") || die "cannot create temp bundle-manifest.json"
     chmod 0600 "$_man_tmp"
     printf '{"created_utc":"%s","file_count":%s,"format":"%s","label":"%s","snapshot_count":%s}\n' \
-        "$_created" "$_file_count" "$FORMAT" "$_label" "$_snap_count" > "$_man_tmp"
-    mv -f "$_sums_tmp" "$_out/SHA256SUMS" || { rm -f "$_man_tmp"; die "failed saving SHA256SUMS"; }
+        "$_created" "$_file_count" "$FORMAT" "$_label" "$_snap_count" > "$_man_tmp" || die "cannot write bundle-manifest.json"
+    mv -f "$_sums_tmp" "$_out/SHA256SUMS" || die "failed saving SHA256SUMS"
     chmod 0600 "$_out/SHA256SUMS"
     mv -f "$_man_tmp" "$_out/bundle-manifest.json" || die "failed saving bundle-manifest.json"
     chmod 0600 "$_out/bundle-manifest.json"
-    trap - EXIT INT TERM
+    sync   # "saved" must be true when the drive is pulled out right after it
+    trap - EXIT HUP INT TERM
     echo "EXPORT_OK label=$_label snapshots=$_snap_count files=$_file_count dir=$_out"
 }
 
@@ -267,14 +268,7 @@ cmd_restore() {
     _planned=0
     while IFS= read -r _cr_line || [ -n "$_cr_line" ]; do
         [ -n "$_cr_line" ] || continue
-        _cr_rel=$(printf '%s\n' "$_cr_line" | sed -E 's/^[0-9a-fA-F]{64}[[:space:]][ *](\.\/)?//')
-        _cr_app="${_cr_rel%%/*}"
-        _cr_target="$_dst/$_cr_rel"
-        [ ! -L "$_dst/$_cr_app" ] || die "refusing symlink app dir: $_dst/$_cr_app"
-        [ ! -L "$_cr_target" ] || die "refusing symlink destination file: $_cr_target"
-        if [ -e "$_cr_target" ] && [ "$_force" != 1 ]; then
-            die "destination file already exists: $_cr_rel (pass --force to overwrite)"
-        fi
+        restore_target "$_cr_line"
         _planned=$((_planned + 1))
     done < "$_bdir/SHA256SUMS"
 
@@ -286,14 +280,10 @@ cmd_restore() {
     _restored=0
     while IFS= read -r _cr_line || [ -n "$_cr_line" ]; do
         [ -n "$_cr_line" ] || continue
-        _cr_hash=$(printf '%s\n' "$_cr_line" | awk '{print $1}' | tr 'A-F' 'a-f')
-        _cr_rel=$(printf '%s\n' "$_cr_line" | sed -E 's/^[0-9a-fA-F]{64}[[:space:]][ *](\.\/)?//')
-        _cr_app="${_cr_rel%%/*}"
+        restore_target "$_cr_line"
         mkdir -p "$_dst/$_cr_app" || die "cannot create $_dst/$_cr_app"
         chmod 0700 "$_dst/$_cr_app" 2>/dev/null || true
-        copy_atomic_0600 "$_bdir/$_cr_rel" "$_dst/$_cr_rel"
-        _cr_got=$(sha256_of "$_dst/$_cr_rel")
-        [ "$_cr_got" = "$_cr_hash" ] || die "post-restore SHA-256 mismatch for $_cr_rel"
+        copy_atomic_0600 "$_bdir/$_cr_rel" "$_cr_target" "$_cr_hash"
         _restored=$((_restored + 1))
     done < "$_bdir/SHA256SUMS"
 

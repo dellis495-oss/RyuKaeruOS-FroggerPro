@@ -42,7 +42,7 @@ object NotesDuressEnvelope {
     private fun toCommonYk(meta: YubiKeyMeta?): YubiKeyVaultHeader? =
         meta?.normalized()?.let {
             YubiKeyVaultHeader(
-                serial = it.serial?.toString() ?: "0",
+                serial = it.serial?.toString().orEmpty(),
                 slot = it.slot,
                 challengeHex = it.challengeHex,
                 mode = it.mode,

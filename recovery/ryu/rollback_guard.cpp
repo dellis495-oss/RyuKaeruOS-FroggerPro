@@ -141,6 +141,13 @@ RollbackCheckResult CheckRollbackSafety(uint64_t installed_vbmeta_rb, uint64_t c
                    std::to_string(*other_slot_rb) + ").";
       return res;
     }
+    if (bootloader_locked) {
+      // Once this slot has started, the bootloader keeps the higher index and refuses the other slot.
+      res.verdict = RollbackVerdict::kRefuse;
+      res.reason = "Refused on locked bootloader: the other slot (rollback index " + std::to_string(*other_slot_rb) +
+                   ") would no longer start after this one (" + std::to_string(candidate_vbmeta_rb) + ").";
+      return res;
+    }
     res.verdict = RollbackVerdict::kWarnAllow;
     res.reason = res.note;
     return res;

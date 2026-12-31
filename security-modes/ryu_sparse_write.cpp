@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Zero-dependency POSIX C++20 Android sparse (0xed26ff3a) stream writer with
 // multi-part FAT32 chunk concatenation and fsync + BLKFLSBUF SHA-256 read-back verification.
+//
+// The structure of the whole image is checked before the target is opened, and each part is compared
+// with its --sha256 while it is written: a USB drive may return something else than it did before.
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstdint>
@@ -25,7 +29,7 @@ constexpr uint16_t kChunkFill = 0xCAC2U;
 constexpr uint16_t kChunkDontCare = 0xCAC3U;
 constexpr uint16_t kChunkCrc32 = 0xCAC4U;
 constexpr size_t kIoBufBytes = 1024U * 1024U;
-constexpr size_t kMaxSpans = 65536U;
+constexpr uint32_t kMaxChunks = 1U << 21;  // each written chunk is remembered for the read-back
 
 // Minimal FIPS 180-4 SHA-256 (zero external library dependency).
 class Sha256 {
@@ -165,7 +169,8 @@ bool pread_all(int fd, uint8_t* buf, size_t len, uint64_t offset) {
 
 class MultiPartReader {
 public:
-    explicit MultiPartReader(const std::vector<std::string>& paths) : paths_(paths) {}
+    MultiPartReader(const std::vector<std::string>& paths, const std::vector<std::string>& sha256)
+        : paths_(paths), sha256_(sha256) {}
     ~MultiPartReader() { close_cur(); }
 
     bool open_all_validate() {
@@ -200,9 +205,10 @@ public:
                 return false;
             }
             if (n == 0) {
-                close_cur();
+                if (!finish_part()) return false;
                 continue;
             }
+            part_.update(dst + got, static_cast<size_t>(n));
             got += static_cast<size_t>(n);
         }
         return true;
@@ -219,17 +225,37 @@ public:
         return true;
     }
 
+    // Moves on without reading. Only for a reader without checksums.
+    bool seek_past(uint64_t len) {
+        while (len > 0) {
+            if (fd_ < 0 && !open_next()) return false;
+            struct stat st{};
+            const off_t at = ::lseek(fd_, 0, SEEK_CUR);
+            if (at < 0 || ::fstat(fd_, &st) != 0) return false;
+            const uint64_t left = st.st_size > at ? static_cast<uint64_t>(st.st_size - at) : 0;
+            if (left == 0) {
+                close_cur();
+                continue;
+            }
+            const uint64_t step = std::min(left, len);
+            if (::lseek(fd_, static_cast<off_t>(step), SEEK_CUR) < 0) return false;
+            len -= step;
+        }
+        return true;
+    }
+
     bool at_eof() {
         uint8_t probe = 0;
         while (true) {
-            if (fd_ < 0 && !open_next()) return true;
+            if (fd_ < 0 && idx_ >= paths_.size()) return true;
+            if (fd_ < 0 && !open_next()) return false;
             ssize_t n = ::read(fd_, &probe, 1);
             if (n < 0) {
                 if (errno == EINTR) continue;
                 return false;
             }
             if (n == 0) {
-                close_cur();
+                if (!finish_part()) return false;
                 continue;
             }
             return false;
@@ -237,10 +263,27 @@ public:
     }
 
 private:
+    // The open part has been read to its end: compare it with what the kit promised.
+    bool finish_part() {
+        close_cur();
+        const std::string& want = sha256_[idx_ - 1];
+        if (want.empty()) return true;
+        static const char* const kHex = "0123456789abcdef";
+        std::string got;
+        for (const uint8_t b : part_.finish()) {
+            got += kHex[b >> 4];
+            got += kHex[b & 15];
+        }
+        if (got == want) return true;
+        std::cerr << "[ryu-sparse-write] ERROR: SHA-256 mismatch while writing " << paths_[idx_ - 1] << "\n";
+        return false;
+    }
+
     bool open_next() {
         if (idx_ >= paths_.size()) return false;
         fd_ = ::open(paths_[idx_].c_str(), O_RDONLY | O_NOFOLLOW);
         if (fd_ < 0) return false;
+        part_.reset();
         idx_++;
         return true;
     }
@@ -253,6 +296,8 @@ private:
     }
 
     const std::vector<std::string>& paths_;
+    const std::vector<std::string>& sha256_;  // same length; "" = not checked
+    Sha256 part_;
     size_t idx_ = 0;
     int fd_ = -1;
 };
@@ -282,21 +327,67 @@ bool get_target_size(int fd, bool& is_blk, uint64_t& size_out) {
     return false;
 }
 
+// Walks all chunk headers. Whatever is malformed or cut off is found before anything is written.
+bool check_structure(const std::vector<std::string>& parts) {
+    const std::vector<std::string> unchecked(parts.size());
+    MultiPartReader r(parts, unchecked);
+    uint8_t h[28]{};
+    if (!r.read_exact(h, sizeof(h)) || read_le32(h) != kSparseMagic) return false;
+    const uint32_t file_hdr_sz = read_le16(h + 8), chunk_hdr_sz = read_le16(h + 10);
+    const uint64_t blk_sz = read_le32(h + 12), total_blks = read_le32(h + 16);
+    const uint32_t total_chunks = read_le32(h + 20);
+    if (file_hdr_sz < sizeof(h) || chunk_hdr_sz < 12U || total_chunks > kMaxChunks) return false;
+    if (!r.seek_past(file_hdr_sz - sizeof(h))) return false;
+    uint64_t blocks = 0;
+    for (uint32_t i = 0; i < total_chunks; ++i) {
+        uint8_t ch[12]{};
+        if (!r.read_exact(ch, sizeof(ch))) return false;
+        const uint16_t type = read_le16(ch);
+        const uint64_t chunk_blks = read_le32(ch + 4);
+        const uint32_t total_sz = read_le32(ch + 8);
+        if (total_sz < chunk_hdr_sz) return false;
+        const uint64_t data_sz = total_sz - chunk_hdr_sz;
+        blocks += chunk_blks;
+        const bool good = type == kChunkRaw        ? data_sz == chunk_blks * blk_sz
+                          : type == kChunkFill     ? data_sz == 4U
+                          : type == kChunkDontCare ? data_sz == 0U
+                          : type == kChunkCrc32    ? data_sz == 4U && chunk_blks == 0U
+                                                   : false;
+        if (!good || blocks > total_blks || !r.seek_past(total_sz - sizeof(ch))) return false;
+    }
+    return blocks == total_blks && r.at_eof();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "usage: ryu-sparse-write <target_dev_or_file> <sparse_part0> [sparse_part1 ...]\n";
+        std::cerr << "usage: ryu-sparse-write <target_dev_or_file> [--sha256 <hex>] <sparse_part0> [[--sha256 <hex>] <sparse_part1> ...]\n";
         return 2;
     }
     std::string target = argv[1];
     std::vector<std::string> parts;
+    std::vector<std::string> sums;
     for (int i = 2; i < argc; ++i) {
+        std::string sum;
+        if (std::strcmp(argv[i], "--sha256") == 0) {
+            if (i + 2 >= argc || std::strlen(argv[i + 1]) != 64) {
+                std::cerr << "[ryu-sparse-write] ERROR: --sha256 needs 64 hex digits and a file\n";
+                return 2;
+            }
+            sum = argv[i + 1];
+            i += 2;
+        }
         parts.emplace_back(argv[i]);
+        sums.push_back(sum);
     }
 
-    MultiPartReader reader(parts);
+    MultiPartReader reader(parts, sums);
     if (!reader.open_all_validate()) return 1;
+    if (!check_structure(parts)) {
+        std::cerr << "[ryu-sparse-write] ERROR: malformed or truncated sparse image, nothing written\n";
+        return 1;
+    }
 
     uint8_t hdr[28]{};
     if (!reader.read_exact(hdr, sizeof(hdr))) {
@@ -326,7 +417,10 @@ int main(int argc, char** argv) {
     }
     const uint64_t expanded_bytes = static_cast<uint64_t>(total_blks) * static_cast<uint64_t>(blk_sz);
 
-    int out_fd = ::open(target.c_str(), O_RDWR | O_NOFOLLOW);
+    // O_EXCL on a block device: the kernel refuses if it is mounted or part of a mapped device.
+    struct stat target_st{};
+    const bool excl = ::lstat(target.c_str(), &target_st) == 0 && S_ISBLK(target_st.st_mode);
+    int out_fd = ::open(target.c_str(), O_RDWR | O_NOFOLLOW | (excl ? O_EXCL : 0));
     if (out_fd < 0) {
         std::cerr << "[ryu-sparse-write] ERROR: cannot open target " << target << ": " << std::strerror(errno) << "\n";
         return 1;
@@ -403,12 +497,7 @@ int main(int argc, char** argv) {
                 cur += step;
                 rem -= step;
             }
-            if (spans.size() >= kMaxSpans) {
-                std::cerr << "[ryu-sparse-write] ERROR: too many written spans\n";
-                ::close(out_fd);
-                return 1;
-            }
-            spans.push_back(WrittenSpan{out_offset, chunk_bytes, sha.finish()});
+            if (chunk_bytes > 0) spans.push_back(WrittenSpan{out_offset, chunk_bytes, sha.finish()});
             out_offset += chunk_bytes;
             blocks_done += chunk_blks;
         } else if (chunk_type == kChunkFill) {
@@ -440,12 +529,7 @@ int main(int argc, char** argv) {
                 cur += step;
                 rem -= step;
             }
-            if (spans.size() >= kMaxSpans) {
-                std::cerr << "[ryu-sparse-write] ERROR: too many written spans\n";
-                ::close(out_fd);
-                return 1;
-            }
-            spans.push_back(WrittenSpan{out_offset, chunk_bytes, sha.finish()});
+            if (chunk_bytes > 0) spans.push_back(WrittenSpan{out_offset, chunk_bytes, sha.finish()});
             out_offset += chunk_bytes;
             blocks_done += chunk_blks;
         } else if (chunk_type == kChunkDontCare) {
@@ -475,7 +559,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (!reader.at_eof()) {
-        std::cerr << "[ryu-sparse-write] ERROR: trailing bytes after sparse stream\n";
+        std::cerr << "[ryu-sparse-write] ERROR: the end of the sparse stream is not as expected\n";
         ::close(out_fd);
         return 1;
     }

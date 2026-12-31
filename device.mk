@@ -158,7 +158,8 @@ PRODUCT_PACKAGES += \
     KaeruNet \
     KaeruDrop \
     KaeruVoice \
-    KaeruSDR
+    KaeruSDR \
+    KaeruSDRDriver
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension

@@ -66,6 +66,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -148,6 +152,21 @@ fun KaeruDrawer(close: () -> Unit) {
     }
 
     val open = folder
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(open) {
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            reveal.snapTo(0f)
+            reveal.animateTo(1f, tween(155))
+        } else reveal.snapTo(1f)
+    }
+    val iconMask = remember(settings.iconShape) {
+        when (settings.iconShape) {
+            "circle" -> RoundedCornerShape(50)
+            "square" -> RoundedCornerShape(0)
+            "teardrop" -> RoundedCornerShape(50, 50, 0, 50)
+            else -> RoundedCornerShape(27)
+        }
+    }
     val inFolders = remember(settings.drawerFolders) { settings.drawerFolders.values.flatten().toSet() }
     val visibleApps = remember(apps, profileState) {
         TacticalProfileRules.filterVisible(apps, profileState) { it.pkg }
@@ -338,7 +357,10 @@ fun KaeruDrawer(close: () -> Unit) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(4),
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                    alpha = 0.65f + 0.35f * reveal.value
+                    translationY = (1f - reveal.value) * 8.dp.toPx()
+                },
                 contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -355,6 +377,7 @@ fun KaeruDrawer(close: () -> Unit) {
                 items(shown, key = { it.entry.key }) { app ->
                     AppCell(
                         app = app.entry,
+                        mask = iconMask,
                         iconPack = settings.iconPack,
                         onClick = {
                             if (catalog.launch(app.entry.key)) {
@@ -524,10 +547,11 @@ private fun FolderBackCell(name: String, onClick: () -> Unit) {
 @Composable
 private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, onClick: () -> Unit) {
     val ctx = LocalContext.current
+    val previewPx = with(LocalDensity.current) { 20.dp.roundToPx() }
     val previewKeys = remember(appKeys) { appKeys.take(4) }
-    val previewIcons by produceState<List<ImageBitmap?>>(emptyList(), previewKeys, iconPack) {
+    val previewIcons by produceState<List<ImageBitmap?>>(emptyList(), previewKeys, iconPack, previewPx) {
         value = withContext(Dispatchers.IO) {
-            previewKeys.map { key -> loadCachedIcon(ctx, key, iconPack, 72) }
+            previewKeys.map { key -> loadCachedIcon(ctx, key, iconPack, previewPx) }
         }
     }
     Column(
@@ -599,31 +623,33 @@ private fun loadCachedIcon(ctx: Context, key: String, iconPack: String?, sizePx:
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppCell(app: AppEntry, iconPack: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun AppCell(app: AppEntry, mask: androidx.compose.ui.graphics.Shape, iconPack: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val ctx = LocalContext.current
-    val cacheKey = remember(app.key, iconPack) { "${app.key}|${iconPack.orEmpty()}|144" }
+    val sizePx = with(LocalDensity.current) { 52.dp.roundToPx() }
+    val cacheKey = "${app.key}|${iconPack.orEmpty()}|$sizePx"
     val initial = remember(cacheKey) { drawerIconCache.get(cacheKey) }
-    val icon by produceState(initial, app.key, iconPack) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) { loadCachedIcon(ctx, app.key, iconPack, 144) }
+    val icon by produceState(initial, cacheKey) {
+        value = initial
+        if (initial == null) {
+            value = withContext(Dispatchers.IO) { loadCachedIcon(ctx, app.key, iconPack, sizePx) }
         }
     }
     Column(
         Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(mask)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val bmp = icon
         if (bmp != null) {
-            Image(bmp, contentDescription = null, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)))
+            Image(bmp, contentDescription = null, modifier = Modifier.size(52.dp).clip(mask))
         } else {
             Box(
                 Modifier
                     .size(52.dp)
-                    .background(DrawerCardSheenBrush, RoundedCornerShape(14.dp))
-                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp)),
+                    .background(DrawerCardSheenBrush, mask)
+                    .border(1.dp, DrawerBorderBrush, mask),
             )
         }
         Spacer(Modifier.height(6.dp))

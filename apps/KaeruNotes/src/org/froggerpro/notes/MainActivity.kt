@@ -479,7 +479,8 @@ private fun KaeruNotesApp(
                         }
                     }
 
-                    if (vault != null && !session.isDecoySession) {
+                    // The same card in a decoy session: a missing one gives the real notebook away.
+                    if (vault != null) {
                         KaeruCard {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Secondary / Duress Notebook", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
@@ -524,7 +525,7 @@ private fun KaeruNotesApp(
         )
     }
 
-    if (showDuressDialog && vault != null && !session.isDecoySession) {
+    if (showDuressDialog && vault != null) {
         NotesDuressSetupDialog(
             onDismiss = { showDuressDialog = false },
             onSave = { dp, dr, name, title, body, reportError ->

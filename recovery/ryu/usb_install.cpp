@@ -7,6 +7,7 @@
 #include <linux/fs.h>
 #include <openssl/evp.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -232,109 +233,205 @@ bool ValidateImageList(const std::vector<KitImage>& images, const std::vector<st
   return true;
 }
 
-bool WriteRawImageWithReadback(const std::string& src_path, const std::string& dst_path, uint64_t expected_bytes,
-                               const std::string& expected_sha256, bool verify_readback, std::string* err) {
-  const int in = open(src_path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-  if (in < 0) {
-    if (err != nullptr) *err = "Cannot open kit image (refusing symlinks): " + src_path;
-    return false;
+// A boot image in memory, already compared with its SHA-256.
+struct StagedImage {
+  StagedImage() = default;
+  StagedImage(const StagedImage&) = delete;
+  StagedImage& operator=(const StagedImage&) = delete;
+  StagedImage(StagedImage&& o) noexcept
+      : partition(std::move(o.partition)), dev(std::move(o.dev)), data(o.data), size(o.size) {
+    o.data = nullptr;
   }
-  struct stat dst_st = {};
-  if (lstat(dst_path.c_str(), &dst_st) != 0 || S_ISLNK(dst_st.st_mode) ||
-      (!S_ISREG(dst_st.st_mode) && !S_ISBLK(dst_st.st_mode))) {
-    close(in);
-    if (err != nullptr) *err = "Invalid destination device: " + dst_path;
-    return false;
+  ~StagedImage() {
+    if (data != nullptr) munmap(data, size);
   }
-  const int out = open(dst_path.c_str(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
-  if (out < 0) {
-    close(in);
-    if (err != nullptr) *err = "Cannot open target partition for writing: " + dst_path;
-    return false;
-  }
+  std::string partition;  // without the slot
+  std::string dev;
+  uint8_t* data = nullptr;
+  size_t size = 0;
+};
 
-  uint64_t cap = 0;
-  if (S_ISBLK(dst_st.st_mode)) {
-    ioctl(out, BLKGETSIZE64, &cap);
-  } else {
-    cap = static_cast<uint64_t>(dst_st.st_size);
-  }
-  if (cap == 0 || expected_bytes > cap) {
-    close(in);
-    close(out);
-    if (err != nullptr) *err = "Image exceeds target partition size.";
-    return false;
-  }
-
-  EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-  bool ok = ctx != nullptr && EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1;
-  uint8_t buf[kBufSize];
-  uint64_t written = 0;
-  ssize_t n = 0;
-  while (ok && (n = read(in, buf, sizeof(buf))) > 0) {
-    size_t off = 0;
-    while (off < static_cast<size_t>(n)) {
-      const ssize_t w = write(out, buf + off, static_cast<size_t>(n) - off);
-      if (w < 0 && errno == EINTR) continue;
-      if (w <= 0) {
-        ok = false;
-        break;
-      }
-      off += static_cast<size_t>(w);
+uint64_t DeviceSize(const std::string& dev) {
+  const int fd = open(dev.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) return 0;
+  struct stat st = {};
+  uint64_t size = 0;
+  if (fstat(fd, &st) == 0) {
+    if (S_ISBLK(st.st_mode)) {
+      if (ioctl(fd, BLKGETSIZE64, &size) != 0) size = 0;
+    } else if (S_ISREG(st.st_mode)) {
+      size = static_cast<uint64_t>(st.st_size);
     }
-    if (!ok || EVP_DigestUpdate(ctx, buf, static_cast<size_t>(n)) != 1) {
-      ok = false;
-      break;
-    }
-    written += static_cast<uint64_t>(n);
   }
-  close(in);
-  if (fsync(out) != 0) ok = false;
-  if (close(out) != 0) ok = false;
+  close(fd);
+  return size;
+}
 
+bool ReadFull(int fd, uint8_t* data, size_t len) {
+  while (len > 0) {
+    const ssize_t n = read(fd, data, len);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    data += n;
+    len -= static_cast<size_t>(n);
+  }
+  return true;
+}
+
+bool StageImage(const std::string& kit_dir, const KitImage& img, const std::string& dev, StagedImage* out,
+                std::string* err) {
+  std::string src;
+  if (!ResolveSafeBrowsePath(kit_dir, img.file, &src, err)) return false;
+  const uint64_t cap = DeviceSize(dev);
+  if (cap == 0 || img.bytes == 0 || img.bytes > cap) {
+    *err = "Image does not fit its partition: " + img.partition;
+    return false;
+  }
+  out->partition = img.partition;
+  out->dev = dev;
+  void* mem = mmap(nullptr, static_cast<size_t>(img.bytes), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (mem == MAP_FAILED) {
+    *err = "Not enough memory for " + img.partition;
+    return false;
+  }
+  out->data = static_cast<uint8_t*>(mem);
+  out->size = static_cast<size_t>(img.bytes);
+  const int in = open(src.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  struct stat st = {};
+  const bool read_ok = in >= 0 && fstat(in, &st) == 0 && S_ISREG(st.st_mode) &&
+                       static_cast<uint64_t>(st.st_size) == img.bytes && ReadFull(in, out->data, out->size);
+  if (in >= 0) close(in);
   unsigned char d[EVP_MAX_MD_SIZE];
   unsigned int dl = 0;
-  ok = ok && n == 0 && written == expected_bytes && EVP_DigestFinal_ex(ctx, d, &dl) == 1 && dl == 32;
-  if (ctx != nullptr) EVP_MD_CTX_free(ctx);
-  if (!ok || HexDigest(d, dl) != expected_sha256) {
-    if (err != nullptr) *err = "Image write/hash mismatch for " + dst_path;
+  if (!read_ok || EVP_Digest(out->data, out->size, d, &dl, EVP_sha256(), nullptr) != 1 ||
+      HexDigest(d, dl) != img.sha256) {
+    *err = "The USB drive returned different data than when it was checked: " + img.file;
     return false;
   }
+  return true;
+}
 
-  if (verify_readback) {
-    const int chk = open(dst_path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-    if (chk < 0) {
-      if (err != nullptr) *err = "Cannot reopen partition for read-back verification.";
-      return false;
+bool WriteStagedImage(const StagedImage& img, bool verify_readback, std::string* err) {
+  struct stat st = {};
+  if (lstat(img.dev.c_str(), &st) != 0 || (!S_ISREG(st.st_mode) && !S_ISBLK(st.st_mode))) {
+    *err = "Invalid destination device: " + img.dev;
+    return false;
+  }
+  const int out = open(img.dev.c_str(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC | (S_ISBLK(st.st_mode) ? O_EXCL : 0));
+  if (out < 0) {
+    *err = "Cannot open target partition for writing: " + img.dev;
+    return false;
+  }
+  bool ok = true;
+  for (size_t off = 0; ok && off < img.size;) {
+    const ssize_t w = write(out, img.data + off, std::min(img.size - off, kBufSize));
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) ok = false;
+    if (ok) off += static_cast<size_t>(w);
+  }
+  if (fsync(out) != 0) ok = false;
+  if (close(out) != 0) ok = false;
+  if (!ok) {
+    *err = "Image write failed for " + img.partition;
+    return false;
+  }
+  if (!verify_readback) return true;
+
+  const int chk = open(img.dev.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (chk < 0) {
+    *err = "Cannot reopen partition for read-back verification.";
+    return false;
+  }
+  if (S_ISBLK(st.st_mode)) ioctl(chk, BLKFLSBUF, 0);
+  std::vector<uint8_t> buf(kBufSize);
+  for (size_t off = 0; ok && off < img.size;) {
+    const size_t step = std::min(img.size - off, buf.size());
+    ok = ReadFull(chk, buf.data(), step) && std::memcmp(buf.data(), img.data + off, step) == 0;
+    off += step;
+  }
+  close(chk);
+  if (!ok) *err = "Read-back verification failed for " + img.partition;
+  return ok;
+}
+
+// The rollback index the bootloader may hold is at least the higher one of what the slots hold.
+bool CheckKitRollback(const StagedImage& vbmeta, const KitInstallEnv& env, std::string* err) {
+  VbmetaHeaderInfo cand, hdr;
+  std::string why;
+  if (!ParseVbmetaHeader(vbmeta.data, vbmeta.size, &cand, &why)) {
+    *err = "The kit's vbmeta image is not valid: " + why;
+    return false;
+  }
+  if (!env.check_rollback) return true;
+  const bool locked = env.verified_boot_state != "orange";
+  std::optional<uint64_t> installed = env.installed_vbmeta_rb;
+  if (!installed.has_value() && ReadVbmetaHeaderFromFile(vbmeta.dev, &hdr, &why)) installed = hdr.rollback_index;
+  std::optional<uint64_t> other = env.other_slot_rb;
+  if (!other.has_value()) {
+    const std::string name = "vbmeta" + OtherSlot(env.target_slot);
+    std::string dev;
+    if (ResolvePartitionPath(env.by_name_dir + "/" + name, name, env.sys_block_dir, &dev, &why) &&
+        ReadVbmetaHeaderFromFile(dev, &hdr, &why)) {
+      other = hdr.rollback_index;
     }
-    if (S_ISBLK(dst_st.st_mode)) ioctl(chk, BLKFLSBUF, 0);
-    EVP_MD_CTX* vctx = EVP_MD_CTX_new();
-    bool vok = vctx != nullptr && EVP_DigestInit_ex(vctx, EVP_sha256(), nullptr) == 1;
-    uint64_t left = expected_bytes;
-    while (vok && left > 0) {
-      const size_t step = static_cast<size_t>(std::min<uint64_t>(sizeof(buf), left));
-      size_t got = 0;
-      while (got < step) {
-        const ssize_t r = read(chk, buf + got, step - got);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) {
-          vok = false;
-          break;
-        }
-        got += static_cast<size_t>(r);
+  }
+  if (!installed.has_value()) installed = other;  // an empty slot
+  if (!installed.has_value()) {
+    if (!locked) return true;
+    *err = "Locked bootloader: the installed rollback index can't be read.";
+    return false;
+  }
+  const RollbackCheckResult r = CheckRollbackSafety(*installed, cand.rollback_index, locked, other);
+  if (!r.ok()) *err = r.reason;
+  return r.ok();
+}
+
+// Everything that can go wrong with the boot images is found here, before the first write.
+bool StageImages(const FieldKit& kit, const std::vector<KitImage>& images, const KitInstallEnv& env,
+                 SlotKind boot_must_be, std::vector<StagedImage>* out, std::string* err) {
+  const bool locked = env.verified_boot_state != "orange";
+  if (locked && !env.avb_check) {
+    *err = "Locked bootloader: AVB verification hook is required before flashing.";
+    return false;
+  }
+  for (const KitImage& img : images) {
+    const std::string full_name = img.partition + env.target_slot;
+    std::string dev;
+    if (!ResolvePartitionPath(env.by_name_dir + "/" + full_name, full_name, env.sys_block_dir, &dev, err)) return false;
+    StagedImage staged;
+    if (!StageImage(kit.dir, img, dev, &staged, err)) return false;
+    if (locked) {
+      std::string avb_err;
+      if (!env.avb_check(staged.data, staged.size, img.partition, &avb_err)) {
+        *err = "AVB verification failed for " + img.partition + ": " + avb_err;
+        return false;
       }
-      if (vok && EVP_DigestUpdate(vctx, buf, step) != 1) vok = false;
-      left -= step;
     }
-    close(chk);
-    unsigned char vd[EVP_MAX_MD_SIZE];
-    unsigned int vdl = 0;
-    vok = vok && EVP_DigestFinal_ex(vctx, vd, &vdl) == 1 && vdl == 32;
-    if (vctx != nullptr) EVP_MD_CTX_free(vctx);
-    if (!vok || HexDigest(vd, vdl) != expected_sha256) {
-      if (err != nullptr) *err = "Read-back verification failed for " + dst_path;
+    // The updater and this recovery tell the slots apart by this header (slots.h).
+    if (img.partition == "boot" &&
+        ClassifyBootHeader(std::string(reinterpret_cast<const char*>(staged.data), std::min<size_t>(staged.size, 4096))) !=
+            boot_must_be) {
+      *err = boot_must_be == SlotKind::kLinux ? "The kit's Linux boot image is not a Linux boot image."
+                                              : "The kit's Android boot image is not an Android boot image.";
       return false;
     }
+    if (img.partition == "vbmeta" && !CheckKitRollback(staged, env, err)) return false;
+    out->push_back(std::move(staged));
+  }
+  return true;
+}
+
+bool WriteStagedImages(const std::vector<StagedImage>& images, const KitInstallEnv& env,
+                       const std::function<void(const std::string&, uint64_t, uint64_t)>& progress,
+                       KitInstallResult* res) {
+  for (const StagedImage& img : images) {
+    const std::string name = img.partition + env.target_slot;
+    if (progress) progress(name, 0, img.size);
+    if (env.byte_progress) env.byte_progress(0, img.size, name + " write");
+    if (!WriteStagedImage(img, env.verify_readback, &res->error)) return false;
+    res->written_partitions.push_back(name);
+    if (env.byte_progress) env.byte_progress(img.size, img.size, name + " verify");
+    if (progress) progress(name, img.size, img.size);
   }
   return true;
 }
@@ -449,6 +546,7 @@ bool LoadFieldKit(const std::string& kit_dir, FieldKit* out, std::string* err) {
     return false;
   }
 
+  if (err != nullptr) *err = "manifest.json is damaged or not a Field Kit manifest.";
   JsonReader cur(json);
   FieldKit kit;
   kit.dir = kit_dir;
@@ -557,6 +655,10 @@ bool LoadFieldKit(const std::string& kit_dir, FieldKit* out, std::string* err) {
       if (err != nullptr) *err = "Invalid Linux Field Kit layout or missing rootfs_parts.";
       return false;
     }
+    if (!kit.linux_payload.rootfs_sparse) {
+      if (err != nullptr) *err = "The Linux image in a Field Kit must be a sparse image.";
+      return false;
+    }
     for (const KitRootfsPart& p : kit.linux_payload.rootfs_parts) {
       if (!IsSafeKitRelPath(p.file) || p.bytes == 0 || !IsHex64(p.sha256)) {
         if (err != nullptr) *err = "Invalid rootfs_parts entry.";
@@ -580,6 +682,7 @@ bool LoadFieldKit(const std::string& kit_dir, FieldKit* out, std::string* err) {
     }
   }
 
+  if (err != nullptr) err->clear();
   *out = std::move(kit);
   return true;
 }
@@ -611,7 +714,7 @@ VerifyKitResult VerifyFieldKit(
       ++res.files_checked;
     }
   }
-  if (res.failed_files.empty() && kit.has_linux && kit.linux_payload.rootfs_sparse) {
+  if (res.failed_files.empty() && kit.has_linux) {
     std::vector<std::string> part_paths;
     for (const KitRootfsPart& p : kit.linux_payload.rootfs_parts) {
       std::string full;
@@ -623,7 +726,7 @@ VerifyKitResult VerifyFieldKit(
     }
     if (res.failed_files.empty()) {
       SparseInfo info;
-      if (!ProbeSparseHeader(part_paths, &info, &res.error)) {
+      if (!ValidateSparseStream(part_paths, &info, &res.error)) {
         res.failed_files.push_back(kit.linux_payload.rootfs_parts.front().file);
       } else if (kit.linux_payload.rootfs_expanded_bytes > 0 &&
                  info.expanded_bytes != kit.linux_payload.rootfs_expanded_bytes) {
@@ -648,32 +751,19 @@ KitInstallResult InstallLinuxFromKit(
     res.error = "Target slot must be explicitly _a or _b.";
     return res;
   }
-  if (env.target_slot_kind == SlotKind::kAndroid) {
-    res.error = "Refusing to install Linux onto the Android slot.";
+  if (env.target_slot_kind != SlotKind::kLinux && env.target_slot_kind != SlotKind::kEmpty) {
+    res.error = env.target_slot_kind == SlotKind::kAndroid ? "Refusing to install Linux onto the Android slot."
+                                                           : "Refusing to install Linux: the slot can't be read.";
     return res;
   }
 
   // Verify every single file before writing anything.
-  const VerifyKitResult vr = VerifyFieldKit(kit);
+  const VerifyKitResult vr = VerifyFieldKit(kit, [&](const std::string& file, size_t idx, size_t total) {
+    if (env.byte_progress) env.byte_progress(idx, total, "Checking " + file);
+  });
   if (!vr.ok) {
     res.error = "Field Kit verification failed before flashing: " + vr.error;
     return res;
-  }
-
-  // On a locked bootloader, refuse unverified boot images.
-  if (env.verified_boot_state != "orange") {
-    if (!env.avb_check) {
-      res.error = "Locked bootloader: AVB verification hook is required before flashing.";
-      return res;
-    }
-    for (const KitImage& img : kit.linux_payload.images) {
-      std::string full, avb_err;
-      if (!ResolveSafeBrowsePath(kit.dir, img.file, &full, &avb_err) ||
-          !env.avb_check(full, img.partition, &avb_err)) {
-        res.error = "AVB verification failed for " + img.partition + ": " + avb_err;
-        return res;
-      }
-    }
   }
 
   // Resolve ALL target partitions strictly before writing a single byte.
@@ -682,97 +772,33 @@ KitInstallResult InstallLinuxFromKit(
                             &res.error)) {
     return res;
   }
-  std::vector<std::string> image_devs;
-  std::vector<std::string> image_srcs;
-  for (const KitImage& img : kit.linux_payload.images) {
-    std::string dev, src;
-    const std::string full_name = img.partition + env.target_slot;
-    if (!ResolvePartitionPath(env.by_name_dir + "/" + full_name, full_name, env.sys_block_dir, &dev, &res.error) ||
-        !ResolveSafeBrowsePath(kit.dir, img.file, &src, &res.error)) {
-      return res;
-    }
-    image_devs.push_back(dev);
-    image_srcs.push_back(src);
-  }
-
-  // Check vbmeta rollback safety if requested and both headers are valid AVB0 (or explicitly supplied).
-  if (env.check_rollback) {
-    for (size_t i = 0; i < kit.linux_payload.images.size(); ++i) {
-      if (kit.linux_payload.images[i].partition != "vbmeta") continue;
-      VbmetaHeaderInfo cand_hdr, inst_hdr, other_hdr;
-      std::string rb_err;
-      if (!ReadVbmetaHeaderFromFile(image_srcs[i], &cand_hdr, &rb_err)) break;
-      std::optional<uint64_t> inst_rb = env.installed_vbmeta_rb;
-      if (!inst_rb.has_value() && ReadVbmetaHeaderFromFile(image_devs[i], &inst_hdr, &rb_err)) {
-        inst_rb = inst_hdr.rollback_index;
-      }
-      std::optional<uint64_t> other_rb = env.other_slot_rb;
-      if (!other_rb.has_value()) {
-        const std::string other = env.target_slot == "_a" ? "_b" : "_a";
-        std::string other_dev;
-        if (ResolvePartitionPath(env.by_name_dir + "/vbmeta" + other, "vbmeta" + other, env.sys_block_dir,
-                                 &other_dev, &rb_err) &&
-            ReadVbmetaHeaderFromFile(other_dev, &other_hdr, &rb_err)) {
-          other_rb = other_hdr.rollback_index;
-        }
-      }
-      if (inst_rb.has_value()) {
-        const RollbackCheckResult rbc =
-            CheckRollbackSafety(*inst_rb, cand_hdr.rollback_index, env.verified_boot_state != "orange", other_rb);
-        if (!rbc.ok()) {
-          res.error = rbc.reason;
-          return res;
-        }
-      }
-    }
-  }
+  std::vector<StagedImage> images;
+  if (!StageImages(kit, kit.linux_payload.images, env, SlotKind::kLinux, &images, &res.error)) return res;
 
   // Flash rootfs stream to ryu_linux.
-  std::vector<std::string> rootfs_paths;
+  std::vector<std::string> rootfs_paths, rootfs_sha;
   for (const KitRootfsPart& p : kit.linux_payload.rootfs_parts) {
     std::string full;
     if (!ResolveSafeBrowsePath(kit.dir, p.file, &full, &res.error)) return res;
     rootfs_paths.push_back(full);
+    rootfs_sha.push_back(p.sha256);
   }
-  if (kit.linux_payload.rootfs_sparse) {
-    const SparseFlashResult sr = FlashSparseStream(
-        rootfs_paths, rootfs_dev, env.verify_readback, 0,
-        [&](uint64_t done, uint64_t total, const std::string& phase) {
-          if (env.byte_progress) env.byte_progress(done, total, "ryu_linux " + phase);
-          if (progress && phase == "write") progress("ryu_linux", done, total);
-        });
-    if (!sr.ok) {
-      res.error = "ryu_linux sparse flash failed: " + sr.error;
-      return res;
-    }
-    res.written_partitions.push_back("ryu_linux");
-  } else {
-    if (rootfs_paths.size() != 1) {
-      res.error = "Non-sparse rootfs supports only one image file.";
-      return res;
-    }
-    if (!WriteRawImageWithReadback(rootfs_paths[0], rootfs_dev, kit.linux_payload.rootfs_parts[0].bytes,
-                                   kit.linux_payload.rootfs_parts[0].sha256, env.verify_readback, &res.error)) {
-      return res;
-    }
-    res.written_partitions.push_back("ryu_linux");
+  res.started_writing = true;
+  const SparseFlashResult sr = FlashSparseStream(
+      rootfs_paths, rootfs_dev, env.verify_readback, 0,
+      [&](uint64_t done, uint64_t total, const std::string& phase) {
+        if (env.byte_progress) env.byte_progress(done, total, "ryu_linux " + phase);
+        if (progress && phase == "write") progress("ryu_linux", done, total);
+      },
+      rootfs_sha);
+  if (!sr.ok) {
+    res.error = "ryu_linux sparse flash failed: " + sr.error;
+    return res;
   }
+  res.written_partitions.push_back("ryu_linux");
 
   // Flash allowlisted Linux boot images (vbmeta strictly last).
-  for (size_t i = 0; i < kit.linux_payload.images.size(); ++i) {
-    const KitImage& img = kit.linux_payload.images[i];
-    if (progress) progress(img.partition + env.target_slot, 0, img.bytes);
-    if (env.byte_progress) env.byte_progress(0, img.bytes, img.partition + env.target_slot + " write");
-    if (!WriteRawImageWithReadback(image_srcs[i], image_devs[i], img.bytes, img.sha256, env.verify_readback,
-                                   &res.error)) {
-      return res;
-    }
-    res.written_partitions.push_back(img.partition + env.target_slot);
-    if (env.byte_progress) env.byte_progress(img.bytes, img.bytes, img.partition + env.target_slot + " verify");
-    if (progress) progress(img.partition + env.target_slot, img.bytes, img.bytes);
-  }
-
-  res.ok = true;
+  res.ok = WriteStagedImages(images, env, progress, &res);
   return res;
 }
 
@@ -793,85 +819,18 @@ KitInstallResult InstallAndroidRepairFromKit(
     return res;
   }
 
-  const VerifyKitResult vr = VerifyFieldKit(kit);
+  const VerifyKitResult vr = VerifyFieldKit(kit, [&](const std::string& file, size_t idx, size_t total) {
+    if (env.byte_progress) env.byte_progress(idx, total, "Checking " + file);
+  });
   if (!vr.ok) {
     res.error = "Field Kit verification failed before flashing: " + vr.error;
     return res;
   }
 
-  if (env.verified_boot_state != "orange") {
-    if (!env.avb_check) {
-      res.error = "Locked bootloader: AVB verification hook is required before flashing.";
-      return res;
-    }
-    for (const KitImage& img : kit.android_payload.images) {
-      std::string full, avb_err;
-      if (!ResolveSafeBrowsePath(kit.dir, img.file, &full, &avb_err) ||
-          !env.avb_check(full, img.partition, &avb_err)) {
-        res.error = "AVB verification failed for " + img.partition + ": " + avb_err;
-        return res;
-      }
-    }
-  }
-
-  std::vector<std::string> image_devs, image_srcs;
-  for (const KitImage& img : kit.android_payload.images) {
-    std::string dev, src;
-    const std::string full_name = img.partition + env.target_slot;
-    if (!ResolvePartitionPath(env.by_name_dir + "/" + full_name, full_name, env.sys_block_dir, &dev, &res.error) ||
-        !ResolveSafeBrowsePath(kit.dir, img.file, &src, &res.error)) {
-      return res;
-    }
-    image_devs.push_back(dev);
-    image_srcs.push_back(src);
-  }
-
-  // Check vbmeta rollback safety if requested and both headers are valid AVB0 (or explicitly supplied).
-  if (env.check_rollback) {
-    for (size_t i = 0; i < kit.android_payload.images.size(); ++i) {
-      if (kit.android_payload.images[i].partition != "vbmeta") continue;
-      VbmetaHeaderInfo cand_hdr, inst_hdr, other_hdr;
-      std::string rb_err;
-      if (!ReadVbmetaHeaderFromFile(image_srcs[i], &cand_hdr, &rb_err)) break;
-      std::optional<uint64_t> inst_rb = env.installed_vbmeta_rb;
-      if (!inst_rb.has_value() && ReadVbmetaHeaderFromFile(image_devs[i], &inst_hdr, &rb_err)) {
-        inst_rb = inst_hdr.rollback_index;
-      }
-      std::optional<uint64_t> other_rb = env.other_slot_rb;
-      if (!other_rb.has_value()) {
-        const std::string other = env.target_slot == "_a" ? "_b" : "_a";
-        std::string other_dev;
-        if (ResolvePartitionPath(env.by_name_dir + "/vbmeta" + other, "vbmeta" + other, env.sys_block_dir,
-                                 &other_dev, &rb_err) &&
-            ReadVbmetaHeaderFromFile(other_dev, &other_hdr, &rb_err)) {
-          other_rb = other_hdr.rollback_index;
-        }
-      }
-      if (inst_rb.has_value()) {
-        const RollbackCheckResult rbc =
-            CheckRollbackSafety(*inst_rb, cand_hdr.rollback_index, env.verified_boot_state != "orange", other_rb);
-        if (!rbc.ok()) {
-          res.error = rbc.reason;
-          return res;
-        }
-      }
-    }
-  }
-
-  for (size_t i = 0; i < kit.android_payload.images.size(); ++i) {
-    const KitImage& img = kit.android_payload.images[i];
-    if (progress) progress(img.partition + env.target_slot, 0, img.bytes);
-    if (env.byte_progress) env.byte_progress(0, img.bytes, img.partition + env.target_slot + " write");
-    if (!WriteRawImageWithReadback(image_srcs[i], image_devs[i], img.bytes, img.sha256, env.verify_readback,
-                                   &res.error)) {
-      return res;
-    }
-    res.written_partitions.push_back(img.partition + env.target_slot);
-    if (env.byte_progress) env.byte_progress(img.bytes, img.bytes, img.partition + env.target_slot + " verify");
-    if (progress) progress(img.partition + env.target_slot, img.bytes, img.bytes);
-  }
-
-  res.ok = true;
+  std::vector<StagedImage> images;
+  if (!StageImages(kit, kit.android_payload.images, env, SlotKind::kAndroid, &images, &res.error)) return res;
+  res.started_writing = true;
+  res.ok = WriteStagedImages(images, env, progress, &res);
   return res;
 }
 

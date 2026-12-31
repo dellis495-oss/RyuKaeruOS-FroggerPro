@@ -137,5 +137,38 @@ else
     ok "refuse_bad_label"
 fi
 
+# 14. A drive that stores something else than it was given: no bundle may claim to be good.
+mkdir -p "$SUB/bin"
+REAL_CAT=$(command -v cat)
+printf '#!/bin/sh\n"%s" "$@"; case "$1" in *.bak) printf X ;; esac\n' "$REAL_CAT" > "$SUB/bin/cat"
+chmod +x "$SUB/bin/cat"
+if PATH="$SUB/bin:$PATH" sh "$SCRIPT" --export --src "$SRC" --usb "$USB" --label badcopy >"$SUB/out" 2>&1; then
+    bad "export_detects_bad_copy" "exported a damaged copy"
+else
+    ok "export_detects_bad_copy"
+fi
+[ ! -e "$USB/KaeruOS/vault-backups/badcopy" ] && ok "failed_export_removed" || bad "failed_export_removed" "unfinished bundle left"
+
+# 15. The same while restoring over existing files: the good file must survive.
+if PATH="$SUB/bin:$PATH" sh "$SCRIPT" --restore "$BUNDLE" --dst "$DST" --force >"$SUB/out" 2>&1; then
+    bad "restore_detects_bad_copy" "restored a damaged copy"
+elif [ "$(cat "$DST/kaeru-pass/snap-1.bak")" = "opaque-pass-enc-v1" ] && [ "$(cat "$DST/kaeru-notes/snap-n1.bak")" = "opaque-notes-enc-v2" ]; then
+    ok "restore_keeps_good_file"
+else
+    bad "restore_keeps_good_file" "existing snapshot was replaced by a damaged one"
+fi
+
+# 16. SHA256SUMS changes between the check and the restore: the path is checked again.
+printf '#!/bin/sh\n[ "$2" != "%s" ] || printf "%%064d  ../../evil.bak\\n" 0 > "%s/SHA256SUMS"\nexec %s "$@"\n' \
+    "$SUB/dst3" "$BUNDLE" "$(command -v chmod)" > "$SUB/bin/chmod"
+chmod +x "$SUB/bin/chmod"
+cp "$BUNDLE/SHA256SUMS" "$SUB/sums.orig"
+if PATH="$SUB/bin:$PATH" sh "$SCRIPT" --restore "$BUNDLE" --dst "$SUB/dst3" >"$SUB/out" 2>&1; then
+    bad "refuse_changed_sums" "accepted"
+else
+    grep -q 'unsafe path' "$SUB/out" && ok "refuse_changed_sums" || bad "refuse_changed_sums" "$(cat "$SUB/out")"
+fi
+cp "$SUB/sums.orig" "$BUNDLE/SHA256SUMS"
+
 echo "usb-backup tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

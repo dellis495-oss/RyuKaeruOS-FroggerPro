@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// appPort is where other apps on this phone, such as Kaeru Browser, find Tor.
+const appPort = "127.0.0.1:9050"
+
+type TorOptions struct {
+	Binary, Dir, DNSAddr string
+	AppPort              bool
+	Upstream             *SocksServer // Both mode: Tor goes out through the VPN
+}
+
+func (o TorOptions) socksPath() string   { return filepath.Join(o.Dir, "s") }
+func (o TorOptions) controlPath() string { return filepath.Join(o.Dir, "c") }
+
+func (o TorOptions) torrc() (string, error) {
+	for _, s := range []string{o.Dir, o.DNSAddr} {
+		if strings.ContainsAny(s, "\"\\\r\n") {
+			return "", errors.New("unusable path")
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "DataDirectory \"%s\"\n", filepath.Join(o.Dir, "data"))
+	fmt.Fprintf(&b, "SocksPort \"unix:%s\"\n", o.socksPath())
+	if o.AppPort {
+		fmt.Fprintf(&b, "SocksPort %s\n", appPort)
+	}
+	fmt.Fprintf(&b, "ControlSocket \"%s\"\n", o.controlPath())
+	fmt.Fprintf(&b, "DNSPort %s\n", o.DNSAddr)
+	// Lets every app open .onion addresses: the name becomes a stand-in address.
+	b.WriteString("AutomapHostsOnResolve 1\nAutomapHostsSuffixes .onion\n")
+	b.WriteString("VirtualAddrNetworkIPv4 10.192.0.0/10\nVirtualAddrNetworkIPv6 [FC00::]/7\n")
+	b.WriteString("ClientOnly 1\nAvoidDiskWrites 1\nSafeLogging 1\nLog notice stdout\n")
+	fmt.Fprintf(&b, "__OwningControllerProcess %d\n", os.Getpid())
+	if o.Upstream != nil {
+		fmt.Fprintf(&b, "Socks5Proxy %s\nSocks5ProxyUsername %s\nSocks5ProxyPassword %s\n",
+			o.Upstream.Addr(), o.Upstream.user, o.Upstream.pass)
+	}
+	return b.String(), nil
+}
+
+var bootLine = regexp.MustCompile(`Bootstrapped (\d+)%`)
+
+// runTor runs Tor until it ends or ctx is cancelled, reporting its start progress.
+func runTor(ctx context.Context, o TorOptions, progress func(int)) error {
+	rc, err := o.torrc()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(o.Dir, "data"), 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(o.Dir, 0o700); err != nil {
+		return err
+	}
+	none := filepath.Join(o.Dir, "none")
+	if err := os.WriteFile(none, nil, 0o600); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, o.Binary, "--defaults-torrc", none, "-f", "-")
+	cmd.Stdin = strings.NewReader(rc)
+	cmd.Env = []string{"HOME=" + o.Dir, "TMPDIR=" + o.Dir}
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 3 * time.Second
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	last := ""
+	lines := bufio.NewScanner(out)
+	for lines.Scan() {
+		if m := bootLine.FindStringSubmatch(lines.Text()); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			progress(n)
+		} else if strings.Contains(lines.Text(), "[err]") {
+			last = lines.Text()
+		}
+	}
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if last != "" {
+		return errors.New(last)
+	}
+	if err == nil {
+		err = errors.New("Tor stopped")
+	}
+	return err
+}
+
+// newIdentity makes Tor use fresh paths for everything opened from now on.
+func newIdentity(control string) error {
+	c, err := net.DialTimeout("unix", control, 3*time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	r := bufio.NewReader(c)
+	for _, line := range []string{"AUTHENTICATE", "SIGNAL NEWNYM"} {
+		if _, err := fmt.Fprintf(c, "%s\r\n", line); err != nil {
+			return err
+		}
+		answer, err := r.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(answer, "250") {
+			return errors.New(strings.TrimSpace(answer))
+		}
+	}
+	return nil
+}
+
+func freeUDP() (string, error) {
+	c, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	return c.LocalAddr().String(), nil
+}
+
+func portFree(addr string) bool {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return false
+	}
+	l.Close()
+	return true
+}
