@@ -286,10 +286,10 @@ bool ProbeSparseHeader(const std::vector<std::string>& part_paths, SparseInfo* o
   return ParseHeader(reader, out, err);
 }
 
-SparseFlashResult FlashSparseImage(
+SparseFlashResult FlashSparseStream(
     const std::vector<std::string>& part_paths, const std::string& target_path,
     bool verify_readback, uint64_t max_target_bytes,
-    std::function<void(uint64_t done_bytes, uint64_t total_bytes)> progress) {
+    SparseProgressCallback progress) {
   SparseFlashResult res;
   if (IsForbiddenPrefix(target_path)) {
     res.error = "Refusing to flash to a protected path.";
@@ -404,6 +404,7 @@ SparseFlashResult FlashSparseImage(
         out_offset += step;
         res.written_bytes += step;
         left -= step;
+        if (progress) progress(out_offset, res.info.expanded_bytes, "write");
       }
       if (sctx != nullptr) {
         unsigned char d[EVP_MAX_MD_SIZE];
@@ -457,6 +458,7 @@ SparseFlashResult FlashSparseImage(
         out_offset += step;
         res.written_bytes += step;
         left -= step;
+        if (progress) progress(out_offset, res.info.expanded_bytes, "write");
       }
       if (sctx != nullptr) {
         unsigned char d[EVP_MAX_MD_SIZE];
@@ -496,7 +498,9 @@ SparseFlashResult FlashSparseImage(
     }
 
     ++res.chunks_processed;
-    if (progress) progress(out_offset, res.info.expanded_bytes);
+    if (progress && (chunk_type == kSparseChunkDontCare || chunk_type == kSparseChunkCrc32)) {
+      progress(out_offset, res.info.expanded_bytes, "write");
+    }
   }
 
   if (blocks_seen != res.info.total_blks) {
@@ -522,6 +526,9 @@ SparseFlashResult FlashSparseImage(
       return res;
     }
     if (S_ISBLK(tst.st_mode)) ioctl(check_fd, BLKFLSBUF, 0);
+    uint64_t verify_total = 0;
+    uint64_t verify_done = 0;
+    for (const WrittenSpan& span : spans) verify_total += span.bytes;
     for (const WrittenSpan& span : spans) {
       EVP_MD_CTX* vctx = EVP_MD_CTX_new();
       bool ok = vctx != nullptr && EVP_DigestInit_ex(vctx, EVP_sha256(), nullptr) == 1;
@@ -535,6 +542,8 @@ SparseFlashResult FlashSparseImage(
         }
         off += step;
         left -= step;
+        verify_done += step;
+        if (progress) progress(verify_done, verify_total, "verify");
       }
       unsigned char d[EVP_MAX_MD_SIZE];
       unsigned int dl = 0;
@@ -556,6 +565,19 @@ SparseFlashResult FlashSparseImage(
   res.expanded_bytes = res.info.expanded_bytes;
   res.ok = true;
   return res;
+}
+
+SparseFlashResult FlashSparseImage(
+    const std::vector<std::string>& part_paths, const std::string& target_path,
+    bool verify_readback, uint64_t max_target_bytes,
+    std::function<void(uint64_t done_bytes, uint64_t total_bytes)> progress) {
+  SparseProgressCallback cb;
+  if (progress) {
+    cb = [progress](uint64_t done, uint64_t total, const std::string& phase) {
+      if (phase == "write") progress(done, total);
+    };
+  }
+  return FlashSparseStream(part_paths, target_path, verify_readback, max_target_bytes, std::move(cb));
 }
 
 }  // namespace ryu

@@ -53,6 +53,7 @@ private val FIND_DOCTOR = Root.findTool("DOC", "kaeru-doctor")
 private val FIND_GADGET = Root.findTool("UG", "kaeru-usb-gadget")
 private val FIND_SHARED = Root.findTool("RS", "ryu-shared.sh")
 private val FIND_USB_LINUX = Root.findTool("UL", "kaeru-usb-linux")
+private val FIND_USB_BACKUP = Root.findTool("UB", "kaeru-usb-backup")
 private val FIND_PANIC =
     "KP=''; _d='/system_ext/bin /system/bin'; " +
         "[ \"$(getprop ro.kaeru.release_hardened)\" = 1 ] || _d=\"\$_d /data/local/kaeru\"; " +
@@ -796,6 +797,165 @@ internal fun KaeruAddonsSection(model: AppModel) {
 
     // --- 7. Change Linux from USB (ryu-field-kit-v1) ---
     UsbLinuxInstallCard(model = model, isRoot = isRoot)
+
+    // --- 8. USB Vault Backup & Restore (ryu-usb-vault-backup-v1) ---
+    UsbVaultBackupCard(isRoot = isRoot)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UsbVaultBackupCard(isRoot: Boolean) {
+    val scope = rememberCoroutineScope()
+    var bundles by remember { mutableStateOf<List<AddonRules.UsbVaultBackup>>(emptyList()) }
+    var selectedDir by remember { mutableStateOf("") }
+    var usbRoot by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    var statusMsg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var verified by remember { mutableStateOf<Boolean?>(null) }
+    var confirmRestore by remember { mutableStateOf(false) }
+
+    Panel(
+        "USB Vault Backup & Restore",
+        "Export & restore verified encrypted snapshots verbatim (no HMAC key copied, never decrypts)",
+        icon = Icons.Default.Usb,
+        action = {
+            val (lbl, col) = when (verified) {
+                true -> "VERIFIED" to KaeruTokens.Emerald
+                false -> "FAILED" to KaeruTokens.Crimson
+                null -> if (bundles.isNotEmpty()) "${bundles.size} FOUND" to KaeruTokens.Amber else "STANDBY" to KaeruTokens.SlateMuted
+            }
+            StatusPill(lbl, col)
+        },
+    ) {
+        if (bundles.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                bundles.forEach { b ->
+                    FilterChip(
+                        selected = selectedDir == b.dir,
+                        onClick = { selectedDir = b.dir; verified = null },
+                        label = { Text("${b.label} (${b.snapshotCount})") },
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = usbRoot,
+            onValueChange = { usbRoot = it },
+            label = { Text("USB root for export (e.g. /mnt/media_rw/USB1)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = label,
+            onValueChange = { label = it },
+            label = { Text("Optional export label (blank = UTC timestamp)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = selectedDir,
+            onValueChange = { selectedDir = it; verified = null },
+            label = { Text("Selected bundle dir (for Verify / Restore)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(
+                enabled = !busy && isRoot,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        val arg = usbRoot.trim().takeIf { it.isNotEmpty() }?.let { " --usb-root ${Root.q(it)}" }.orEmpty()
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_USB_BACKUP}sh \"\$UB\" --list$arg", 20) }
+                        bundles = AddonRules.parseUsbBackupList(r.out)
+                        if (bundles.isNotEmpty() && selectedDir.isBlank()) selectedDir = bundles.first().dir
+                        statusMsg = if (bundles.isNotEmpty()) {
+                            "Found ${bundles.size} USB backup bundle(s)."
+                        } else {
+                            (r.err + "\n" + r.out).trim().ifBlank { "No USB vault backup bundles found." }
+                        }
+                        busy = false
+                    }
+                },
+            ) { Text("Scan USB Backups") }
+            OutlinedButton(
+                enabled = !busy && isRoot && selectedDir.isNotBlank(),
+                onClick = {
+                    val dir = selectedDir.trim()
+                    if (!dir.startsWith("/") || ".." in dir) {
+                        statusMsg = "Bundle path must be absolute without '..'"
+                        return@OutlinedButton
+                    }
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_USB_BACKUP}sh \"\$UB\" --verify ${Root.q(dir)}", 60) }
+                        verified = r.ok && "VERIFY_OK" in r.out
+                        statusMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Bundle verified." else "Verify failed (${r.code})" }
+                        busy = false
+                    }
+                },
+            ) { Text("Verify") }
+            Button(
+                enabled = !busy && isRoot && usbRoot.isNotBlank(),
+                onClick = {
+                    val u = usbRoot.trim()
+                    if (!u.startsWith("/") || ".." in u) {
+                        statusMsg = "USB root must be absolute without '..'"
+                        return@Button
+                    }
+                    val lblErr = AddonRules.validateBackupLabel(label)
+                    if (lblErr != null) { statusMsg = lblErr; return@Button }
+                    val lblArg = label.trim().takeIf { it.isNotEmpty() }?.let { " --label ${Root.q(it)}" }.orEmpty()
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) {
+                            Root.run("${FIND_USB_BACKUP}sh \"\$UB\" --export --src /data/local/ryu-shared/backups --usb ${Root.q(u)}$lblArg", 90)
+                        }
+                        statusMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Exported." else "Export failed (${r.code})" }
+                        busy = false
+                    }
+                },
+            ) { Text("Export Snapshots to USB") }
+            OutlinedButton(
+                enabled = !busy && isRoot && selectedDir.isNotBlank(),
+                onClick = { confirmRestore = true },
+            ) { Text("Restore from USB") }
+        }
+        if (statusMsg.isNotBlank()) {
+            Text(statusMsg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        }
+        if (!isRoot) Hint("Needs root to run kaeru-usb-backup.")
+    }
+
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("Restore snapshots from USB?") },
+            text = {
+                Text(
+                    "Verifies and restores encrypted snapshots verbatim from:\n\n" +
+                        selectedDir.trim() +
+                        "\n\ninto /data/local/ryu-shared/backups without overwriting existing files."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmRestore = false
+                    val dir = selectedDir.trim()
+                    scope.launch {
+                        busy = true
+                        val r = withContext(Dispatchers.IO) {
+                            Root.run("${FIND_USB_BACKUP}sh \"\$UB\" --restore ${Root.q(dir)} --dst /data/local/ryu-shared/backups", 90)
+                        }
+                        statusMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Restored." else "Restore failed (${r.code})" }
+                        busy = false
+                    }
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

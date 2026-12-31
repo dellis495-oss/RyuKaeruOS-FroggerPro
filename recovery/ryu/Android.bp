@@ -67,6 +67,7 @@ cc_library_static {
         "recovery_text.cpp",
         "rescue.cpp",
         "rescue_bundle.cpp",
+        "rollback_guard.cpp",
         "run_tool.cpp",
         "ryu_device.cpp",
         "ryu_ui.cpp",

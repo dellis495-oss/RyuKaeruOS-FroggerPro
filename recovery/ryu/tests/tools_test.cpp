@@ -13,6 +13,7 @@
 #include "boot_check.h"
 #include "console.h"
 #include "hardware.h"
+#include "rollback_guard.h"
 #include "usb_drive.h"
 
 using namespace ryu;
@@ -100,6 +101,17 @@ TEST_F(BootParts, ChecksSwitchedOff) {
   const BootCheck c = Check();
   EXPECT_TRUE(c.checks_off);
   EXPECT_FALSE(c.good());
+}
+TEST_F(BootParts, RollbackGuardParsesRealAvbtoolVbmeta) {
+  VbmetaHeaderInfo info;
+  std::string err;
+  ASSERT_TRUE(ReadVbmetaHeaderFromFile(dir + "/vbmeta_a", &info, &err)) << err;
+  EXPECT_EQ(0u, info.flags);
+  EXPECT_EQ(0ULL, info.rollback_index);
+  EXPECT_NE(std::string::npos, info.release_string.find("avbtool"));
+
+  ASSERT_TRUE(ReadVbmetaHeaderFromFile(dir + "/vbmeta_off", &info, &err)) << err;
+  EXPECT_EQ(2u, info.flags);
 }
 
 class ConsoleTest : public Folder {

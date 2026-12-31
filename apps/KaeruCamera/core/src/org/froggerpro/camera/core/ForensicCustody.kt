@@ -72,6 +72,17 @@ data class PrivacyScrubDiff(
  * JSON keys are serialized compactly in strict alphabetical order:
  * byte_length, capture_sha256, exif_scrubbed, [hmac_sha256], [lens], media_type, [note], timestamp_utc.
  */
+data class RedactedRegion(
+    val x: Int,
+    val y: Int,
+    val w: Int,
+    val h: Int,
+) {
+    init {
+        require(x >= 0 && y >= 0 && w > 0 && h > 0) { "Invalid redacted region bounds: ($x,$y,$w,$h)" }
+    }
+}
+
 data class CustodyReceipt(
     val timestampUtc: String,
     val captureSha256: String,
@@ -81,10 +92,12 @@ data class CustodyReceipt(
     val lens: String? = null,
     val note: String? = null,
     val hmacSha256: String? = null,
+    val sourceSha256: String? = null,
+    val redactedRegions: List<RedactedRegion>? = null,
 ) {
     /** Compact, deterministic canonical JSON with alphabetically sorted keys. */
     fun toCanonicalJson(includeSeal: Boolean = true): String = buildString {
-        val fields = ArrayList<Pair<String, String>>(8)
+        val fields = ArrayList<Pair<String, String>>(10)
         fields.add("byte_length" to byteLength.toString())
         fields.add("capture_sha256" to jsonString(captureSha256.lowercase()))
         fields.add("exif_scrubbed" to exifScrubbed.toString())
@@ -97,6 +110,25 @@ data class CustodyReceipt(
         fields.add("media_type" to jsonString(mediaType))
         if (note != null) {
             fields.add("note" to jsonString(note))
+        }
+        if (!redactedRegions.isNullOrEmpty()) {
+            val sortedRegs = redactedRegions.sortedWith(compareBy({ it.y }, { it.x }, { it.h }, { it.w }))
+            val regJson = buildString {
+                append('[')
+                sortedRegs.forEachIndexed { idx, r ->
+                    if (idx > 0) append(',')
+                    append("{\"h\":").append(r.h)
+                    append(",\"w\":").append(r.w)
+                    append(",\"x\":").append(r.x)
+                    append(",\"y\":").append(r.y)
+                    append('}')
+                }
+                append(']')
+            }
+            fields.add("redacted_regions" to regJson)
+        }
+        if (sourceSha256 != null) {
+            fields.add("source_sha256" to jsonString(sourceSha256.lowercase()))
         }
         fields.add("timestamp_utc" to jsonString(timestampUtc))
         fields.sortBy { it.first }
@@ -394,9 +426,17 @@ object ForensicCustody {
         lens: String? = null,
         note: String? = null,
         hmacKey: ByteArray? = null,
+        sourceSha256: String? = null,
+        redactedRegions: List<RedactedRegion>? = null,
     ): CustodyReceipt {
         require(mediaType.isNotBlank()) { "media_type must not be blank" }
         require(isValidIsoUtc(timestampUtc)) { "timestamp_utc must be valid ISO-8601 UTC: $timestampUtc" }
+        val cleanSource = sourceSha256?.trim()?.lowercase()?.ifEmpty { null }
+        if (cleanSource != null) {
+            require(SHA256_RE.matches(cleanSource)) { "Invalid source_sha256: must be 64-char hex" }
+        }
+        val cleanRegions = redactedRegions?.takeIf { it.isNotEmpty() }
+            ?.sortedWith(compareBy({ it.y }, { it.x }, { it.h }, { it.w }))
         val exifVerified = if (mediaType.equals("image/jpeg", ignoreCase = true)) {
             val audit = inspectJpegMetadata(captureBytes)
             audit.isValidJpeg && audit.exifScrubbed
@@ -414,6 +454,8 @@ object ForensicCustody {
             lens = cleanLens,
             note = cleanNote,
             hmacSha256 = null,
+            sourceSha256 = cleanSource,
+            redactedRegions = cleanRegions,
         )
         val seal = hmacKey?.let {
             hmacSha256Hex(it, unsigned.toCanonicalJson(includeSeal = false).toByteArray(StandardCharsets.UTF_8))
@@ -457,6 +499,25 @@ object ForensicCustody {
             }
             else -> throw IllegalArgumentException("Invalid hmac_sha256 field")
         }
+        val sourceSha = when (val v = root["source_sha256"]) {
+            null -> null
+            is String -> v.lowercase().also {
+                require(SHA256_RE.matches(it)) { "Invalid source_sha256" }
+            }
+            else -> throw IllegalArgumentException("Invalid source_sha256 field")
+        }
+        val regions = when (val v = root["redacted_regions"]) {
+            null -> null
+            is List<*> -> v.map { item ->
+                val m = item as? Map<String, Any?> ?: throw IllegalArgumentException("Invalid redacted region entry")
+                val x = (m["x"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region x")
+                val y = (m["y"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region y")
+                val w = (m["w"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region w")
+                val h = (m["h"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region h")
+                RedactedRegion(x, y, w, h)
+            }.takeIf { it.isNotEmpty() }
+            else -> throw IllegalArgumentException("Invalid redacted_regions field")
+        }
         return CustodyReceipt(
             timestampUtc = timestampUtc,
             captureSha256 = captureSha,
@@ -466,6 +527,8 @@ object ForensicCustody {
             lens = lens,
             note = note,
             hmacSha256 = hmac,
+            sourceSha256 = sourceSha,
+            redactedRegions = regions,
         )
     }
 
@@ -475,14 +538,28 @@ object ForensicCustody {
      * - Checks ISO-8601 UTC timestamp validity.
      * - If claiming `exifScrubbed = true` on `image/jpeg`, independently re-audits JPEG segments (fail-closed).
      * - If [hmacKey] is provided (or [requireSeal] is true), verifies `hmac_sha256` in constant time via [MessageDigest.isEqual].
+     * - If [expectedSourceSha256] is provided, verifies `source_sha256` provenance link in constant time.
      */
     fun verifyReceipt(
         receipt: CustodyReceipt,
         captureBytes: ByteArray,
         hmacKey: ByteArray? = null,
         requireSeal: Boolean = false,
+        expectedSourceSha256: String? = null,
     ): ReceiptVerificationResult {
         val errors = ArrayList<String>()
+        if (receipt.sourceSha256 != null && !SHA256_RE.matches(receipt.sourceSha256)) {
+            errors.add("Invalid source_sha256 format")
+        } else if (expectedSourceSha256 != null) {
+            val src = receipt.sourceSha256
+            if (src == null || !MessageDigest.isEqual(
+                    src.lowercase().toByteArray(StandardCharsets.US_ASCII),
+                    expectedSourceSha256.trim().lowercase().toByteArray(StandardCharsets.US_ASCII),
+                )
+            ) {
+                errors.add("source_sha256 provenance mismatch")
+            }
+        }
         if (!isValidIsoUtc(receipt.timestampUtc)) {
             errors.add("Invalid ISO-8601 UTC timestamp")
         }

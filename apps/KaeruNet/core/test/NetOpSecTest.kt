@@ -105,5 +105,23 @@ fun main() {
     val audit = NetOpSec.auditProfile(OpSecProfileKey.AIRGAP_HARDENED, sampleFlows, outputDrop = false, inputDrop = false, radiosActive = listOf("wifi"))
     assertTrue(audit.status == "FAIL" && audit.score < 50, "airgap audit fail expected")
 
+    // 5. Offline DoH/DoT Resolver Privacy Auditor (parity with Python kaeru_net_core.audit_dns_resolver)
+    val quad9 = NetOpSec.auditDnsResolver("https://dns.quad9.net/dns-query")
+    assertTrue(quad9.transport == "doh" && quad9.provider == "Quad9" && quad9.score == 100 && quad9.level == "LOW", "quad9 DoH=${quad9.score}")
+
+    val mullvad = NetOpSec.auditDnsResolver("tls://dns.mullvad.net:853")
+    assertTrue(mullvad.transport == "dot" && mullvad.provider == "Mullvad DNS" && mullvad.score == 100 && mullvad.level == "LOW", "mullvad DoT")
+
+    val cf = NetOpSec.auditDnsResolver("1.1.1.1:853")
+    assertTrue(cf.transport == "dot" && cf.provider == "Cloudflare" && cf.score == 90 && cf.level == "LOW", "cf DoT=${cf.score}")
+
+    val badGoogle = NetOpSec.auditDnsResolver("8.8.8.8:53", dnssec = false, plaintextFallback = true)
+    assertTrue(badGoogle.transport == "plain" && badGoogle.score == 0 && badGoogle.level == "HIGH", "bad google=${badGoogle.score}")
+
+    val noTlsVerify = NetOpSec.auditDnsResolver("https://dns.quad9.net/dns-query", verifyTls = false, ecsEnabled = true, qnameMinimization = false)
+    assertTrue(noTlsVerify.score == 55 && noTlsVerify.level == "MEDIUM", "noTlsVerify=${noTlsVerify.score}")
+
+    assertTrue(runCatching { NetOpSec.auditDnsResolver("   ") }.isFailure, "empty resolver must fail")
+
     println("NetOpSecTest: all checks passed")
 }

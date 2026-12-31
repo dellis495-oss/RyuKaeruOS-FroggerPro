@@ -319,4 +319,26 @@ fun main() {
 
     check(ForensicCustody.privacyScrubDiff(beforeGps, beforeGps).verdict == "SENSITIVE_REMAINING")
     check(ForensicCustody.privacyScrubDiff("nope".toByteArray(), afterGps).verdict == "INVALID_INPUT")
+
+    // Redaction chain-of-custody provenance linking (backwards-compatible optional fields)
+    val origSha = ForensicCustody.sha256Hex(afterGps)
+    val linkKey = "link-key".toByteArray(StandardCharsets.UTF_8)
+    val regions = listOf(RedactedRegion(120, 40, 80, 60), RedactedRegion(10, 10, 30, 20))
+    val linked = ForensicCustody.generateReceipt(
+        captureBytes = afterGps,
+        mediaType = "image/jpeg",
+        timestampUtc = "2026-12-31T15:00:00Z",
+        hmacKey = linkKey,
+        sourceSha256 = origSha,
+        redactedRegions = regions,
+    )
+    val linkedJson = linked.toCanonicalJson()
+    check(linkedJson.contains("\"redacted_regions\":[{\"h\":20,\"w\":30,\"x\":10,\"y\":10},{\"h\":60,\"w\":80,\"x\":120,\"y\":40}]"))
+    check(linkedJson.contains("\"source_sha256\":\"$origSha\""))
+    val parsedLinked = ForensicCustody.parseReceiptJson(linkedJson)
+    check(ForensicCustody.verifyReceipt(parsedLinked, afterGps, linkKey, requireSeal = true, expectedSourceSha256 = origSha).valid)
+    check(!ForensicCustody.verifyReceipt(parsedLinked, afterGps, linkKey, expectedSourceSha256 = "0".repeat(64)).valid)
+    // Plain receipt omits optional provenance fields
+    val plain = ForensicCustody.generateReceipt(afterGps, timestampUtc = "2026-12-31T15:00:00Z")
+    check(!plain.toCanonicalJson().contains("source_sha256") && !plain.toCanonicalJson().contains("redacted_regions"))
 }

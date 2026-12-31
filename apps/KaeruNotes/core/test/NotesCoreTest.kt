@@ -56,6 +56,18 @@ fun main() {
     val (pruned, burnedIds) = bv.pruneExpired(1010L)
     check(burnedIds == listOf(burn.id) && pruned.notes.map { it.id } == listOf(keep.id))
 
+    val secretExpired = NotesVaultCodec.newFromTemplate("incident", "TOP-SECRET-PURGED-TITLE", burnSeconds = 5L, nowEpoch = 2000L)
+        .copy(body = "classified payload")
+    val sweepVault = NotesVault(notes = listOf(keep, secretExpired))
+    val sweepRes = sweepVault.sweepExpiredBurnNotes(nowEpoch = 2005L)
+    check(sweepRes.sweptCount == 1)
+    check(sweepRes.burnedIds == listOf(secretExpired.id))
+    check(sweepRes.remainingCount == 1)
+    check(sweepRes.checkedEpoch == 2005L)
+    check(sweepRes.vault.notes.map { it.id } == listOf(keep.id))
+    val summaryMeta = "${sweepRes.sweptCount}:${sweepRes.burnedIds}:${sweepRes.remainingCount}:${sweepRes.checkedEpoch}"
+    check("TOP-SECRET-PURGED-TITLE" !in summaryMeta && "classified payload" !in summaryMeta)
+
     val tmp = File.createTempFile("kaeru_burn_test", ".md")
     tmp.writeText("sensitive ephemeral note")
     check(NotesVaultCodec.shredFile(tmp))

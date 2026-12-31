@@ -171,6 +171,13 @@ internal object AddonRules {
         val overallLevel: String, // "OK" | "WARN" | "FAIL" | "UNCHECKED"
     )
 
+    data class UsbVaultBackup(
+        val label: String,
+        val snapshotCount: Int,
+        val createdUtc: String,
+        val dir: String,
+    )
+
     private fun jsonEsc(s: String): String = buildString(s.length + 4) {
         for (c in s) {
             when (c) {
@@ -693,6 +700,31 @@ internal object AddonRules {
         if (!p.startsWith("/") || ".." in p) return "Kit path must be absolute and contain no '..'"
         if (!SAFE_PATH_RE.matches(p)) return "Kit path contains unsupported characters"
         return null
+    }
+
+    /** Validates a USB vault backup bundle label (no traversal, max 64 safe chars). */
+    fun validateBackupLabel(label: String): String? {
+        val s = label.trim()
+        if (s.isEmpty()) return null // blank defaults to UTC timestamp in kaeru-usb-backup
+        if (!BACKUP_ID_RE.matches(s) || ".." in s) return "Label must be 1-64 safe chars without '..'"
+        return null
+    }
+
+    /** Parses `kaeru-usb-backup --list` output (`BACKUP|<label>|<count>|<created_utc>|<dir>`). */
+    fun parseUsbBackupList(output: String): List<UsbVaultBackup> = buildList {
+        for (rawLine in output.lines()) {
+            val line = rawLine.trim()
+            if (!line.startsWith("BACKUP|")) continue
+            val parts = line.split('|', limit = 5)
+            if (parts.size != 5) continue
+            val label = parts[1].trim()
+            val count = parts[2].trim().toIntOrNull() ?: continue
+            val created = parts[3].trim()
+            val dir = parts[4].trim()
+            if (label.isEmpty() || !BACKUP_ID_RE.matches(label) || ".." in label) continue
+            if (count < 0 || !dir.startsWith("/") || ".." in dir) continue
+            add(UsbVaultBackup(label, count, created, dir))
+        }
     }
 
     /** Parses `kaeru-usb-linux --list` output (`KIT|<id>|<distro>|<layout>|<dir>`). */

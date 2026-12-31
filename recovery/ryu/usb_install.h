@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,11 @@ struct KitInstallEnv {
   // Optional custom AVB check hook (returns true iff image passes verification).
   std::function<bool(const std::string& image_path, const std::string& partition, std::string* err)> avb_check;
   bool verify_readback = true;
+  bool check_rollback = true;
+  std::optional<uint64_t> installed_vbmeta_rb;
+  std::optional<uint64_t> other_slot_rb;
+  // Optional monotonic byte-level progress callback: (done_bytes, total_bytes, phase).
+  std::function<void(uint64_t done_bytes, uint64_t total_bytes, const std::string& phase)> byte_progress;
 };
 
 struct KitInstallResult {

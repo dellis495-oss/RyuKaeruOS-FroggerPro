@@ -108,7 +108,6 @@ verify_kit() {
 
     # Parse SHA256SUMS strictly and check every listed file.
     _vk_count=0
-    _vk_seen_vbmeta=0
     _vk_has_rootfs=0
     while IFS= read -r _vk_line || [ -n "$_vk_line" ]; do
         [ -n "$_vk_line" ] || continue
@@ -118,6 +117,8 @@ verify_kit() {
         valid_relpath "$_vk_rel" || die "unsafe path in SHA256SUMS: $_vk_rel"
 
         # Check allowlist/refusal rules for linux/*.img entries.
+        # Note: SHA256SUMS may be sorted alphabetically (vbmeta before vendor_boot);
+        # cmd_install enforces the strict flash order with vbmeta strictly LAST.
         case "$_vk_rel" in
             linux/*.img)
                 _vk_part=$(basename "$_vk_rel" .img)
@@ -125,11 +126,6 @@ verify_kit() {
                     die "hard-refused partition in kit: $_vk_part"
                 fi
                 is_linux_allowlisted "$_vk_part" || die "disallowed linux image in kit: $_vk_part"
-                if [ "$_vk_part" = "vbmeta" ]; then
-                    _vk_seen_vbmeta=1
-                elif [ "$_vk_seen_vbmeta" = 1 ]; then
-                    die "vbmeta.img must be listed after $_vk_part"
-                fi
                 ;;
             linux/ryu_linux.simg|linux/ryu_linux.simg.part[0-9][0-9])
                 _vk_has_rootfs=1
@@ -159,29 +155,31 @@ verify_kit() {
     return 0
 }
 
+list_one_root() {
+    _lr_r="$1"
+    _lr_ko="$_lr_r/KaeruOS"
+    [ -d "$_lr_ko" ] && [ ! -L "$_lr_ko" ] || return 0
+    for _lr_k in "$_lr_ko"/field-kit*; do
+        [ -d "$_lr_k" ] && [ ! -L "$_lr_k" ] || continue
+        [ -f "$_lr_k/manifest.json" ] && [ -f "$_lr_k/SHA256SUMS" ] || continue
+        _lr_lay=$(json_str "$_lr_k/manifest.json" layout)
+        [ "$_lr_lay" = "ryu_linux" ] || continue
+        _lr_kid=$(json_str "$_lr_k/manifest.json" kit_id)
+        _lr_dis=$(json_str "$_lr_k/manifest.json" distro)
+        [ -n "$_lr_kid" ] || _lr_kid=$(basename "$_lr_k")
+        [ -n "$_lr_dis" ] || _lr_dis="linux"
+        echo "KIT|$_lr_kid|$_lr_dis|$_lr_lay|$_lr_k"
+    done
+}
+
 cmd_list() {
-    _roots=""
     if [ -n "$USB_ROOT" ]; then
-        _roots="$USB_ROOT"
-    else
-        for _cand in /mnt/media_rw/* /storage/*; do
-            [ -d "$_cand" ] && [ ! -L "$_cand" ] && _roots="${_roots:+$_roots }$_cand"
-        done
+        list_one_root "$USB_ROOT"
+        return 0
     fi
-    for _r in $_roots; do
-        _ko="$_r/KaeruOS"
-        [ -d "$_ko" ] && [ ! -L "$_ko" ] || continue
-        for _k in "$_ko"/field-kit*; do
-            [ -d "$_k" ] && [ ! -L "$_k" ] || continue
-            [ -f "$_k/manifest.json" ] && [ -f "$_k/SHA256SUMS" ] || continue
-            _lay=$(json_str "$_k/manifest.json" layout)
-            [ "$_lay" = "ryu_linux" ] || continue
-            _kid=$(json_str "$_k/manifest.json" kit_id)
-            _dis=$(json_str "$_k/manifest.json" distro)
-            [ -n "$_kid" ] || _kid=$(basename "$_k")
-            [ -n "$_dis" ] || _dis="linux"
-            echo "KIT|$_kid|$_dis|$_lay|$_k"
-        done
+    for _cand in /mnt/media_rw/* /storage/*; do
+        [ -d "$_cand" ] && [ ! -L "$_cand" ] || continue
+        list_one_root "$_cand"
     done
 }
 
@@ -280,16 +278,16 @@ cmd_install() {
     _ryu_linux_node=$(resolve_partition_node "ryu_linux") || exit 1
     log "Target ryu_linux node: $_ryu_linux_node"
 
-    # Gather sparse rootfs parts in strict order.
-    _parts=""
+    # Gather sparse rootfs parts in strict order without word-splitting paths containing spaces.
     if [ -f "$_kit/linux/ryu_linux.simg" ]; then
-        _parts="$_kit/linux/ryu_linux.simg"
+        set -- "$_kit/linux/ryu_linux.simg"
     else
+        set --
         for _p in "$_kit"/linux/ryu_linux.simg.part[0-9][0-9]; do
-            [ -f "$_p" ] && _parts="${_parts:+$_parts }$_p"
+            [ -f "$_p" ] && set -- "$@" "$_p"
         done
     fi
-    [ -n "$_parts" ] || die "no sparse rootfs files found in $_kit/linux"
+    [ "$#" -gt 0 ] || die "no sparse rootfs files found in $_kit/linux"
 
     # Gather allowlisted boot images strictly in order, vbmeta LAST.
     _boot_order="boot init_boot vendor_boot dtbo pvmfw vbmeta_system vbmeta_vendor vbmeta"
@@ -310,8 +308,7 @@ cmd_install() {
 
     [ -x "$SPARSE_WRITER" ] || die "sparse writer not found/executable at $SPARSE_WRITER"
     log "Streaming sparse rootfs to ryu_linux..."
-    # shellcheck disable=SC2086
-    "$SPARSE_WRITER" "$_ryu_linux_node" $_parts || die "ryu-sparse-write failed on ryu_linux"
+    "$SPARSE_WRITER" "$_ryu_linux_node" "$@" || die "ryu-sparse-write failed on ryu_linux"
 
     for _bp in $_to_flash; do
         _bnode=$(resolve_partition_node "${_bp}${_target}") || exit 1

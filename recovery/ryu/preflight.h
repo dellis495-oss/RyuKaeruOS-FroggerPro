@@ -4,6 +4,8 @@
 // Pure logic: performs zero writes and never touches /data.
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,6 +41,9 @@ struct PreflightInput {
   bool bounds_ok = false;            // image non-zero & fits partition bounds
   std::vector<std::string> partitions;
   std::string label;                 // file name or kit id
+  std::optional<uint64_t> installed_vbmeta_rb;
+  std::optional<uint64_t> candidate_vbmeta_rb;
+  std::optional<uint64_t> other_slot_rb;
 };
 
 struct PreflightReport {

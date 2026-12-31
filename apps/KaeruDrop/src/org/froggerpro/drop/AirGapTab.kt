@@ -80,6 +80,8 @@ import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.copyText
+import org.froggerpro.drop.core.CoverCarrier
+import org.froggerpro.drop.core.CoverCarrierPayload
 import org.froggerpro.drop.core.QrStreamCodec
 import org.froggerpro.drop.core.QrStreamPayload
 
@@ -549,5 +551,270 @@ internal fun AirGapTab() {
                 }
             }
         }
+        CoverCarrierCard()
+    }
+}
+
+@Composable
+private fun CoverCarrierCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var coverName by remember { mutableStateOf<String?>(null) }
+    var coverBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var payloadName by remember { mutableStateOf<String?>(null) }
+    var payloadBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var packPass by remember { mutableStateOf("") }
+    var packBusy by remember { mutableStateOf(false) }
+    var packStatus by remember { mutableStateOf("Embed AES-256-GCM payload (<=256 KiB) in PNG kaEr chunk before IEND.") }
+    var packError by remember { mutableStateOf(false) }
+    var packedOut by remember { mutableStateOf<ByteArray?>(null) }
+
+    var carrierName by remember { mutableStateOf<String?>(null) }
+    var carrierBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var unpackPass by remember { mutableStateOf("") }
+    var unpackBusy by remember { mutableStateOf(false) }
+    var unpackStatus by remember { mutableStateOf("Select a KCV1 carrier PNG to verify CRC-32 and decrypt.") }
+    var unpackError by remember { mutableStateOf(false) }
+    var unpacked by remember { mutableStateOf<CoverCarrierPayload?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            coverBytes?.fill(0)
+            payloadBytes?.fill(0)
+            packedOut?.fill(0)
+            carrierBytes?.fill(0)
+            unpacked?.zeroize()
+            packPass = ""
+            unpackPass = ""
+        }
+    }
+
+    fun readBounded(uri: android.net.Uri, maxBytes: Int, fallbackName: String): Pair<String, ByteArray> {
+        val rawName = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: fallbackName
+        val safe = CoverCarrier.sanitizeFilename(rawName)
+        val data = ctx.contentResolver.openInputStream(uri)?.use { inp ->
+            val buf = ByteArrayOutputStream()
+            val tmp = ByteArray(8192)
+            while (true) {
+                val n = inp.read(tmp)
+                if (n <= 0) break
+                if (buf.size() + n > maxBytes) error("File exceeds ${maxBytes / 1024} KiB limit")
+                buf.write(tmp, 0, n)
+            }
+            buf.toByteArray()
+        } ?: error("Could not read $safe")
+        return safe to data
+    }
+
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { readBounded(uri, CoverCarrier.MAX_COVER_BYTES, "cover.png") }
+            }
+            res.onSuccess { (n, b) ->
+                coverBytes?.fill(0)
+                coverName = n
+                coverBytes = b
+                packError = false
+                packStatus = "Cover loaded: $n (${b.size} B)"
+            }.onFailure { err ->
+                packError = true
+                packStatus = err.message ?: "Cover load failed"
+            }
+        }
+    }
+
+    val payloadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { readBounded(uri, CoverCarrier.MAX_PAYLOAD_BYTES, "payload.bin") }
+            }
+            res.onSuccess { (n, b) ->
+                payloadBytes?.fill(0)
+                payloadName = n
+                payloadBytes = b
+                packError = false
+                packStatus = "Payload loaded: $n (${b.size} B)"
+            }.onFailure { err ->
+                packError = true
+                packStatus = err.message ?: "Payload load failed"
+            }
+        }
+    }
+
+    val saveCarrierLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val out = packedOut ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(out) } }.isSuccess
+            }
+            out.fill(0)
+            packedOut = null
+            Toast.makeText(ctx, if (ok) "Carrier PNG saved" else "Save failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val carrierPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { readBounded(uri, CoverCarrier.MAX_COVER_BYTES, "carrier.png") }
+            }
+            res.onSuccess { (n, b) ->
+                carrierBytes?.fill(0)
+                unpacked?.zeroize()
+                unpacked = null
+                carrierName = n
+                carrierBytes = b
+                unpackError = false
+                unpackStatus = "Carrier loaded: $n (${b.size} B)"
+            }.onFailure { err ->
+                unpackError = true
+                unpackStatus = err.message ?: "Carrier load failed"
+            }
+        }
+    }
+
+    val saveExtractedLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val item = unpacked ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(item.data) } }.isSuccess
+            }
+            Toast.makeText(ctx, if (ok) "Extracted ${item.filename}" else "Save failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    KaeruCard {
+        Text("PNG COVER CARRIER (KCV1)", color = KaeruTokens.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { coverPicker.launch(arrayOf("image/png")) }, modifier = Modifier.weight(1f)) {
+                Text(coverName ?: "Cover PNG", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(onClick = { payloadPicker.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
+                Text(payloadName ?: "Payload", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = packPass,
+            onValueChange = { packPass = it },
+            label = { Text("KCV1 passphrase (masked)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Button(
+            enabled = !packBusy && coverBytes != null && payloadBytes != null && packPass.isNotEmpty(),
+            onClick = {
+                val c = coverBytes ?: return@Button
+                val p = payloadBytes ?: return@Button
+                val name = payloadName ?: "payload.bin"
+                val pwChars = packPass.toCharArray()
+                packPass = ""
+                packBusy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.Default) {
+                        try {
+                            runCatching { CoverCarrier.pack(c, p, pwChars, filename = name) }
+                        } finally {
+                            pwChars.fill('\u0000')
+                        }
+                    }
+                    packBusy = false
+                    res.onSuccess { out ->
+                        packedOut?.fill(0)
+                        packedOut = out
+                        packError = false
+                        packStatus = "Packed KCV1 carrier (${out.size} B). Ready to save PNG."
+                    }.onFailure { err ->
+                        packError = true
+                        packStatus = "Pack failed: ${err.message}"
+                    }
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = KaeruTokens.Obsidian),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (packBusy) "Encrypting…" else "Pack Cover PNG") }
+        packedOut?.let {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = {
+                    val base = (coverName ?: "cover.png").substringBeforeLast('.')
+                    saveCarrierLauncher.launch("$base-kcv1.png")
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.Save, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Save Carrier PNG")
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(packStatus, color = if (packError) KaeruTokens.Crimson else KaeruTokens.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
+
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = { carrierPicker.launch(arrayOf("image/png")) }, modifier = Modifier.fillMaxWidth()) {
+            Text(carrierName ?: "Pick Carrier PNG to Unpack", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = unpackPass,
+            onValueChange = { unpackPass = it },
+            label = { Text("Carrier passphrase (masked)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Button(
+            enabled = !unpackBusy && carrierBytes != null && unpackPass.isNotEmpty(),
+            onClick = {
+                val c = carrierBytes ?: return@Button
+                val pwChars = unpackPass.toCharArray()
+                unpackPass = ""
+                unpackBusy = true
+                scope.launch {
+                    val res = withContext(Dispatchers.Default) {
+                        try {
+                            runCatching { CoverCarrier.unpack(c, pwChars) }
+                        } finally {
+                            pwChars.fill('\u0000')
+                        }
+                    }
+                    unpackBusy = false
+                    res.onSuccess { vp ->
+                        unpacked?.zeroize()
+                        unpacked = vp
+                        unpackError = false
+                        unpackStatus = "Verified: ${vp.filename} (${vp.data.size} B) · ${vp.payloadSha256.take(12)}…"
+                    }.onFailure { err ->
+                        unpacked?.zeroize()
+                        unpacked = null
+                        unpackError = true
+                        unpackStatus = "Unpack failed: ${err.message}"
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (unpackBusy) "Decrypting…" else "Unpack & Verify PNG") }
+        unpacked?.let { vp ->
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = { saveExtractedLauncher.launch(vp.filename) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Save, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Save ${vp.filename}")
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(unpackStatus, color = if (unpackError) KaeruTokens.Crimson else KaeruTokens.TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
     }
 }

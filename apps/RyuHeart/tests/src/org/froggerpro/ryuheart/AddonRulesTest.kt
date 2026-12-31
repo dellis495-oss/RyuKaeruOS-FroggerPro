@@ -240,4 +240,21 @@ class AddonRulesTest {
         val failed = AddonRules.computeDeviceReadiness(docOk, dmOk, bkOk, """{"score":35}""")
         assertEquals("FAIL", failed.overallLevel)
     }
+
+    @Test fun usbVaultBackupValidationAndParsing() {
+        assertNull(AddonRules.validateBackupLabel(""))
+        assertNull(AddonRules.validateBackupLabel("field-2026-12-31"))
+        assertNotNull(AddonRules.validateBackupLabel("../escape"))
+        assertNotNull(AddonRules.validateBackupLabel("bad label"))
+
+        val list = AddonRules.parseUsbBackupList(
+            "BACKUP|field-01|3|2026-12-31T10:00:00Z|/mnt/media_rw/USB drive/KaeruOS/vault-backups/field-01\n" +
+                "BACKUP|../bad|1|2026-12-31T10:00:00Z|/mnt/media_rw/USB/bad\n" +
+                "BACKUP|trav|1|2026-12-31T10:00:00Z|/mnt/../evil\n"
+        )
+        assertEquals(1, list.size)
+        assertEquals("field-01", list[0].label)
+        assertEquals(3, list[0].snapshotCount)
+        assertEquals("/mnt/media_rw/USB drive/KaeruOS/vault-backups/field-01", list[0].dir)
+    }
 }

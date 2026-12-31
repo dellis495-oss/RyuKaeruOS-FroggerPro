@@ -123,6 +123,12 @@ internal fun SiteBaselineCard(
     val timeline = remember(report) {
         report?.let { IncidentTimeline.correlate(it) }
     }
+    val channelRisk = remember(currentWifi) {
+        if (currentWifi.isNotEmpty()) SiteBaseline.analyzeChannelRisk(currentWifi) else null
+    }
+    val rogueOuiCount = remember(currentWifi) {
+        currentWifi.count { SiteBaseline.classifyMacOui(it.bssid).rogueRisk }
+    }
     val highCount = report?.alerts?.count { it.severity == SiteBaseline.Severity.HIGH } ?: 0
     val trackerCount = report?.persistentTrackers?.size ?: 0
     val accent = when {
@@ -278,6 +284,17 @@ internal fun SiteBaselineCard(
                     if (timeline.recommendedGlyph != "NONE") {
                         StatusPill("GLYPH: ${timeline.recommendedGlyph}", KaeruTokens.Amber)
                     }
+                }
+                if (rogueOuiCount > 0) {
+                    StatusPill("$rogueOuiCount ROGUE-OUI", KaeruTokens.Crimson)
+                }
+                if (channelRisk != null) {
+                    val chCol = when (channelRisk.riskLevel) {
+                        "HIGH" -> KaeruTokens.Crimson
+                        "MODERATE" -> KaeruTokens.Amber
+                        else -> KaeruTokens.Emerald
+                    }
+                    StatusPill("CH ${channelRisk.riskLevel} · 2G:${channelRisk.best24GhzChannel} 5G:${channelRisk.best5GhzChannel}", chCol)
                 }
             }
             if (report != null && report.alerts.isNotEmpty()) {

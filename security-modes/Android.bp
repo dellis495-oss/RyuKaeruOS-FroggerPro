@@ -84,6 +84,13 @@ sh_binary {
     system_ext_specific: true,
 }
 
+sh_binary {
+    name: "kaeru_usb_backup",
+    src: "kaeru-usb-backup.sh",
+    filename: "kaeru-usb-backup",
+    system_ext_specific: true,
+}
+
 cc_binary {
     name: "ryu_sparse_write",
     stem: "ryu-sparse-write",
@@ -141,6 +148,7 @@ sh_binary {
         "kaeru_usb_gadget",
         "kaeru_panic",
         "kaeru_usb_linux",
+        "kaeru_usb_backup",
         "ryu_sparse_write",
         "kaeru_button",
         "kaeru_duress",
