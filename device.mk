@@ -146,7 +146,9 @@ PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 # Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), Offline
 # Privacy Audit, Multi-Lens Privacy Camera (KaeruCamera), Dedicated QR Scanner (KaeruQR),
 # Password/TOTP Vault (KaeruPass), Field Notes (KaeruNotes), Visual Firewall (KaeruNet),
-# Offline P2P Share (KaeruDrop), Private Voice Memos (KaeruVoice), and RF Spectrum (KaeruSDR).
+# Offline P2P Share (KaeruDrop), Private Voice Memos (KaeruVoice), RF Spectrum (KaeruSDR),
+# Private Browser (KaeruBrowser), Calculator/Vault (KaeruCalculator), Private Gallery (KaeruGallery),
+# and Fail-Closed VPN/Tor (KaeruVeil).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruDolphy \
@@ -159,7 +161,11 @@ PRODUCT_PACKAGES += \
     KaeruDrop \
     KaeruVoice \
     KaeruSDR \
-    KaeruSDRDriver
+    KaeruSDRDriver \
+    KaeruBrowser \
+    KaeruCalculator \
+    KaeruGallery \
+    KaeruVeil
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension

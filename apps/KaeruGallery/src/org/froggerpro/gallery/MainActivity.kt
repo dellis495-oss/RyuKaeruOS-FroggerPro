@@ -227,15 +227,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun calculatorPackage(): String =
+        if (packageName.endsWith(".standalone")) "$CALCULATOR.standalone" else CALCULATOR
+
     /** Offered only when the owner switched the share target on in the calculator's hidden setup. */
     internal fun canHide(): Boolean = runCatching {
-        packageManager.getComponentEnabledSetting(ComponentName(CALCULATOR, "$CALCULATOR.ShareTarget")) ==
+        packageManager.getComponentEnabledSetting(ComponentName(calculatorPackage(), "$CALCULATOR.ShareTarget")) ==
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED
     }.getOrDefault(false)
 
     internal fun sendToCalculator(list: List<Media>) {
         runCatching {
-            startActivity(sendIntent(list.map { it.uri }, "*/*").setComponent(ComponentName(CALCULATOR, "$CALCULATOR.ShareTarget")))
+            startActivity(sendIntent(list.map { it.uri }, "*/*").setComponent(ComponentName(calculatorPackage(), "$CALCULATOR.ShareTarget")))
         }.onFailure { say("This did not work") }
     }
 
