@@ -4,28 +4,18 @@
 // FieldCaseBundle-compatible .kcase packing, and cross-OS ryu_shared voice index LWW sync.
 package org.froggerpro.voice.core
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
-import javax.crypto.AEADBadTagException
-import javax.crypto.Cipher
 import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import org.froggerpro.common.KaeruCaseBundle
 
 data class WavLayout(
     val sampleRate: Int,
@@ -645,35 +635,26 @@ object VoiceForensic {
     }
 }
 
-/** FieldCaseBundle-compatible encrypted `.kcase` packer/verifier for KaeruVoice (`kind = "voice_note"`). */
+/** Thin KaeruVoice adapter delegating `.kcase` (KCASE1\0\0) packing/unpacking to `KaeruCaseBundle`. */
 object VoiceCaseBundle {
-    val MAGIC: ByteArray = byteArrayOf(
-        'K'.code.toByte(), 'C'.code.toByte(), 'A'.code.toByte(), 'S'.code.toByte(),
-        'E'.code.toByte(), '1'.code.toByte(), 0, 0,
-    )
-    const val SALT_LEN = 16
-    const val NONCE_LEN = 12
-    const val HEADER_LEN = 8 + SALT_LEN + NONCE_LEN
-    const val DEFAULT_ITERATIONS = 210_000
-    const val MAX_ENTRIES = 512
-    const val MAX_ENTRY_BYTES = 64 * 1024 * 1024
-    const val MAX_TOTAL_BYTES = 128 * 1024 * 1024
-    const val MANIFEST_ENTRY = "manifest.json"
+    val MAGIC: ByteArray get() = KaeruCaseBundle.MAGIC
+    const val SALT_LEN = KaeruCaseBundle.SALT_LEN
+    const val NONCE_LEN = KaeruCaseBundle.NONCE_LEN
+    const val HEADER_LEN = KaeruCaseBundle.HEADER_LEN
+    const val DEFAULT_ITERATIONS = KaeruCaseBundle.DEFAULT_ITERATIONS
+    const val MAX_ENTRIES = KaeruCaseBundle.MAX_ENTRIES
+    const val MAX_ENTRY_BYTES = KaeruCaseBundle.MAX_ENTRY_BYTES
+    const val MAX_TOTAL_BYTES = KaeruCaseBundle.MAX_TOTAL_BYTES
+    const val MANIFEST_ENTRY = KaeruCaseBundle.MANIFEST_ENTRY
     const val AUDIO_PATH = "voice/audio.wav"
     const val RECEIPT_PATH = "voice/receipt.json"
     const val KIND_VOICE_NOTE = "voice_note"
-    private val ALLOWED_KINDS = setOf("camera_receipt", "recon_baseline", "sdr_capture", "osint", "voice_note", "mbtiles_ref")
-    private val rng = SecureRandom()
 
     data class ManifestItem(val kind: String, val path: String, val sha256: String)
     data class Manifest(val caseId: String, val createdAt: String, val origin: String, val items: List<ManifestItem>)
     data class Unpacked(val manifest: Manifest, val files: Map<String, ByteArray>)
 
-    fun isSafeRelativePath(path: String): Boolean {
-        if (path.isEmpty() || path.startsWith('/') || path.startsWith('\\') || '\\' in path) return false
-        if (path.any { it.code < 0x20 }) return false
-        return path.split('/').all { it.isNotEmpty() && it != "." && it != ".." }
-    }
+    fun isSafeRelativePath(path: String): Boolean = KaeruCaseBundle.isSafeRelativePath(path)
 
     fun packVoice(
         wavBytes: ByteArray,
@@ -685,139 +666,36 @@ object VoiceCaseBundle {
         origin: String = "android",
         iterations: Int = DEFAULT_ITERATIONS,
     ): Pair<ByteArray, VoiceReceipt> {
-        require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
         val receipt = VoiceForensic.buildReceipt(wavBytes, redactedSpans, createdAt, hmacKey)
         val receiptBytes = receipt.toCanonicalJson().toByteArray(StandardCharsets.UTF_8)
-        val items = listOf(
-            ManifestItem(KIND_VOICE_NOTE, AUDIO_PATH, VoiceForensic.sha256Hex(wavBytes)),
-            ManifestItem(KIND_VOICE_NOTE, RECEIPT_PATH, VoiceForensic.sha256Hex(receiptBytes)),
-        )
-        val manifestJson = buildString {
-            append("{\"case_id\":").append(VoiceForensic.jsonString(caseId))
-            append(",\"created_at\":").append(VoiceForensic.jsonString(createdAt))
-            append(",\"items\":[")
-            items.forEachIndexed { i, it ->
-                if (i > 0) append(',')
-                append("{\"kind\":").append(VoiceForensic.jsonString(it.kind))
-                append(",\"path\":").append(VoiceForensic.jsonString(it.path))
-                append(",\"sha256\":").append(VoiceForensic.jsonString(it.sha256))
-                append('}')
-            }
-            append("],\"origin\":").append(VoiceForensic.jsonString(origin)).append('}')
-        }
-        val zipBytes = ByteArrayOutputStream().use { bos ->
-            ZipOutputStream(bos).use { zos ->
-                zos.putNextEntry(ZipEntry(MANIFEST_ENTRY))
-                zos.write(manifestJson.toByteArray(StandardCharsets.UTF_8))
-                zos.closeEntry()
-                zos.putNextEntry(ZipEntry(AUDIO_PATH))
-                zos.write(wavBytes)
-                zos.closeEntry()
-                zos.putNextEntry(ZipEntry(RECEIPT_PATH))
-                zos.write(receiptBytes)
-                zos.closeEntry()
-            }
-            bos.toByteArray()
-        }
-        val salt = ByteArray(SALT_LEN).also { rng.nextBytes(it) }
-        val nonce = ByteArray(NONCE_LEN).also { rng.nextBytes(it) }
-        val header = MAGIC + salt + nonce
-        val key = deriveKey(passphrase, salt, iterations)
         val blob = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-            cipher.updateAAD(header)
-            header + cipher.doFinal(zipBytes)
+            KaeruCaseBundle.pack(
+                caseId = caseId,
+                createdAt = createdAt,
+                origin = origin,
+                inputs = listOf(
+                    KaeruCaseBundle.CaseBundleInput(KIND_VOICE_NOTE, AUDIO_PATH, wavBytes),
+                    KaeruCaseBundle.CaseBundleInput(KIND_VOICE_NOTE, RECEIPT_PATH, receiptBytes),
+                ),
+                passphrase = passphrase,
+                iterations = iterations,
+            )
         } finally {
-            key.fill(0)
-            zipBytes.fill(0)
+            receiptBytes.fill(0)
         }
         return blob to receipt
     }
 
-    @Suppress("UNCHECKED_CAST")
     fun unpackAndVerify(blob: ByteArray, passphrase: CharArray, iterations: Int = DEFAULT_ITERATIONS): Unpacked {
-        require(blob.size > HEADER_LEN + 16) { "Case bundle too short" }
-        for (i in MAGIC.indices) require(blob[i] == MAGIC[i]) { "Invalid KCASE1 magic" }
-        val header = blob.copyOfRange(0, HEADER_LEN)
-        val salt = blob.copyOfRange(MAGIC.size, MAGIC.size + SALT_LEN)
-        val nonce = blob.copyOfRange(MAGIC.size + SALT_LEN, HEADER_LEN)
-        val ct = blob.copyOfRange(HEADER_LEN, blob.size)
-        val key = deriveKey(passphrase, salt, iterations)
-        val zipBytes = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-            cipher.updateAAD(header)
-            cipher.doFinal(ct)
-        } catch (exc: AEADBadTagException) {
-            throw IllegalArgumentException("Wrong passphrase or tampered .kcase bundle", exc)
-        } finally {
-            key.fill(0)
-        }
-        val files = LinkedHashMap<String, ByteArray>()
-        var total = 0L
-        try {
-            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
-                while (true) {
-                    val entry = zis.nextEntry ?: break
-                    if (entry.isDirectory) continue
-                    require(files.size < MAX_ENTRIES) { "Too many entries in .kcase ZIP" }
-                    val name = entry.name
-                    require(isSafeRelativePath(name)) { "Unsafe ZIP entry path: $name" }
-                    require(name !in files) { "Duplicate ZIP entry: $name" }
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(8192)
-                    var entryLen = 0
-                    while (true) {
-                        val n = zis.read(buf)
-                        if (n <= 0) break
-                        entryLen += n
-                        total += n
-                        require(entryLen <= MAX_ENTRY_BYTES && total <= MAX_TOTAL_BYTES) { ".kcase entry exceeds size limit" }
-                        out.write(buf, 0, n)
-                    }
-                    files[name] = out.toByteArray()
-                }
-            }
-        } finally {
-            zipBytes.fill(0)
-        }
-        val manifestBytes = files.remove(MANIFEST_ENTRY) ?: throw IllegalArgumentException("Missing $MANIFEST_ENTRY")
-        val root = VoiceForensic.JsonReader(String(manifestBytes, StandardCharsets.UTF_8)).parseRoot() as? Map<String, Any?>
-            ?: throw IllegalArgumentException("Invalid manifest JSON")
-        val caseId = root["case_id"] as? String ?: throw IllegalArgumentException("Missing case_id")
-        val createdAt = when (val raw = root["created_at"]) {
-            is String -> raw
-            is Number -> {
-                val d = raw.toDouble()
-                if (d.isFinite() && d == Math.rint(d) && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) raw.toLong().toString()
-                else raw.toString()
-            }
-            else -> throw IllegalArgumentException("Missing created_at")
-        }
-        val origin = root["origin"] as? String ?: throw IllegalArgumentException("Missing origin")
-        val rawItems = root["items"] as? List<*> ?: emptyList<Any?>()
-        val items = rawItems.map { elem ->
-            val m = elem as? Map<String, Any?> ?: throw IllegalArgumentException("Invalid manifest item")
-            val kind = m["kind"] as? String ?: throw IllegalArgumentException("Missing item.kind")
-            require(kind in ALLOWED_KINDS) { "Unsupported item kind: $kind" }
-            val path = m["path"] as? String ?: throw IllegalArgumentException("Missing item.path")
-            require(isSafeRelativePath(path) && path != MANIFEST_ENTRY) { "Unsafe item path: $path" }
-            val sha = (m["sha256"] as? String ?: throw IllegalArgumentException("Missing item.sha256")).lowercase()
-            require(VoiceForensic.SHA256_RE.matches(sha)) { "Invalid item sha256" }
-            val payload = files[path] ?: throw IllegalArgumentException("Missing listed case item: $path")
-            require(VoiceForensic.constantTimeHexEquals(VoiceForensic.sha256Hex(payload), sha)) { "SHA-256 mismatch for $path" }
-            ManifestItem(kind, path, sha)
-        }
-        return Unpacked(Manifest(caseId, createdAt, origin, items), files)
-    }
-
-    private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(passphrase, salt, iterations, 256)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
+        val u = KaeruCaseBundle.unpackAndVerify(blob, passphrase, iterations)
+        return Unpacked(
+            manifest = Manifest(
+                caseId = u.manifest.caseId,
+                createdAt = u.manifest.createdAt,
+                origin = u.manifest.origin,
+                items = u.manifest.items.map { ManifestItem(it.kind, it.path, it.sha256) },
+            ),
+            files = u.files,
+        )
     }
 }

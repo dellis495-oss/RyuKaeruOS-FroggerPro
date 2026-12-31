@@ -7,8 +7,28 @@ package org.froggerpro.ryuheart
 
 import android.content.ClipboardManager
 import android.hardware.usb.UsbManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,7 +90,8 @@ internal fun KaeruAddonsSection(model: AppModel) {
     val scope = rememberCoroutineScope()
     val isRoot = model.rootOk.value == true
 
-    // --- 1. YubiKey Status, Enrollment & ryu_shared Unlock ---
+
+    // Hoisted state so header badges & DeviceReadinessCard stay live across collapsed groups.
     var ykStatus by remember { mutableStateOf<AddonRules.YubiKeyStatus?>(null) }
     var ykMessage by remember { mutableStateOf("") }
     var ykPass by remember { mutableStateOf("") }
@@ -81,7 +102,287 @@ internal fun KaeruAddonsSection(model: AppModel) {
     var ykSlot by remember { mutableStateOf("2") }
     var ykMode by remember { mutableStateOf("hmac-sha1-composite") }
     var ykChallenge by remember { mutableStateOf("") }
+    var handoffKind by remember { mutableStateOf("clipboard") }
+    var handoffText by remember { mutableStateOf("") }
+    var handoffMsg by remember { mutableStateOf("") }
+    var clipSlot by remember { mutableStateOf("default") }
+    var clipTtl by remember { mutableStateOf(AddonRules.CLIP_DEFAULT_TTL_SEC) }
+    var clipOnce by remember { mutableStateOf(true) }
+    var clipInput by remember { mutableStateOf("") }
+    var clipMsg by remember { mutableStateOf("") }
+    var clipBusy by remember { mutableStateOf(false) }
+    var bootPosture by remember { mutableStateOf("normal") }
+    var bootApp by remember { mutableStateOf("ryuheart") }
+    var bootMsg by remember { mutableStateOf("") }
+    var doctorSummary by remember { mutableStateOf<AddonRules.DoctorSummary?>(null) }
+    var doctorBusy by remember { mutableStateOf(false) }
+    var doctorMsg by remember { mutableStateOf("") }
+    var confirmBaseline by remember { mutableStateOf(false) }
+    var panicStatus by remember { mutableStateOf<AddonRules.PanicStatus?>(null) }
+    var panicBusy by remember { mutableStateOf(false) }
+    var gadgetState by remember { mutableStateOf<AddonRules.UsbGadgetStatus?>(null) }
+    var gadgetMsg by remember { mutableStateOf("") }
+    var isoPath by remember { mutableStateOf("") }
+    var gadgetBusy by remember { mutableStateOf(false) }
+    var backupVerifyForScore by remember { mutableStateOf<AddonRules.BackupVerifyResult?>(null) }
+    var privacyBaselineJson by remember { mutableStateOf("") }
 
+    val readiness = AddonRules.computeDeviceReadiness(
+        doctor = doctorSummary,
+        deadman = panicStatus,
+        backupVerify = backupVerifyForScore,
+        privacyBaselineJson = privacyBaselineJson.takeIf { it.isNotBlank() },
+    )
+    val (readinessLbl, readinessCol) = when (readiness.overallLevel) {
+        "OK" -> "READY" to KaeruTokens.Emerald
+        "FAIL" -> "ACTION REQ" to KaeruTokens.Crimson
+        "WARN" -> "PARTIAL/WARN" to KaeruTokens.Amber
+        else -> "${readiness.checkedCount}/${readiness.totalCount} CHECKED" to KaeruTokens.SlateMuted
+    }
+    val (usbLbl, usbCol) = if (gadgetState != null) {
+        val label = gadgetState!!.activeProfileLabel
+        val col = when (label) {
+            "lockdown" -> KaeruTokens.Emerald
+            "unavailable" -> KaeruTokens.SlateMuted
+            "adb" -> KaeruTokens.Amber
+            else -> KaeruTokens.Cyan
+        }
+        label to col
+    } else {
+        "USB / SLOT B" to KaeruTokens.Cyan
+    }
+    val (secLbl, secCol) = when {
+        panicStatus?.level == "FAIL" -> panicStatus!!.stateLabel to KaeruTokens.Crimson
+        ykStatus?.enrolled == true -> "KEY ENROLLED" to KaeruTokens.Emerald
+        panicStatus?.level == "OK" -> panicStatus!!.stateLabel to KaeruTokens.Emerald
+        else -> "STANDBY" to KaeruTokens.SlateMuted
+    }
+    val (contLbl, contCol) = when (backupVerifyForScore?.statusLevel) {
+        "FAIL" -> "BACKUP FAIL" to KaeruTokens.Crimson
+        "OK" -> "${backupVerifyForScore!!.okCount} VERIFIED" to KaeruTokens.Emerald
+        else -> "HANDOFF" to KaeruTokens.Cyan
+    }
+
+    // --- Group 1: Readiness & Audit (expanded by default) ---
+    AddonAccordionGroup(
+        title = "Readiness & Audit",
+        subtitle = "Scorecard & kaeru-doctor boot integrity audit",
+        icon = Icons.Default.HealthAndSafety,
+        badgeLabel = readinessLbl,
+        badgeColor = readinessCol,
+        defaultExpanded = true,
+    ) {
+        DeviceReadinessCard(
+            doctor = doctorSummary,
+            deadman = panicStatus,
+            backupVerify = backupVerifyForScore,
+            privacyBaselineJson = privacyBaselineJson,
+            onPrivacyJsonChange = { privacyBaselineJson = it },
+        )
+    Panel(
+        "kaeru-doctor Boot Audit",
+        "OTA guard, SELinux, Slot B LUKS2, ryu_shared, AVB & Evil-Maid tripwire",
+        icon = Icons.Default.HealthAndSafety,
+        action = {
+            val sum = doctorSummary
+            if (sum != null) {
+                val (label, color) = when (sum.statusLevel) {
+                    "TAMPER" -> "TAMPER!" to KaeruTokens.Crimson
+                    "FAIL" -> "${sum.failCount} FAIL" to KaeruTokens.Crimson
+                    "WARN" -> "${sum.warnCount} WARN" to KaeruTokens.Amber
+                    else -> "OK" to KaeruTokens.Emerald
+                }
+                StatusPill(label, color)
+            }
+        },
+    ) {
+        val sum = doctorSummary
+        if (sum != null && sum.tamperDetected) {
+            Notice("Boot digest mismatch", "Possible Evil-Maid tampering detected. Inspect boot/vbmeta/Slot B header immediately.", Tone.BAD)
+        }
+        if (sum != null && sum.checks.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                sum.checks.forEach { (k, v) ->
+                    val col = when (v.lowercase()) {
+                        "enforcing", "ok", "luks2", "unlocked", "locked", "green" -> KaeruTokens.Emerald
+                        "tamper", "red", "missing", "permissive" -> KaeruTokens.Crimson
+                        else -> KaeruTokens.Amber
+                    }
+                    StatusPill("$k: $v", col)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        if (sum != null) {
+            Text(
+                sum.lines.take(14).joinToString("\n"),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+            )
+        }
+        if (doctorMsg.isNotBlank()) Text(doctorMsg, fontSize = 11.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = !doctorBusy && isRoot,
+                onClick = {
+                    scope.launch {
+                        doctorBusy = true
+                        doctorMsg = ""
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_DOCTOR}sh \"\$DOC\" check", 45) }
+                        doctorSummary = AddonRules.parseDoctorOutput((r.out + "\n" + r.err).trim())
+                        doctorBusy = false
+                    }
+                },
+            ) { Text(if (doctorBusy) "Auditing…" else "Run kaeru-doctor") }
+            OutlinedButton(
+                enabled = !doctorBusy && isRoot,
+                onClick = { confirmBaseline = true },
+            ) { Text("Save Baseline") }
+        }
+    }
+
+    if (confirmBaseline) {
+        AlertDialog(
+            onDismissRequest = { confirmBaseline = false },
+            title = { Text("Save boot digest baseline?") },
+            text = {
+                Text("Records current boot, vbmeta, and Slot B LUKS2 header SHA-256 digests as the trusted Evil-Maid tripwire baseline. Only run this on a verified, trusted system.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    confirmBaseline = false
+                    scope.launch {
+                        doctorBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_DOCTOR}sh \"\$DOC\" baseline", 45) }
+                        doctorMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Baseline saved." else "Baseline failed (${r.code})" }
+                        doctorBusy = false
+                    }
+                }) { Text("Save Baseline") }
+            },
+            dismissButton = { TextButton(onClick = { confirmBaseline = false }) { Text("Cancel") } },
+        )
+    }
+
+    }
+
+    // --- Group 2: USB & Linux Switcher (expanded by default) ---
+    AddonAccordionGroup(
+        title = "USB & Linux Switcher",
+        subtitle = "Field Kit Slot B installer, USB vault backups & gadget modes",
+        icon = Icons.Default.Usb,
+        badgeLabel = usbLbl,
+        badgeColor = usbCol,
+        defaultExpanded = true,
+    ) {
+        UsbLinuxInstallCard(model = model, isRoot = isRoot)
+        UsbVaultBackupCard(isRoot = isRoot)
+    Panel(
+        "USB Gadget Switcher",
+        "ConfigFS profiles: lockdown, ncm, hid, mass-storage-ro, adb",
+        icon = Icons.Default.Usb,
+        action = {
+            val gs = gadgetState
+            if (gs != null) {
+                val col = when (gs.activeProfileLabel) {
+                    "lockdown" -> KaeruTokens.Emerald
+                    "unavailable" -> KaeruTokens.SlateMuted
+                    "adb" -> KaeruTokens.Amber
+                    else -> KaeruTokens.Cyan
+                }
+                StatusPill(gs.activeProfileLabel, col)
+            }
+        },
+    ) {
+        if (gadgetMsg.isNotBlank()) {
+            Text(gadgetMsg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+        }
+        OutlinedTextField(
+            value = isoPath,
+            onValueChange = { isoPath = it },
+            label = { Text("Read-only ISO path (for mass-storage-ro)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(
+                enabled = !gadgetBusy && isRoot,
+                onClick = {
+                    scope.launch {
+                        gadgetBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" status", 15) }
+                        if (r.ok) {
+                            val gs = AddonRules.parseUsbGadgetStatus(r.out)
+                            gadgetState = gs
+                            gadgetMsg = "udc=${gs.udc.ifBlank { "none" }} funcs=${gs.funcs.ifBlank { "none" }}"
+                        } else {
+                            gadgetMsg = (r.err + "\n" + r.out).trim().ifBlank { "Exit ${r.code}" }
+                        }
+                        gadgetBusy = false
+                    }
+                },
+            ) { Text("Status") }
+            AddonRules.USB_GADGET_PROFILES.forEach { profile ->
+                val isActive = gadgetState?.activeProfileLabel == profile
+                if (isActive) {
+                    Button(
+                        enabled = !gadgetBusy && isRoot,
+                        onClick = {
+                            val err = AddonRules.validateUsbGadgetArgs(profile, isoPath)
+                            if (err != null) {
+                                gadgetMsg = err
+                                return@Button
+                            }
+                            scope.launch {
+                                gadgetBusy = true
+                                val args = if (profile == "mass-storage-ro") "set $profile ${Root.q(isoPath.trim())}" else "set $profile"
+                                val r = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" $args", 20) }
+                                gadgetMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Switched to $profile" else "Exit ${r.code}" }
+                                if (r.ok) {
+                                    val sr = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" status", 15) }
+                                    if (sr.ok) gadgetState = AddonRules.parseUsbGadgetStatus(sr.out)
+                                }
+                                gadgetBusy = false
+                            }
+                        },
+                    ) { Text(profile) }
+                } else {
+                    OutlinedButton(
+                        enabled = !gadgetBusy && isRoot,
+                        onClick = {
+                            val err = AddonRules.validateUsbGadgetArgs(profile, isoPath)
+                            if (err != null) {
+                                gadgetMsg = err
+                                return@OutlinedButton
+                            }
+                            scope.launch {
+                                gadgetBusy = true
+                                val args = if (profile == "mass-storage-ro") "set $profile ${Root.q(isoPath.trim())}" else "set $profile"
+                                val r = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" $args", 20) }
+                                gadgetMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Switched to $profile" else "Exit ${r.code}" }
+                                if (r.ok) {
+                                    val sr = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" status", 15) }
+                                    if (sr.ok) gadgetState = AddonRules.parseUsbGadgetStatus(sr.out)
+                                }
+                                gadgetBusy = false
+                            }
+                        },
+                    ) { Text(profile) }
+                }
+            }
+        }
+    }
+
+    }
+
+    // --- Group 3: Security & Keys (collapsed by default) ---
+    AddonAccordionGroup(
+        title = "Security & Keys",
+        subtitle = "YubiKey enrollment, duress/panic & dead-man status",
+        icon = Icons.Default.Key,
+        badgeLabel = secLbl,
+        badgeColor = secCol,
+        defaultExpanded = false,
+    ) {
     Panel(
         "YubiKey Access",
         "USB-C/NFC VID 0x1050 hardware key, enrollment & ryu_shared unlock",
@@ -278,20 +579,80 @@ internal fun KaeruAddonsSection(model: AppModel) {
         if (!isRoot) Hint("Needs root to run kaeru-yubikey.")
     }
 
-    // --- 2. Cross-Slot Continuity & Ephemeral HMAC Clipboard Bridge ---
-    var handoffKind by remember { mutableStateOf("clipboard") }
-    var handoffText by remember { mutableStateOf("") }
-    var handoffMsg by remember { mutableStateOf("") }
-    var clipSlot by remember { mutableStateOf("default") }
-    var clipTtl by remember { mutableStateOf(AddonRules.CLIP_DEFAULT_TTL_SEC) }
-    var clipOnce by remember { mutableStateOf(true) }
-    var clipInput by remember { mutableStateOf("") }
-    var clipMsg by remember { mutableStateOf("") }
-    var clipBusy by remember { mutableStateOf(false) }
-    var bootPosture by remember { mutableStateOf("normal") }
-    var bootApp by remember { mutableStateOf("ryuheart") }
-    var bootMsg by remember { mutableStateOf("") }
+    Panel(
+        "Duress / Panic Self-Test",
+        "Inspect kaeru-panic readiness & run a non-destructive dry-run self-test",
+        icon = Icons.Default.Warning,
+        action = {
+            val ps = panicStatus
+            if (ps != null) {
+                val color = when (ps.level) {
+                    "OK" -> KaeruTokens.Emerald
+                    "WARN" -> KaeruTokens.Amber
+                    "FAIL" -> KaeruTokens.Crimson
+                    else -> KaeruTokens.SlateMuted
+                }
+                StatusPill(ps.stateLabel, color)
+            }
+        },
+    ) {
+        val ps = panicStatus
+        if (ps != null && ps.lines.isNotEmpty()) {
+            Text(
+                ps.lines.take(12).joinToString("\n"),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !panicBusy && isRoot,
+                onClick = {
+                    scope.launch {
+                        panicBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_PANIC}sh \"\$KP\" --status", 20) }
+                        panicStatus = AddonRules.parsePanicStatus((r.out + "\n" + r.err).trim(), r.code)
+                        panicBusy = false
+                    }
+                },
+            ) { Text("Status") }
+            OutlinedButton(
+                enabled = !panicBusy && isRoot,
+                onClick = {
+                    scope.launch {
+                        panicBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_PANIC}sh \"\$KP\" --deadman-status", 20) }
+                        panicStatus = AddonRules.parsePanicStatus((r.out + "\n" + r.err).trim(), r.code)
+                        panicBusy = false
+                    }
+                },
+            ) { Text("Dead-Man") }
+            Button(
+                enabled = !panicBusy && isRoot,
+                onClick = {
+                    scope.launch {
+                        panicBusy = true
+                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_PANIC}sh \"\$KP\" --dry-run", 30) }
+                        panicStatus = AddonRules.parsePanicStatus((r.out + "\n" + r.err).trim(), r.code)
+                        panicBusy = false
+                    }
+                },
+            ) { Text(if (panicBusy) "Testing…" else "Dry-Run Self-Test") }
+        }
+        Hint("Dry-run checks panic paths without wiping caches, closing vaults, or altering live state.")
+    }
 
+    }
+
+    // --- Group 4: Cross-Slot Continuity (collapsed by default) ---
+    AddonAccordionGroup(
+        title = "Cross-Slot Continuity",
+        subtitle = "Handoff, ephemeral clipboard & encrypted vault backups",
+        icon = Icons.Default.SwapHoriz,
+        badgeLabel = contLbl,
+        badgeColor = contCol,
+        defaultExpanded = false,
+    ) {
     Panel(
         "Cross-Slot Continuity",
         "Auto-wiping handoff, HMAC-SHA256 ephemeral clipboard bridge & Boot Linux intent",
@@ -521,285 +882,59 @@ internal fun KaeruAddonsSection(model: AppModel) {
         if (bootMsg.isNotBlank()) Text(bootMsg, fontSize = 11.sp)
     }
 
-    // --- 3. kaeru-doctor Boot Integrity Audit & Evil-Maid Check ---
-    var doctorSummary by remember { mutableStateOf<AddonRules.DoctorSummary?>(null) }
-    var doctorBusy by remember { mutableStateOf(false) }
-    var doctorMsg by remember { mutableStateOf("") }
-    var confirmBaseline by remember { mutableStateOf(false) }
+        VaultBackupsCard(isRoot = isRoot, onVerifyResult = { backupVerifyForScore = it })
+    }
+}
 
-    Panel(
-        "kaeru-doctor Boot Audit",
-        "OTA guard, SELinux, Slot B LUKS2, ryu_shared, AVB & Evil-Maid tripwire",
-        icon = Icons.Default.HealthAndSafety,
-        action = {
-            val sum = doctorSummary
-            if (sum != null) {
-                val (label, color) = when (sum.statusLevel) {
-                    "TAMPER" -> "TAMPER!" to KaeruTokens.Crimson
-                    "FAIL" -> "${sum.failCount} FAIL" to KaeruTokens.Crimson
-                    "WARN" -> "${sum.warnCount} WARN" to KaeruTokens.Amber
-                    else -> "OK" to KaeruTokens.Emerald
-                }
-                StatusPill(label, color)
-            }
-        },
+@Composable
+private fun AddonAccordionGroup(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    badgeLabel: String,
+    badgeColor: Color,
+    defaultExpanded: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by rememberSaveable(title) { mutableStateOf(defaultExpanded) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(KaeruTokens.cardSheenBrush())
+            .border(1.dp, KaeruTokens.specularBorderBrush(badgeColor.copy(alpha = if (expanded) 0.35f else 0.18f)), shape),
     ) {
-        val sum = doctorSummary
-        if (sum != null && sum.tamperDetected) {
-            Notice("Boot digest mismatch", "Possible Evil-Maid tampering detected. Inspect boot/vbmeta/Slot B header immediately.", Tone.BAD)
-        }
-        if (sum != null && sum.checks.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                sum.checks.forEach { (k, v) ->
-                    val col = when (v.lowercase()) {
-                        "enforcing", "ok", "luks2", "unlocked", "locked", "green" -> KaeruTokens.Emerald
-                        "tamper", "red", "missing", "permissive" -> KaeruTokens.Crimson
-                        else -> KaeruTokens.Amber
-                    }
-                    StatusPill("$k: $v", col)
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = badgeColor, modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
+                Text(subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
-            Spacer(Modifier.height(4.dp))
-        }
-        if (sum != null) {
-            Text(
-                sum.lines.take(14).joinToString("\n"),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+            StatusPill(badgeLabel, badgeColor)
+            Icon(
+                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (doctorMsg.isNotBlank()) Text(doctorMsg, fontSize = 11.sp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                enabled = !doctorBusy && isRoot,
-                onClick = {
-                    scope.launch {
-                        doctorBusy = true
-                        doctorMsg = ""
-                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_DOCTOR}sh \"\$DOC\" check", 45) }
-                        doctorSummary = AddonRules.parseDoctorOutput((r.out + "\n" + r.err).trim())
-                        doctorBusy = false
-                    }
-                },
-            ) { Text(if (doctorBusy) "Auditing…" else "Run kaeru-doctor") }
-            OutlinedButton(
-                enabled = !doctorBusy && isRoot,
-                onClick = { confirmBaseline = true },
-            ) { Text("Save Baseline") }
-        }
-    }
-
-    if (confirmBaseline) {
-        AlertDialog(
-            onDismissRequest = { confirmBaseline = false },
-            title = { Text("Save boot digest baseline?") },
-            text = {
-                Text("Records current boot, vbmeta, and Slot B LUKS2 header SHA-256 digests as the trusted Evil-Maid tripwire baseline. Only run this on a verified, trusted system.")
-            },
-            confirmButton = {
-                Button(onClick = {
-                    confirmBaseline = false
-                    scope.launch {
-                        doctorBusy = true
-                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_DOCTOR}sh \"\$DOC\" baseline", 45) }
-                        doctorMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Baseline saved." else "Baseline failed (${r.code})" }
-                        doctorBusy = false
-                    }
-                }) { Text("Save Baseline") }
-            },
-            dismissButton = { TextButton(onClick = { confirmBaseline = false }) { Text("Cancel") } },
-        )
-    }
-
-    // --- 4. kaeru-panic Duress / Panic Status & Dry-Run Self-Test ---
-    var panicStatus by remember { mutableStateOf<AddonRules.PanicStatus?>(null) }
-    var panicBusy by remember { mutableStateOf(false) }
-
-    Panel(
-        "Duress / Panic Self-Test",
-        "Inspect kaeru-panic readiness & run a non-destructive dry-run self-test",
-        icon = Icons.Default.Warning,
-        action = {
-            val ps = panicStatus
-            if (ps != null) {
-                val color = when (ps.level) {
-                    "OK" -> KaeruTokens.Emerald
-                    "WARN" -> KaeruTokens.Amber
-                    "FAIL" -> KaeruTokens.Crimson
-                    else -> KaeruTokens.SlateMuted
-                }
-                StatusPill(ps.stateLabel, color)
-            }
-        },
-    ) {
-        val ps = panicStatus
-        if (ps != null && ps.lines.isNotEmpty()) {
-            Text(
-                ps.lines.take(12).joinToString("\n"),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content,
             )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                enabled = !panicBusy && isRoot,
-                onClick = {
-                    scope.launch {
-                        panicBusy = true
-                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_PANIC}sh \"\$KP\" --status", 20) }
-                        panicStatus = AddonRules.parsePanicStatus((r.out + "\n" + r.err).trim(), r.code)
-                        panicBusy = false
-                    }
-                },
-            ) { Text("Status") }
-            OutlinedButton(
-                enabled = !panicBusy && isRoot,
-                onClick = {
-                    scope.launch {
-                        panicBusy = true
-                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_PANIC}sh \"\$KP\" --deadman-status", 20) }
-                        panicStatus = AddonRules.parsePanicStatus((r.out + "\n" + r.err).trim(), r.code)
-                        panicBusy = false
-                    }
-                },
-            ) { Text("Dead-Man") }
-            Button(
-                enabled = !panicBusy && isRoot,
-                onClick = {
-                    scope.launch {
-                        panicBusy = true
-                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_PANIC}sh \"\$KP\" --dry-run", 30) }
-                        panicStatus = AddonRules.parsePanicStatus((r.out + "\n" + r.err).trim(), r.code)
-                        panicBusy = false
-                    }
-                },
-            ) { Text(if (panicBusy) "Testing…" else "Dry-Run Self-Test") }
-        }
-        Hint("Dry-run checks panic paths without wiping caches, closing vaults, or altering live state.")
     }
-
-    // --- 5. USB Gadget Switcher ---
-    var gadgetState by remember { mutableStateOf<AddonRules.UsbGadgetStatus?>(null) }
-    var gadgetMsg by remember { mutableStateOf("") }
-    var isoPath by remember { mutableStateOf("") }
-    var gadgetBusy by remember { mutableStateOf(false) }
-
-    Panel(
-        "USB Gadget Switcher",
-        "ConfigFS profiles: lockdown, ncm, hid, mass-storage-ro, adb",
-        icon = Icons.Default.Usb,
-        action = {
-            val gs = gadgetState
-            if (gs != null) {
-                val col = when (gs.activeProfileLabel) {
-                    "lockdown" -> KaeruTokens.Emerald
-                    "unavailable" -> KaeruTokens.SlateMuted
-                    "adb" -> KaeruTokens.Amber
-                    else -> KaeruTokens.Cyan
-                }
-                StatusPill(gs.activeProfileLabel, col)
-            }
-        },
-    ) {
-        if (gadgetMsg.isNotBlank()) {
-            Text(gadgetMsg, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-        }
-        OutlinedTextField(
-            value = isoPath,
-            onValueChange = { isoPath = it },
-            label = { Text("Read-only ISO path (for mass-storage-ro)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedButton(
-                enabled = !gadgetBusy && isRoot,
-                onClick = {
-                    scope.launch {
-                        gadgetBusy = true
-                        val r = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" status", 15) }
-                        if (r.ok) {
-                            val gs = AddonRules.parseUsbGadgetStatus(r.out)
-                            gadgetState = gs
-                            gadgetMsg = "udc=${gs.udc.ifBlank { "none" }} funcs=${gs.funcs.ifBlank { "none" }}"
-                        } else {
-                            gadgetMsg = (r.err + "\n" + r.out).trim().ifBlank { "Exit ${r.code}" }
-                        }
-                        gadgetBusy = false
-                    }
-                },
-            ) { Text("Status") }
-            AddonRules.USB_GADGET_PROFILES.forEach { profile ->
-                val isActive = gadgetState?.activeProfileLabel == profile
-                if (isActive) {
-                    Button(
-                        enabled = !gadgetBusy && isRoot,
-                        onClick = {
-                            val err = AddonRules.validateUsbGadgetArgs(profile, isoPath)
-                            if (err != null) {
-                                gadgetMsg = err
-                                return@Button
-                            }
-                            scope.launch {
-                                gadgetBusy = true
-                                val args = if (profile == "mass-storage-ro") "set $profile ${Root.q(isoPath.trim())}" else "set $profile"
-                                val r = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" $args", 20) }
-                                gadgetMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Switched to $profile" else "Exit ${r.code}" }
-                                if (r.ok) {
-                                    val sr = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" status", 15) }
-                                    if (sr.ok) gadgetState = AddonRules.parseUsbGadgetStatus(sr.out)
-                                }
-                                gadgetBusy = false
-                            }
-                        },
-                    ) { Text(profile) }
-                } else {
-                    OutlinedButton(
-                        enabled = !gadgetBusy && isRoot,
-                        onClick = {
-                            val err = AddonRules.validateUsbGadgetArgs(profile, isoPath)
-                            if (err != null) {
-                                gadgetMsg = err
-                                return@OutlinedButton
-                            }
-                            scope.launch {
-                                gadgetBusy = true
-                                val args = if (profile == "mass-storage-ro") "set $profile ${Root.q(isoPath.trim())}" else "set $profile"
-                                val r = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" $args", 20) }
-                                gadgetMsg = (r.out + "\n" + r.err).trim().ifBlank { if (r.ok) "Switched to $profile" else "Exit ${r.code}" }
-                                if (r.ok) {
-                                    val sr = withContext(Dispatchers.IO) { Root.run("${FIND_GADGET}sh \"\$UG\" status", 15) }
-                                    if (sr.ok) gadgetState = AddonRules.parseUsbGadgetStatus(sr.out)
-                                }
-                                gadgetBusy = false
-                            }
-                        },
-                    ) { Text(profile) }
-                }
-            }
-        }
-    }
-
-    // --- 6. Cross-OS Encrypted Vault Backup & Snapshot Manager ---
-    var backupVerifyForScore by remember { mutableStateOf<AddonRules.BackupVerifyResult?>(null) }
-    var privacyBaselineJson by remember { mutableStateOf("") }
-
-    // --- 0. Unified DeviceReadiness Scorecard (never fakes unchecked states) ---
-    DeviceReadinessCard(
-        doctor = doctorSummary,
-        deadman = panicStatus,
-        backupVerify = backupVerifyForScore,
-        privacyBaselineJson = privacyBaselineJson,
-        onPrivacyJsonChange = { privacyBaselineJson = it },
-    )
-
-    VaultBackupsCard(isRoot = isRoot, onVerifyResult = { backupVerifyForScore = it })
-
-    // --- 7. Change Linux from USB (ryu-field-kit-v1) ---
-    UsbLinuxInstallCard(model = model, isRoot = isRoot)
-
-    // --- 8. USB Vault Backup & Restore (ryu-usb-vault-backup-v1) ---
-    UsbVaultBackupCard(isRoot = isRoot)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

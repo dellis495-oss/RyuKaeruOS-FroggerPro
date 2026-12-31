@@ -14,8 +14,12 @@
 #include <cerrno>
 #include <cstring>
 
+#include "ryu_common.h"
+
 namespace ryu {
 namespace {
+
+bool IsUnderDataPath(const std::string& path) { return internal::IsForbiddenDataPrefix(path); }
 
 constexpr uint64_t kMinInPlaceBatteryPercent = 50;
 
@@ -46,12 +50,6 @@ bool IsForbiddenForInPlace(const std::string& name) {
 }
 
 bool IsTailPartition(const std::string& base) { return base == "recovery" || base == "vbmeta"; }
-
-bool IsUnderDataPath(const std::string& path) {
-  static const std::string kData = std::string(1, '/') + "data";
-  return path == kData || path.rfind(kData + "/", 0) == 0 || path == "/userdata" || path.rfind("/userdata/", 0) == 0 ||
-         path.rfind("/data_mirror", 0) == 0;
-}
 
 bool HasValidMagic(const std::string& partition, const std::string& header) {
   if (partition == "boot" || partition == "init_boot" || partition == "recovery") {

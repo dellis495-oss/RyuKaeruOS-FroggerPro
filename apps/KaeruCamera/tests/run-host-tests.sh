@@ -11,7 +11,8 @@ STDLIB="$ROOT/external/kotlinc/lib/kotlin-stdlib.jar"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-"$KOTLINC" -d "$OUT" "$DIR"/core/src/org/froggerpro/camera/core/*.kt "$DIR"/core/test/*.kt
+COMMON="$DIR/../KaeruCommon/src/org/froggerpro/common/KaeruCaseBundle.kt"
+"$KOTLINC" -d "$OUT" "$COMMON" "$DIR"/core/src/org/froggerpro/camera/core/*.kt "$DIR"/core/test/*.kt
 
 failed=0
 for tf in "$DIR"/core/test/*Test.kt; do

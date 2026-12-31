@@ -498,29 +498,69 @@ class RyuDevice : public Device {
   void ToolsPage() {
     in_tools_ = true;
     for (int last = 0;;) {
-      last = Pick("Tools", "",
-                  { "Install from USB (Field Kit)", "Browse files (USB / /tmp)", "Flash single image",
-                    "In-place update check", "Backup boot partitions", "Verify boot backup",
-                    "Compare boot backups", "Appearance & accessibility", "Hardware",
-                    "Check boot partitions", "Checksums", "Save logs to a USB drive",
-                    "Eject the USB drive", "Terminal" },
-                  last);
+      last = Pick("Tools", "Choose a tool group.",
+                  { "Install & Flash", "Backups & Verify", "Files & USB", "System & Settings" }, last);
+      switch (last) {
+        case 0: ToolsInstallMenu(); break;
+        case 1: ToolsBackupsMenu(); break;
+        case 2: ToolsFilesMenu(); break;
+        case 3: ToolsSystemMenu(); break;
+        default: in_tools_ = false; return;
+      }
+    }
+  }
+
+  void ToolsInstallMenu() {
+    for (int last = 0;;) {
+      last = Pick("Install & Flash", "",
+                  { "Install from USB (Field Kit)", "Flash single image", "In-place update check" }, last);
       switch (last) {
         case 0: FieldKitPage(); break;
-        case 1: BrowseFilesPage(); break;
-        case 2: FlashSingleImagePage(); break;
-        case 3: InPlaceUpdatePage(); break;
-        case 4: BackupBootPage(); break;
-        case 5: VerifyBackupPage(); break;
-        case 6: CompareBackupsPage(); break;
-        case 7: AppearancePage(); break;
-        case 8: HardwarePage(); break;
-        case 9: BootCheckPage(); break;
-        case 10: ChecksumPage(); break;
-        case 11: SaveLogsPage(); break;
-        case 12: EjectPage(); break;
-        case 13: TerminalPage(); break;
-        default: in_tools_ = false; return;
+        case 1: FlashSingleImagePage(); break;
+        case 2: InPlaceUpdatePage(); break;
+        default: return;
+      }
+    }
+  }
+
+  void ToolsBackupsMenu() {
+    for (int last = 0;;) {
+      last = Pick("Backups & Verify", "",
+                  { "Backup boot partitions", "Verify boot backup", "Compare boot backups", "Check boot partitions" },
+                  last);
+      switch (last) {
+        case 0: BackupBootPage(); break;
+        case 1: VerifyBackupPage(); break;
+        case 2: CompareBackupsPage(); break;
+        case 3: BootCheckPage(); break;
+        default: return;
+      }
+    }
+  }
+
+  void ToolsFilesMenu() {
+    for (int last = 0;;) {
+      last = Pick("Files & USB", "",
+                  { "Browse files (USB / /tmp)", "Checksums", "Save logs to a USB drive", "Eject the USB drive" },
+                  last);
+      switch (last) {
+        case 0: BrowseFilesPage(); break;
+        case 1: ChecksumPage(); break;
+        case 2: SaveLogsPage(); break;
+        case 3: EjectPage(); break;
+        default: return;
+      }
+    }
+  }
+
+  void ToolsSystemMenu() {
+    for (int last = 0;;) {
+      last = Pick("System & Settings", "", { "Hardware", "Terminal", "Appearance & accessibility" }, last);
+      switch (last) {
+        case 0: HardwarePage(); break;
+        case 1: TerminalPage(); break;
+        case 2: AppearancePage(); break;
+        default: return;
       }
     }
   }

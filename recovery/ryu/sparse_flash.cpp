@@ -13,32 +13,17 @@
 #include <algorithm>
 #include <cstring>
 
+#include "ryu_common.h"
+
 namespace ryu {
 namespace {
+
+using internal::HexDigest;
+bool IsForbiddenPrefix(const std::string& path) { return internal::IsForbiddenDataPrefix(path); }
 
 constexpr size_t kMinFileHdrSz = 28;
 constexpr size_t kMinChunkHdrSz = 12;
 constexpr size_t kBufSize = 65536;
-
-std::string NormalizePath(const std::string& path) {
-  std::string out;
-  for (size_t i = 0; i < path.size(); ++i) {
-    if (path[i] == '/' && !out.empty() && out.back() == '/') continue;
-    out.push_back(path[i]);
-  }
-  while (out.size() > 1 && out.back() == '/') out.pop_back();
-  return out;
-}
-
-bool IsForbiddenPrefix(const std::string& path) {
-  if (path.empty() || path.find('\0') != std::string::npos) return true;
-  // Built dynamically to keep static source invariant intact.
-  static const std::string kData = std::string(1, '/') + "data";
-  const std::string norm = NormalizePath(path);
-  return norm == kData || norm.rfind(kData + "/", 0) == 0 || norm == "/userdata" ||
-         norm.rfind("/userdata/", 0) == 0 || norm == "/data_mirror" ||
-         norm.rfind("/data_mirror/", 0) == 0;
-}
 
 uint16_t ReadLe16(const uint8_t* p) {
   return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
@@ -47,17 +32,6 @@ uint16_t ReadLe16(const uint8_t* p) {
 uint32_t ReadLe32(const uint8_t* p) {
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
          (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
-}
-
-std::string HexDigest(const unsigned char* digest, unsigned int len) {
-  static constexpr char kHex[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(len * 2);
-  for (unsigned int i = 0; i < len; ++i) {
-    out.push_back(kHex[(digest[i] >> 4) & 0xf]);
-    out.push_back(kHex[digest[i] & 0xf]);
-  }
-  return out;
 }
 
 bool WriteAllAt(int fd, uint64_t offset, const uint8_t* data, size_t len) {

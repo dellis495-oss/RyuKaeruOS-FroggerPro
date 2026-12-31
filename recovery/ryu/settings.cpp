@@ -12,31 +12,15 @@
 #include <cstring>
 #include <sstream>
 
+#include "ryu_common.h"
 #include "theme.h"
 
 namespace ryu {
 namespace {
 
+bool IsForbiddenPrefix(const std::string& path) { return internal::IsForbiddenDataPrefix(path); }
+
 constexpr size_t kMaxSettingsBytes = 4096;
-
-std::string NormalizePath(const std::string& path) {
-  std::string out;
-  for (size_t i = 0; i < path.size(); ++i) {
-    if (path[i] == '/' && !out.empty() && out.back() == '/') continue;
-    out.push_back(path[i]);
-  }
-  while (out.size() > 1 && out.back() == '/') out.pop_back();
-  return out;
-}
-
-bool IsForbiddenPrefix(const std::string& path) {
-  if (path.empty() || path.find('\0') != std::string::npos) return true;
-  static const std::string kData = std::string(1, '/') + "data";
-  const std::string norm = NormalizePath(path);
-  return norm == kData || norm.rfind(kData + "/", 0) == 0 || norm == "/userdata" ||
-         norm.rfind("/userdata/", 0) == 0 || norm == "/data_mirror" ||
-         norm.rfind("/data_mirror/", 0) == 0;
-}
 
 std::string Trim(const std::string& s) {
   const size_t a = s.find_first_not_of(" \t\r\n");

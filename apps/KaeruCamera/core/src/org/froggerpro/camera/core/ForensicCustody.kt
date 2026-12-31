@@ -4,22 +4,13 @@
 // and FieldCaseBundle-compatible encrypted .kcase packer/verifier (zero Android/network deps).
 package org.froggerpro.camera.core
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
-import javax.crypto.AEADBadTagException
-import javax.crypto.Cipher
 import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import org.froggerpro.common.KaeruCaseBundle
 
 /**
  * Result of auditing a JPEG byte stream for residual APP1 (Exif/XMP), APP13 (IPTC/Photoshop),
@@ -689,22 +680,10 @@ object CameraCaseBundle {
     const val MAX_TOTAL_BYTES = 128 * 1024 * 1024
     const val MANIFEST_ENTRY = "manifest.json"
     const val KIND_CAMERA_RECEIPT = "camera_receipt"
-    val ALLOWED_KINDS: Set<String> = setOf(
-        "camera_receipt",
-        "recon_baseline",
-        "sdr_capture",
-        "osint",
-        "voice_note",
-        "mbtiles_ref",
-    )
+    val ALLOWED_KINDS: Set<String> get() = KaeruCaseBundle.ALLOWED_KINDS
     private val rng = SecureRandom()
 
-    fun isSafeRelativePath(path: String): Boolean {
-        if (path.isEmpty() || path.startsWith('/') || path.startsWith('\\') || '\\' in path) return false
-        if (path.any { it.code < 0x20 }) return false
-        val segments = path.split('/')
-        return segments.all { it.isNotEmpty() && it != "." && it != ".." }
-    }
+    fun isSafeRelativePath(path: String): Boolean = KaeruCaseBundle.isSafeRelativePath(path)
 
     /** Convenience packer for a forensic photo + canonical custody receipt (both `kind = "camera_receipt"`). */
     fun packCapture(
@@ -747,177 +726,45 @@ object CameraCaseBundle {
         iterations: Int = DEFAULT_ITERATIONS,
         salt: ByteArray = ByteArray(SALT_LEN).also { rng.nextBytes(it) },
         nonce: ByteArray = ByteArray(NONCE_LEN).also { rng.nextBytes(it) },
-    ): ByteArray {
-        require(caseId.isNotBlank()) { "case_id must not be blank" }
-        require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
-        require(iterations >= 1_000) { "PBKDF2 iterations must be >= 1000" }
-        require(salt.size == SALT_LEN && nonce.size == NONCE_LEN) { "Invalid salt or nonce length" }
-        require(inputs.size <= MAX_ENTRIES - 1) { "Too many items in case bundle" }
-
-        val seen = HashSet<String>()
-        var totalBytes = 0L
-        val items = inputs.map { inp ->
-            require(inp.path != MANIFEST_ENTRY) { "Item path cannot overwrite $MANIFEST_ENTRY" }
-            require(isSafeRelativePath(inp.path)) { "Unsafe item path: ${inp.path}" }
-            require(seen.add(inp.path)) { "Duplicate item path: ${inp.path}" }
-            require(inp.content.size <= MAX_ENTRY_BYTES) { "Item exceeds size limit: ${inp.path}" }
-            totalBytes += inp.content.size
-            require(totalBytes <= MAX_TOTAL_BYTES) { "Bundle exceeds total size limit" }
-            CameraCaseItemMeta(
-                kind = inp.kind,
-                path = inp.path,
-                sha256 = ForensicCustody.sha256Hex(inp.content),
-            )
-        }
-        val manifest = CameraCaseManifest(caseId, createdAt, origin, items)
-        val zipBytes = ByteArrayOutputStream().use { bos ->
-            ZipOutputStream(bos).use { zos ->
-                zos.putNextEntry(ZipEntry(MANIFEST_ENTRY))
-                zos.write(encodeManifest(manifest).toByteArray(StandardCharsets.UTF_8))
-                zos.closeEntry()
-                for (inp in inputs) {
-                    zos.putNextEntry(ZipEntry(inp.path))
-                    zos.write(inp.content)
-                    zos.closeEntry()
-                }
-            }
-            bos.toByteArray()
-        }
-
-        val header = MAGIC + salt + nonce
-        val key = deriveKey(passphrase, salt, iterations)
-        return try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-            cipher.updateAAD(header)
-            header + cipher.doFinal(zipBytes)
-        } finally {
-            key.fill(0)
-            zipBytes.fill(0)
-        }
-    }
+    ): ByteArray = KaeruCaseBundle.pack(
+        caseId = caseId,
+        createdAt = createdAt,
+        origin = origin,
+        inputs = inputs.map { KaeruCaseBundle.CaseBundleInput(it.kind, it.path, it.content) },
+        passphrase = passphrase,
+        iterations = iterations,
+        salt = salt,
+        nonce = nonce,
+    )
 
     fun unpackAndVerify(
         blob: ByteArray,
         passphrase: CharArray,
         iterations: Int = DEFAULT_ITERATIONS,
     ): UnpackedCameraCase {
-        require(passphrase.isNotEmpty()) { "Passphrase must not be empty" }
-        require(iterations >= 1_000) { "PBKDF2 iterations must be >= 1000" }
-        require(blob.size > HEADER_LEN + 16) { "Case bundle too short" }
-        for (i in MAGIC.indices) {
-            require(blob[i] == MAGIC[i]) { "Invalid KCASE1 magic" }
-        }
-        val header = blob.copyOfRange(0, HEADER_LEN)
-        val salt = blob.copyOfRange(MAGIC.size, MAGIC.size + SALT_LEN)
-        val nonce = blob.copyOfRange(MAGIC.size + SALT_LEN, HEADER_LEN)
-        val ct = blob.copyOfRange(HEADER_LEN, blob.size)
-        val key = deriveKey(passphrase, salt, iterations)
-        val zipBytes = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-            cipher.updateAAD(header)
-            cipher.doFinal(ct)
-        } catch (exc: AEADBadTagException) {
-            throw IllegalArgumentException("Wrong passphrase or tampered .kcase bundle", exc)
-        } finally {
-            key.fill(0)
-        }
-
-        val files = LinkedHashMap<String, ByteArray>()
-        var total = 0L
-        try {
-            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
-                while (true) {
-                    val entry = zis.nextEntry ?: break
-                    if (entry.isDirectory) continue
-                    require(files.size < MAX_ENTRIES) { "Too many entries in .kcase ZIP" }
-                    val name = entry.name
-                    require(isSafeRelativePath(name)) { "Unsafe ZIP entry path: $name" }
-                    require(name !in files) { "Duplicate ZIP entry: $name" }
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(8192)
-                    var entryLen = 0
-                    while (true) {
-                        val n = zis.read(buf)
-                        if (n <= 0) break
-                        entryLen += n
-                        total += n
-                        require(entryLen <= MAX_ENTRY_BYTES) { "ZIP entry exceeds size limit: $name" }
-                        require(total <= MAX_TOTAL_BYTES) { ".kcase ZIP exceeds total size limit" }
-                        out.write(buf, 0, n)
-                    }
-                    files[name] = out.toByteArray()
-                }
-            }
-        } finally {
-            zipBytes.fill(0)
-        }
-
-        val manifestBytes = files.remove(MANIFEST_ENTRY)
-            ?: throw IllegalArgumentException("Missing $MANIFEST_ENTRY")
-        val manifest = decodeManifest(String(manifestBytes, StandardCharsets.UTF_8))
-        for (item in manifest.items) {
-            val data = files[item.path]
-                ?: throw IllegalArgumentException("Missing listed case item: ${item.path}")
-            val actual = ForensicCustody.sha256Hex(data)
-            if (!MessageDigest.isEqual(
-                    actual.toByteArray(StandardCharsets.US_ASCII),
-                    item.sha256.lowercase().toByteArray(StandardCharsets.US_ASCII),
-                )
-            ) {
-                throw IllegalArgumentException("SHA-256 mismatch for case item: ${item.path}")
-            }
-        }
-        return UnpackedCameraCase(manifest, files)
+        val u = KaeruCaseBundle.unpackAndVerify(blob, passphrase, iterations)
+        return UnpackedCameraCase(u.manifest.toLocal(), u.files)
     }
 
-    private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(passphrase, salt, iterations, 256)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-        }
-    }
+    internal fun encodeManifest(m: CameraCaseManifest): String = KaeruCaseBundle.encodeManifest(
+        KaeruCaseBundle.CaseManifest(
+            caseId = m.caseId,
+            createdAt = m.createdAt,
+            origin = m.origin,
+            items = m.items.map { KaeruCaseBundle.CaseItemMeta(it.kind, it.path, it.sha256) },
+        ),
+    )
 
-    internal fun encodeManifest(m: CameraCaseManifest): String = buildString {
-        append('{')
-        append("\"case_id\":").append(CustodyReceipt.jsonString(m.caseId)).append(',')
-        append("\"created_at\":").append(CustodyReceipt.jsonString(m.createdAt)).append(',')
-        append("\"items\":[")
-        m.items.forEachIndexed { i, it ->
-            if (i > 0) append(',')
-            append("{\"kind\":").append(CustodyReceipt.jsonString(it.kind))
-            append(",\"path\":").append(CustodyReceipt.jsonString(it.path))
-            append(",\"sha256\":").append(CustodyReceipt.jsonString(it.sha256.lowercase()))
-            append('}')
-        }
-        append("],\"origin\":").append(CustodyReceipt.jsonString(m.origin))
-        append('}')
-    }
+    internal fun decodeManifest(json: String): CameraCaseManifest = KaeruCaseBundle.decodeManifest(json).toLocal()
 
-    @Suppress("UNCHECKED_CAST")
-    internal fun decodeManifest(json: String): CameraCaseManifest {
-        val root = CanonicalJsonReader(json).parseRoot() as? Map<String, Any?>
-            ?: error("Invalid manifest JSON")
-        val caseId = root["case_id"] as? String ?: error("Missing case_id")
-        val createdAt = when (val raw = root["created_at"]) {
-            is String -> raw
-            is Number -> Instant.ofEpochSecond(raw.toLong()).toString()
-            else -> error("Missing created_at")
-        }
-        val origin = root["origin"] as? String ?: error("Missing origin")
-        val rawItems = root["items"] as? List<*> ?: emptyList<Any?>()
-        val items = rawItems.map { elem ->
-            val m = elem as? Map<String, Any?> ?: error("Invalid manifest item")
-            CameraCaseItemMeta(
-                kind = m["kind"] as? String ?: error("Missing item.kind"),
-                path = m["path"] as? String ?: error("Missing item.path"),
-                sha256 = (m["sha256"] as? String ?: error("Missing item.sha256")).lowercase(),
-            )
-        }
-        return CameraCaseManifest(caseId, createdAt, origin, items)
+    private fun KaeruCaseBundle.CaseManifest.toLocal(): CameraCaseManifest {
+        val isoCreated = createdAt.toLongOrNull()?.let { Instant.ofEpochSecond(it).toString() } ?: createdAt
+        return CameraCaseManifest(
+            caseId = caseId,
+            createdAt = isoCreated,
+            origin = origin,
+            items = items.map { CameraCaseItemMeta(it.kind, it.path, it.sha256) },
+        )
     }
 }
 

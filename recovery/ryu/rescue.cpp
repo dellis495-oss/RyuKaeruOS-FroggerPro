@@ -11,14 +11,12 @@
 #include <algorithm>
 #include <cstring>
 
+#include "ryu_common.h"
+
 namespace ryu {
 namespace {
 
-bool IsForbiddenData(const std::string& path) {
-  static const std::string kData = std::string(1, '/') + "data";
-  return path == kData || path.rfind(kData + "/", 0) == 0 || path == "/userdata" || path.rfind("/userdata/", 0) == 0 ||
-         path.rfind("/data_mirror", 0) == 0;
-}
+bool IsForbiddenData(const std::string& path) { return internal::IsForbiddenDataPrefix(path); }
 
 std::string JoinRoot(const std::string& root, const std::string& abs_path) {
   if (root.empty() || root == "/") return abs_path;

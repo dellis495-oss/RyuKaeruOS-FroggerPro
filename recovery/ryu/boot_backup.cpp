@@ -23,8 +23,14 @@
 #include <map>
 #include <set>
 
+#include "ryu_common.h"
+
 namespace ryu {
 namespace {
+
+using internal::HexDigest;
+using internal::IsHex64;
+bool IsForbiddenPrefix(const std::string& path) { return internal::IsForbiddenDataPrefix(path); }
 
 constexpr const char* kManifestFormat = "ryu-boot-backup-v1";
 constexpr size_t kMaxManifestBytes = 64 * 1024;
@@ -43,26 +49,6 @@ std::string StripSlot(const std::string& name) {
   return name;
 }
 
-std::string NormalizePath(const std::string& path) {
-  std::string out;
-  for (size_t i = 0; i < path.size(); ++i) {
-    if (path[i] == '/' && !out.empty() && out.back() == '/') continue;
-    out.push_back(path[i]);
-  }
-  while (out.size() > 1 && out.back() == '/') out.pop_back();
-  return out;
-}
-
-bool IsForbiddenPrefix(const std::string& path) {
-  if (path.empty() || path.find('\0') != std::string::npos) return true;
-  // Built dynamically to keep static source invariant intact.
-  static const std::string kData = std::string(1, '/') + "data";
-  const std::string norm = NormalizePath(path);
-  return norm == kData || norm.rfind(kData + "/", 0) == 0 || norm == "/userdata" ||
-         norm.rfind("/userdata/", 0) == 0 || norm == "/data_mirror" ||
-         norm.rfind("/data_mirror/", 0) == 0;
-}
-
 bool IsForbiddenPartitionName(const std::string& name) {
   const std::string base = StripSlot(Lower(name));
   static const std::array<const char*, 5> kForbidden = { "persist", "modem", "firmware", "ryu_linux", "userdata" };
@@ -79,25 +65,6 @@ bool IsSafeFilename(const std::string& file) {
     return false;
   }
   return true;
-}
-
-bool IsHex64(const std::string& s) {
-  if (s.size() != 64) return false;
-  for (unsigned char c : s) {
-    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
-  }
-  return true;
-}
-
-std::string HexDigest(const unsigned char* digest, unsigned int len) {
-  static constexpr char kHex[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(len * 2);
-  for (unsigned int i = 0; i < len; ++i) {
-    out.push_back(kHex[(digest[i] >> 4) & 0xf]);
-    out.push_back(kHex[digest[i] & 0xf]);
-  }
-  return out;
 }
 
 std::string JsonEscape(const std::string& s) {
