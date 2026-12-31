@@ -45,12 +45,18 @@ struct SparseFlashResult {
 // Uses O_NOFOLLOW and refuses forbidden data paths.
 bool ProbeSparseHeader(const std::vector<std::string>& part_paths, SparseInfo* out, std::string* err);
 
+// Also walks every chunk header (payloads are skipped, not read): a truncated or malformed image is
+// found before anything is written.
+bool ValidateSparseStream(const std::vector<std::string>& part_paths, SparseInfo* out, std::string* err);
+
 // Flashes an Android sparse stream with monotonic byte-level progress callbacks ("write", "verify")
 // and read-back SHA-256 verification of every written span (calling BLKFLSBUF on block devices).
+// |part_sha256|, one per part, is compared with the very bytes that were written: a USB drive may
+// return something else than it did when the kit was checked. A mounted target is refused.
 SparseFlashResult FlashSparseStream(
     const std::vector<std::string>& part_paths, const std::string& target_path,
     bool verify_readback = true, uint64_t max_target_bytes = 0,
-    SparseProgressCallback progress = nullptr);
+    SparseProgressCallback progress = nullptr, const std::vector<std::string>& part_sha256 = {});
 
 // Backwards-compatible wrapper over FlashSparseStream.
 SparseFlashResult FlashSparseImage(

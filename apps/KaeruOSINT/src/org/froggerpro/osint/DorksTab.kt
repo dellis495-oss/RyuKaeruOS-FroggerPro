@@ -302,20 +302,7 @@ internal fun DorksCasebookTab(
             },
             confirmButton = {
                 Button(onClick = {
-                    val cases = LinkedHashMap<String, String>()
-                    var curId = "case-1"
-                    val buf = ArrayList<String>()
-                    for (line in correlateInput.lineSequence()) {
-                        val trimmed = line.trim()
-                        if (trimmed.startsWith("===") && trimmed.endsWith("===") && trimmed.length > 6) {
-                            if (buf.isNotEmpty()) cases[curId] = buf.joinToString("\n")
-                            curId = trimmed.trim('=').trim().ifEmpty { "case-${cases.size + 1}" }
-                            buf.clear()
-                        } else {
-                            buf.add(line)
-                        }
-                    }
-                    if (buf.isNotEmpty()) cases[curId] = buf.joinToString("\n")
+                    val cases = IocCorrelator.splitCases(correlateInput)
                     correlateReport = if (cases.size >= 2) IocCorrelator.correlate(cases) else null
                     if (cases.size < 2) {
                         Toast.makeText(ctx, "Add at least 2 '=== case-name ===' sections", Toast.LENGTH_SHORT).show()

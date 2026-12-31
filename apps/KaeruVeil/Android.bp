@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// VPN to the owner's own server, Tor, or both. engine/ holds the source of the two programs.
+
+java_defaults {
+    name: "kaeru_veil_defaults",
+    srcs: [
+        "core/src/**/*.kt",
+        "src/**/*.kt",
+    ],
+    resource_dirs: ["res"],
+    static_libs: [
+        "kaeru-common",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "26",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}
+
+// Built by engine/build-engine.sh and engine/build-tor.sh. Apps on a system partition cannot run
+// programs out of their APK, so these sit in /system_ext/bin/kaeru-veil.
+cc_defaults {
+    name: "kaeru_veil_program",
+    compile_multilib: "64",
+    relative_install_path: "kaeru-veil",
+    system_ext_specific: true,
+    stl: "none",
+    strip: {
+        none: true,
+    },
+    check_elf_files: false,
+}
+
+cc_prebuilt_binary {
+    name: "kaeru_veil_engine",
+    defaults: ["kaeru_veil_program"],
+    stem: "veil",
+    srcs: ["prebuilt/veil"],
+}
+
+cc_prebuilt_binary {
+    name: "kaeru_veil_tor",
+    defaults: ["kaeru_veil_program"],
+    stem: "tor",
+    srcs: ["prebuilt/tor"],
+}
+
+android_app {
+    name: "KaeruVeil",
+    required: [
+        "kaeru_veil_engine",
+        "kaeru_veil_tor",
+    ],
+    defaults: ["kaeru_veil_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+android_app {
+    name: "KaeruVeilStandalone",
+    defaults: ["kaeru_standalone_release_version", "kaeru_veil_defaults"],
+    manifest: ":kaeru_veil_standalone_manifest",
+    package_name: "org.froggerpro.veil.standalone",
+}
+
+genrule {
+    name: "kaeru_veil_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaeruveil.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|g' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.veil.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.veil.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.veil.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.veil.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.veil.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
+}

@@ -83,6 +83,7 @@ internal data class QrStreamRecvState(
     val status: String = "Point the camera at an animated KQR1 stream.",
     val isError: Boolean = false,
     val complete: Boolean = false,
+    val verifying: Boolean = false,
     val verifiedPayload: QrStreamPayload? = null,
 )
 
@@ -99,6 +100,7 @@ internal fun QrStreamSenderCard(initialText: String = "") {
     var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     var frames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var framesEncrypted by remember { mutableStateOf(false) }
     var frameIdx by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(true) }
     var currentBmp by remember { mutableStateOf<Bitmap?>(null) }
@@ -241,6 +243,7 @@ internal fun QrStreamSenderCard(initialText: String = "") {
                     encoding = false
                     res.onSuccess { list ->
                         frames = list
+                        framesEncrypted = pw != null
                         frameIdx = 0
                         playing = list.size > 1
                     }.onFailure { err ->
@@ -261,7 +264,7 @@ internal fun QrStreamSenderCard(initialText: String = "") {
         KaeruCard(accent = KaeruTokens.Emerald) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 StatusPill("FRAME ${frameIdx + 1}/${frames.size}", KaeruTokens.Emerald)
-                if (passphrase.isNotEmpty()) StatusPill("AES-256-GCM", KaeruTokens.Cyan)
+                StatusPill(if (framesEncrypted) "AES-256-GCM" else "NOT ENCRYPTED", if (framesEncrypted) KaeruTokens.Cyan else KaeruTokens.Amber)
                 StatusPill("${fps} FPS", KaeruTokens.Violet)
             }
             Spacer(Modifier.height(8.dp))
@@ -371,8 +374,8 @@ internal fun QrStreamReceiverCard(
         )
         if (state.complete && verified == null) {
             Spacer(Modifier.height(6.dp))
-            Button(onClick = onAssembleWithPassphrase, modifier = Modifier.fillMaxWidth()) {
-                Text("Decrypt & Verify")
+            Button(enabled = !state.verifying, onClick = onAssembleWithPassphrase, modifier = Modifier.fillMaxWidth()) {
+                Text(if (state.verifying) "Verifying…" else "Decrypt & Verify")
             }
         }
         if (verified != null) {

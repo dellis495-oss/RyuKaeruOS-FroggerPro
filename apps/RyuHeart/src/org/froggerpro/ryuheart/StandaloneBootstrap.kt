@@ -47,6 +47,12 @@ object StandaloneBootstrap {
         "kaeru-vault",
         "kaeru-compartment",
         "kaeru-exif-scrub",
+        "kaeru-doctor",
+        "kaeru-yubikey",
+        "kaeru-usb-gadget",
+        "kaeru-usb-linux",
+        "kaeru-usb-backup",
+        "kaeru-shell-lib.sh", // both kaeru-usb scripts read it from their own folder
     )
 
     const val ALPINE_VER = "3.21.3"
@@ -93,7 +99,7 @@ object StandaloneBootstrap {
             "[ -f /system_ext/bin/ba-common.sh ] && [ -f /system_ext/bin/kali-create.sh ] && " +
                 "[ -f /system_ext/bin/alpine-create.sh ] && [ -f /system_ext/bin/ba-expand.sh ] && " +
                 "[ -f /system_ext/bin/oci-apply-layers.sh ] && " +
-                "[ -f /system_ext/bin/kaeru-mode ] && grep -qs 'tx11-' /system_ext/bin/ba-umount.sh",
+                "[ -f /system_ext/bin/kaeru-mode ] && [ -f /system_ext/bin/kaeru-usb-backup ] && grep -qs 'tx11-' /system_ext/bin/ba-umount.sh",
             10,
         ).ok
         if (hasAllRomScripts) return@withContext true

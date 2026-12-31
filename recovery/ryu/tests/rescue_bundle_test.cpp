@@ -79,3 +79,14 @@ TEST_F(RescueBundleTest, RefusesLowFreeSpaceSymlinkAndDataPath) {
   opts.out_dir = dir + "/link_out";
   EXPECT_FALSE(ExportRescueBundle(opts).ok);
 }
+
+TEST_F(RescueBundleTest, ACrashLogThatCouldNotBeSavedIsAnError) {
+  RescueBundleOptions opts;
+  opts.out_dir = dir + "/rescue-02";
+  fs::create_directories(opts.out_dir);
+  Put(opts.out_dir + "/crash-logs", "a file where the folder should be");
+  opts.pstore_dir = pstore;
+  const RescueBundleResult r = ExportRescueBundle(opts);
+  EXPECT_FALSE(r.ok);
+  EXPECT_FALSE(r.error.empty());
+}

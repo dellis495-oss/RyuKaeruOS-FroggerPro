@@ -81,6 +81,8 @@ internal object AddonRules {
                 tamperDetected -> "TAMPER"
                 failCount > 0 -> "FAIL"
                 warnCount > 0 -> "WARN"
+                // No check result at all (tool missing, no output) says nothing about the phone.
+                passCount == 0 -> "UNKNOWN"
                 else -> "OK"
             }
     }
@@ -383,15 +385,28 @@ internal object AddonRules {
         if (lines.isEmpty()) {
             return PanicStatus(
                 available = exitCode != 127,
-                stateLabel = if (exitCode == 127) "NOT INSTALLED" else if (exitCode == 0) "READY" else "EXIT $exitCode",
-                level = if (exitCode == 0) "OK" else if (exitCode == 127) "UNKNOWN" else "FAIL",
-                dryRunPassed = if (exitCode == 0) true else null,
+                stateLabel = if (exitCode == 127) "NOT INSTALLED" else if (exitCode == 0) "NO OUTPUT" else "EXIT $exitCode",
+                level = if (exitCode == 0 || exitCode == 127) "UNKNOWN" else "FAIL",
+                dryRunPassed = null,
                 lines = emptyList(),
             )
         }
         val joined = lines.joinToString("\n")
         val upper = joined.uppercase()
-        val isDryRun = "DRY-RUN" in upper || "DRY RUN" in upper || "DRY_RUN" in upper
+        // `--deadman-status` always exits 0, so its own fields decide the result.
+        val kv = parseKvLines(output)
+        kv["deadman_configured"]?.let { configured ->
+            val (label, level) = when {
+                exitCode != 0 -> "CHECK FAIL" to "FAIL"
+                kv["deadman_tampered"] != "0" -> "DEAD-MAN TAMPERED" to "FAIL"
+                kv["deadman_expired"] != "0" -> "DEAD-MAN EXPIRED" to "FAIL"
+                configured != "1" -> "DEAD-MAN NOT SET" to "WARN"
+                else -> "HEARTBEAT SET" to "OK"
+            }
+            return PanicStatus(true, label, level, dryRunPassed = null, lines = lines)
+        }
+        // `--status` also prints dry_run=0; only a real dry run counts as one.
+        val isDryRun = "DRY-RUN" in upper || "DRY RUN" in upper || "DRY_RUN=1" in upper
         val failWord = exitCode != 0 || "ERROR" in upper || "FAILED" in upper || "FAIL:" in upper || "[FAIL]" in upper
         val warnWord = "WARN" in upper || "MISSING" in upper || "NOT ARMED" in upper || "PARTIAL" in upper ||
             lines.any { it.endsWith("_bin_present=0") }
@@ -423,7 +438,7 @@ internal object AddonRules {
      * Parses `kaeru-doctor.sh` output (supports `check` key=value, `json`, and legacy PASS/WARN/FAIL lines)
      * into pass/warn/fail counts + tamper flag + structured check chips.
      */
-    fun parseDoctorOutput(output: String): DoctorSummary {
+    fun parseDoctorOutput(output: String, exitCode: Int = 0): DoctorSummary {
         var pass = 0
         var warn = 0
         var fail = 0
@@ -511,6 +526,8 @@ internal object AddonRules {
                 tamper = true
             }
         }
+        // A run that stopped early (timeout, crash) must not pass on the checks it did finish.
+        if (exitCode != 0 && exitCode != 127 && fail == 0 && !tamper) fail++
         return DoctorSummary(pass, warn, fail, tamper, lines, checks)
     }
 
@@ -761,6 +778,7 @@ internal object AddonRules {
             val lvl = when (doctor.statusLevel) {
                 "TAMPER", "FAIL" -> "FAIL"
                 "WARN" -> "WARN"
+                "UNKNOWN" -> "UNCHECKED"
                 else -> "OK"
             }
             ReadinessItem("Boot Integrity", lvl, "${doctor.statusLevel} (${doctor.passCount}P/${doctor.warnCount}W/${doctor.failCount}F)")
@@ -787,10 +805,12 @@ internal object AddonRules {
             ReadinessItem("Vault Backups", lvl, "${backupVerify.okCount}/${backupVerify.checked} verified")
         }
         items += if (privacyBaselineJson.isNullOrBlank()) {
-            ReadinessItem("Privacy Baseline", "UNCHECKED", "No KPA1 baseline loaded")
+            ReadinessItem("Privacy Baseline", "UNCHECKED", "No KPA1 report pasted")
         } else {
-            val score = extractLongField(privacyBaselineJson, "score")
-                ?: extractLongField(privacyBaselineJson, "posture_score")
+            // A KPA1 snapshot has "score"; the drift report KaeruPrivacyAudit copies has "current_score".
+            val score = (extractLongField(privacyBaselineJson, "current_score")
+                ?: extractLongField(privacyBaselineJson, "score"))
+                ?.takeIf { extractStringField(privacyBaselineJson, "format") == "KPA1" }
             if (score == null || score !in 0L..100L) {
                 ReadinessItem("Privacy Baseline", "FAIL", "Invalid baseline JSON")
             } else {
@@ -799,7 +819,7 @@ internal object AddonRules {
                     score >= 50L -> "WARN"
                     else -> "FAIL"
                 }
-                ReadinessItem("Privacy Baseline", lvl, "Score $score/100")
+                ReadinessItem("Privacy Baseline", lvl, "Pasted score $score/100")
             }
         }
         val checked = items.count { it.level != "UNCHECKED" }

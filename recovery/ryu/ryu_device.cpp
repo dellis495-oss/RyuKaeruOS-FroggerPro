@@ -565,6 +565,11 @@ class RyuDevice : public Device {
     }
   }
 
+  static std::string WithWarnings(std::string text, const PreflightReport& report) {
+    for (const std::string& w : report.warnings) text += "\n\n" + w;
+    return text;
+  }
+
   void FieldKitPage() {
     UsbDrive usb(kUsbFolder, false);
     if (!HaveDrive(usb, "Field Kit")) return;
@@ -675,10 +680,22 @@ class RyuDevice : public Device {
     const bool confirmed = ConfirmRows(
         code == 0 ? "Confirm Linux install" : "Confirm Android repair",
         pfr.headline,
-        code == 0 ? "Writes ryu_linux (sparse stream) and Linux boot images (vbmeta last) with read-back verification."
-                  : "Writes allowlisted Android repair images (recovery & vbmeta last) with read-back verification.",
+        WithWarnings(
+            code == 0 ? "Writes ryu_linux (sparse stream) and Linux boot images (vbmeta last) with read-back verification."
+                      : "Writes allowlisted Android repair images (recovery & vbmeta last) with read-back verification.",
+            pfr),
         pfr.rows, code == 0 ? "Install Linux" : "Repair Android", true);
     if (!confirmed) return;
+
+    // As for erasing Linux: if this is interrupted, the phone must still start Android.
+    const char target = slot == "_a" ? 'A' : 'B', other = slot == "_a" ? 'B' : 'A';
+    bool restore_active = false;
+    if (code == 0 && (s == 0 ? kind_b : kind_a) == SlotKind::kAndroid && ActiveSlot() != other - 'A') {
+      restore_active = ActiveSlot() == target - 'A';
+      if (!ActivateSlot(other)) {
+        return Say("Field Kit refused", "Android could not be made the active slot", "Nothing was changed.");
+      }
+    }
 
     KitInstallEnv env;
     env.by_name_dir = kByName;
@@ -691,14 +708,31 @@ class RyuDevice : public Device {
     env.check_rollback = true;
     env.installed_vbmeta_rb = pf.installed_vbmeta_rb;
     env.other_slot_rb = pf.other_slot_rb;
+    std::string shown;
     env.byte_progress = [&](uint64_t done, uint64_t total, const std::string& phase) {
       const float frac = total > 0 ? static_cast<float>(done) / static_cast<float>(total) : -1.0f;
+      // Called for every 64 KiB of many gigabytes: draw only what can be seen.
+      const std::string now = phase + std::to_string(static_cast<int>(frac * 200));
+      if (now == shown) return;
+      shown = now;
       shell()->ShowProgress({ code == 0 ? "Installing Linux" : "Repairing Android", phase, frac, "" });
     };
     const KitInstallResult ir =
         (code == 0 ? InstallLinuxFromKit : InstallAndroidRepairFromKit)(kit, env, nullptr);
+    if (!ir.ok && !ir.started_writing) {
+      if (restore_active) ActivateSlot(target);
+      return Say("Field Kit refused", "Nothing was written", ir.error);
+    }
     if (!ir.ok) {
-      return Say("Field Kit failed", "Stopped safely", ir.error);
+      std::string wrote;
+      for (const std::string& p : ir.written_partitions) wrote += (wrote.empty() ? "" : ", ") + p;
+      return Say("Field Kit failed",
+                 code == 0 ? "Linux may not start until this is repeated" : "Android may not start until this is repeated",
+                 ir.error + "\n\nFinished before that: " + (wrote.empty() ? "nothing" : wrote) + ".");
+    }
+    if (restore_active && !ActivateSlot(target)) {
+      return Say("Field Kit complete", "Linux was installed, but Android starts next",
+                 "Slot " + std::string(1, target) + " could not be made active again. Choose Linux on the start page.");
     }
     Say("Field Kit complete", std::to_string(ir.written_partitions.size()) + " partitions verified",
         "All flashed images passed read-back verification.");
@@ -992,7 +1026,7 @@ class RyuDevice : public Device {
     rows.emplace_back("Image / Part", FormatByteSize(probe.image_size) + " / " + FormatByteSize(probe.partition_size));
     const bool confirmed = ConfirmRows(
         "Confirm flash", pfr.headline,
-        "This overwrites " + part + slot + " on " + FormatSlotLabel(slot, target_kind, linux_name) + ".",
+        WithWarnings("This overwrites " + part + slot + " on " + FormatSlotLabel(slot, target_kind, linux_name) + ".", pfr),
         rows, "Flash " + part + slot, true);
     if (!confirmed) return;
 

@@ -139,6 +139,7 @@ object QrStreamCodec {
         val missingIndices: List<Int> get() = inner.missingIndices
 
         fun reset() = inner.reset()
+        fun snapshot(): StreamReassembler = StreamReassembler(inner.snapshot())
         fun addFrame(raw: String): AddFrameResult = mapErr { inner.addFrame(raw).toLocal() }
         fun addFrame(frame: QrStreamFrame): AddFrameResult = mapErr {
             inner.addFrame(KaeruQrStream.Frame(frame.transferId, frame.index, frame.total, frame.crc32Hex, frame.sha256Prefix, frame.data, frame.raw)).toLocal()

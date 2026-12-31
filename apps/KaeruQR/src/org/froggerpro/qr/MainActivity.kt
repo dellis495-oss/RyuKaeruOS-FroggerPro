@@ -141,7 +141,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.froggerpro.common.EmptyStateCard
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruShortcuts
@@ -302,33 +305,43 @@ private fun KaeruQrApp(
     val streamAssembler = remember { QrStreamCodec.StreamReassembler() }
     var streamPassphrase by remember { mutableStateOf("") }
     var streamState by remember { mutableStateOf(QrStreamRecvState()) }
+    var streamJob by remember { mutableStateOf<Job?>(null) }
 
+    // The sender picks the PBKDF2 rounds (up to 2 million), so this never runs on the main thread.
     fun tryAssembleStream() {
-        if (!streamAssembler.isComplete) return
-        runCatching { streamAssembler.assemble(streamPassphrase.ifEmpty { null }) }
-            .onSuccess { verified ->
+        if (!streamAssembler.isComplete || streamJob?.isActive == true) return
+        val chunks = streamAssembler.snapshot()
+        val pass = streamPassphrase.ifEmpty { null }
+        streamState = streamState.copy(status = "All chunks received. Verifying…", isError = false, complete = true, verifying = true)
+        streamJob = scope.launch {
+            val res = withContext(Dispatchers.Default) {
+                runCatching { chunks.assemble(pass) }.also { chunks.reset() }
+            }
+            res.onSuccess { verified ->
                 streamState = streamState.copy(
                     status = "Verified ${verified.filename} (${verified.data.size} B)",
                     isError = false,
-                    complete = true,
+                    verifying = false,
                     verifiedPayload = verified,
                 )
                 hapticTick(ctx)
-            }
-            .onFailure { err ->
+            }.onFailure { err ->
                 streamState = streamState.copy(
                     status = err.message ?: "Passphrase required or verification failed",
                     isError = true,
-                    complete = true,
+                    verifying = false,
                     verifiedPayload = null,
                 )
             }
+        }
     }
 
     fun recordInStream(decoded: DecodedBarcode) {
         if (!QrStreamCodec.isQrStreamFrame(decoded.text)) return
         runCatching { streamAssembler.addFrame(decoded.text) }
             .onSuccess { res ->
+                // The sender keeps looping: do not verify again, or hide the result, on every repeat.
+                if (res.complete && res.status == FrameAddStatus.DUPLICATE) return@onSuccess
                 if (res.status == FrameAddStatus.ACCEPTED) hapticTick(ctx)
                 val base = QrStreamRecvState(
                     transferId = res.transferId,
@@ -352,6 +365,8 @@ private fun KaeruQrApp(
     }
 
     fun resetStream() {
+        streamJob?.cancel()
+        streamJob = null
         streamAssembler.reset()
         streamPassphrase = ""
         streamState = QrStreamRecvState()

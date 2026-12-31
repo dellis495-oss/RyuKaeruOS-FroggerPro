@@ -112,6 +112,9 @@ TEST(Preflight, InPlaceAndFieldKitModes) {
   // Refuses Android slot
   lk.target_slot_kind = SlotKind::kAndroid;
   EXPECT_EQ(PreflightVerdict::kRefuse, RunPreflight(lk).verdict);
+  // Refuses a slot that can't be read
+  lk.target_slot_kind = SlotKind::kUnknown;
+  EXPECT_EQ(PreflightVerdict::kRefuse, RunPreflight(lk).verdict);
   lk.target_slot_kind = SlotKind::kEmpty;
 
   // vbmeta before boot refused

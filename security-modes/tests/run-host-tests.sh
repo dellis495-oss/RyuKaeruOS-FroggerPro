@@ -19,6 +19,7 @@ shell=$(command -v mksh || command -v bash)
 echo "shell: $shell"
 status=0
 
+"$shell" "$here/shell-lib-test.sh" || status=1
 "$shell" "$here/bfu-test.sh" || status=1
 "$shell" "$here/monitor-test.sh" || status=1
 "$shell" "$here/yubikey-test.sh" || status=1

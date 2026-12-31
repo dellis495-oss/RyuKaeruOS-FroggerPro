@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
         KaeruWindow.harden(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         Sessions.init(this)
+        Thread({ runCatching { applicationContext.captureBootReport() } }, "KaeruHealth").start()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {

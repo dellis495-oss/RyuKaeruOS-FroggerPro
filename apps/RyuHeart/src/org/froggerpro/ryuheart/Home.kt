@@ -86,6 +86,11 @@ internal fun environmentState(s: ChrootStatus?, useProot: Boolean): String = whe
 @Composable
 fun HomeScreen(model: AppModel) = PageColumn {
     CommandHeroCard(model)
+    val toolboxContext = LocalContext.current
+    FilledTonalButton(
+        onClick = { toolboxContext.startActivity(Intent(toolboxContext, ToolboxActivity::class.java)) },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Kaeru Toolbox  ·  Monitor, games & routines") }
     TakeoverPanel(model)
     CrossSlotInboxCard(model)
     ControlHubCard(model)

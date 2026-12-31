@@ -43,6 +43,16 @@ die() {
     exit 1
 }
 
+_ksl_dir=$(dirname -- "$0")
+for _ksl_cand in "$_ksl_dir/kaeru-shell-lib.sh" /system_ext/bin/kaeru-shell-lib.sh /system/bin/kaeru-shell-lib.sh; do
+    if [ -f "$_ksl_cand" ] && [ ! -L "$_ksl_cand" ]; then
+        # shellcheck disable=SC1090
+        . "$_ksl_cand"
+        break
+    fi
+done
+command -v kaeru_refuse_symlink_tree >/dev/null 2>&1 || die "missing kaeru-shell-lib.sh"
+
 usage() {
     cat <<'EOF'
 usage: kaeru-panic [--trigger|--status|--heartbeat|--deadman-status|--deadman-check --timeout-sec <N>] [--dry-run] [--covert|--quiet] [--root <dir>] [--glyph-cue <cue>]
@@ -195,15 +205,7 @@ path_safe_under_root() {
         "$PREFIX"/*) ;;
         *) return 1 ;;
     esac
-    [ ! -L "$target" ] || return 1
-    cur="$target"
-    while [ "$cur" != "$PREFIX" ] && [ "$cur" != "/" ] && [ -n "$cur" ]; do
-        [ ! -L "$cur" ] || return 1
-        next=$(dirname "$cur")
-        [ "$next" = "$cur" ] && break
-        cur="$next"
-    done
-    return 0
+    kaeru_refuse_symlink_tree "$target" "$PREFIX"
 }
 
 # Evaluate dead-man state without modifying anything.

@@ -85,6 +85,8 @@ data class CustodyReceipt(
     val hmacSha256: String? = null,
     val sourceSha256: String? = null,
     val redactedRegions: List<RedactedRegion>? = null,
+    /** Linux writes `version` and seals it with the rest. Receipts made here have none. */
+    val version: Int? = null,
 ) {
     /** Compact, deterministic canonical JSON with alphabetically sorted keys. */
     fun toCanonicalJson(includeSeal: Boolean = true): String = buildString {
@@ -122,6 +124,7 @@ data class CustodyReceipt(
             fields.add("source_sha256" to jsonString(sourceSha256.lowercase()))
         }
         fields.add("timestamp_utc" to jsonString(timestampUtc))
+        if (version != null) fields.add("version" to version.toString())
         fields.sortBy { it.first }
         append('{')
         fields.forEachIndexed { idx, (k, v) ->
@@ -501,14 +504,16 @@ object ForensicCustody {
             null -> null
             is List<*> -> v.map { item ->
                 val m = item as? Map<String, Any?> ?: throw IllegalArgumentException("Invalid redacted region entry")
-                val x = (m["x"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region x")
-                val y = (m["y"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region y")
-                val w = (m["w"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region w")
-                val h = (m["h"] as? Long)?.toInt() ?: throw IllegalArgumentException("Invalid region h")
+                val x = (m["x"] as? Long)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt() ?: throw IllegalArgumentException("Invalid region x")
+                val y = (m["y"] as? Long)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt() ?: throw IllegalArgumentException("Invalid region y")
+                val w = (m["w"] as? Long)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt() ?: throw IllegalArgumentException("Invalid region w")
+                val h = (m["h"] as? Long)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt() ?: throw IllegalArgumentException("Invalid region h")
                 RedactedRegion(x, y, w, h)
             }.takeIf { it.isNotEmpty() }
             else -> throw IllegalArgumentException("Invalid redacted_regions field")
         }
+        val version = root["version"]
+        require(version == null || version == 1L) { "Unsupported receipt version" }
         return CustodyReceipt(
             timestampUtc = timestampUtc,
             captureSha256 = captureSha,
@@ -520,6 +525,7 @@ object ForensicCustody {
             hmacSha256 = hmac,
             sourceSha256 = sourceSha,
             redactedRegions = regions,
+            version = (version as? Long)?.toInt(),
         )
     }
 

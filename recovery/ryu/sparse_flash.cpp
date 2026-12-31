@@ -24,6 +24,7 @@ bool IsForbiddenPrefix(const std::string& path) { return internal::IsForbiddenDa
 constexpr size_t kMinFileHdrSz = 28;
 constexpr size_t kMinChunkHdrSz = 12;
 constexpr size_t kBufSize = 65536;
+constexpr uint32_t kMaxChunks = 1u << 21;  // each written chunk is remembered for the read-back
 
 uint16_t ReadLe16(const uint8_t* p) {
   return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
@@ -60,10 +61,12 @@ bool ReadAllAt(int fd, uint64_t offset, uint8_t* data, size_t len) {
 
 class MultiPartReader {
  public:
-  explicit MultiPartReader(const std::vector<std::string>& paths) : paths_(paths) {}
+  explicit MultiPartReader(const std::vector<std::string>& paths, const std::vector<std::string>& part_sha256 = {})
+      : paths_(paths), part_sha256_(part_sha256) {}
   ~MultiPartReader() {
     if (fd_ >= 0) close(fd_);
     if (ctx_ != nullptr) EVP_MD_CTX_free(ctx_);
+    if (part_ctx_ != nullptr) EVP_MD_CTX_free(part_ctx_);
   }
 
   bool Open(std::string* err) {
@@ -82,8 +85,13 @@ class MultiPartReader {
         return false;
       }
     }
+    if (!part_sha256_.empty() && part_sha256_.size() != paths_.size()) {
+      if (err != nullptr) *err = "Every sparse part needs its SHA-256.";
+      return false;
+    }
     ctx_ = EVP_MD_CTX_new();
-    if (ctx_ == nullptr || EVP_DigestInit_ex(ctx_, EVP_sha256(), nullptr) != 1) {
+    part_ctx_ = EVP_MD_CTX_new();
+    if (ctx_ == nullptr || part_ctx_ == nullptr || EVP_DigestInit_ex(ctx_, EVP_sha256(), nullptr) != 1) {
       if (err != nullptr) *err = "SHA-256 init failed.";
       return false;
     }
@@ -108,11 +116,11 @@ class MultiPartReader {
         return false;
       }
       if (n == 0) {
-        close(fd_);
-        fd_ = -1;
+        if (!FinishPart(err)) return false;
         continue;
       }
-      if (EVP_DigestUpdate(ctx_, dst + got, static_cast<size_t>(n)) != 1) {
+      if (EVP_DigestUpdate(ctx_, dst + got, static_cast<size_t>(n)) != 1 ||
+          EVP_DigestUpdate(part_ctx_, dst + got, static_cast<size_t>(n)) != 1) {
         if (err != nullptr) *err = "SHA-256 update failed.";
         return false;
       }
@@ -126,6 +134,32 @@ class MultiPartReader {
     while (len > 0) {
       const size_t step = static_cast<size_t>(std::min<uint64_t>(sizeof(tmp), len));
       if (!ReadExact(tmp, step, err)) return false;
+      len -= step;
+    }
+    return true;
+  }
+
+  // Moves on without reading, so the checksums mean nothing afterwards. For ValidateSparseStream only.
+  bool SeekPast(uint64_t len, std::string* err) {
+    while (len > 0) {
+      if (fd_ < 0 && !OpenNext(err)) return false;
+      struct stat st = {};
+      const off_t at = fd_ < 0 ? -1 : lseek(fd_, 0, SEEK_CUR);
+      if (at < 0 || fstat(fd_, &st) != 0) {
+        if (err != nullptr) *err = "Unexpected end of sparse stream.";
+        return false;
+      }
+      const uint64_t left = st.st_size > at ? static_cast<uint64_t>(st.st_size - at) : 0;
+      if (left == 0) {
+        close(fd_);
+        fd_ = -1;
+        continue;
+      }
+      const uint64_t step = std::min(left, len);
+      if (lseek(fd_, static_cast<off_t>(step), SEEK_CUR) < 0) {
+        if (err != nullptr) *err = "Cannot read sparse input.";
+        return false;
+      }
       len -= step;
     }
     return true;
@@ -145,8 +179,7 @@ class MultiPartReader {
         return false;
       }
       if (n == 0) {
-        close(fd_);
-        fd_ = -1;
+        if (!FinishPart(err)) return false;
         continue;
       }
       if (err != nullptr) *err = "Unexpected trailing data after sparse chunks.";
@@ -165,6 +198,20 @@ class MultiPartReader {
   }
 
  private:
+  // The open part has been read to its end: compare it with what the kit promised.
+  bool FinishPart(std::string* err) {
+    close(fd_);
+    fd_ = -1;
+    if (part_sha256_.empty()) return true;
+    unsigned char d[EVP_MAX_MD_SIZE];
+    unsigned int dl = 0;
+    if (EVP_DigestFinal_ex(part_ctx_, d, &dl) != 1 || HexDigest(d, dl) != part_sha256_[idx_ - 1]) {
+      if (err != nullptr) *err = "The USB drive returned different data than when it was checked: " + paths_[idx_ - 1];
+      return false;
+    }
+    return true;
+  }
+
   bool OpenNext(std::string* err) {
     if (fd_ >= 0) {
       close(fd_);
@@ -184,13 +231,15 @@ class MultiPartReader {
       if (err != nullptr) *err = "Sparse input is not a regular file: " + p;
       return false;
     }
-    return true;
+    return EVP_DigestInit_ex(part_ctx_, EVP_sha256(), nullptr) == 1;
   }
 
   std::vector<std::string> paths_;
+  std::vector<std::string> part_sha256_;
   size_t idx_ = 0;
   int fd_ = -1;
   EVP_MD_CTX* ctx_ = nullptr;
+  EVP_MD_CTX* part_ctx_ = nullptr;
 };
 
 bool ParseHeader(MultiPartReader& reader, SparseInfo* out, std::string* err) {
@@ -260,17 +309,53 @@ bool ProbeSparseHeader(const std::vector<std::string>& part_paths, SparseInfo* o
   return ParseHeader(reader, out, err);
 }
 
+bool ValidateSparseStream(const std::vector<std::string>& part_paths, SparseInfo* out, std::string* err) {
+  if (out == nullptr) return false;
+  *out = {};
+  MultiPartReader reader(part_paths);
+  if (!reader.Open(err) || !ParseHeader(reader, out, err)) return false;
+  auto fail = [err](const char* why) {
+    if (err != nullptr) *err = why;
+    return false;
+  };
+  if (out->total_chunks > kMaxChunks) return fail("Sparse image has too many chunks.");
+  uint64_t blocks = 0;
+  for (uint32_t i = 0; i < out->total_chunks; ++i) {
+    uint8_t ch[kMinChunkHdrSz];
+    if (!reader.ReadExact(ch, sizeof(ch), err)) return false;
+    const uint16_t type = ReadLe16(ch);
+    const uint64_t chunk_blocks = ReadLe32(ch + 4);
+    const uint64_t total_sz = ReadLe32(ch + 8);
+    if (total_sz < out->chunk_hdr_sz) return fail("Sparse chunk total_sz smaller than chunk header size.");
+    const uint64_t payload = total_sz - out->chunk_hdr_sz;
+    blocks += chunk_blocks;
+    if (blocks > out->total_blks) return fail("Sparse chunk extends beyond declared expanded image size.");
+    const bool good = type == kSparseChunkRaw        ? payload == chunk_blocks * out->blk_sz
+                      : type == kSparseChunkFill     ? payload == 4
+                      : type == kSparseChunkDontCare ? payload == 0
+                      : type == kSparseChunkCrc32    ? payload == 4 && chunk_blocks == 0
+                                                     : false;
+    if (!good) return fail("Sparse chunk has an unknown type or a wrong size.");
+    if (!reader.SeekPast(total_sz - sizeof(ch), err)) return false;
+  }
+  if (blocks != out->total_blks) return fail("Sparse chunk block count does not match total_blks.");
+  return reader.AtEof(err);
+}
+
 SparseFlashResult FlashSparseStream(
     const std::vector<std::string>& part_paths, const std::string& target_path,
     bool verify_readback, uint64_t max_target_bytes,
-    SparseProgressCallback progress) {
+    SparseProgressCallback progress, const std::vector<std::string>& part_sha256) {
   SparseFlashResult res;
   if (IsForbiddenPrefix(target_path)) {
     res.error = "Refusing to flash to a protected path.";
     return res;
   }
 
-  MultiPartReader reader(part_paths);
+  SparseInfo checked;
+  if (!ValidateSparseStream(part_paths, &checked, &res.error)) return res;
+
+  MultiPartReader reader(part_paths, part_sha256);
   if (!reader.Open(&res.error)) return res;
   if (!ParseHeader(reader, &res.info, &res.error)) return res;
 
@@ -281,7 +366,9 @@ SparseFlashResult FlashSparseStream(
     return res;
   }
 
-  const int out_fd = open(target_path.c_str(), O_RDWR | O_NOFOLLOW | O_CLOEXEC);
+  // O_EXCL on a block device: the kernel refuses if it is mounted or part of a mapped device.
+  const int out_fd =
+      open(target_path.c_str(), O_RDWR | O_NOFOLLOW | O_CLOEXEC | (S_ISBLK(tst.st_mode) ? O_EXCL : 0));
   if (out_fd < 0) {
     res.error = std::string("Cannot open target for writing: ") + std::strerror(errno);
     return res;
@@ -390,7 +477,7 @@ SparseFlashResult FlashSparseStream(
           res.error = "SHA-256 finalize failed.";
           return res;
         }
-        spans.push_back({ span_start, chunk_bytes, HexDigest(d, dl) });
+        if (chunk_bytes > 0) spans.push_back({ span_start, chunk_bytes, HexDigest(d, dl) });
       }
       blocks_seen += chunk_sz;
     } else if (chunk_type == kSparseChunkFill) {
@@ -444,7 +531,7 @@ SparseFlashResult FlashSparseStream(
           res.error = "SHA-256 finalize failed.";
           return res;
         }
-        spans.push_back({ span_start, chunk_bytes, HexDigest(d, dl) });
+        if (chunk_bytes > 0) spans.push_back({ span_start, chunk_bytes, HexDigest(d, dl) });
       }
       blocks_seen += chunk_sz;
     } else if (chunk_type == kSparseChunkDontCare) {

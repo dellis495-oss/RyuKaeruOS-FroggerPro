@@ -322,38 +322,42 @@ object KaeruQrStream {
             throw KaeruQrStreamException("Unknown KQR1 envelope magic")
         }
 
-        if (inner.size < 4 + 2 + 4 + 32 || !inner.copyOfRange(0, 4).contentEquals(ENVELOPE_PLAIN_MAGIC)) {
-            throw KaeruQrStreamException("Malformed KQE0 inner envelope")
+        try {
+            if (inner.size < 4 + 2 + 4 + 32 || !inner.copyOfRange(0, 4).contentEquals(ENVELOPE_PLAIN_MAGIC)) {
+                throw KaeruQrStreamException("Malformed KQE0 inner envelope")
+            }
+            val bb = ByteBuffer.wrap(inner).order(ByteOrder.BIG_ENDIAN)
+            bb.position(4)
+            val nameLen = bb.short.toInt() and 0xFFFF
+            if (nameLen > MAX_NAME_BYTES) throw KaeruQrStreamException("Envelope filename length exceeds limit")
+            if (bb.remaining() < nameLen + 4 + 32) throw KaeruQrStreamException("Truncated KQE0 envelope header")
+            val nameBytes = ByteArray(nameLen)
+            bb.get(nameBytes)
+            val filename = validateFilename(String(nameBytes, Charsets.UTF_8))
+            val payloadLenLong = bb.int.toLong() and 0xFFFFFFFFL
+            if (payloadLenLong > MAX_PAYLOAD_BYTES.toLong()) {
+                throw KaeruQrStreamException("Payload exceeds maximum $MAX_PAYLOAD_BYTES bytes")
+            }
+            val payloadLen = payloadLenLong.toInt()
+            val expectedSha = ByteArray(32)
+            bb.get(expectedSha)
+            if (bb.remaining() != payloadLen) throw KaeruQrStreamException("KQE0 payload length mismatch")
+            val payload = ByteArray(payloadLen)
+            bb.get(payload)
+            val actualSha = sha256Bytes(payload)
+            if (!MessageDigest.isEqual(actualSha, expectedSha)) {
+                payload.fill(0)
+                throw KaeruQrStreamException("Full payload SHA-256 verification failed")
+            }
+            return OpenedEnvelope(
+                filename = filename,
+                data = payload,
+                payloadSha256 = actualSha.joinToString("") { "%02x".format(it) },
+                encrypted = encrypted,
+            )
+        } finally {
+            if (encrypted) inner.fill(0) // decrypted copy; a plain envelope belongs to the caller
         }
-        val bb = ByteBuffer.wrap(inner).order(ByteOrder.BIG_ENDIAN)
-        bb.position(4)
-        val nameLen = bb.short.toInt() and 0xFFFF
-        if (nameLen > MAX_NAME_BYTES) throw KaeruQrStreamException("Envelope filename length exceeds limit")
-        if (bb.remaining() < nameLen + 4 + 32) throw KaeruQrStreamException("Truncated KQE0 envelope header")
-        val nameBytes = ByteArray(nameLen)
-        bb.get(nameBytes)
-        val filename = validateFilename(String(nameBytes, Charsets.UTF_8))
-        val payloadLenLong = bb.int.toLong() and 0xFFFFFFFFL
-        if (payloadLenLong > MAX_PAYLOAD_BYTES.toLong()) {
-            throw KaeruQrStreamException("Payload exceeds maximum $MAX_PAYLOAD_BYTES bytes")
-        }
-        val payloadLen = payloadLenLong.toInt()
-        val expectedSha = ByteArray(32)
-        bb.get(expectedSha)
-        if (bb.remaining() != payloadLen) throw KaeruQrStreamException("KQE0 payload length mismatch")
-        val payload = ByteArray(payloadLen)
-        bb.get(payload)
-        val actualSha = sha256Bytes(payload)
-        if (!MessageDigest.isEqual(actualSha, expectedSha)) {
-            payload.fill(0)
-            throw KaeruQrStreamException("Full payload SHA-256 verification failed")
-        }
-        return OpenedEnvelope(
-            filename = filename,
-            data = payload,
-            payloadSha256 = actualSha.joinToString("") { "%02x".format(it) },
-            encrypted = encrypted,
-        )
     }
 
     fun encodeStream(
@@ -454,6 +458,17 @@ object KaeruQrStream {
             chunks.values.forEach { it.fill(0) }
             chunks.clear()
             totalBytes = 0
+        }
+
+        /** Own copy of every chunk: a caller can [assemble] it off the main thread while this one is reset or fed. */
+        fun snapshot(): StreamReassembler {
+            val copy = StreamReassembler()
+            copy.transferId = transferId
+            copy.total = total
+            copy.sha256Prefix = sha256Prefix
+            chunks.forEach { (idx, data) -> copy.chunks[idx] = data.copyOf() }
+            copy.totalBytes = totalBytes
+            return copy
         }
 
         fun addFrame(raw: String): AddFrameResult = addFrame(parseFrame(raw))

@@ -167,6 +167,24 @@ object IocCorrelator {
         )
     }
 
+    /** Splits on `=== case-name ===` lines. A name used twice is one case; blank text before the first line is none. */
+    fun splitCases(raw: String): Map<String, String> {
+        val cases = LinkedHashMap<String, MutableList<String>>()
+        var cur: String? = null
+        for (line in raw.lineSequence()) {
+            val s = line.trim()
+            if (s.startsWith("===") && s.endsWith("===") && s.length > 6) {
+                val id = s.trim('=').trim().ifEmpty { "case-${cases.size + 1}" }
+                cases.getOrPut(id) { ArrayList() }
+                cur = id
+            } else if (cur != null || s.isNotEmpty()) {
+                val id = cur ?: "case-1".also { cur = it }
+                cases.getOrPut(id) { ArrayList() }.add(line)
+            }
+        }
+        return cases.mapValues { it.value.joinToString("\n") }
+    }
+
     fun correlate(cases: Map<String, String>): CorrelationReport {
         val index = HashMap<Pair<String, String>, MutableSet<String>>()
         val validCases = ArrayList<String>()

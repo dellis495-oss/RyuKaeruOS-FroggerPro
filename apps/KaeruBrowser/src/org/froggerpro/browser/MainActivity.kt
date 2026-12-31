@@ -1,0 +1,605 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+package org.froggerpro.browser
+
+import android.annotation.SuppressLint
+import android.app.role.RoleManager
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.os.Message
+import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
+import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.froggerpro.browser.core.Address
+import org.froggerpro.browser.core.Blocker
+import org.froggerpro.browser.core.Search
+import org.froggerpro.common.KaeruTheme
+
+private const val MAX_TABS = 12
+private const val TOR_PORT = 9050
+
+/** Video call technology tells every site the real address, even behind Tor, so pages never get it. */
+private const val NO_WEBRTC = "for (const n of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCSessionDescription','RTCIceCandidate'])" +
+    " try { Object.defineProperty(window, n, {value: undefined, writable: false, configurable: false}); } catch (e) {}"
+
+internal class Tab(val web: WebView) {
+    var url by mutableStateOf("")
+    var title by mutableStateOf("")
+    var progress by mutableIntStateOf(100)
+    var problem by mutableStateOf<String?>(null)
+    /** An http page that failed to open with https. */
+    var plainOffer by mutableStateOf<String?>(null)
+    val blocked = AtomicInteger()
+    var blockedShown by mutableIntStateOf(0)
+    @Volatile var page: String? = null
+}
+
+class MainActivity : ComponentActivity() {
+    internal val tabs = mutableStateListOf<Tab>()
+    internal var current by mutableIntStateOf(-1)
+    internal var tor by mutableStateOf(false)
+    internal var search by mutableStateOf(Search.DUCKDUCKGO)
+    internal var scripts by mutableStateOf(true)
+    internal var secure by mutableStateOf(true)
+    internal var fullscreen by mutableStateOf<View?>(null)
+    internal var download by mutableStateOf<Pair<String, String>?>(null)
+    private var leaveFullscreen: WebChromeClient.CustomViewCallback? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+    /** Sites the owner opened without encryption, until everything is erased. */
+    private val plainAllowed = java.util.Collections.synchronizedSet(HashSet<String>())
+    private lateinit var blocker: Blocker
+    private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
+
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        fileCallback?.onReceiveValue(it.toTypedArray())
+        fileCallback = null
+    }
+    private val askRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        blocker = assets.open("trackers.txt").bufferedReader().useLines { Blocker(it) }
+        search = runCatching { Search.valueOf(prefs.getString("search", "").orEmpty()) }.getOrDefault(Search.DUCKDUCKGO)
+        scripts = prefs.getBoolean("scripts", true)
+        setSecureScreen(prefs.getBoolean("secure", true))
+        // A crash or a killed app leaves data behind, so every start begins empty.
+        wipeData()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) ProxyController.getInstance().clearProxyOverride(mainExecutor) {}
+        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? = check(request.url, null)
+        })
+        setContent { KaeruTheme { Surface(Modifier.fillMaxSize()) { BrowserApp(this) } } }
+        // Opened again from recent apps: the old link must not come back after it was erased.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        tabs.forEach { it.web.onPause() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        tabs.forEach { it.web.onResume() }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) erase()
+        super.onDestroy()
+    }
+
+    private fun take(intent: Intent) {
+        val text = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_WEB_SEARCH -> intent.getStringExtra("query")
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        } ?: return
+        Address.fromInput(text.take(8_000), search)?.let { open(it, newTab = true) }
+    }
+
+    internal fun useSearch(s: Search) { search = s; prefs.edit().putString("search", s.name).apply() }
+
+    internal fun useScripts(on: Boolean) {
+        scripts = on
+        prefs.edit().putBoolean("scripts", on).apply()
+        tabs.forEach { it.web.settings.javaScriptEnabled = on; it.web.reload() }
+    }
+
+    internal fun setSecureScreen(on: Boolean) {
+        secure = on
+        prefs.edit().putBoolean("secure", on).apply()
+        window.setFlags(if (on) WindowManager.LayoutParams.FLAG_SECURE else 0, WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    internal fun askDefault() {
+        val roles = getSystemService(RoleManager::class.java)
+        if (roles.isRoleHeld(RoleManager.ROLE_BROWSER)) say("Already your browser")
+        else askRole.launch(roles.createRequestRoleIntent(RoleManager.ROLE_BROWSER))
+    }
+
+    internal fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    internal fun open(url: String, newTab: Boolean = false) {
+        val clean = Address.withoutTracking(url)
+        val host = Address.host(clean)
+        if (host != null && Address.isOnion(host) && !tor) { say(".onion pages need Tor. Switch it on in the menu."); return }
+        val tab = if (newTab || current !in tabs.indices) addTab() ?: return else tabs[current]
+        tab.problem = null
+        tab.plainOffer = null
+        tab.web.loadUrl(clean, mapOf("DNT" to "1", "Sec-GPC" to "1"))
+    }
+
+    internal fun openPlain(tab: Tab, url: String) {
+        Address.host(url)?.let { plainAllowed += it }
+        tab.problem = null
+        tab.plainOffer = null
+        tab.web.loadUrl(url)
+    }
+
+    internal fun closeTab(index: Int) {
+        val tab = tabs.removeAt(index)
+        tab.web.destroy()
+        current = if (tabs.isEmpty()) -1 else current.coerceAtMost(tabs.lastIndex).let { if (index < current) current - 1 else it }
+    }
+
+    /** Removes every trace: tabs, cookies, site data, cache and passwords typed in this session. */
+    internal fun erase() {
+        leaveFullscreen()
+        tabs.forEach { it.web.clearHistory(); it.web.clearFormData(); it.web.clearSslPreferences(); it.web.destroy() }
+        tabs.clear()
+        current = -1
+        plainAllowed.clear()
+        wipeData()
+    }
+
+    private fun wipeData() {
+        CookieManager.getInstance().run { removeAllCookies(null); flush() }
+        WebStorage.getInstance().deleteAllData()
+        GeolocationPermissions.getInstance().clearAll()
+        WebView(this).run { clearCache(true); destroy() }
+    }
+
+    /** Only switches when Tor really answers. While it is on, a stopped Tor means no connection, never a direct one. */
+    internal fun useTor(on: Boolean) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) { say("This web engine can't use Tor"); return }
+        if (!on) {
+            erase()
+            ProxyController.getInstance().clearProxyOverride(mainExecutor) { tor = false }
+            return
+        }
+        lifecycleScope.launch {
+            val answers = withContext(Dispatchers.IO) {
+                runCatching {
+                    Socket().use { s ->
+                        s.connect(InetSocketAddress("127.0.0.1", TOR_PORT), 2_000)
+                        s.soTimeout = 2_000
+                        s.getOutputStream().write(byteArrayOf(5, 1, 0))
+                        s.getInputStream().read() == 5
+                    }
+                }.getOrDefault(false)
+            }
+            if (!answers) { say("Tor is not running. Start it first."); return@launch }
+            // Nothing from before may be linked to the Tor session.
+            erase()
+            val config = ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$TOR_PORT").removeImplicitRules().build()
+            ProxyController.getInstance().setProxyOverride(config, mainExecutor) { tor = true }
+        }
+    }
+
+    private fun check(url: Uri, tab: Tab?): WebResourceResponse? {
+        val host = url.host?.lowercase() ?: return null
+        val plain = url.scheme == "http" && !Address.isLocal(host) && !Address.isOnion(host) && host !in plainAllowed
+        val spy = blocker.blocks(host, tab?.page)
+        // A public page must not reach into the home network.
+        val inside = Address.isLocal(host) && tab?.page?.let { !Address.isLocal(it) } == true
+        if (!plain && !spy && !inside) return null
+        tab?.blocked?.incrementAndGet()
+        return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun addTab(): Tab? {
+        if (tabs.size >= MAX_TABS) { say("Close a tab first"); return null }
+        val web = WebView(this)
+        val tab = Tab(web)
+        web.settings.run {
+            javaScriptEnabled = scripts
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setGeolocationEnabled(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportMultipleWindows(true)
+            // Leaves out the phone model and Android build.
+            userAgentString = userAgentString.replace(Regex("\\(Linux; Android [^)]*\\)"), "(Linux; Android 10; K)").replace(" Version/4.0", "")
+        }
+        web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(web, NO_WEBRTC, setOf("*"))
+        }
+        web.webViewClient = Client(tab)
+        web.webChromeClient = Chrome(tab)
+        web.setDownloadListener { url, _, disposition, mime, _ -> download = url to URLUtil.guessFileName(url, disposition, mime) }
+        tabs += tab
+        current = tabs.lastIndex
+        return tab
+    }
+
+    private inner class Client(private val tab: Tab) : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (request.isForMainFrame) {
+                tab.page = request.url.host?.lowercase()
+                return null
+            }
+            return check(request.url, tab)
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            val host = Address.host(url)
+            if (request.url.scheme !in listOf("http", "https") || host == null) {
+                if (request.isForMainFrame && request.hasGesture() && request.url.scheme in listOf("mailto", "tel", "geo")) {
+                    runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, request.url), null)) }
+                }
+                return true
+            }
+            if (!request.isForMainFrame) return false
+            val better = Address.withoutTracking(if (host in plainAllowed) url else Address.upgrade(url))
+            if (better == url && !(Address.isOnion(host) && !tor)) return false
+            open(better)
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            tab.blocked.set(0)
+            tab.blockedShown = 0
+            tab.url = url
+            tab.problem = null
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) { tab.url = url }
+        override fun onPageFinished(view: WebView, url: String) { tab.blockedShown = tab.blocked.get() }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            tab.problem = error.description.toString()
+            val url = request.url.toString()
+            // Tor's exit could read and change an unencrypted page, so that is not offered there.
+            tab.plainOffer = if (url.startsWith("https://") && !tor) "http://" + url.substring(8) else null
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+            handler.cancel()
+            tab.problem = "The certificate of this site is not valid. Someone may be listening in, so it was not opened."
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            val i = tabs.indexOf(tab)
+            if (i >= 0) closeTab(i)
+            say("A page crashed and its tab was closed")
+            return true
+        }
+    }
+
+    private inner class Chrome(private val tab: Tab) : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) { tab.progress = newProgress; tab.blockedShown = tab.blocked.get() }
+        override fun onReceivedTitle(view: WebView, title: String?) { tab.title = title.orEmpty() }
+        override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!isUserGesture) return false
+            val new = addTab() ?: return false
+            (resultMsg.obj as WebView.WebViewTransport).webView = new.web
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = callback
+            pickFile.launch(arrayOf("*/*"))
+            return true
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            fullscreen = view
+            leaveFullscreen = callback
+        }
+
+        override fun onHideCustomView() = leaveFullscreen()
+    }
+
+    internal fun leaveFullscreen() {
+        fullscreen = null
+        leaveFullscreen?.onCustomViewHidden()
+        leaveFullscreen = null
+    }
+
+    /** Our own download, because Android's download service would go around Tor. */
+    internal fun save(url: String, name: String) {
+        val viaTor = tor
+        val agent = tabs.getOrNull(current)?.web?.settings?.userAgentString
+        val cookies = CookieManager.getInstance().getCookie(url)
+        say("Downloading $name")
+        lifecycleScope.launch {
+            val problem = withContext(Dispatchers.IO) { runCatching { fetch(url, name, viaTor, agent, cookies) }.exceptionOrNull() }
+            say(if (problem == null) "$name is in Downloads" else "Download failed: ${problem.message}")
+        }
+    }
+
+    private fun fetch(url: String, name: String, viaTor: Boolean, agent: String?, cookies: String?) {
+        if (!url.startsWith("https://") && Address.host(url)?.let { Address.isLocal(it) || Address.isOnion(it) || it in plainAllowed } != true) {
+            throw IOException("only encrypted downloads are allowed")
+        }
+        val proxy = if (viaTor) Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("127.0.0.1", TOR_PORT)) else Proxy.NO_PROXY
+        val c = URL(url).openConnection(proxy) as HttpURLConnection
+        c.connectTimeout = 60_000
+        c.readTimeout = 60_000
+        agent?.let { c.setRequestProperty("User-Agent", it) }
+        cookies?.let { c.setRequestProperty("Cookie", it) }
+        try {
+            if (c.responseCode != 200) throw IOException("the site answered ${c.responseCode}")
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no space")
+            try {
+                val got = contentResolver.openOutputStream(target)!!.use { out -> c.inputStream.use { it.copyTo(out) } }
+                val want = c.contentLengthLong
+                if (want >= 0 && got != want) throw IOException("the connection was cut")
+                contentResolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (e: Exception) {
+                contentResolver.delete(target, null, null)
+                throw e
+            }
+        } finally {
+            c.disconnect()
+        }
+    }
+}
+
+@Composable
+private fun BrowserApp(activity: MainActivity) {
+    val tab = activity.tabs.getOrNull(activity.current)
+    var typed by remember { mutableStateOf(TextFieldValue("")) }
+    var editing by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var showTabs by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+
+    activity.fullscreen?.let { view ->
+        AndroidView({ FrameLayout(it) }, Modifier.fillMaxSize(), update = { box ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            box.removeAllViews()
+            box.addView(view)
+        }, onRelease = { it.removeAllViews() })
+        BackHandler { activity.leaveFullscreen() }
+        return
+    }
+
+    BackHandler(tab != null || menu || showTabs) {
+        when {
+            menu -> menu = false
+            showTabs -> showTabs = false
+            tab?.web?.canGoBack() == true -> tab.web.goBack()
+            tab != null -> activity.closeTab(activity.current)
+        }
+    }
+    LaunchedEffect(tab, tab?.url, editing) { if (!editing) typed = TextFieldValue(tab?.url.orEmpty()) }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                typed, { typed = it },
+                Modifier.weight(1f).onFocusChanged {
+                    if (it.isFocused && !editing) typed = typed.copy(selection = TextRange(0, typed.text.length))
+                    editing = it.isFocused
+                },
+                singleLine = true, placeholder = { Text("Search or address") },
+                label = { Text(if (activity.tor) "Tor" else if (tab?.url?.startsWith("http://") == true) "Not encrypted" else "Private") },
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = {
+                    Address.fromInput(typed.text, activity.search)?.let { activity.open(it) }
+                    focus.clearFocus()
+                }),
+            )
+            TextButton({ showTabs = true }) { Text("${activity.tabs.size}") }
+            TextButton({ menu = true }) { Text("Menu") }
+        }
+        if (tab != null && tab.progress < 100) LinearProgressIndicator({ tab.progress / 100f }, Modifier.fillMaxWidth().height(2.dp))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (tab == null) Home(activity)
+            else {
+                key(tab) {
+                    AndroidView({ tab.web.also { w -> (w.parent as? ViewGroup)?.removeView(w) } }, Modifier.fillMaxSize())
+                }
+                tab.problem?.let { Problem(activity, tab, it) }
+            }
+        }
+        if (tab != null && !editing) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text(
+                if (tab.blockedShown > 0) "${tab.blockedShown} blocked" else "", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button({ activity.erase() }) { Text("Erase") }
+            TextButton({ if (tab.progress < 100) tab.web.stopLoading() else tab.web.reload() }) { Text(if (tab.progress < 100) "Stop" else "Reload") }
+        }
+    }
+
+    if (menu) MenuDialog(activity) { menu = false }
+    if (showTabs) AlertDialog(
+        onDismissRequest = { showTabs = false },
+        title = { Text("Tabs") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                activity.tabs.forEachIndexed { i, t ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ activity.current = i; showTabs = false }, Modifier.weight(1f)) {
+                            Text(t.title.ifBlank { t.url.ifBlank { "New tab" } }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        TextButton({ activity.closeTab(i) }) { Text("Close") }
+                    }
+                }
+                if (activity.tabs.isEmpty()) Text("No open tabs")
+            }
+        },
+        confirmButton = { TextButton({ activity.current = -1; showTabs = false }) { Text("New tab") } },
+        dismissButton = { TextButton({ showTabs = false }) { Text("Done") } },
+    )
+    activity.download?.let { (url, name) ->
+        AlertDialog(
+            onDismissRequest = { activity.download = null },
+            title = { Text("Download $name?") },
+            text = { Text("From ${Address.host(url) ?: "this page"}. Downloads stay on the phone when you erase.") },
+            confirmButton = { TextButton({ activity.download = null; activity.save(url, name) }) { Text("Download") } },
+            dismissButton = { TextButton({ activity.download = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun Home(activity: MainActivity) = Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Text("Kaeru Browser", style = MaterialTheme.typography.headlineMedium)
+    Text(
+        if (activity.tor) "Everything goes through Tor. For the strongest anonymity use Tor Browser."
+        else "Nothing is kept. Sites and your network still see your address.",
+        Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun Problem(activity: MainActivity, tab: Tab, text: String) = Surface(Modifier.fillMaxSize()) {
+    Column(Modifier.padding(24.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+        Text("This page did not open", style = MaterialTheme.typography.titleLarge)
+        Text(text)
+        Button({ tab.problem = null; tab.web.reload() }) { Text("Try again") }
+        tab.plainOffer?.let { url ->
+            Text("The site may not support encryption. Without it, others on the network can read and change the page.")
+            TextButton({ activity.openPlain(tab, url) }) { Text("Open without encryption") }
+        }
+    }
+}
+
+@Composable
+private fun MenuDialog(activity: MainActivity, onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text("Menu") },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            Setting("Use Tor (erases everything first)", activity.tor) { activity.useTor(it); onClose() }
+            Setting("JavaScript (many sites need it)", activity.scripts) { activity.useScripts(it) }
+            Setting("Block screenshots", activity.secure) { activity.setSecureScreen(it) }
+            Text("Search with")
+            Search.entries.forEach { s -> FilterChip(activity.search == s, { activity.useSearch(s) }, { Text(s.label) }) }
+            TextButton({ activity.askDefault(); onClose() }) { Text("Make this my browser") }
+        }
+    },
+    confirmButton = { TextButton(onClose) { Text("Close") } },
+)
+
+@Composable
+private fun Setting(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(on, onChange)
+    }

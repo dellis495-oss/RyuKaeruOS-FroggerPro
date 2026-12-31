@@ -375,6 +375,17 @@ object UsbBackup {
                 [ -f "§manifest" ] && [ ! -L "§manifest" ] || exit 1
                 archive_hashes "§1" "§2" | cmp -s - "§manifest"
             )
+            # Recompute the entire relative file list, never follow paths supplied by a manifest.
+            phone_hashes() (
+                set -o pipefail
+                cd "§1" || exit 1
+                export LC_ALL=C
+                find . ! -type d ! -path './INTEGRITY.sha256' -print0 | sort -z |
+                while IFS= read -r -d '' item; do
+                    [ -f "§item" ] && [ ! -L "§item" ] || exit 1
+                    sha256sum "§item" || exit 1
+                done
+            )
             # verify_tar <file>: the archive reads back, decompresses and lists cleanly.
             verify_tar() (
                 set -o pipefail
@@ -675,7 +686,9 @@ object UsbBackup {
                 echo "KIND=phone"; echo "STAMP=§STAMP"; echo "COMPONENTS=${parts.sorted().joinToString(",")}"
                 echo "COMPRESSED=§COMPRESS"; echo "FS=§FST"
                 echo "DEVICE=§(getprop ro.product.device)"; echo "ROM=§(getprop ro.build.fingerprint)"
-            } > "§P/MANIFEST"
+                echo "INTEGRITY=1"
+            } > "§P/MANIFEST" || die "cannot write backup manifest"
+            [ -z "§FAILED" ] && phone_hashes "§P" > "§P/INTEGRITY.sha256" || die "incomplete backup: §FAILED"
             sync
             echo
             if [ -n "§FAILED" ]; then echo "[backup] FINISHED WITH PROBLEMS:§FAILED" >&2; else echo "[backup] DONE: §P (everything verified)"; fi
@@ -698,6 +711,13 @@ object UsbBackup {
             EXT=; [ "§COMPRESS" = 1 ] && EXT=.gz
             echo "[restore] backup ${b.dir} from §(sed -n 's/^DEVICE=//p' "§P/MANIFEST" | head -n 1), ROM §(sed -n 's/^ROM=//p' "§P/MANIFEST" | head -n 1)"
             echo "[restore] files: ${if (files) "yes" else "no"}, apps and app data: ${if (apps) "yes" else "no"}"
+            if [ -e "§P/INTEGRITY.sha256" ] || grep -qx INTEGRITY=1 "§P/MANIFEST"; then
+                [ -f "§P/INTEGRITY.sha256" ] && [ ! -L "§P/INTEGRITY.sha256" ] || die "missing backup checksums"
+                (set -o pipefail; phone_hashes "§P" | cmp -s - "§P/INTEGRITY.sha256") || die "backup contents changed or incomplete"
+                echo "[restore] all backup files verified"
+            else
+                ${confirm("Legacy backup without full checksums. Continue only if you trust this drive?")}
+            fi
             ${confirm("Restore into this phone? Files with the same names are overwritten; app data of restored apps is replaced.")}
             FAILED=
             ${if (files) """

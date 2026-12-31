@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 
 #include "sparse_flash.h"
 #include "usb_drive.h"
@@ -40,6 +41,22 @@ std::string MakeSmallSparse(char fill_byte) {
   PushLe32(s, 2);
   PushLe32(s, 12 + 8192);
   s.append(8192, fill_byte);
+  return s;
+}
+
+// The first page is what tells Android and Linux apart (slots.h).
+std::string BootImage(bool is_linux, size_t size = 4096) {
+  std::string s = is_linux ? "ANDROID!LINUX-BOOT root=UUID=1234" : "ANDROID!DROID-BOOT";
+  s.resize(size, '\0');
+  return s;
+}
+
+std::string Vbmeta(uint8_t rollback_index, const std::string& release) {
+  std::string s(4096, '\0');
+  s.replace(0, 4, "AVB0");
+  s[7] = 1;
+  s[119] = static_cast<char>(rollback_index);
+  s.replace(128, release.size(), release);
   return s;
 }
 
@@ -90,11 +107,11 @@ class UsbInstallTest : public testing::Test {
       parts_json = "[{\"bytes\":" + std::to_string(p.first) + ",\"file\":\"linux/ryu_linux.simg\",\"sha256\":\"" +
                    p.second + "\"}]";
     }
-    auto lb = WriteKitFile("linux/boot.img", "LINUX-BOOT-IMAGE");
-    auto lv = WriteKitFile("linux/vbmeta.img", "LINUX-VBMETA-IMG");
-    auto ab = WriteKitFile("android/boot.img", "ANDROID-BOOT-IMG");
+    auto lb = WriteKitFile("linux/boot.img", BootImage(true));
+    auto lv = WriteKitFile("linux/vbmeta.img", Vbmeta(5, "linux"));
+    auto ab = WriteKitFile("android/boot.img", BootImage(false));
     auto ar = WriteKitFile("android/recovery.img", "ANDROID-RECOVERY");
-    auto av = WriteKitFile("android/vbmeta.img", "ANDROID-VBMETA!!");
+    auto av = WriteKitFile("android/vbmeta.img", Vbmeta(5, "android"));
     auto ota = WriteKitFile("android/ota.zip", "PK-FAKE-OTA-ZIP");
 
     const std::string manifest =
@@ -164,8 +181,8 @@ TEST_F(UsbInstallTest, DiscoverLoadVerifyAndInstallSplitLinuxAndAndroidRepair) {
   ASSERT_TRUE(lr.ok) << lr.error;
   EXPECT_EQ((std::vector<std::string>{ "ryu_linux", "boot_b", "vbmeta_b" }), lr.written_partitions);
   EXPECT_EQ(std::string(8192, 'L'), Get(by_name + "/ryu_linux").substr(0, 8192));
-  EXPECT_EQ("LINUX-BOOT-IMAGE", Get(by_name + "/boot_b").substr(0, 16));
-  EXPECT_EQ("LINUX-VBMETA-IMG", Get(by_name + "/vbmeta_b").substr(0, 16));
+  EXPECT_EQ(BootImage(true), Get(by_name + "/boot_b").substr(0, 4096));
+  EXPECT_EQ(Vbmeta(5, "linux"), Get(by_name + "/vbmeta_b").substr(0, 4096));
 
   // Refuse Android repair onto Linux slot
   env.target_slot = "_b";
@@ -179,7 +196,7 @@ TEST_F(UsbInstallTest, DiscoverLoadVerifyAndInstallSplitLinuxAndAndroidRepair) {
   ASSERT_TRUE(ar.ok) << ar.error;
   EXPECT_EQ((std::vector<std::string>{ "boot_a", "recovery_a", "vbmeta_a" }), ar.written_partitions);
   EXPECT_EQ("ANDROID-RECOVERY", Get(by_name + "/recovery_a").substr(0, 16));
-  EXPECT_EQ("ANDROID-VBMETA!!", Get(by_name + "/vbmeta_a").substr(0, 16));
+  EXPECT_EQ(Vbmeta(5, "android"), Get(by_name + "/vbmeta_a").substr(0, 4096));
 }
 
 TEST_F(UsbInstallTest, LockedBootloaderRequiresAvbCheckAndTamperStopsBeforeWrite) {
@@ -197,7 +214,7 @@ TEST_F(UsbInstallTest, LockedBootloaderRequiresAvbCheckAndTamperStopsBeforeWrite
   EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);
 
   // Locked bootloader with failing AVB check -> refused
-  env.avb_check = [](const std::string&, const std::string&, std::string* e) {
+  env.avb_check = [](const uint8_t*, size_t, const std::string&, std::string* e) {
     *e = "bad sig";
     return false;
   };
@@ -205,7 +222,8 @@ TEST_F(UsbInstallTest, LockedBootloaderRequiresAvbCheckAndTamperStopsBeforeWrite
   EXPECT_EQ(std::string(16, '\0'), Get(by_name + "/boot_b").substr(0, 16));
 
   // Locked bootloader with passing AVB check -> allowed
-  env.avb_check = [](const std::string&, const std::string&, std::string*) { return true; };
+  env.avb_check = [](const uint8_t*, size_t, const std::string&, std::string*) { return true; };
+  Put(by_name + "/vbmeta_a", Vbmeta(5, "android"));  // locked: the other slot's index must be the same
   EXPECT_TRUE(InstallLinuxFromKit(kit, env).ok);
 
   // Tamper one byte in linux/boot.img -> refused before writing
@@ -269,4 +287,185 @@ TEST_F(UsbInstallTest, StreamsByteProgressAndReportsPhases) {
   ASSERT_TRUE(res.ok) << res.error;
   EXPECT_TRUE(saw_write);
   EXPECT_TRUE(saw_verify);
+}
+
+// --- Hostile or failing drives: whatever happens, find it before the slot is touched. ---
+
+class HostileKitTest : public UsbInstallTest {
+ protected:
+  void SetUp() override {
+    UsbInstallTest::SetUp();
+    env.by_name_dir = by_name;
+    env.target_slot = "_b";
+    env.target_slot_kind = SlotKind::kLinux;
+    env.verified_boot_state = "orange";
+  }
+  void Load() {
+    std::string err;
+    ASSERT_TRUE(LoadFieldKit(kit_dir, &kit, &err)) << err;
+  }
+  void ExpectNothingWritten() {
+    for (const auto& e : fs::directory_iterator(by_name)) EXPECT_EQ(std::string(16384, '\0'), Get(e.path())) << e.path();
+  }
+  // Replaces a file of the kit and its checksum in |kit|, as a kit made that way would have it.
+  void Swap(KitImage& img, const std::string& data) {
+    const auto [size, sha] = WriteKitFile(img.file, data);
+    img.bytes = size;
+    img.sha256 = sha;
+  }
+  // Runs |change| when the check of the kit is over and the images are being prepared.
+  void ChangeAfterCheck(size_t files, std::function<void()> change) {
+    env.byte_progress = [=](uint64_t done, uint64_t, const std::string& phase) {
+      if (phase.rfind("Checking ", 0) == 0 && done == files) change();
+    };
+  }
+  FieldKit kit;
+  KitInstallEnv env;
+};
+
+TEST_F(HostileKitTest, UnreadableSlotIsRefused) {
+  BuildDualKit();
+  Load();
+  env.target_slot_kind = SlotKind::kUnknown;
+  const KitInstallResult r = InstallLinuxFromKit(kit, env);
+  EXPECT_FALSE(r.ok);
+  EXPECT_FALSE(r.started_writing);
+  EXPECT_FALSE(InstallAndroidRepairFromKit(kit, env).ok);
+  ExpectNothingWritten();
+}
+
+TEST_F(HostileKitTest, BootImageThatChangesAfterTheCheckIsNotWritten) {
+  BuildDualKit();
+  Load();
+  // The last of 6 files is being checked; linux/boot.img was already found good.
+  ChangeAfterCheck(6, [&] { Put(kit_dir + "/linux/boot.img", BootImage(true).replace(100, 4, "EVIL")); });
+  const KitInstallResult r = InstallLinuxFromKit(kit, env);
+  EXPECT_FALSE(r.ok);
+  EXPECT_FALSE(r.started_writing);
+  ExpectNothingWritten();
+}
+
+TEST_F(HostileKitTest, RootfsThatChangesAfterTheCheckStopsBeforeTheBootImages) {
+  for (const bool second_part : { false, true }) {
+    SCOPED_TRACE(second_part);
+    BuildDualKit(true);
+    Load();
+    const std::string part = kit_dir + (second_part ? "/linux/ryu_linux.part01" : "/linux/ryu_linux.part00");
+    ChangeAfterCheck(7, [&] {
+      std::string data = Get(part);
+      data[data.size() - 1] = 'X';  // still a good sparse image
+      Put(part, data);
+    });
+    const KitInstallResult r = InstallLinuxFromKit(kit, env);
+    EXPECT_FALSE(r.ok);
+    EXPECT_TRUE(r.started_writing);
+    EXPECT_TRUE(r.written_partitions.empty());
+    EXPECT_EQ(std::string(16384, '\0'), Get(by_name + "/boot_b"));
+    EXPECT_EQ(std::string(16384, '\0'), Get(by_name + "/vbmeta_b"));
+  }
+}
+
+TEST_F(HostileKitTest, OneImageTooLargeMeansNoImageIsWritten) {
+  BuildDualKit();
+  Load();
+  Swap(kit.linux_payload.images.back(), Vbmeta(5, "linux") + std::string(16384, 'V'));
+  EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);
+  ExpectNothingWritten();
+  env.target_slot = "_a";
+  env.target_slot_kind = SlotKind::kAndroid;
+  Load();
+  Swap(kit.android_payload.images.back(), Vbmeta(5, "android") + std::string(16384, 'V'));
+  EXPECT_FALSE(InstallAndroidRepairFromKit(kit, env).ok);
+  ExpectNothingWritten();
+}
+
+TEST_F(HostileKitTest, MissingPartitionOfALaterImageMeansNoImageIsWritten) {
+  BuildDualKit();
+  Load();
+  fs::remove(by_name + "/vbmeta_b");
+  EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);
+  ExpectNothingWritten();
+}
+
+TEST_F(HostileKitTest, BootImageOfTheOtherSystemIsRefused) {
+  BuildDualKit();
+  Load();
+  Swap(kit.linux_payload.images.front(), BootImage(false));
+  EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);
+  Load();
+  Swap(kit.linux_payload.images.front(), "ANDROID! root=");  // shorter than a header
+  EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);
+  env.target_slot = "_a";
+  env.target_slot_kind = SlotKind::kAndroid;
+  Load();
+  Swap(kit.android_payload.images.front(), BootImage(true));
+  EXPECT_FALSE(InstallAndroidRepairFromKit(kit, env).ok);
+  ExpectNothingWritten();
+}
+
+TEST_F(HostileKitTest, DamagedVbmetaIsRefusedInsteadOfSkippingTheRollbackCheck) {
+  BuildDualKit();
+  Load();
+  Swap(kit.linux_payload.images.back(), "not vbmeta");
+  EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);
+  ExpectNothingWritten();
+}
+
+TEST_F(HostileKitTest, LockedPhoneNeedsAKnownAndEqualRollbackIndex) {
+  BuildDualKit();
+  Load();
+  env.verified_boot_state = "green";
+  env.avb_check = [](const uint8_t*, size_t, const std::string&, std::string*) { return true; };
+  EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);  // no slot has a readable index
+  for (const int other : { 4, 6 }) {
+    env.other_slot_rb = other;
+    EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok) << other;
+  }
+  ExpectNothingWritten();
+  env.other_slot_rb = 5;
+  EXPECT_TRUE(InstallLinuxFromKit(kit, env).ok);
+}
+
+TEST_F(HostileKitTest, MalformedSparseImageIsRefusedBeforeWriting) {
+  BuildDualKit();
+  Load();
+  const std::string good = Get(kit_dir + "/linux/ryu_linux.simg");
+  auto le32 = [](std::string s, size_t at, uint32_t v) {
+    for (int i = 0; i < 4; ++i) s[at + i] = static_cast<char>(v >> (8 * i));
+    return s;
+  };
+  const std::vector<std::string> bad = {
+    good.substr(0, good.size() - 1),               // cut off at the end
+    good.substr(0, 30),                            // cut off in a chunk header
+    good + "x",                                    // something behind it
+    le32(good, 32, 1),                             // chunk: fewer blocks than bytes
+    le32(good, 32, 0xffffffffu),                   // chunk: 16 TiB
+    le32(good, 36, 11),                            // chunk smaller than its own header
+    le32(good, 36, 0xffffffffu),                   // chunk: 4 GiB of data
+    le32(good, 20, 2),                             // one chunk too few
+    le32(good, 28, 0xcac9),                        // unknown chunk
+  };
+  for (size_t i = 0; i < bad.size(); ++i) {
+    SCOPED_TRACE(i);
+    KitRootfsPart& p = kit.linux_payload.rootfs_parts[0];
+    const auto [size, sha] = WriteKitFile(p.file, bad[i]);
+    p.bytes = size;
+    p.sha256 = sha;
+    EXPECT_FALSE(VerifyFieldKit(kit).ok);
+    EXPECT_FALSE(InstallLinuxFromKit(kit, env).ok);
+    // The writer does not rely on the check before it.
+    EXPECT_FALSE(FlashSparseStream({ kit_dir + "/" + p.file }, by_name + "/ryu_linux").ok);
+    ExpectNothingWritten();
+  }
+}
+
+TEST_F(HostileKitTest, DamagedManifestSaysWhy) {
+  BuildDualKit();
+  const std::string good = Get(kit_dir + "/manifest.json");
+  for (size_t n = 1; n < good.size(); n += 7) {
+    Put(kit_dir + "/manifest.json", good.substr(0, n));
+    std::string err;
+    EXPECT_FALSE(LoadFieldKit(kit_dir, &kit, &err)) << n;
+    EXPECT_FALSE(err.empty()) << n;
+  }
 }

@@ -796,9 +796,11 @@ internal fun BinaryTriageDialog(
                     r.elf?.takeIf { it.valid }?.let { elf ->
                         Text("ELF Hardening (ELF${elf.elfClass} ${elf.endian.uppercase(Locale.US)} ${elf.elfType})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            StatusPill(if (elf.isPie) "PIE" else "NO PIE", if (elf.isPie) KaeruTokens.Emerald else KaeruTokens.Crimson)
-                            StatusPill(if (elf.nxEnabled) "NX" else "NO NX", if (elf.nxEnabled) KaeruTokens.Emerald else KaeruTokens.Crimson)
-                            StatusPill(if (elf.hasRelro) "RELRO" else "NO RELRO", if (elf.hasRelro) KaeruTokens.Emerald else KaeruTokens.Amber)
+                            if (elf.hardeningApplies) {
+                                StatusPill(if (elf.isPie) "PIE" else "NO PIE", if (elf.isPie) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                                StatusPill(if (elf.nxEnabled) "NX" else "NO NX", if (elf.nxEnabled) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                                StatusPill(if (elf.hasRelro) "RELRO" else "NO RELRO", if (elf.hasRelro) KaeruTokens.Emerald else KaeruTokens.Amber)
+                            }
                             StatusPill(if (elf.stripped) "STRIPPED" else "SYMBOLS", if (elf.stripped) KaeruTokens.Cyan else KaeruTokens.Amber)
                         }
                     }

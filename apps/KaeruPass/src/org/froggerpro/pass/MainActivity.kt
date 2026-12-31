@@ -103,6 +103,7 @@ import org.froggerpro.pass.core.PassVaultCodec
 import org.froggerpro.pass.core.PasswordGen
 import org.froggerpro.pass.core.SshInspector
 import org.froggerpro.pass.core.Totp
+import org.froggerpro.pass.core.TotpRingCodec
 import org.froggerpro.pass.core.TotpSpec
 import org.froggerpro.pass.core.VaultHealthAudit
 import org.froggerpro.pass.core.VaultHealthReport
@@ -224,10 +225,10 @@ private fun KaeruPassApp(
     var showHealthDetails by remember { mutableStateOf(false) }
     var healthReport by remember { mutableStateOf<VaultHealthReport?>(null) }
 
-    LaunchedEffect(tab, vault, session.isDecoySession) {
-        if (tab == 2 && vault != null && !session.isDecoySession) {
+    LaunchedEffect(tab, vault) {
+        if (tab == 2 && vault != null) {
             healthReport = withContext(Dispatchers.Default) { VaultHealthAudit.audit(vault) }
-        } else if (vault == null || session.isDecoySession) {
+        } else if (vault == null) {
             healthReport = null
             showHealthDetails = false
             showTotpRingDialog = false
@@ -605,7 +606,7 @@ private fun KaeruPassApp(
                         if (vaultHeader != null) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Vault bound to YubiKey ${vaultHeader.serial} (slot ${vaultHeader.slot}, ${vaultHeader.mode})",
+                                "Vault bound to YubiKey ${vaultHeader.serial.ifEmpty { "any" }} (slot ${vaultHeader.slot}, ${vaultHeader.mode})",
                                 fontSize = 11.sp,
                                 color = KaeruTokens.Cyan,
                                 fontFamily = FontFamily.Monospace,
@@ -660,7 +661,8 @@ private fun KaeruPassApp(
                         }
                     }
 
-                    if (vault != null && !session.isDecoySession) {
+                    // The same cards in a decoy session: missing ones give the real vault away.
+                    if (vault != null) {
                         val hr = healthReport
                         val hrColor = when (hr?.rating) {
                             "Strong" -> KaeruTokens.Emerald
@@ -882,7 +884,7 @@ private fun KaeruPassApp(
         )
     }
 
-    if (showDuressDialog && vault != null && !session.isDecoySession) {
+    if (showDuressDialog && vault != null) {
         DuressSetupDialog(
             onDismiss = { showDuressDialog = false },
             onSave = { dp, dr, name, title, user, pw, reportError ->
@@ -905,26 +907,17 @@ private fun KaeruPassApp(
         )
     }
 
-    if (showTotpRingDialog && vault != null && !session.isDecoySession) {
+    if (showTotpRingDialog && vault != null) {
         TotpRingDialog(
             vault = vault,
             onCopySecret = { lbl, sec -> copySecret(lbl, sec) },
             onImportSpecs = { specs: List<TotpSpec> ->
-                var added = 0
-                change("Imported TOTP ring") { current ->
-                    val existing = current.entries.map { it.totpUri.trim() }.toSet()
-                    var next = current
-                    for (spec in specs) {
-                        val uri = spec.toUri()
-                        if (uri !in existing) {
-                            val title = listOf(spec.issuer, spec.account).filter { it.isNotBlank() }.joinToString(": ").ifBlank { "Imported 2FA" }
-                            next = next.upsert(PassEntry(title = title, totpUri = uri, group = "2FA"))
-                            added += 1
-                        }
-                    }
-                    next
+                val added = TotpRingCodec.missingSpecs(vault, specs).size
+                if (added == 0) {
+                    scope.launch { snackbar.showSnackbar("All TOTP entries in this ring are already present.") }
+                } else {
+                    change("Imported $added new TOTP entry(s).") { TotpRingCodec.addSpecs(it, specs) }
                 }
-                scope.launch { snackbar.showSnackbar("Imported $added new TOTP entry(s).") }
             },
             onDismiss = { showTotpRingDialog = false },
         )

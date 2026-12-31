@@ -183,6 +183,13 @@ private fun VoiceApp(vaultDir: File) {
         transcript = next?.transcript.orEmpty()
         redactedSpans = emptyList()
         lastReceipt = null
+        // An open dialog belongs to the memo it was opened on.
+        showRedactDialog = false
+        detectedPiiSpans = emptyList()
+        piiPreviewText = ""
+        pendingKcaseUri = null
+        kcasePassInput = ""
+        kcaseHmacInput = ""
     }
 
     /** Runs [work] off the main thread; one at a time. */
@@ -216,7 +223,14 @@ private fun VoiceApp(vaultDir: File) {
         }, onFail = onFail) {
             files = memoFiles(vaultDir)
             status = "Saved: $name"
-            if (memo === current) show(Memo(current.wav, name, text, saved))
+            if (memo === current) {
+                val spans = redactedSpans
+                val receipt = lastReceipt
+                show(Memo(current.wav, name, text, saved))
+                // Same audio: a receipt exported after saving must still list what was redacted.
+                redactedSpans = spans
+                lastReceipt = receipt
+            }
             then()
         }
     }
@@ -407,6 +421,12 @@ private fun VoiceApp(vaultDir: File) {
                         trailing = { StatusPill("${redactedSpans.size} spans", if (redactedSpans.isEmpty()) KaeruTokens.Cyan else KaeruTokens.Amber) },
                     ) {
                         val rcpt = lastReceipt
+                        Text(
+                            "Receipts list the spans redacted since this memo was opened. Earlier ones are not stored.",
+                            fontSize = 12.sp,
+                            color = KaeruTokens.TextSecondary,
+                        )
+                        Spacer(Modifier.height(6.dp))
                         if (rcpt != null) {
                             Text(
                                 "SHA-256: ${rcpt.captureSha256.take(16)}…${if (rcpt.hmacSha256 != null) " · HMAC SEALED" else ""}",
@@ -531,17 +551,25 @@ private fun VoiceApp(vaultDir: File) {
             title = { Text("Redact Audio Span") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Losslessly overwrite PCM16 samples in memory.", fontSize = 12.sp, color = KaeruTokens.TextSecondary)
+                    Text("Overwrites the samples in memory. The transcript text is not changed: edit it yourself before you save.", fontSize = 12.sp, color = KaeruTokens.TextSecondary)
                     OutlinedTextField(
                         value = redactStartText,
-                        onValueChange = { redactStartText = it.filter(Char::isDigit).take(9) },
+                        onValueChange = {
+                            redactStartText = it.filter(Char::isDigit).take(9)
+                            detectedPiiSpans = emptyList()
+                            piiPreviewText = ""
+                        },
                         label = { Text("Start (ms)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = redactEndText,
-                        onValueChange = { redactEndText = it.filter(Char::isDigit).take(9) },
+                        onValueChange = {
+                            redactEndText = it.filter(Char::isDigit).take(9)
+                            detectedPiiSpans = emptyList()
+                            piiPreviewText = ""
+                        },
                         label = { Text("End (ms)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -570,10 +598,10 @@ private fun VoiceApp(vaultDir: File) {
                             val scan = VoiceForensic.detectPiiRedactionSpans(listOf(seg), kws, redactMode)
                             detectedPiiSpans = scan.spans
                             piiPreviewText = if (scan.spans.isEmpty()) {
-                                "No PII or keyword matches found."
+                                "No email, phone, card, SSN or coordinate pattern and no keyword found. Spoken numbers written as words are missed."
                             } else {
                                 val cats = scan.counts.entries.joinToString(", ") { "${it.key}=${it.value}" }
-                                "Found ${scan.spans.size} span(s): $cats"
+                                "Found: $cats. The transcript has no times, so the whole recording will be overwritten. Enter start and end to keep the rest."
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -587,7 +615,7 @@ private fun VoiceApp(vaultDir: File) {
                 Button(onClick = {
                     val cur = memo ?: return@Button
                     val toApply = if (detectedPiiSpans.isNotEmpty()) {
-                        detectedPiiSpans
+                        detectedPiiSpans.map { it.copy(mode = redactMode) }
                     } else {
                         val sMs = redactStartText.toIntOrNull()
                         val eMs = redactEndText.toIntOrNull()
@@ -610,7 +638,7 @@ private fun VoiceApp(vaultDir: File) {
                             memo = Memo(w, title, transcript, cur.file)
                             redactedSpans = redactedSpans + applied
                             lastReceipt = VoiceForensic.buildReceipt(w, redactedSpans)
-                            status = "Redacted ${applied.size} span(s) ($redactMode)"
+                            status = "Redacted ${applied.size} span(s) (${applied.first().mode})"
                         } else {
                             status = "Span outside audio duration"
                         }

@@ -102,6 +102,7 @@ import org.froggerpro.sdr.core.BookmarkText
 import org.froggerpro.sdr.core.Peak
 import org.froggerpro.sdr.core.RadioAddress
 import org.froggerpro.sdr.core.RfAnomalyDetector
+import org.froggerpro.sdr.core.ReplaySummary
 import org.froggerpro.sdr.core.RfAnomalySummary
 import org.froggerpro.sdr.core.RtlTcpSource
 import org.froggerpro.sdr.core.ScannerProfile
@@ -191,6 +192,8 @@ private fun SdrApp() {
     }
 
     var replayStatus by remember { mutableStateOf<String?>(null) }
+    // Kept apart from the live or demo bins, so an export can never label a replayed file as either.
+    var replay by remember(preset, radio) { mutableStateOf<ReplaySummary?>(null) }
     val replayLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -217,8 +220,8 @@ private fun SdrApp() {
                 res.onSuccess { summary ->
                     replayStatus = "Replay: ${summary.frameCount} frames · peak ${summary.maxPeakDb} dBFS · " +
                         "busiest ${SdrPresets.formatFreqMhz(summary.busiestFreqHz)} (${summary.maxOccupancyPct}%) · " +
-                        "${summary.anomalies.size} burst(s)"
-                    psd = summary.peakHoldDb
+                        "${summary.anomalies.size}${if (summary.anomalies.size >= RfAnomalyDetector.DEFAULT_MAX_EVENTS) "+" else ""} burst(s)"
+                    replay = summary
                     running = false
                 }.onFailure { err ->
                     replayStatus = "Replay error: ${err.message ?: "invalid capture"}"
@@ -503,7 +506,7 @@ private fun SdrApp() {
                 0 -> {
                     val topPeak = peaks.firstOrNull()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MetricTile("Center", String.format("%.2f", preset.centerHz / 1e6), KaeruTokens.EmeraldGlow, modifier = Modifier.weight(1f))
+                        MetricTile("Center", String.format("%.2f", (replay?.centerHz ?: preset.centerHz.toDouble()) / 1e6), KaeruTokens.EmeraldGlow, modifier = Modifier.weight(1f))
                         MetricTile(if (radio != null) "Peak" else "Demo peak", if (topPeak != null) "+${topPeak.snrDb.toInt()} dB" else "--", KaeruTokens.Amber, modifier = Modifier.weight(1f))
                         MetricTile("Mode", preset.modulation, KaeruTokens.Cyan, modifier = Modifier.weight(1f))
                     }
@@ -533,6 +536,7 @@ private fun SdrApp() {
                         Icons.Rounded.GraphicEq,
                         trailing = {
                             when {
+                                replay != null -> StatusPill("REPLAY", KaeruTokens.Cyan)
                                 !running -> StatusPill("PAUSED", KaeruTokens.Amber)
                                 radio != null -> StatusPill("LIVE", KaeruTokens.EmeraldGlow)
                                 else -> StatusPill("DEMO", KaeruTokens.Amber)
@@ -540,14 +544,14 @@ private fun SdrApp() {
                         },
                     ) {
                         SpectrumWaterfallCanvas(
-                            binsDb = psd,
-                            waterfall = wfRows,
-                            peaks = peaks,
+                            binsDb = replay?.peakHoldDb ?: psd,
+                            waterfall = if (replay != null) emptyList() else wfRows,
+                            peaks = if (replay != null) emptyList() else peaks,
                             modifier = Modifier.fillMaxWidth().height(260.dp),
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { running = !running }, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(onClick = { replay = null; running = !running }, modifier = Modifier.weight(1f)) {
                                 Text(if (running) "Pause" else "Resume")
                             }
                             Button(
@@ -577,12 +581,14 @@ private fun SdrApp() {
                         activeProfile = activeProfile,
                         autoScan = autoScan,
                         replayStatus = replayStatus,
+                        canExport = replay == null,
                         onThresholdChange = { spikeThresholdDb = it },
                         onToggleAutoScan = { autoScan = !autoScan },
                         onClear = {
                             anomalyDetector.clear()
                             anomalySummary = anomalyDetector.summary()
                             replayStatus = null
+                            replay = null
                         },
                         onReplay = {
                             replayLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
@@ -809,6 +815,7 @@ private fun AnomalyWatchCard(
     activeProfile: ScannerProfile?,
     autoScan: Boolean,
     replayStatus: String?,
+    canExport: Boolean,
     onThresholdChange: (Float) -> Unit,
     onToggleAutoScan: () -> Unit,
     onClear: () -> Unit,
@@ -880,6 +887,7 @@ private fun AnomalyWatchCard(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = onExportKcase,
+                enabled = canExport,
                 colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = Color(0xFF040E09)),
                 modifier = Modifier.weight(1f),
             ) {

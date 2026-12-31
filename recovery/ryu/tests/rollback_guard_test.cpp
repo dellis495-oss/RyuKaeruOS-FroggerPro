@@ -99,8 +99,11 @@ TEST(RollbackGuard, EnforcesLockedRefusalUnlockedWarningAndDualBootParity) {
   EXPECT_FALSE(ok.downgrade_detected);
   EXPECT_FALSE(ok.slot_parity_mismatch);
 
-  // Upgrade with equal other slot -> WarnAllow (parity note)
-  auto up = CheckRollbackSafety(100, 105, true, 100);
+  // Locked: a higher index than the other slot's would lock that slot out -> Refuse, as the PC tool does
+  EXPECT_EQ(RollbackVerdict::kRefuse, CheckRollbackSafety(100, 105, true, 100).verdict);
+
+  // Unlocked -> WarnAllow (parity note)
+  auto up = CheckRollbackSafety(100, 105, false, 100);
   EXPECT_EQ(RollbackVerdict::kWarnAllow, up.verdict);
   EXPECT_TRUE(up.slot_parity_mismatch);
   EXPECT_FALSE(up.downgrade_detected);

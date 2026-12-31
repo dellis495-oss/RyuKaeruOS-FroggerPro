@@ -187,6 +187,12 @@ class FroggerProModule(ExtractUtilsModule):
         mk_path = Path(self.vendor_path) / (self.device + '-vendor.mk')
         lines = mk_path.read_text().splitlines(True)
         excludes = set(rules['package_excludes'])
+        # Android rejects the optional Qualcomm LPA without its required Java
+        # library. Keep the blobs for extraction, but install the pair only
+        # when the stock JAR is also selected. Google eUICC is independent.
+        if not any(line.strip().rstrip('\\').strip() == 'uimlpalibrary' for line in lines):
+            excludes.add('uimlpaservice')
+            lines = [line for line in lines if '/product/etc/permissions/lpa.xml:' not in line]
         mk_path.write_text(''.join(line for line in lines if line.strip().rstrip('\\').strip() not in excludes))
 
 

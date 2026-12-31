@@ -229,7 +229,7 @@ class AddonRulesTest {
         val docOk = AddonRules.parseDoctorOutput("selinux=Enforcing\nota_guard=ok\nslotb_luks=luks2\nryu_shared=locked\nverified_boot=green\ntripwire=ok\n")
         val dmOk = AddonRules.parsePanicStatus("deadman=OK armed=1\n", exitCode = 0)
         val bkOk = AddonRules.parseBackupVerify("OK app=kaeru-pass id=s1 bytes=10\nchecked=1 ok=1 failed=0\n", exitCode = 0)
-        val allGreen = AddonRules.computeDeviceReadiness(docOk, dmOk, bkOk, """{"score":92}""")
+        val allGreen = AddonRules.computeDeviceReadiness(docOk, dmOk, bkOk, """{"format":"KPA1","score":92}""")
         assertEquals("OK", allGreen.overallLevel)
         assertEquals(4, allGreen.checkedCount)
 

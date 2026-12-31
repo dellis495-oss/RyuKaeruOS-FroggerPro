@@ -286,7 +286,8 @@ internal fun SiteBaselineCard(
                     }
                 }
                 if (rogueOuiCount > 0) {
-                    StatusPill("$rogueOuiCount ROGUE-OUI", KaeruTokens.Crimson)
+                    // A maker board or lab radio is often harmless, so this is a hint, not an alarm.
+                    StatusPill("$rogueOuiCount LAB HARDWARE", KaeruTokens.Amber)
                 }
                 if (channelRisk != null) {
                     val chCol = when (channelRisk.riskLevel) {

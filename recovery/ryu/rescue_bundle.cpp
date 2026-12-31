@@ -117,6 +117,7 @@ bool WriteTextHashed(const std::string& path, const std::string& content, Rescue
   return true;
 }
 
+// false with an empty |err|: there is no such regular file, which is fine. Otherwise the copy failed.
 bool CopyFileHashed(const std::string& src, const std::string& dst, const std::string& rel_name,
                     RescueBundleEntry* entry, std::string* err) {
   const int in = open(src.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
@@ -155,6 +156,7 @@ bool CopyFileHashed(const std::string& src, const std::string& dst, const std::s
   if (ctx != nullptr) EVP_MD_CTX_free(ctx);
   if (!ok || rename(tmp.c_str(), dst.c_str()) != 0) {
     unlink(tmp.c_str());
+    if (err != nullptr) *err = "Could not copy " + rel_name;
     return false;
   }
   entry->file = rel_name;
@@ -340,6 +342,8 @@ RescueBundleResult ExportRescueBundle(const RescueBundleOptions& opts) {
         if (CopyFileHashed(opts.pstore_dir + "/" + name, crash_dir + "/" + name, rel, &e, &res.error)) {
           entries.push_back(std::move(e));
           ++res.crash_logs_copied;
+        } else if (!res.error.empty()) {
+          return res;
         }
       }
     }
@@ -351,6 +355,7 @@ RescueBundleResult ExportRescueBundle(const RescueBundleOptions& opts) {
       entries.push_back(std::move(e));
       ++res.crash_logs_copied;
     }
+    if (!res.error.empty()) return res;
   }
   if (!opts.recovery_log_path.empty()) {
     const std::string rel = "crash-logs/" + BasenameOf(opts.recovery_log_path);
@@ -358,6 +363,7 @@ RescueBundleResult ExportRescueBundle(const RescueBundleOptions& opts) {
     if (IsSafeRel(rel) && CopyFileHashed(opts.recovery_log_path, opts.out_dir + "/" + rel, rel, &e, &res.error)) {
       entries.push_back(std::move(e));
     }
+    if (!res.error.empty()) return res;
   }
 
   std::sort(entries.begin(), entries.end(), [](const RescueBundleEntry& a, const RescueBundleEntry& b) {

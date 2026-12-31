@@ -32,7 +32,7 @@ All upstream projects retain their original copyrights and licenses.
   [prebuilts/privacy/SOURCE.md](prebuilts/privacy/SOURCE.md) for exact upstream release URLs,
   SHA-256 hashes, and upstream signer certificates (Molly-FOSS, NetHunter, Orbot, Firefox Focus,
   Tor Browser, ProtonVPN, SimpleX Chat, Fossify, GrapheneOS Camera, PCAPdroid, WiFiAnalyzer,
-  AirGuard, KeePassDX, Aegis, AppManager, URLCheck, GPSTest, Obtainium).
+  AirGuard, AppManager, URLCheck, GPSTest, Obtainium).
 
 ## Proprietary Hardware Firmware & Vendor Blobs
 
