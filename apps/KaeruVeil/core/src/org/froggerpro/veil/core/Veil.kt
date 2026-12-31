@@ -76,8 +76,15 @@ data class Tunnel(val addresses: List<Pair<String, Int>>, val dns: List<String>,
 
 object Endpoint {
     /** "home.example:51820" to name and port, "[2001:db8::1]:51820" too. */
-    fun split(text: String): Pair<String, Int> =
-        text.substringBeforeLast(':').removeSurrounding("[", "]") to text.substringAfterLast(':').toInt()
+    fun split(text: String): Pair<String, Int> {
+        require(':' in text) { "Endpoint missing port" }
+        val host = text.substringBeforeLast(':').removeSurrounding("[", "]")
+        val port = text.substringAfterLast(':').toIntOrNull()
+        require(host.isNotEmpty() && port != null && port in 1..65535) { "Invalid endpoint" }
+        return host to port
+    }
+
+    fun hostOf(text: String): String = runCatching { split(text).first }.getOrDefault(text)
 
     fun join(ip: String, port: Int) = if (':' in ip) "[${ip.substringBefore('%')}]:$port" else "$ip:$port"
 }

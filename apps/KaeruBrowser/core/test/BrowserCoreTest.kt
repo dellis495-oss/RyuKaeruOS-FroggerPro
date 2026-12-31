@@ -17,8 +17,19 @@ fun main() {
     for ((i, want) in cases) check(open(i) == want) { "'$i': ${open(i)}" }
     check(Address.host("https://user:pw@Evil.com:444/x@good.com") == "evil.com")
     check(Address.host("https://[::1]:80/") == "[::1]" && Address.host("about:blank") == null)
-    for (h in listOf("10.0.0.1", "172.16.0.1", "172.31.9.9", "169.254.1.1", "nas.local")) check(Address.isLocal(h)) { h }
-    for (h in listOf("172.32.0.1", "11.0.0.1", "10.0.0.1.evil.com", "locals.com")) check(!Address.isLocal(h)) { h }
+    check(Address.host("https://[::1/a") == null)
+    for (h in listOf(
+        "10.0.0.1", "172.16.0.1", "172.31.9.9", "169.254.1.1", "nas.local",
+        "0.0.0.0", "[::]", "[0:0:0:0:0:0:0:1]", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]",
+        "[::ffff:192.168.1.1]", "[fe90::1]", "[fd12::1]", "[fc00::1]",
+    )) check(Address.isLocal(h)) { h }
+    for (h in listOf("172.32.0.1", "11.0.0.1", "10.0.0.1.evil.com", "locals.com", "[::ffff:8.8.8.8]", "[fec0::1]")) {
+        check(!Address.isLocal(h)) { h }
+    }
+    check(Address.upgrade("http://example.com/item:80/view") == "https://example.com/item:80/view")
+    check(Address.upgrade("http://user:80@example.com/a") == "https://user:80@example.com/a")
+    check(Address.safeDownloadName("../a/b\u0000.pdf") == "_a_b_.pdf")
+    check(Address.safeDownloadName("  ../../  ") == "download")
     check(Address.withoutTracking("https://a.b/?utm_source=x&id=5&fbclid=z#top") == "https://a.b/?id=5#top")
     check(Address.withoutTracking("https://a.b/?fbclid=z") == "https://a.b/")
     check(Address.withoutTracking("https://a.b/#x?utm_a=1") == "https://a.b/#x?utm_a=1".let { Address.withoutTracking(it) })
@@ -27,6 +38,7 @@ fun main() {
 
     val b = Blocker(sequenceOf("# note", "tracker.com", "", "ads.site.com # x"))
     check(b.size == 2 && b.blocks("a.tracker.com", "news.com") && b.blocks("tracker.com", null))
+    check(b.blocks("TRACKER.COM.", "NEWS.COM"))
     check(!b.blocks("tracker.com", "www.tracker.com") && !b.blocks("site.com", "news.com") && b.blocks("ads.site.com", "site.com"))
     check(!b.blocks("nottracker.com", "news.com"))
     println("BrowserCoreTest OK")

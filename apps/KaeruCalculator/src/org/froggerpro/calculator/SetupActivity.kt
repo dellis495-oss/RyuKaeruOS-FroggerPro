@@ -54,6 +54,7 @@ class SetupActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setRecentsScreenshotEnabled(false)
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (!keyguard.isDeviceSecure) {
             android.widget.Toast.makeText(this, "Set a screen lock on the phone first", android.widget.Toast.LENGTH_LONG).show()

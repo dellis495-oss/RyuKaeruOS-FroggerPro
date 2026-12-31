@@ -8,6 +8,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
 import java.security.KeyStore
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -64,15 +65,21 @@ class Profile(private val ctx: Context) {
         /** The engine reads the file, so there is only one place that decides what is valid. */
         fun check(ctx: Context, text: String): Result<Server> = runCatching {
             require(text.length <= 32_000) { "This is not a server file." }
-            val p = ProcessBuilder(Engine.program(ctx, "veil"), "check").start()
+            val p = ProcessBuilder(Engine.program(ctx, "veil"), "check")
+                .redirectError(File("/dev/null")).start()
             try {
                 p.outputStream.use { it.write(text.toByteArray()) }
-                val r = JSONObject(p.inputStream.bufferedReader().readText())
+                val textOut = p.inputStream.bufferedReader().readText()
+                if (!p.waitFor(5, TimeUnit.SECONDS)) {
+                    p.destroyForcibly()
+                    error("check timed out")
+                }
+                val r = JSONObject(textOut)
                 r.optString("error").takeIf { it.isNotEmpty() }?.let { error("This file cannot be used: $it.") }
                 fun list(name: String) = r.optJSONArray(name)?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
                 Server(list("addresses"), list("dns"), list("endpoints"), r.getBoolean("allV4"), r.getBoolean("allV6"))
             } finally {
-                p.destroy()
+                p.destroyForcibly()
             }
         }
     }

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
 package main
 
 import (
@@ -124,7 +126,8 @@ func (e *Engine) keepRunning(ctx context.Context, mode string, cfg *WGConfig, re
 func (e *Engine) setDev(d *device.Device) { e.devMu.Lock(); e.dev = d; e.devMu.Unlock() }
 
 func (e *Engine) runVPN(ctx context.Context, cfg *WGConfig, resolved map[string]string) error {
-	t := NewWGTun(e.hub, cfg.MTU)
+	mtu := min(cfg.MTU, e.mtu)
+	t := NewWGTun(e.hub, mtu)
 	dev, err := startWG(t, cfg, resolved)
 	if err != nil {
 		return err

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
 package main
 
 import (
@@ -291,6 +293,11 @@ func fakeTor() {
 		if k == "SocksPort" && !strings.Contains(v, "unix:") {
 			continue
 		}
+		if strings.HasPrefix(v, "\"") {
+			if end := strings.IndexByte(v[1:], '"'); end >= 0 {
+				v = v[1 : 1+end]
+			}
+		}
 		rc[k] = strings.Trim(v, "\"")
 	}
 	path := strings.TrimPrefix(rc["SocksPort"], "unix:")
@@ -405,6 +412,7 @@ func TestConfig(t *testing.T) {
 	}
 	for _, bad := range []string{"", "[Interface]\n", strings.Replace(good, priv, "abc", 1),
 		strings.Replace(good, ":51820", "", 1), strings.Replace(good, ":51820", ":0", 1),
+		strings.Replace(good, "[2001:db8::1]:51820", "2001:db8::1", 1),
 		strings.Replace(good, "10.0.0.2", "ten", 1), "PrivateKey=" + priv, good + "Evil=1\n",
 		strings.Replace(good, "AllowedIPs=0.0.0.0/0\n", "", 1)} {
 		if _, err := ParseWG(bad); err == nil {
@@ -417,4 +425,17 @@ func TestTorrcRefusesOddPaths(t *testing.T) {
 	if _, err := (TorOptions{Dir: "/a\"\nLog debug", DNSAddr: "x"}).torrc(); err == nil {
 		t.Fatal("accepted")
 	}
+	rc, err := (TorOptions{Dir: "/tmp/veil", DNSAddr: "127.0.0.1:5353", AppPort: true}).torrc()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rc, "IsolateDestAddr") || !strings.Contains(rc, "IsolateClientAddr") {
+		t.Fatalf("missing stream isolation flags: %s", rc)
+	}
+}
+
+func TestTorStackEmptyInbound(t *testing.T) {
+	var ts TorStack
+	ts.Inbound(nil)
+	ts.Inbound([]byte{})
 }

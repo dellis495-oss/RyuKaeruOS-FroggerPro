@@ -68,7 +68,11 @@ class VaultStore(
         } catch (_: IllegalArgumentException) {
             return null
         }
-        return Vault(dir, found.payload, found.isDuress).also { it.load() }
+        return try {
+            Vault(dir, found.payload, found.isDuress).also { it.load() }
+        } finally {
+            found.payload.fill(0)
+        }
     }
 
     /** Leftovers of an import that was stopped halfway. Call only when no import is running. */
@@ -81,7 +85,8 @@ class VaultStore(
         if (keyFile.isFile) {
             runCatching {
                 java.io.RandomAccessFile(keyFile, "rw").use { f ->
-                    f.write(random(f.length().toInt()))
+                    val len = minOf(f.length(), 1_048_576L).toInt()
+                    f.write(random(len))
                     f.fd.sync()
                 }
             }
@@ -90,8 +95,16 @@ class VaultStore(
         dir.deleteRecursively()
     }
 
-    private fun secret(code: String): String =
-        Base64.getEncoder().encodeToString(device.mix(code.toByteArray(Charsets.US_ASCII)))
+    private fun secret(code: String): String {
+        val codeBytes = code.toByteArray(Charsets.US_ASCII)
+        val mixed = device.mix(codeBytes)
+        return try {
+            Base64.getEncoder().encodeToString(mixed)
+        } finally {
+            codeBytes.fill(0)
+            mixed.fill(0)
+        }
+    }
 
     internal companion object {
         val MAGIC = "KCA1".toByteArray(Charsets.US_ASCII)
@@ -199,16 +212,29 @@ class Vault internal constructor(private val dir: File, key: ByteArray, val isDe
             }
         }
         // Padded, so the size says little about how much is inside.
-        val padded = raw.toByteArray().let { it.copyOf((it.size / LIST_STEP + 1) * LIST_STEP) }
-        VaultStore.replace(listFile) { SealedFile.seal(listKey, ByteArrayInputStream(padded), it) }
+        val rawBytes = raw.toByteArray()
+        val padded = rawBytes.copyOf((rawBytes.size / LIST_STEP + 1) * LIST_STEP)
+        rawBytes.fill(0)
+        try {
+            VaultStore.replace(listFile) { SealedFile.seal(listKey, ByteArrayInputStream(padded), it) }
+        } finally {
+            padded.fill(0)
+        }
         list = items
     }
 
     internal fun load() {
         val raw = ByteArrayOutputStream()
         SealedFile.open(listKey, listFile, raw)
-        list = DataInputStream(ByteArrayInputStream(raw.toByteArray())).use { d ->
-            List(d.readInt()) { Item(d.readUTF(), d.readUTF(), d.readUTF(), d.readLong(), d.readLong()) }
+        val bytes = raw.toByteArray()
+        list = try {
+            DataInputStream(ByteArrayInputStream(bytes)).use { d ->
+                val count = d.readInt()
+                if (count !in 0..100_000) throw IOException("The vault list is damaged")
+                List(count) { Item(d.readUTF(), d.readUTF(), d.readUTF(), d.readLong(), d.readLong()) }
+            }
+        } finally {
+            bytes.fill(0)
         }
     }
 
