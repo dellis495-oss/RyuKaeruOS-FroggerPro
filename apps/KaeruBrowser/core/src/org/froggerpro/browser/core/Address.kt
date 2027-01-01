@@ -105,6 +105,11 @@ object Address {
         return out
     }
 
+    fun isThisPhone(h: String): Boolean {
+        val host = h.lowercase().trimEnd('.')
+        return host == "localhost" || host.endsWith(".localhost") || host == "[::1]" || Regex("127(\\.\\d{1,3}){3}").matches(host)
+    }
+
     /** The phone itself and the home network, where encryption is rarely offered. */
     fun isLocal(h: String): Boolean {
         val host = h.lowercase().trimEnd('.')

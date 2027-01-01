@@ -114,9 +114,11 @@ import org.froggerpro.browser.core.Blocker
 import org.froggerpro.browser.core.DataUrl
 import org.froggerpro.browser.core.Search
 import org.froggerpro.common.KaeruTheme
+import org.froggerpro.common.LanAccess
 
 private const val MAX_TABS = 12
 private const val TOR_PORT = 9050
+private const val LAN_BLOCKED = "Android keeps this browser out of your home network until you allow it. Type the address again to be asked."
 
 /** Video call technology tells every site the real address, even behind Tor, so pages never get it. */
 private const val NO_WEBRTC = "for (const n of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCSessionDescription','RTCIceCandidate'])" +
@@ -176,6 +178,13 @@ class MainActivity : ComponentActivity() {
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         fileCallback?.onReceiveValue(it.toTypedArray())
         fileCallback = null
+    }
+    /** The home address that waits for the owner's answer. */
+    private var lanWaiting: Pair<String, Boolean>? = null
+    private val askLan = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val (url, newTab) = lanWaiting ?: return@registerForActivityResult
+        lanWaiting = null
+        if (ok) open(url, newTab) else say(LAN_BLOCKED)
     }
     private val askRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
@@ -265,12 +274,20 @@ class MainActivity : ComponentActivity() {
         val clean = Address.withoutTracking(url)
         val host = Address.host(clean)
         if (host != null && Address.isOnion(host) && !tor) { say(".onion pages need Tor. Switch it on in the menu."); return }
+        if (host != null && lanBlocked(host)) {
+            lanWaiting = url to newTab
+            askLan.launch(LanAccess.PERMISSION)
+            return
+        }
         val tab = if (newTab || current !in tabs.indices) addTab() ?: return else tabs[current]
         tab.problem = null
         tab.plainOffer = null
         tab.corrected = null
         tab.web.loadUrl(clean, HEADERS)
     }
+
+    /** Android 17 keeps apps out of the home network until the owner allows it. This phone itself is not meant. */
+    private fun lanBlocked(host: String) = !tor && Address.isLocal(host) && !Address.isThisPhone(host) && !LanAccess.granted(this)
 
     internal fun openPlain(tab: Tab, url: String) {
         Address.host(url)?.let { plainAllowed += it }
@@ -499,7 +516,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
-            tab.problem = error.description.toString()
+            tab.problem = if (request.url.host?.let { lanBlocked(it) } == true) LAN_BLOCKED else error.description.toString()
             val url = request.url.toString()
             // Tor's exit could read and change an unencrypted page, so that is not offered there.
             tab.plainOffer = if (url.startsWith("https://") && !tor) "http://" + url.substring(8) else null

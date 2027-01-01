@@ -52,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.froggerpro.common.KaeruTheme
+import org.froggerpro.common.LanAccess
 import org.froggerpro.veil.core.Endpoint
 import org.froggerpro.veil.core.Mode
 import org.froggerpro.veil.core.Server
@@ -70,6 +71,10 @@ class MainActivity : ComponentActivity() {
         else problem = "Veil can only work when Android lets it make a VPN. If another VPN is set to always on, turn that off first."
     }
     private val notes = registerForActivityResult(ActivityResultContracts.RequestPermission()) { go() }
+    private val lan = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) start() else problem = "Your server is inside your home network, and Android only lets Veil reach it when you allow that. " +
+            "You can change it in Android's settings, under Apps, Kaeru Veil, Permissions."
+    }
     private val pick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@registerForActivityResult
         lifecycleScope.launch {
@@ -131,6 +136,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun go() {
+        if (!wanted.needsServer || LanAccess.granted(this)) return start()
+        lifecycleScope.launch {
+            val home = withContext(Dispatchers.IO) { Profile(this@MainActivity).atHome() }
+            if (home) lan.launch(LanAccess.PERMISSION) else start()
+        }
+    }
+
+    private fun start() {
         val ask = VpnService.prepare(this)
         if (ask != null) allow.launch(ask) else VeilService.switch(this, wanted)
     }

@@ -7,12 +7,14 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
+import java.net.InetAddress
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.froggerpro.veil.core.Endpoint
 import org.froggerpro.veil.core.Server
 import org.json.JSONObject
 
@@ -42,6 +44,12 @@ class Profile(private val ctx: Context) {
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, sealed, 0, 12))
         String(cipher.doFinal(sealed, 12, sealed.size - 12))
     }.getOrNull()
+
+    /** Whether the saved server is inside the home network, by address or by what its name leads to. */
+    fun atHome(): Boolean = load()?.let { check(ctx, it).getOrNull() }?.endpoints.orEmpty().any { e ->
+        val host = Endpoint.hostOf(e)
+        Endpoint.isHome(host) || runCatching { InetAddress.getAllByName(host).any { Endpoint.isHome(it.hostAddress!!) } }.getOrDefault(false)
+    }
 
     fun delete() {
         file.delete()

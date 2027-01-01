@@ -27,6 +27,10 @@ fun main() {
     check(runCatching { Endpoint.split("home.example") }.isFailure)
     check(runCatching { Endpoint.split("home.example:0") }.isFailure)
     check(runCatching { Endpoint.split("home.example:70000") }.isFailure)
+    for (h in listOf("192.168.1.102", "10.0.0.1", "172.31.1.1", "169.254.1.1", "100.64.0.1", "fe80::1%wlan0", "fd77::1", "server.local", "Pi.LAN."))
+        check(Endpoint.isHome(h)) { h }
+    for (h in listOf("8.8.8.8", "172.32.1.1", "192.169.1.1", "100.128.0.1", "2001:db8::1", "home.example", "fd.example", "local"))
+        check(!Endpoint.isHome(h)) { h }
     same("[fe80::1]:5", Endpoint.join("fe80::1%wlan0", 5))
     same("1.2.3.4:5", Endpoint.join("1.2.3.4", 5))
 

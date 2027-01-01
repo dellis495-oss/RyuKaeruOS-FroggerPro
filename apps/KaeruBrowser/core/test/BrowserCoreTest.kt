@@ -26,6 +26,8 @@ fun main() {
     for (h in listOf("172.32.0.1", "11.0.0.1", "10.0.0.1.evil.com", "locals.com", "[::ffff:8.8.8.8]", "[fec0::1]")) {
         check(!Address.isLocal(h)) { h }
     }
+    for (h in listOf("localhost", "a.localhost", "127.0.0.1", "127.9.9.9", "[::1]")) check(Address.isThisPhone(h)) { h }
+    for (h in listOf("192.168.0.1", "127.0.0.1.evil.com", "nas.local")) check(!Address.isThisPhone(h)) { h }
     check(Address.upgrade("http://example.com/item:80/view") == "https://example.com/item:80/view")
     check(Address.upgrade("http://user:80@example.com/a") == "https://user:80@example.com/a")
     check(Address.safeDownloadName("../a/b\u0000.pdf") == "_a_b_.pdf")

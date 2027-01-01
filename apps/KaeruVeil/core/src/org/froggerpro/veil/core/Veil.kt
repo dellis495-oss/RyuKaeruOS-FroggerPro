@@ -89,6 +89,16 @@ object Endpoint {
 
     fun hostOf(text: String): String = runCatching { split(text).first }.getOrDefault(text)
 
+    /** Whether an address or name is inside the home network, where Android 17 asks for a permission of its own. */
+    fun isHome(host: String): Boolean {
+        val h = host.lowercase().trimEnd('.').substringBefore('%')
+        if (':' in h) return Regex("fe[89ab][0-9a-f]:.*|f[cd][0-9a-f]{2}:.*").matches(h)
+        val n = h.split('.').map { it.toIntOrNull() ?: return listOf(".local", ".lan", ".home.arpa").any(h::endsWith) }
+        if (n.size != 4) return false
+        return n[0] == 10 || n[0] == 192 && n[1] == 168 || n[0] == 172 && n[1] in 16..31 ||
+            n[0] == 169 && n[1] == 254 || n[0] == 100 && n[1] in 64..127
+    }
+
     fun join(ip: String, port: Int) = if (':' in ip) "[${ip.substringBefore('%')}]:$port" else "$ip:$port"
 }
 

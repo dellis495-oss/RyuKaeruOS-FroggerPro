@@ -24,6 +24,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.froggerpro.common.LanAccess
 import org.froggerpro.veil.core.Command
 import org.froggerpro.veil.core.Endpoint
 import org.froggerpro.veil.core.Mode
@@ -180,6 +181,9 @@ class VeilService : VpnService() {
                 return
             }
         }
+        // Started by the tile or by Android itself there is no screen to ask on.
+        if (mode.needsServer && !LanAccess.granted(this) && resolved.values.any { Endpoint.isHome(Endpoint.hostOf(it)) })
+            message.value = "Android does not let Veil reach your server at home yet. Tap ${mode.title} below to allow it."
         engine?.send(Command.mode(mode, profile, resolved))
     }
 

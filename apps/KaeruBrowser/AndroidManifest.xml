@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To see whether a VPN is on before Tor is used. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17: only asked for when the owner opens a router or another home device. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- usesCleartextTraffic: routers and other home devices only speak http. MainActivity blocks it for public sites. -->
     <application
