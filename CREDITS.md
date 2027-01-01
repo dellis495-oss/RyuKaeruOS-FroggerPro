@@ -33,7 +33,7 @@ All upstream projects retain their original copyrights and licenses.
 - **Prebuilt Privacy, Comms & Diagnostics APKs** (`prebuilts/privacy/`): See
   [prebuilts/privacy/SOURCE.md](prebuilts/privacy/SOURCE.md) for exact upstream release URLs,
   SHA-256 hashes, and upstream signer certificates (Molly-FOSS, NetHunter,
-  Tor Browser, ProtonVPN, SimpleX Chat, Fossify, GrapheneOS Camera, PCAPdroid, WiFiAnalyzer,
+  Tor Browser, ProtonVPN, SimpleX Chat, GrapheneOS Camera, PCAPdroid, WiFiAnalyzer,
   AirGuard, AppManager, URLCheck, GPSTest, Obtainium).
 
 ## Proprietary Hardware Firmware & Vendor Blobs

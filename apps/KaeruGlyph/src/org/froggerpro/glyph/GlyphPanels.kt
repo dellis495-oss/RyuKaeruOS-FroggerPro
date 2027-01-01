@@ -105,7 +105,7 @@ private val QUICK_APP_SUGGESTIONS: List<Pair<String, String>> = listOf(
     "Molly" to "im.molly.app",
     "Briar" to "org.briarproject.briar.android",
     "Element" to "im.vector.app",
-    "Messages" to "org.fossify.messages",
+    "Messages" to "org.froggerpro.messages",
     "Thunderbird" to "net.thunderbird.android",
     "Dialer" to "com.android.dialer",
 )
