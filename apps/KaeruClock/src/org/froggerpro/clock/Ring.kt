@@ -104,6 +104,7 @@ class SystemChanges : BroadcastReceiver() {
             Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED -> k.again(false)
             Intent.ACTION_TIMEZONE_CHANGED -> k.again(true)
             Intent.ACTION_BOOT_COMPLETED -> {
+                if (Ring.now.isEmpty()) k.again(false) // once more, in case the phone did not let us run before the unlock
                 // The system's old clock took its alarms with it. Somebody relies on them tomorrow morning.
                 val system = c.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
                 if (k.first("started") && system && k.alarms.isEmpty() && Settings.Global.getInt(c.contentResolver, Settings.Global.DEVICE_PROVISIONED, 0) == 1) Notices.newClock(c)

@@ -226,7 +226,8 @@ private fun Alarms(a: MainActivity) = Box(Modifier.fillMaxSize()) {
                         val which = if (x.days != 0) daysText(x.days) else if (!x.on) "" else if (java.time.Instant.ofEpochMilli(x.next).atZone(ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now()) "Today" else "Tomorrow"
                         Text(listOf(x.label, which).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (x.on) Text(
-                            (if (x.snooze > 0) "Snoozed, rings in " else "Rings in ") + Say.until(x.due - t) + if (x.skip > t) ", next time left out" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                            if (x.id in Ring.ringing("alarm")) "Ringing now" else
+                                (if (x.snooze > 0) "Snoozed, rings in " else "Rings in ") + Say.until(x.due - t) + if (x.skip > t) ", next time left out" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                         )
                         if (x.on && x.days != 0 && x.snooze == 0L) TextButton({ Clock.skip(x) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(if (x.skip > t) "Don't leave out" else "Leave out next time") }
                     }
