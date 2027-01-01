@@ -8,7 +8,6 @@
 package org.froggerpro.ryuheart
 
 import androidx.compose.ui.res.stringResource
-import org.froggerpro.common.KaeruSuite
 import org.froggerpro.common.HeroPanel
 import org.froggerpro.common.KaeruAlertDialog
 import org.froggerpro.common.KaeruCard
@@ -795,6 +794,7 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                 Text(stringResource(R.string.reading_os_security_state), style = MaterialTheme.typography.bodyMedium)
                 return@Column
             }
+            HiddenVaultButton()
             if (!s.rootOk) {
                 Card(
                     Modifier.fillMaxWidth(),
@@ -1345,20 +1345,6 @@ private fun SecuritySettingsScreen(onBack: () -> Unit) {
                                 }
                             },
                             label = { Text("Open Kaeru Privacy") },
-                        )
-                        // The calculator itself never mentions its vault; this is the only way in to set it up.
-                        val calculator = remember { KaeruSuite.resolvePackage(ctx, KaeruSuite.PKG_CALCULATOR) }
-                        if (calculator != null) AssistChip(
-                            onClick = {
-                                runCatching {
-                                    ctx.startActivity(
-                                        android.content.Intent().setClassName(calculator, "org.froggerpro.calculator.SetupActivity"),
-                                    )
-                                }.onFailure {
-                                    android.widget.Toast.makeText(ctx, "The vault setup could not be opened", android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            label = { Text("Hidden vault setup") },
                         )
                     }
                 }

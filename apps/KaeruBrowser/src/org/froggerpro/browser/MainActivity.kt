@@ -8,6 +8,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
@@ -342,10 +344,43 @@ class MainActivity : ComponentActivity() {
                 say("Tor is not running, so the browser is not using it. Start it first.")
                 return@launch
             }
+            if (leaksAddress()) {
+                prefs.edit().putBoolean("tor", false).apply()
+                ProxyController.getInstance().clearProxyOverride(mainExecutor) { torPending = false }
+                say("This phone's web engine can show sites your real address, so Tor can't be used here. Veil in Tor mode protects the whole phone.")
+                return@launch
+            }
             // Nothing from before may be linked to the Tor session.
             erase()
             val config = ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$TOR_PORT").removeImplicitRules().build()
             ProxyController.getInstance().setProxyOverride(config, mainExecutor) { tor = true; torPending = false; then() }
+        }
+    }
+
+    /**
+     * Pages can get around [NO_WEBRTC] with an empty frame, so what counts is whether the engine itself gives
+     * them network addresses. An unprotected page tries it here; no clear answer counts as a leak.
+     * With a VPN all of this stays inside the VPN.
+     */
+    private suspend fun leaksAddress(): Boolean {
+        val net = getSystemService(ConnectivityManager::class.java)
+        if (net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return false
+        val web = WebView(this)
+        try {
+            @SuppressLint("SetJavaScriptEnabled")
+            web.settings.javaScriptEnabled = true
+            web.loadDataWithBaseURL("https://check.invalid/", "<script>window.k='';try{const p=new RTCPeerConnection();" +
+                "p.onicecandidate=e=>{k+=e.candidate?(e.candidate.candidate||''):'.'};p.createDataChannel('x');" +
+                "p.createOffer().then(o=>p.setLocalDescription(o)).catch(()=>{k+='.'})}catch(e){k+='.'}</script>", "text/html", "utf-8", null)
+            repeat(25) {
+                delay(200)
+                val found = js(web, "window.k")
+                if ("candidate" in found) return true
+                if (found.endsWith(".\"")) return false
+            }
+            return true
+        } finally {
+            web.destroy()
         }
     }
 

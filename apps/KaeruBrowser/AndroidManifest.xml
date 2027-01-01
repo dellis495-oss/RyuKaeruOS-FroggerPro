@@ -4,6 +4,8 @@
     package="org.froggerpro.browser">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To see whether a VPN is on before Tor is used. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- usesCleartextTraffic: routers and other home devices only speak http. MainActivity blocks it for public sites. -->
     <application

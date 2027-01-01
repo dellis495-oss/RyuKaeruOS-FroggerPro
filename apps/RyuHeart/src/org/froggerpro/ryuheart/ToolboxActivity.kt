@@ -141,6 +141,7 @@ class ToolboxActivity : ComponentActivity() {
             Pick("Section", listOf("Monitor","Battery","Game mode","Appearance","Desktop","Routines","Recovery"), section) {
                 section = it; status = ""
             }
+            HiddenVaultButton()
             key(section) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {

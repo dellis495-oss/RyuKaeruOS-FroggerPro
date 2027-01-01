@@ -100,7 +100,10 @@ class VeilService : VpnService() {
         beforeLoss = null
         if (!watching) {
             watching = true
-            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
+            getSystemService(ConnectivityManager::class.java).run {
+                network = activeNetwork // Veil is outside its own tunnel, so this is the real one.
+                registerDefaultNetworkCallback(networks)
+            }
             serverCheck = worker.scheduleWithFixedDelay({ runCatching { checkServer() } }, 60, 60, TimeUnit.SECONDS)
         }
         profile = Profile(this).load()
@@ -227,7 +230,10 @@ class VeilService : VpnService() {
         retry = worker.schedule({ runCatching { if (mode != Mode.OFF) apply() }.onFailure { failed(it) } }, wait, TimeUnit.SECONDS)
     }
 
-    private fun show(s: Status) {
+    private fun show(wanted: Status) {
+        // Without any network it is not the server or Tor that fails.
+        val offline = network == null && (wanted.stage == Stage.CONNECTING || wanted.stage == Stage.RETRYING)
+        val s = if (offline) Status(wanted.mode, Stage.WAITING) else wanted
         if (status.value == s) return
         status.value = s
         getSystemService(NotificationManager::class.java).notify(1, note(s))
