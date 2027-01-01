@@ -28,7 +28,7 @@ class Chat(
     val title get() = people.joinToString { it.label }.ifEmpty { "Unknown sender" }
 }
 
-enum class State { RECEIVED, SENDING, SENT, DELIVERED, FAILED, WAITING, FETCHING }
+enum class State { RECEIVED, SENDING, SENT, DELIVERED, FAILED, UNSURE, WAITING, FETCHING }
 
 class PartRow(val id: Long, val type: String, val text: String, val name: String) {
     val uri: Uri get() = Uri.parse("content://mms/part/$id")
@@ -164,7 +164,8 @@ object Store {
                 r.kind == 130 -> if (r.st == FETCH_RUNNING && fetchStarted(c, r.id) > maxOf(bootTime(), System.currentTimeMillis() - 10 * 60_000)) State.FETCHING else State.WAITING
                 !mine -> State.RECEIVED
                 r.box == Mms.MESSAGE_BOX_SENT -> State.SENT
-                r.box == BOX_FAILED || r.date < bootTime() -> State.FAILED
+                (r.box == BOX_FAILED && isMarked(c, "unsure", r.id)) || (r.box != BOX_FAILED && r.date < bootTime()) -> State.UNSURE
+                r.box == BOX_FAILED -> State.FAILED
                 else -> State.SENDING
             }
             val own = parts[r.id].orEmpty()
@@ -198,7 +199,7 @@ object Store {
 
     fun uri(item: Item): Uri = ContentUris.withAppendedId(if (item.mms) Mms.CONTENT_URI else Sms.CONTENT_URI, item.id)
 
-    fun delete(c: Context, item: Item) { c.contentResolver.delete(uri(item), null, null) }
+    fun delete(c: Context, item: Item) { if (item.mms) mark(c, "unsure", item.id, false); c.contentResolver.delete(uri(item), null, null) }
 
     fun deleteChat(c: Context, chat: Long) {
         c.contentResolver.delete(ContentUris.withAppendedId(THREADS, chat), null, null)
@@ -237,6 +238,10 @@ object Store {
         prefs(c).edit().apply { if (state == FETCH_RUNNING) putLong("fetch$id", System.currentTimeMillis()) else remove("fetch$id") }.apply()
         setMms(c, id, ContentValues().apply { put("st", state) })
     }
+
+    /** The number a message was sent with. Using it again lets the network recognise a copy. */
+    fun transaction(c: Context, id: Long): String =
+        c.contentResolver.query(Mms.CONTENT_URI, arrayOf("tr_id"), "_id=?", arrayOf("$id"), null).list { it.str(0) }.firstOrNull().orEmpty()
 
     /** Where the waiting message lies, and its transaction. */
     fun waiting(c: Context, id: Long): Pair<String, String>? =

@@ -131,7 +131,9 @@ class Results : BroadcastReceiver() {
                             answer?.messageId?.takeIf { it.isNotEmpty() }?.let { put("m_id", it) }
                         })
                     } else {
-                        Transport.mmsFailed(c, id)
+                        Log.w("KaeruMessages", "Picture message refused: result $code, http ${i.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0)}, network status ${answer?.status}, answer ${i.getByteArrayExtra(SmsManager.EXTRA_MMS_DATA)?.size} bytes")
+                        val http = i.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0)
+                        Transport.mmsFailed(c, id, !ok && code == SmsManager.MMS_ERROR_HTTP_FAILURE && (http == 0 || http >= 500))
                         Store.mms(c, id)?.let { Notices.failed(c, it.chat) }
                     }
                 }
@@ -139,6 +141,7 @@ class Results : BroadcastReceiver() {
                     val new = runCatching { Transport.fetched(c, id, ok) }.getOrNull()
                     val item = Store.mms(c, new ?: id) ?: return@work
                     if (new == null) {
+                        Log.w("KaeruMessages", "Picture message not fetched: result $code, http ${i.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0)}")
                         Store.setFetch(c, id, Store.FETCH_FAILED)
                         val gone = i.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0) in listOf(404, 410)
                         if (!gone) extra.toIntOrNull()?.let { Transport.fetchLater(c, id, it) }

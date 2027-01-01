@@ -70,7 +70,7 @@ object Notices {
     fun failed(c: Context, chat: Long) {
         if (open == chat) return
         manager(c).notify("failed", chat.toInt(), Notification.Builder(c, "failed").setSmallIcon(R.drawable.ic_notice).setColor(0xFF17C27B.toInt())
-            .setContentTitle("Message not sent").setContentText("Tap to open it and try again").setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentTitle("Sending not confirmed").setContentText("Tap to see the message").setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openChat(c, chat)).setAutoCancel(true).build())
     }
 }

@@ -8,6 +8,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Telephony.Mms as MmsColumns
 import android.provider.Telephony.Sms
@@ -45,6 +46,12 @@ object Transport {
 
     fun maxMms(c: Context, sub: Int): Int =
         (runCatching { manager(c, sub).carrierConfigValues.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE) }.getOrDefault(0)).let { if (it in 50_000..20_000_000) it else 300 * 1024 }
+
+    /** Some networks refuse requests that name no program at all. A ROM without a name of its own gets a neutral one. */
+    private fun overrides(c: Context, sub: Int): Bundle? {
+        val name = runCatching { manager(c, sub).carrierConfigValues.getString(SmsManager.MMS_CONFIG_USER_AGENT) }.getOrNull()
+        return if (name.isNullOrBlank()) Bundle().apply { putString(SmsManager.MMS_CONFIG_USER_AGENT, "Android-Mms/2.0") } else null
+    }
 
     /** Explicit, so no other app can receive it. Changeable, because Android adds the answer of the network to it. */
     private fun answer(c: Context, action: String, id: Long, extra: String = ""): PendingIntent = PendingIntent.getBroadcast(
@@ -95,14 +102,16 @@ object Transport {
         try {
             val (f, uri) = file(c, "send$id")
             f.writeBytes(Mms.compose(transaction, to, "", parts, System.currentTimeMillis() / 1000))
-            manager(c, sub).sendMultimediaMessage(c, uri, null, null, answer(c, Results.MMS_SENT, id))
+            manager(c, sub).sendMultimediaMessage(c, uri, null, overrides(c, sub), answer(c, Results.MMS_SENT, id))
         } catch (e: Exception) {
             mmsFailed(c, id)
             throw e
         }
     }
 
-    fun mmsFailed(c: Context, id: Long) {
+    /** [unsure]: the network broke off or reported trouble of its own. The message may have arrived all the same. */
+    fun mmsFailed(c: Context, id: Long, unsure: Boolean = false) {
+        Store.mark(c, "unsure", id, unsure)
         fileOf(c, "send", id).delete()
         Store.setMms(c, id, ContentValues().apply { put("msg_box", MmsColumns.MESSAGE_BOX_FAILED) })
     }
@@ -113,7 +122,7 @@ object Transport {
         if (item.mms) {
             Store.setMms(c, item.id, ContentValues().apply { put("msg_box", MmsColumns.MESSAGE_BOX_OUTBOX) })
             val (to, parts) = Store.toSend(c, item.id)
-            pushMms(c, item.id, sub, to, parts, "T" + UUID.randomUUID().toString().take(13))
+            pushMms(c, item.id, sub, to, parts, Store.transaction(c, item.id).ifEmpty { "T" + UUID.randomUUID().toString().take(13) })
         } else {
             Store.setSms(c, item.id, Sms.MESSAGE_TYPE_OUTBOX)
             pushText(c, item.id, sub, item.from!!.address, item.text)
@@ -142,7 +151,7 @@ object Transport {
         try {
             val (f, uri) = file(c, "get$id")
             f.delete()
-            manager(c, sub).downloadMultimediaMessage(c, place, uri, null, answer(c, Results.MMS_FETCHED, id, "$attempt"))
+            manager(c, sub).downloadMultimediaMessage(c, place, uri, overrides(c, sub), answer(c, Results.MMS_FETCHED, id, "$attempt"))
         } catch (e: Exception) {
             Store.setFetch(c, id, Store.FETCH_FAILED)
             throw e
@@ -177,7 +186,7 @@ object Transport {
             val (f, uri) = file(c, "answer$id")
             f.writeBytes(Mms.notifyResponse(transaction, status))
             val toPlace = m.carrierConfigValues.getBoolean(SmsManager.MMS_CONFIG_NOTIFY_WAP_MMSC_ENABLED)
-            m.sendMultimediaMessage(c, uri, if (toPlace) place else null, null, answer(c, Results.ANSWERED, id))
+            m.sendMultimediaMessage(c, uri, if (toPlace) place else null, overrides(c, sim(c, sub)), answer(c, Results.ANSWERED, id))
         }
     }
 

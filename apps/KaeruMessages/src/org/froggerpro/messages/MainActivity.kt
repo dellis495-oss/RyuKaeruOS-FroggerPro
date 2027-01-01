@@ -231,6 +231,9 @@ class MainActivity : ComponentActivity() {
 
     /** Other apps can fill in a message, never send one. */
     private fun take(intent: Intent) {
+        // Android hands over the same request again when it restarts the app. Each one counts once.
+        setIntent(Intent(Intent.ACTION_MAIN))
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
             "open" -> intent.data?.schemeSpecificPart?.toLongOrNull()?.let { openChat(it) }
             Intent.ACTION_SENDTO, Intent.ACTION_VIEW -> {
@@ -598,10 +601,11 @@ private fun ChatScreen(a: MainActivity) {
                     val name = m.from?.label.takeIf { !m.mine && people.size > 1 && (older == null || older.mine || older.from?.address != m.from?.address) }
                     if (name != null) Text(name, Modifier.padding(start = 12.dp, top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Bubble(a, m, m.key == a.focus, { held = m }, { link = it }, { picture = it })
-                    if (m.mine && (i == 0 || m.state == State.SENDING || m.state == State.FAILED)) Text(
-                        when (m.state) { State.SENDING -> "Sending…"; State.FAILED -> "Not sent. Tap to try again."; State.DELIVERED -> "Delivered"; else -> "Sent" },
-                        Modifier.align(Alignment.End).then(if (m.state == State.FAILED) Modifier.clickable { a.io({ Transport.again(a, m) }, { a.refresh() }) } else Modifier).padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall, color = if (m.state == State.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    val failed = m.state == State.FAILED || m.state == State.UNSURE
+                    if (m.mine && (i == 0 || m.state == State.SENDING || failed)) Text(
+                        when (m.state) { State.SENDING -> "Sending…"; State.FAILED -> "Not sent. Tap to try again."; State.UNSURE -> "No confirmation from the network. It may have arrived. Tap to send again."; State.DELIVERED -> "Delivered"; else -> "Sent" },
+                        Modifier.align(Alignment.End).then(if (failed) Modifier.clickable { a.io({ Transport.again(a, m) }, { a.refresh() }) } else Modifier).padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -696,7 +700,7 @@ private fun ItemMenu(a: MainActivity, m: Item, onDone: () -> Unit) {
                     a.io({ m.parts.map { Attachments.read(a, it.uri, Transport.maxMms(a, -1), own = true) } }) { a.closeChat(); a.carried = m.text to it }
                 }
                 if (!m.mine) Choice("Mark as unread") { onDone(); a.closeChat(); a.io({ Store.setUnread(a, m) }) }
-                if (m.state == State.FAILED) Choice("Try again") { a.io({ Transport.again(a, m) }, { a.refresh() }); onDone() }
+                if (m.state == State.FAILED || m.state == State.UNSURE) Choice("Try again") { a.io({ Transport.again(a, m) }, { a.refresh() }); onDone() }
                 Choice("Details") { page = "details" }
                 Choice("Delete") { page = "delete" }
             }
