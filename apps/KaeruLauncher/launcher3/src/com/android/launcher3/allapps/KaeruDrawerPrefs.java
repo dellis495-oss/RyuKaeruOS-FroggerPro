@@ -129,6 +129,7 @@ public final class KaeruDrawerPrefs {
         // Comms & Media
         DEFAULT_PKG_CATEGORY.put("im.molly.app", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("chat.simplex.app", CAT_COMMS);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.messages", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("org.fossify.messages", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("com.android.dialer", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("com.android.contacts", CAT_COMMS);

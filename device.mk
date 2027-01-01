@@ -148,7 +148,7 @@ PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 # Password/TOTP Vault (KaeruPass), Field Notes (KaeruNotes), Visual Firewall (KaeruNet),
 # Offline P2P Share (KaeruDrop), Private Voice Memos (KaeruVoice), RF Spectrum (KaeruSDR),
 # Private Browser (KaeruBrowser), Calculator/Vault (KaeruCalculator), Private Gallery (KaeruGallery),
-# and Fail-Closed VPN/Tor (KaeruVeil).
+# Fail-Closed VPN/Tor (KaeruVeil), and Text/Picture Messages (KaeruMessages).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruDolphy \
@@ -165,7 +165,8 @@ PRODUCT_PACKAGES += \
     KaeruBrowser \
     KaeruCalculator \
     KaeruGallery \
-    KaeruVeil
+    KaeruVeil \
+    KaeruMessages
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension
