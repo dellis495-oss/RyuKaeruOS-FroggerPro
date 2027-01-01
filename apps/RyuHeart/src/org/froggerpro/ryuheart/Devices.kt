@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -281,7 +282,9 @@ private fun AuthorizedPanel(model: AppModel, canChange: Boolean, st: Blue.Device
         }
     }
 
-    LaunchedEffect(canChange, st.adbUsb, st.adbWifi) { if (canChange) keys = model.adb.authorizedKeys() }
+    // Approving a computer happens in a system window over this page, so read the list again after it.
+    val front = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(canChange, st.adbUsb, st.adbWifi, front) { if (canChange && front) keys = model.adb.authorizedKeys() }
 
     val list = keys?.getOrNull()
     Panel(

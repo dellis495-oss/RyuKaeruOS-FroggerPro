@@ -107,7 +107,9 @@ class SystemChanges : BroadcastReceiver() {
                 if (Ring.now.isEmpty()) k.again(false) // once more, in case the phone did not let us run before the unlock
                 // The system's old clock took its alarms with it. Somebody relies on them tomorrow morning.
                 val system = c.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
-                if (k.first("started") && system && k.alarms.isEmpty() && Settings.Global.getInt(c.contentResolver, Settings.Global.DEVICE_PROVISIONED, 0) == 1) Notices.newClock(c)
+                // A wiped phone never had one: only the first start after a system update counts. (Android can deliver this
+                // after the first setup, so "is the phone set up" does not tell.)
+                if (k.first("started") && system && k.alarms.isEmpty() && c.packageManager.isDeviceUpgrading) Notices.newClock(c)
             }
         }
         Widget.update(c)
