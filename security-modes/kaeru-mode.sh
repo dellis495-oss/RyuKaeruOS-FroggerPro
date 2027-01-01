@@ -83,6 +83,8 @@ valid_iface() {
 #   kernel.io_uring_disabled=2     disables io_uring system-wide (major kernel LPE attack surface)
 #   kernel.perf_event_paranoid=3   blocks unprivileged perf_event side-channels
 #   vm.mmap_rnd_bits=24            max ASLR mmap entropy on ARM64 VA_BITS=39 (compat max: 16)
+#   net.ipv4.conf.*.rp_filter=2    loose, never 1: with a VPN on, strict drops every answer to the VPN app's
+#                                  own connections outside its tunnel, so no VPN or Tor app can connect
 #   fs.protected_fifos/regular=2   blocks FIFO/file spoofing in world-writable sticky dirs
 apply_baseline_sysctls() {
     failed=""
@@ -105,8 +107,8 @@ apply_baseline_sysctls() {
         "fs.protected_symlinks=1" \
         "net.ipv4.tcp_syncookies=1" \
         "net.ipv4.tcp_rfc1337=1" \
-        "net.ipv4.conf.all.rp_filter=1" \
-        "net.ipv4.conf.default.rp_filter=1" \
+        "net.ipv4.conf.all.rp_filter=2" \
+        "net.ipv4.conf.default.rp_filter=2" \
         "net.ipv4.conf.all.accept_redirects=0" \
         "net.ipv4.conf.default.accept_redirects=0" \
         "net.ipv4.conf.all.send_redirects=0" \
