@@ -48,15 +48,27 @@ class VeilService : VpnService() {
     private var fails = 0
     private var network: Network? = null
     private var watching = false
+    /** What was shown when the phone lost its network; the engine keeps its connections for a short gap. */
+    private var beforeLoss: Status? = null
+    /** Something the owner should keep seeing, also once the connection works. */
+    private var notice: String? = null
 
     private val networks = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) = later {
             if (n != network) {
                 network = n
-                if (mode != Mode.OFF) if (engine == null || status.value.stage == Stage.WAITING) apply() else moved()
+                val before = beforeLoss
+                beforeLoss = null
+                if (before != null && engine != null) { show(before); moved() }
+                else if (mode != Mode.OFF) if (engine == null || status.value.stage == Stage.WAITING) apply() else moved()
             }
         }
-        override fun onLost(n: Network) = later { if (n == network) network = null }
+        override fun onLost(n: Network) = later {
+            if (n == network) {
+                network = null
+                if (status.value.stage == Stage.ON) { beforeLoss = status.value; show(Status(mode, Stage.WAITING)) }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,7 +81,7 @@ class VeilService : VpnService() {
         }
         startForeground(1, note(Status(wanted, Stage.CONNECTING)), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         if (wanted == Mode.OFF) {
-            later { finish() }
+            later { finish(startId) }
             return START_NOT_STICKY
         }
         saved.edit().putString(MODE, wanted.id).apply()
@@ -84,6 +96,8 @@ class VeilService : VpnService() {
     private fun change(wanted: Mode) {
         mode = wanted
         fails = 0
+        notice = null
+        beforeLoss = null
         if (!watching) {
             watching = true
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
@@ -92,10 +106,7 @@ class VeilService : VpnService() {
         profile = Profile(this).load()
         server = profile?.let { Profile.check(this, it).getOrNull() }?.takeIf { it.problem == null }
         if (mode.needsServer && server == null) {
-            show(Status(mode, Stage.RETRYING))
-            message.value = "Add your server first."
-            openTunnel() // Keep blocking: the owner asked for protection.
-            engine?.send(Command.mode(Mode.OFF, null, emptyMap()))
+            noServer()
             return
         }
         message.value = null
@@ -104,7 +115,25 @@ class VeilService : VpnService() {
 
     /** Opens the tunnel if needed, or replaces it without a gap when the server's addresses changed. */
     private fun openTunnel() {
-        val want = Tunnel.of(server)
+        try {
+            openTunnel(Tunnel.of(server))
+        } catch (e: Exception) {
+            // Android refused something in the server's file. Tor does not need it, and until it is fixed the
+            // plain tunnel at least keeps everything in.
+            if (tunnel == null) openTunnel(Tunnel.of(null))
+            if (mode.needsServer) throw e
+        }
+    }
+
+    /** Keep blocking: the owner asked for protection. */
+    private fun noServer() {
+        openTunnel()
+        engine?.send(Command.mode(Mode.OFF, null, emptyMap()))
+        show(Status(mode, Stage.RETRYING))
+        message.value = "Add your server first."
+    }
+
+    private fun openTunnel(want: Tunnel) {
         if (tunnel != null && shape == want) return
         val b = Builder().setSession(getString(R.string.app_name)).setMtu(Tunnel.MTU).setMetered(false)
             .setConfigureIntent(open(this)).addRoute("0.0.0.0", 0)
@@ -122,6 +151,7 @@ class VeilService : VpnService() {
 
     private fun apply() {
         retry?.cancel(false)
+        if (mode.needsServer && server == null) return noServer()
         openTunnel()
         if (engine?.alive != true) {
             engine = null
@@ -147,7 +177,9 @@ class VeilService : VpnService() {
         server!!.endpoints.associateWith { e ->
             val (host, port) = Endpoint.split(e)
             val all = InetAddress.getAllByName(host)
-            Endpoint.join((all.firstOrNull { it is Inet4Address } ?: all.first()).hostAddress!!, port)
+            // A name can have several addresses in changing order; stay with the one in use.
+            val old = resolved[e]?.let { Endpoint.split(it).first }
+            Endpoint.join((all.firstOrNull { it.hostAddress == old } ?: all.firstOrNull { it is Inet4Address } ?: all.first()).hostAddress!!, port)
         }
     }.getOrNull()
 
@@ -172,18 +204,20 @@ class VeilService : VpnService() {
             "state" -> {
                 val stage = Stage.of(e.optString("stage")) ?: return
                 if (Mode.of(e.optString("mode")) != mode) return // Late news about the previous mode.
-                if (stage == Stage.ON) { fails = 0; message.value = null }
+                if (stage == Stage.ON) { fails = 0; message.value = notice }
+                beforeLoss = null
                 show(Status(mode, stage, e.optInt("progress")))
             }
             "stats" -> traffic.value = e.optLong("rx") to e.optLong("tx")
-            "notice", "error" -> message.value = text
+            "notice" -> { notice = text; message.value = text }
+            "error" -> message.value = text
         }
     }
 
     private fun failed(why: Throwable) {
         if (mode == Mode.OFF) return
         message.value = why.message
-        show(Status(mode, Stage.RETRYING))
+        show(Status(mode, if (tunnel == null) Stage.EXPOSED else Stage.RETRYING))
         again()
     }
 
@@ -200,7 +234,8 @@ class VeilService : VpnService() {
         TileService.requestListeningState(this, android.content.ComponentName(this, VeilTile::class.java))
     }
 
-    private fun finish() {
+    /** With a [startId] the service stays when it was switched on again in the meantime. */
+    private fun finish(startId: Int? = null) {
         mode = Mode.OFF
         retry?.cancel(false)
         serverCheck?.cancel(false)
@@ -215,6 +250,7 @@ class VeilService : VpnService() {
         message.value = null
         traffic.value = 0L to 0L
         TileService.requestListeningState(this, android.content.ComponentName(this, VeilTile::class.java))
+        if (startId != null && !stopSelfResult(startId)) return
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -239,7 +275,11 @@ class VeilService : VpnService() {
             NotificationChannel("state", "Veil is on", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         val off = PendingIntent.getForegroundService(this, 1, intent(this, Mode.OFF), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "state").setSmallIcon(R.drawable.ic_veil).setContentTitle(s.headline)
-            .setContentText(if (s.blocking) "Apps have no internet until this works." else s.mode.title)
+            .setContentText(when {
+                s.stage == Stage.EXPOSED -> "Veil could not start. Apps use your normal connection."
+                s.blocking -> "Apps have no internet until this works."
+                else -> s.mode.title
+            })
             .setContentIntent(open(this)).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "Turn off", off).setAuthenticationRequired(true).build())
             .build()

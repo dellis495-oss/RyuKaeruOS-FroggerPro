@@ -183,12 +183,25 @@ func (e *Engine) runTorMode(ctx context.Context, mode string, cfg *WGConfig, res
 	if !o.AppPort {
 		e.emit(Event{Event: "notice", Message: "Another app already uses Tor's usual port 9050."})
 	}
+	// After its start Tor can lose the server or the network; then nothing gets out and the owner must see it.
+	report := func(on bool) {
+		stage := "connecting"
+		if on {
+			stage = "on"
+		}
+		e.emit(Event{Event: "state", Mode: mode, Stage: stage})
+	}
+	var watching sync.WaitGroup
+	whenUp := func() {
+		watching.Go(func() { watchTor(ctx, o.controlPath(), 10*time.Second, report) })
+	}
 	if mode == modeBoth {
 		dev, dial, err := startInnerWG(cfg, resolved)
 		if err != nil {
 			return err
 		}
 		defer dev.Close()
+		whenUp = func() { watching.Go(func() { e.watch(ctx, dev, report) }) }
 		e.setDev(dev)
 		defer e.setDev(nil)
 		up, err := NewSocksServer(randomWord(), randomWord(), dial)
@@ -204,6 +217,9 @@ func (e *Engine) runTorMode(ctx context.Context, mode string, cfg *WGConfig, res
 	}
 	defer ts.Close()
 	defer e.hub.Set(nil)
+	defer watching.Wait() // before the connections it looks at are closed
+	defer cancel()
+	var once sync.Once
 	return runTor(ctx, o, func(n int) {
 		if n < 100 {
 			e.emit(Event{Event: "state", Mode: mode, Stage: "connecting", Progress: n})
@@ -211,6 +227,7 @@ func (e *Engine) runTorMode(ctx context.Context, mode string, cfg *WGConfig, res
 		}
 		e.hub.Set(ts)
 		e.emit(Event{Event: "state", Mode: mode, Stage: "on", Progress: 100})
+		once.Do(whenUp)
 	})
 }
 

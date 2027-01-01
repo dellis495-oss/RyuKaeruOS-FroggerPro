@@ -8,6 +8,7 @@ import android.net.LocalSocketAddress
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.json.JSONObject
@@ -47,6 +48,9 @@ class Engine private constructor(private val process: Process) {
             val process = ProcessBuilder(program(ctx, "veil"), "run", dir.path, program(ctx, "tor"))
                 .redirectError(File("/dev/null")).start()
             val engine = Engine(process)
+            // The service waits for this, so an engine that hangs must not hang Off as well.
+            val started = CountDownLatch(1)
+            thread(name = "veil-start", isDaemon = true) { if (!started.await(10, TimeUnit.SECONDS)) process.destroyForcibly() }
             val out = process.inputStream.bufferedReader()
             try {
                 val first = JSONObject(out.readLine() ?: throw IOException("The engine did not start."))
@@ -60,6 +64,8 @@ class Engine private constructor(private val process: Process) {
             } catch (e: Exception) {
                 process.destroyForcibly()
                 throw IOException(e)
+            } finally {
+                started.countDown()
             }
             thread(name = "veil-events", isDaemon = true) {
                 runCatching { out.forEachLine { line -> runCatching { JSONObject(line) }.getOrNull()?.let(onEvent) } }

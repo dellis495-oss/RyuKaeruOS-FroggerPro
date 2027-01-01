@@ -38,7 +38,8 @@ func (o TorOptions) torrc() (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "DataDirectory \"%s\"\n", filepath.Join(o.Dir, "data"))
-	fmt.Fprintf(&b, "SocksPort \"unix:%s\" IsolateDestAddr\n", o.socksPath())
+	fmt.Fprintf(&b, "SocksPort unix:\"%s\" IsolateDestAddr\n", o.socksPath())
+	// Only the path is in quotes: Tor refuses options behind a fully quoted value.
 	if o.AppPort {
 		fmt.Fprintf(&b, "SocksPort %s IsolateClientAddr IsolateDestAddr\n", appPort)
 	}
@@ -111,26 +112,55 @@ func runTor(ctx context.Context, o TorOptions, progress func(int)) error {
 
 // newIdentity makes Tor use fresh paths for everything opened from now on.
 func newIdentity(control string) error {
+	_, err := askTor(control, "SIGNAL NEWNYM")
+	return err
+}
+
+// askTor sends one command to Tor's control socket and returns the first line of the answer.
+func askTor(control, command string) (string, error) {
 	c, err := net.DialTimeout("unix", control, 3*time.Second)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 	r := bufio.NewReader(c)
-	for _, line := range []string{"AUTHENTICATE", "SIGNAL NEWNYM"} {
+	answer := ""
+	for _, line := range []string{"AUTHENTICATE", command} {
 		if _, err := fmt.Fprintf(c, "%s\r\n", line); err != nil {
-			return err
+			return "", err
 		}
-		answer, err := r.ReadString('\n')
-		if err != nil {
-			return err
+		if answer, err = r.ReadString('\n'); err != nil {
+			return "", err
 		}
-		if !strings.HasPrefix(answer, "250") {
-			return errors.New(strings.TrimSpace(answer))
+		if answer = strings.TrimSpace(answer); !strings.HasPrefix(answer, "250") {
+			return "", errors.New(answer)
 		}
 	}
-	return nil
+	return answer, nil
+}
+
+// watchTor reports when Tor itself notices that its connections get no answers any more, and when
+// they do again. No answer from Tor says nothing about the network, so that changes nothing.
+func watchTor(ctx context.Context, control string, every time.Duration, change func(bool)) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	was := true
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		answer, err := askTor(control, "GETINFO network-liveness")
+		if err != nil || ctx.Err() != nil {
+			continue
+		}
+		if up := strings.HasSuffix(answer, "=up"); up != was {
+			was = up
+			change(up)
+		}
+	}
 }
 
 func freeUDP() (string, error) {

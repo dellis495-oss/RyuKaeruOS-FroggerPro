@@ -34,6 +34,8 @@ fun main() {
     same(true, Status(Mode.TOR, Stage.RETRYING).blocking)
     same(false, Status(Mode.TOR, Stage.ON).blocking)
     same(false, Status().blocking)
+    same(false, Status(Mode.TOR, Stage.EXPOSED).blocking)
+    same("Not protected", Status(Mode.TOR, Stage.EXPOSED).headline)
     same(null, Mode.of("x")); same(Mode.BOTH, Mode.of("both"))
     same("999 B", amount(999)); same("1.5 MB", amount(1_500_000))
     println("VeilCoreTest OK")

@@ -196,7 +196,8 @@ class MainActivity : ComponentActivity() {
                 hasServer = false
             }) { Text("Remove") }
         }, dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
-            text = { Text("Remove your server from this phone? You need its file or code to add it again.") })
+            text = { Text("Remove your server from this phone? You need its file or code to add it again." +
+                if (VeilService.status.value.mode.needsServer) " Veil will also turn off, and your traffic will no longer be protected." else "") })
     }
 
     @Composable

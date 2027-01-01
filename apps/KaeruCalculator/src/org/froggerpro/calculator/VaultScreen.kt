@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.calculator
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.MediaDataSource
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.MediaController
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -164,6 +167,32 @@ internal fun VaultScreen(activity: CalculatorActivity, vault: Vault) {
         }
     }
 
+    // Shared photos come with read access only, so Android asks the owner before they are deleted.
+    val deleteMedia = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        activity.picking = false
+        message = if (it.resultCode == Activity.RESULT_OK) "Originals deleted" else "The originals were not deleted"
+    }
+
+    fun deleteOriginals(uris: List<Uri>) {
+        val (media, other) = uris.partition { it.authority == MediaStore.AUTHORITY }
+        if (other.isNotEmpty()) job("Deleting originals") {
+            val gone = other.count { u ->
+                runCatching { DocumentsContract.deleteDocument(resolver, u) }.getOrDefault(false) ||
+                    runCatching { resolver.delete(u, null, null) > 0 }.getOrDefault(false)
+            }
+            if (gone == other.size) "Originals deleted" else "${other.size - gone} original(s) could not be deleted. Delete them yourself."
+        }
+        if (media.isNotEmpty()) {
+            activity.picking = true
+            runCatching {
+                deleteMedia.launch(IntentSenderRequest.Builder(MediaStore.createDeleteRequest(resolver, media).intentSender).build())
+            }.onFailure {
+                activity.picking = false
+                message = "${media.size} original(s) could not be deleted. Delete them yourself."
+            }
+        }
+    }
+
     fun launchPicker(open: () -> Unit) {
         activity.picking = true
         runCatching(open).onFailure { activity.picking = false; message = "No file picker found" }
@@ -253,13 +282,7 @@ internal fun VaultScreen(activity: CalculatorActivity, vault: Vault) {
             TextButton({
                 val uris = originals
                 originals = emptyList()
-                job("Deleting originals") {
-                    val gone = uris.count { u ->
-                        runCatching { DocumentsContract.deleteDocument(resolver, u) }.getOrDefault(false) ||
-                            runCatching { resolver.delete(u, null, null) > 0 }.getOrDefault(false)
-                    }
-                    if (gone == uris.size) "Originals deleted" else "${uris.size - gone} original(s) could not be deleted. Delete them yourself."
-                }
+                deleteOriginals(uris)
             }) { Text("Delete") }
         },
         dismissButton = { TextButton({ originals = emptyList() }) { Text("Keep") } },

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,6 +30,8 @@ import org.froggerpro.calculator.core.Vault
 import org.froggerpro.common.CovertPanic
 import org.froggerpro.common.KaeruTheme
 
+private const val PICKER_LIMIT_MS = 120_000L
+
 class CalculatorActivity : ComponentActivity() {
     internal val calc = CalcState()
     internal var vault by mutableStateOf<Vault?>(null)
@@ -43,6 +46,8 @@ class CalculatorActivity : ComponentActivity() {
     /** Set while Android's file picker is in front, so choosing a file does not lock the vault. */
     internal var picking = false
     private var openJob: Job? = null
+    private var leftLock: Job? = null
+    private var leftAt = 0L
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = lockVault()
@@ -65,9 +70,20 @@ class CalculatorActivity : ComponentActivity() {
         take(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        leftLock?.cancel()
+        // The timer does not run while Android has the app frozen, so the clock is checked as well.
+        if (leftAt != 0L && SystemClock.elapsedRealtime() - leftAt > PICKER_LIMIT_MS) lockVault()
+        leftAt = 0
+    }
+
     override fun onStop() {
         super.onStop()
-        if (!picking) lockVault()
+        if (!picking) return lockVault()
+        // The file picker may have been left behind with the home button.
+        leftAt = SystemClock.elapsedRealtime()
+        leftLock = lifecycleScope.launch { delay(PICKER_LIMIT_MS); lockVault() }
     }
 
     override fun onDestroy() {

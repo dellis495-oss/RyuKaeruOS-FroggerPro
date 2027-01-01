@@ -294,13 +294,15 @@ func fakeTor() {
 			continue
 		}
 		if strings.HasPrefix(v, "\"") {
-			if end := strings.IndexByte(v[1:], '"'); end >= 0 {
-				v = v[1 : 1+end]
+			// Like the real Tor: nothing may follow a value that starts with a quote.
+			if end := strings.IndexByte(v[1:], '"'); end != len(v)-2 {
+				fmt.Println("[err] Excess data after quoted string:", sc.Text())
+				return
 			}
 		}
 		rc[k] = strings.Trim(v, "\"")
 	}
-	path := strings.TrimPrefix(rc["SocksPort"], "unix:")
+	path, _, _ := strings.Cut(strings.TrimPrefix(rc["SocksPort"], "unix:\""), "\"")
 	os.Remove(path)
 	l, err := net.Listen("unix", path)
 	if err != nil {
@@ -438,4 +440,63 @@ func TestTorStackEmptyInbound(t *testing.T) {
 	var ts TorStack
 	ts.Inbound(nil)
 	ts.Inbound([]byte{})
+}
+
+func TestWatchTor(t *testing.T) {
+	dir, _ := os.MkdirTemp("", "veil")
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "c")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var state atomic.Value
+	state.Store("250-network-liveness=up")
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				if line, _ := r.ReadString('\n'); line != "AUTHENTICATE\r\n" {
+					return
+				}
+				fmt.Fprint(c, "250 OK\r\n")
+				if line, _ := r.ReadString('\n'); line != "GETINFO network-liveness\r\n" {
+					return
+				}
+				fmt.Fprintf(c, "%s\r\n250 OK\r\n", state.Load())
+			}()
+		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	got := make(chan bool, 10)
+	done := make(chan struct{})
+	go func() { watchTor(ctx, path, 10*time.Millisecond, func(on bool) { got <- on }); close(done) }()
+	expect := func(want bool) {
+		t.Helper()
+		select {
+		case on := <-got:
+			if on != want {
+				t.Fatalf("got %v, want %v", on, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("no news, want %v", want)
+		}
+	}
+	state.Store("250-network-liveness=down")
+	expect(false)
+	state.Store("551 internal error") // no news, so no change
+	time.Sleep(50 * time.Millisecond)
+	state.Store("250-network-liveness=up")
+	expect(true)
+	cancel()
+	<-done
+	if len(got) != 0 {
+		t.Fatal("more news than changes")
+	}
 }

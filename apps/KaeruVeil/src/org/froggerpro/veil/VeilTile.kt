@@ -6,6 +6,7 @@ import android.net.VpnService
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import org.froggerpro.veil.core.Mode
+import org.froggerpro.veil.core.Stage
 
 /** One tap turns the last used mode on or off. */
 class VeilTile : TileService() {
@@ -13,7 +14,7 @@ class VeilTile : TileService() {
         val s = VeilService.status.value
         qsTile?.apply {
             state = if (s.mode == Mode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-            subtitle = if (s.blocking) "Connecting" else s.mode.title
+            subtitle = if (s.stage == Stage.EXPOSED) s.headline else if (s.blocking) "Connecting" else s.mode.title
             updateTile()
         }
     }

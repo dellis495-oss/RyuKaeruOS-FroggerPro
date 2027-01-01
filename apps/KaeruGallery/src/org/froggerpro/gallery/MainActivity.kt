@@ -254,7 +254,15 @@ private enum class Tab(val label: String) { PHOTOS("Photos"), ALBUMS("Albums"), 
 @Composable
 private fun GalleryApp(activity: MainActivity) {
     activity.single?.let { (uri, video) ->
-        Box(Modifier.fillMaxSize().background(Color.Black)) { if (video) Video(uri) else Picture(uri, {}, {}) }
+        // A picture from our own library, for example just taken with the camera, gets all the buttons.
+        val id = remember(uri) { if (uri.authority == MediaStore.AUTHORITY) uri.lastPathSegment?.toLongOrNull() else null }
+        val own = activity.items?.firstOrNull { it.id == id }
+        var seen by remember(uri) { mutableStateOf(false) }
+        LaunchedEffect(own != null, activity.items) {
+            if (own != null) seen = true else if (seen) activity.finish()
+        }
+        if (own != null) Viewer(activity, listOf(own), 0, onMove = {}) { activity.finish() }
+        else if (!seen) Box(Modifier.fillMaxSize().background(Color.Black)) { if (video) Video(uri) else Picture(uri, {}, {}) }
         return
     }
     if (!activity.access) {
@@ -304,6 +312,14 @@ private fun GalleryApp(activity: MainActivity) {
     BackHandler(viewing != null || selected.isNotEmpty() || album != null || searching || tab != Tab.PHOTOS) { back() }
 
     val at = viewing?.let { id -> list.indexOfFirst { it.id == id } } ?: -1
+    var lastAt by remember { mutableStateOf(0) }
+    LaunchedEffect(at, list) {
+        // The shown file was deleted or put back: go on with the one that took its place.
+        if (at >= 0) lastAt = at else if (viewing != null) viewing = list.getOrNull(minOf(lastAt, list.lastIndex))?.id
+    }
+    LaunchedEffect(list) {
+        if (selected.isNotEmpty()) selected = selected intersect list.mapTo(HashSet()) { it.id }
+    }
     if (at >= 0) {
         Viewer(activity, list, at, onMove = { viewing = it }) { back() }
         return

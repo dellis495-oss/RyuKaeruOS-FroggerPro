@@ -17,7 +17,9 @@ enum class Mode(val id: String, val title: String, val about: String) {
 }
 
 enum class Stage(val id: String) {
-    OFF("off"), WAITING("waiting"), CONNECTING("connecting"), ON("on"), RETRYING("retrying");
+    OFF("off"), WAITING("waiting"), CONNECTING("connecting"), ON("on"), RETRYING("retrying"),
+    /** There is no tunnel at all, so apps use the normal connection. */
+    EXPOSED("exposed");
 
     companion object {
         fun of(id: String?) = entries.firstOrNull { it.id == id }
@@ -25,7 +27,7 @@ enum class Stage(val id: String) {
 }
 
 data class Status(val mode: Mode = Mode.OFF, val stage: Stage = Stage.OFF, val progress: Int = 0) {
-    /** What the owner reads. Anything but ON also means: nothing gets out. */
+    /** What the owner reads. Anything but ON and EXPOSED also means: nothing gets out. */
     val headline: String
         get() = when (stage) {
             Stage.OFF -> "Veil is off"
@@ -40,8 +42,9 @@ data class Status(val mode: Mode = Mode.OFF, val stage: Stage = Stage.OFF, val p
                 Mode.OFF -> "Veil is off"
             }
             Stage.RETRYING -> "Connection lost, trying again"
+            Stage.EXPOSED -> "Not protected"
         }
-    val blocking get() = mode != Mode.OFF && stage != Stage.ON
+    val blocking get() = mode != Mode.OFF && stage != Stage.ON && stage != Stage.EXPOSED
 }
 
 /** The part of a server file that Android needs to know. */

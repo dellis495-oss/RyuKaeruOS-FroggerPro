@@ -5,15 +5,19 @@ package org.froggerpro.browser
 import android.annotation.SuppressLint
 import android.app.role.RoleManager
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -69,9 +73,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -85,6 +92,7 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -92,6 +100,7 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,6 +116,18 @@ private const val TOR_PORT = 9050
 private const val NO_WEBRTC = "for (const n of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCSessionDescription','RTCIceCandidate'])" +
     " try { Object.defineProperty(window, n, {value: undefined, writable: false, configurable: false}); } catch (e) {}"
 
+/** The data of these outlives "erase", and few sites need them. */
+private const val NO_WORKERS = "try { delete Navigator.prototype.serviceWorker; delete window.caches; } catch (e) {}"
+
+private val HEADERS = mapOf("DNT" to "1", "Sec-GPC" to "1")
+private const val LOOP_MS = 15_000L
+
+/** Asks the keyboard not to learn from what is typed into pages. */
+private class PrivateWebView(context: Context) : WebView(context) {
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
+        super.onCreateInputConnection(outAttrs).also { outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+}
+
 internal class Tab(val web: WebView) {
     var url by mutableStateOf("")
     var title by mutableStateOf("")
@@ -117,6 +138,8 @@ internal class Tab(val web: WebView) {
     val blocked = AtomicInteger()
     var blockedShown by mutableIntStateOf(0)
     @Volatile var page: String? = null
+    /** The last address we corrected and when, to notice a site that keeps sending us back. */
+    var corrected: Pair<String, Long>? = null
 }
 
 class MainActivity : ComponentActivity() {
@@ -128,6 +151,13 @@ class MainActivity : ComponentActivity() {
     internal var secure by mutableStateOf(true)
     internal var fullscreen by mutableStateOf<View?>(null)
     internal var download by mutableStateOf<Pair<String, String>?>(null)
+    /** Tor was asked for but is not in use yet; no page may open directly meanwhile. */
+    private var torPending = false
+    /** Text shared to the browser. It waits in the address field, so nothing is sent before the owner agrees. */
+    internal var draft by mutableStateOf<String?>(null)
+    /** Running downloads; erasing stops them, because they belong to the session. */
+    private val running = java.util.Collections.synchronizedSet(HashSet<HttpURLConnection>())
+    private val session = AtomicInteger()
     private var leaveFullscreen: WebChromeClient.CustomViewCallback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
@@ -150,14 +180,20 @@ class MainActivity : ComponentActivity() {
         scripts = prefs.getBoolean("scripts", true)
         setSecureScreen(prefs.getBoolean("secure", true))
         // A crash or a killed app leaves data behind, so every start begins empty.
+        if (!engineStarted) runCatching { File(dataDir, "app_webview").deleteRecursively() }
+        engineStarted = true
         wipeData()
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) ProxyController.getInstance().clearProxyOverride(mainExecutor) {}
+        val torBefore = prefs.getBoolean("tor", false)
+        if (!torBefore && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) ProxyController.getInstance().clearProxyOverride(mainExecutor) {}
         ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
             override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? = check(request.url, null)
         })
         setContent { KaeruTheme { Surface(Modifier.fillMaxSize()) { BrowserApp(this) } } }
         // Opened again from recent apps: the old link must not come back after it was erased.
-        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            // Android may have closed the app while Tor was on. Never open the next page without it unasked.
+            if (torBefore) useTor(true) { take(intent) } else take(intent)
+        } else if (torBefore) useTor(true)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -184,7 +220,12 @@ class MainActivity : ComponentActivity() {
         val text = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_WEB_SEARCH -> intent.getStringExtra("query")
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_SEND -> {
+                val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(8_000)?.trim() ?: return
+                val link = shared.split(Regex("\\s+")).firstOrNull { it.startsWith("https://", true) || it.startsWith("http://", true) }
+                if (link == null) draft = shared.replace(Regex("\\s+"), " ")
+                link
+            }
             else -> null
         } ?: return
         Address.fromInput(text.take(8_000), search)?.let { open(it, newTab = true) }
@@ -213,20 +254,22 @@ class MainActivity : ComponentActivity() {
     internal fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     internal fun open(url: String, newTab: Boolean = false) {
+        if (torPending) { say("Connecting to Tor. Try again in a moment."); return }
         val clean = Address.withoutTracking(url)
         val host = Address.host(clean)
         if (host != null && Address.isOnion(host) && !tor) { say(".onion pages need Tor. Switch it on in the menu."); return }
         val tab = if (newTab || current !in tabs.indices) addTab() ?: return else tabs[current]
         tab.problem = null
         tab.plainOffer = null
-        tab.web.loadUrl(clean, mapOf("DNT" to "1", "Sec-GPC" to "1"))
+        tab.corrected = null
+        tab.web.loadUrl(clean, HEADERS)
     }
 
     internal fun openPlain(tab: Tab, url: String) {
         Address.host(url)?.let { plainAllowed += it }
         tab.problem = null
         tab.plainOffer = null
-        tab.web.loadUrl(url, mapOf("DNT" to "1", "Sec-GPC" to "1"))
+        tab.web.loadUrl(url, HEADERS)
     }
 
     internal fun closeTab(index: Int) {
@@ -238,6 +281,9 @@ class MainActivity : ComponentActivity() {
     /** Removes every trace: tabs, cookies, site data, cache and passwords typed in this session. */
     internal fun erase() {
         leaveFullscreen()
+        session.incrementAndGet()
+        val open = synchronized(running) { running.toList() }
+        if (open.isNotEmpty()) thread { open.forEach { runCatching { it.disconnect() } } }
         tabs.forEach { it.web.clearHistory(); it.web.clearFormData(); it.web.clearSslPreferences(); it.web.destroy() }
         tabs.clear()
         current = -1
@@ -259,13 +305,21 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Only switches when Tor really answers. While it is on, a stopped Tor means no connection, never a direct one. */
-    internal fun useTor(on: Boolean) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) { say("This web engine can't use Tor"); return }
+    internal fun useTor(on: Boolean, then: () -> Unit = {}) {
+        // Without the start script pages could use WebRTC, which shows the real address.
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            prefs.edit().putBoolean("tor", false).apply()
+            say("This web engine can't use Tor")
+            return
+        }
+        prefs.edit().putBoolean("tor", on).apply()
         if (!on) {
             erase()
             ProxyController.getInstance().clearProxyOverride(mainExecutor) { tor = false }
             return
         }
+        torPending = true
         lifecycleScope.launch {
             val answers = withContext(Dispatchers.IO) {
                 runCatching {
@@ -277,11 +331,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }.getOrDefault(false)
             }
-            if (!answers) { say("Tor is not running. Start it first."); return@launch }
+            if (!answers) {
+                prefs.edit().putBoolean("tor", false).apply()
+                ProxyController.getInstance().clearProxyOverride(mainExecutor) { torPending = false }
+                say("Tor is not running, so the browser is not using it. Start it first.")
+                return@launch
+            }
             // Nothing from before may be linked to the Tor session.
             erase()
             val config = ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$TOR_PORT").removeImplicitRules().build()
-            ProxyController.getInstance().setProxyOverride(config, mainExecutor) { tor = true }
+            ProxyController.getInstance().setProxyOverride(config, mainExecutor) { tor = true; torPending = false; then() }
         }
     }
 
@@ -299,7 +358,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun addTab(): Tab? {
         if (tabs.size >= MAX_TABS) { say("Close a tab first"); return null }
-        val web = WebView(this)
+        val web = PrivateWebView(this)
         val tab = Tab(web)
         web.settings.run {
             javaScriptEnabled = scripts
@@ -324,11 +383,14 @@ class MainActivity : ComponentActivity() {
         web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(web, NO_WEBRTC, setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(web, "$NO_WEBRTC\n$NO_WORKERS", setOf("*"))
         }
         web.webViewClient = Client(tab)
         web.webChromeClient = Chrome(tab)
-        web.setDownloadListener { url, _, disposition, mime, _ -> download = url to URLUtil.guessFileName(url, disposition, mime) }
+        web.setDownloadListener { url, _, disposition, mime, _ ->
+            if (URLUtil.isNetworkUrl(url)) download = url to URLUtil.guessFileName(url, disposition, mime)
+            else say("This page makes the file itself. That kind of download does not work here yet.")
+        }
         tabs += tab
         current = tabs.lastIndex
         return tab
@@ -343,6 +405,7 @@ class MainActivity : ComponentActivity() {
                     (Address.isOnion(host) && !tor) ||
                     (scheme == "http" && !Address.isLocal(host) && !Address.isOnion(host) && host !in plainAllowed)
                 if (blocked) {
+                    view.post { tab.problem = "This page was blocked, because it is not encrypted or can't be opened here." }
                     return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 tab.page = host
@@ -363,7 +426,17 @@ class MainActivity : ComponentActivity() {
             if (!request.isForMainFrame) return false
             val better = Address.withoutTracking(if (host in plainAllowed) url else Address.upgrade(url))
             if (better == url && !(Address.isOnion(host) && !tor)) return false
-            open(better)
+            if (Address.isOnion(host) && !tor) { say(".onion pages need Tor. Switch it on in the menu."); return true }
+            val now = SystemClock.elapsedRealtime()
+            if (request.isRedirect && tab.corrected?.let { (u, at) -> u == better && now - at < LOOP_MS } == true) {
+                // The site sends us straight back. Only the tracking part is left in then; encryption is not given up.
+                if (Address.upgrade(url) == url) return false
+                tab.problem = "This site only works without encryption."
+                tab.plainOffer = if (tor) null else url
+                return true
+            }
+            tab.corrected = better to now
+            view.loadUrl(better, HEADERS)
             return true
         }
 
@@ -372,6 +445,8 @@ class MainActivity : ComponentActivity() {
             tab.blockedShown = 0
             tab.url = url
             tab.problem = null
+            // After a redirect this is a different site than the one that was asked for.
+            Address.host(url)?.let { tab.page = it }
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) { tab.url = url }
@@ -438,16 +513,17 @@ class MainActivity : ComponentActivity() {
     /** Our own download, because Android's download service would go around Tor. */
     internal fun save(url: String, name: String) {
         val viaTor = tor
+        val started = session.get()
         val agent = tabs.getOrNull(current)?.web?.settings?.userAgentString
         val safeName = Address.safeDownloadName(name)
         say("Downloading $safeName")
         lifecycleScope.launch {
-            val problem = withContext(Dispatchers.IO) { runCatching { fetch(url, safeName, viaTor, agent) }.exceptionOrNull() }
+            val problem = withContext(Dispatchers.IO) { runCatching { fetch(url, safeName, viaTor, agent, started) }.exceptionOrNull() }
             say(if (problem == null) "$safeName is in Downloads" else "Download failed: ${problem.message}")
         }
     }
 
-    private fun fetch(url: String, name: String, viaTor: Boolean, agent: String?) {
+    private fun fetch(url: String, name: String, viaTor: Boolean, agent: String?, started: Int) {
         val initialHost = Address.host(url) ?: throw IOException("invalid download address")
         val initialLocal = Address.isLocal(initialHost)
         val proxy = if (viaTor) Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("127.0.0.1", TOR_PORT)) else Proxy.NO_PROXY
@@ -466,6 +542,7 @@ class MainActivity : ComponentActivity() {
                 throw IOException("blocked redirect to local network")
             }
             val c = URL(currentUrl).openConnection(proxy) as HttpURLConnection
+            running += c
             c.instanceFollowRedirects = false
             c.connectTimeout = 60_000
             c.readTimeout = 60_000
@@ -474,6 +551,7 @@ class MainActivity : ComponentActivity() {
             agent?.let { c.setRequestProperty("User-Agent", it) }
             CookieManager.getInstance().getCookie(currentUrl)?.let { c.setRequestProperty("Cookie", it) }
             try {
+                if (session.get() != started) throw IOException("it was stopped by Erase")
                 val code = c.responseCode
                 if (code in listOf(301, 302, 303, 307, 308)) {
                     if (++hops > 5) throw IOException("too many redirects")
@@ -497,13 +575,20 @@ class MainActivity : ComponentActivity() {
                     throw e
                 }
                 return
+            } catch (e: Exception) {
+                throw if (session.get() != started) IOException("it was stopped by Erase") else e
             } finally {
+                running -= c
                 c.disconnect()
             }
         }
     }
 }
 
+/** The web engine must not be running yet when its old data is deleted. */
+private var engineStarted = false
+
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun BrowserApp(activity: MainActivity) {
     val tab = activity.tabs.getOrNull(activity.current)
@@ -532,10 +617,16 @@ private fun BrowserApp(activity: MainActivity) {
         }
     }
     LaunchedEffect(tab, tab?.url, editing) { if (!editing) typed = TextFieldValue(tab?.url.orEmpty()) }
+    LaunchedEffect(activity.draft) { activity.draft?.let { typed = TextFieldValue(it); activity.draft = null } }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            InterceptPlatformTextInput({ request, next ->
+                // The keyboard must not learn addresses and searches.
+                next.startInputMethod(PlatformTextInputMethodRequest { info ->
+                    request.createInputConnection(info).also { info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+                })
+            }) { OutlinedTextField(
                 typed, { typed = it },
                 Modifier.weight(1f).onFocusChanged {
                     if (it.isFocused && !editing) typed = typed.copy(selection = TextRange(0, typed.text.length))
@@ -548,7 +639,7 @@ private fun BrowserApp(activity: MainActivity) {
                     Address.fromInput(typed.text, activity.search)?.let { activity.open(it) }
                     focus.clearFocus()
                 }),
-            )
+            ) }
             TextButton({ showTabs = true }) { Text("${activity.tabs.size}") }
             TextButton({ menu = true }) { Text("Menu") }
         }
