@@ -1,1 +1,3 @@
 # Compose and Kotlin rules come with the libraries.
+# Found by name from native code.
+-keep class org.froggerpro.browser.OnlyTcp { native <methods>; }

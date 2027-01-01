@@ -79,6 +79,21 @@ java_defaults {
         "assets",
         "onion-assets",
     ],
+    jni_libs: ["libkaeru_onlytcp"],
+    compile_multilib: "64",
+}
+
+cc_library_shared {
+    name: "libkaeru_onlytcp",
+    srcs: ["jni/onlytcp.c"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    sdk_version: "current",
+    stl: "none",
+    compile_multilib: "64",
+    system_ext_specific: true,
 }
 
 android_app {

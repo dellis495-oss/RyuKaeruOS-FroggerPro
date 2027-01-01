@@ -243,6 +243,7 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(base)
         // Our own resources must not be touched before the configuration is changed.
         if (!base.resources.getBoolean(R.bool.only_tor)) return
+        OnlyTcp.locked
         // Language and time zone would tell sites a lot about where the owner is. This has to come before the web engine.
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
         LocaleList.setDefault(LocaleList(Locale.US))
@@ -287,7 +288,7 @@ class MainActivity : ComponentActivity() {
         ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$port").removeImplicitRules().build(), mainExecutor, then)
 
     private fun startOwnTor() {
-        if (!canUseTor()) { engineSafe = false; return }
+        if (!canUseTor() || !OnlyTcp.locked) { engineSafe = false; return }
         ownTor.onPort = { port -> lastPort = port; connect() }
         if (ownTor.percent == 0) ownTor.start(bridges())
         lifecycleScope.launch { engineSafe = !leaksAddress(); connect() }
