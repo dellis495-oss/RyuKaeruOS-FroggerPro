@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: 2027 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Calls and the call list. No INTERNET permission. LineageOS's phone app stays installed next to it:
+// Android uses that one for emergency calls, and when this one breaks during a call.
+
+java_defaults {
+    name: "kaeru_phone_defaults",
+    srcs: [
+        "core/src/**/*.kt",
+        "src/**/*.kt",
+    ],
+    resource_dirs: ["res"],
+    static_libs: [
+        "kaeru-common",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "33",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}
+
+android_app {
+    name: "KaeruPhone",
+    defaults: ["kaeru_phone_defaults"],
+    manifest: "AndroidManifest.xml",
+}
+
+android_app {
+    name: "KaeruPhoneStandalone",
+    defaults: ["kaeru_standalone_release_version", "kaeru_phone_defaults"],
+    manifest: ":kaeru_phone_standalone_manifest",
+    package_name: "org.froggerpro.phone.standalone",
+}
+
+genrule {
+    name: "kaeru_phone_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaeruphone.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.phone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.phone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.phone.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.phone.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.phone.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
+}
