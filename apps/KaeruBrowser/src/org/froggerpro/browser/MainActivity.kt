@@ -101,11 +101,15 @@ import java.net.Socket
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.froggerpro.browser.core.Address
 import org.froggerpro.browser.core.Blocker
+import org.froggerpro.browser.core.DataUrl
 import org.froggerpro.browser.core.Search
 import org.froggerpro.common.KaeruTheme
 
@@ -121,6 +125,7 @@ private const val NO_WORKERS = "try { delete Navigator.prototype.serviceWorker; 
 
 private val HEADERS = mapOf("DNT" to "1", "Sec-GPC" to "1")
 private const val LOOP_MS = 15_000L
+private const val MAX_BLOB = 24 * 1024 * 1024
 
 /** Asks the keyboard not to learn from what is typed into pages. */
 private class PrivateWebView(context: Context) : WebView(context) {
@@ -388,8 +393,13 @@ class MainActivity : ComponentActivity() {
         web.webViewClient = Client(tab)
         web.webChromeClient = Chrome(tab)
         web.setDownloadListener { url, _, disposition, mime, _ ->
-            if (URLUtil.isNetworkUrl(url)) download = url to URLUtil.guessFileName(url, disposition, mime)
-            else say("This page makes the file itself. That kind of download does not work here yet.")
+            val name = when {
+                URLUtil.isNetworkUrl(url) -> URLUtil.guessFileName(url, disposition, mime)
+                // The page made the file itself, so its address says nothing about the name.
+                url.startsWith("blob:", true) || url.startsWith("data:", true) -> URLUtil.guessFileName("https://page/download", disposition, mime)
+                else -> null
+            }
+            if (name == null) say("This kind of download does not work here") else download = url to name
         }
         tabs += tab
         current = tabs.lastIndex
@@ -516,10 +526,59 @@ class MainActivity : ComponentActivity() {
         val started = session.get()
         val agent = tabs.getOrNull(current)?.web?.settings?.userAgentString
         val safeName = Address.safeDownloadName(name)
+        val page = tabs.getOrNull(current)
         say("Downloading $safeName")
         lifecycleScope.launch {
-            val problem = withContext(Dispatchers.IO) { runCatching { fetch(url, safeName, viaTor, agent, started) }.exceptionOrNull() }
+            val problem = runCatching {
+                if (URLUtil.isNetworkUrl(url)) withContext(Dispatchers.IO) { fetch(url, safeName, viaTor, agent, started) }
+                else {
+                    val data = if (url.startsWith("blob:", true)) page?.let { blob(it.web, url) } else url
+                    withContext(Dispatchers.IO) {
+                        val bytes = data?.let { DataUrl.bytes(it) } ?: throw IOException("the page did not hand over the file")
+                        store(safeName) { it.write(bytes); bytes.size.toLong() }
+                    }
+                }
+            }.exceptionOrNull()
             say(if (problem == null) "$safeName is in Downloads" else "Download failed: ${problem.message}")
+        }
+    }
+
+    /** A file that only exists inside the page. The page reads it for us; it gets no way to call the app. */
+    private suspend fun blob(web: WebView, url: String): String? {
+        val slot = "k" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val from = org.json.JSONObject.quote(url)
+        js(web, "(function(){const s={};window.$slot=s;fetch($from).then(r=>r.blob()).then(b=>{if(b.size>$MAX_BLOB)throw 0;" +
+            "const f=new FileReader();f.onload=()=>{s.d=f.result};f.onerror=()=>{s.e=1};f.readAsDataURL(b)}).catch(()=>{s.e=1})})()")
+        try {
+            repeat(150) {
+                when (js(web, "window.$slot?(window.$slot.d?1:window.$slot.e?2:0):2")) {
+                    "1" -> return org.json.JSONTokener(js(web, "window.$slot.d")).nextValue() as? String
+                    "0" -> delay(200)
+                    else -> return null
+                }
+            }
+            return null
+        } finally {
+            web.evaluateJavascript("delete window.$slot", null)
+        }
+    }
+
+    private suspend fun js(web: WebView, script: String): String =
+        suspendCancellableCoroutine { c -> web.evaluateJavascript(script) { c.resume(it.orEmpty()) } }
+
+    /** Writes a file to Downloads. An incomplete one is removed. */
+    private fun store(name: String, write: (java.io.OutputStream) -> Long) {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no space")
+        try {
+            contentResolver.openOutputStream(target)!!.use(write)
+            contentResolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            contentResolver.delete(target, null, null)
+            throw e
         }
     }
 
@@ -560,19 +619,11 @@ class MainActivity : ComponentActivity() {
                     continue
                 }
                 if (code != 200) throw IOException("the site answered $code")
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, Address.safeDownloadName(name))
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("no space")
-                try {
-                    val got = contentResolver.openOutputStream(target)!!.use { out -> c.inputStream.use { it.copyTo(out) } }
+                store(Address.safeDownloadName(name)) { out ->
+                    val got = c.inputStream.use { it.copyTo(out) }
                     val want = c.contentLengthLong
                     if (want >= 0 && got != want) throw IOException("the connection was cut")
-                    contentResolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-                } catch (e: Exception) {
-                    contentResolver.delete(target, null, null)
-                    throw e
+                    got
                 }
                 return
             } catch (e: Exception) {

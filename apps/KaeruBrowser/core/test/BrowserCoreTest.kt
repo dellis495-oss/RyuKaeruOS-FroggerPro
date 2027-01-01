@@ -36,6 +36,13 @@ fun main() {
     val same = "https://a.b/?q=%20x&y"
     check(Address.withoutTracking(same) === same)
 
+    fun data(u: String) = DataUrl.bytes(u)?.toString(Charsets.UTF_8)
+    check(data("data:text/plain;base64,aGVsbG8=") == "hello" && data("DATA:;BASE64,aGVsbG8") == "hello")
+    check(data("data:text/csv;charset=utf-8,a%2Cb%0A1,2") == "a,b\n1,2" && data("data:,h\u00e9\uD83D\uDE00#x") == "h\u00e9\uD83D\uDE00")
+    check(data("data:text/plain;base64,aGVs%0A bG8%3D") == "hello" && data("data:,") == "")
+    check(DataUrl.bytes("data:;base64,%FF%00") == null && DataUrl.bytes("data:;base64,a\u00e9==") == null)
+    check(DataUrl.bytes("data:text/plain") == null && DataUrl.bytes("data:,%4") == null && DataUrl.bytes("https://a.b/,x") == null)
+
     val b = Blocker(sequenceOf("# note", "tracker.com", "", "ads.site.com # x"))
     check(b.size == 2 && b.blocks("a.tracker.com", "news.com") && b.blocks("tracker.com", null))
     check(b.blocks("TRACKER.COM.", "NEWS.COM"))
