@@ -27,8 +27,8 @@
         <favorite launcher:uri="sms:" />
     </resolve>
 
-    <preinstall launcher:container="-101" launcher:screen="2" launcher:x="2" launcher:y="0"
-        launcher:packageName="org.mozilla.focus" launcher:className="org.mozilla.focus.activity.MainActivity" />
+    <favorite launcher:container="-101" launcher:screen="2" launcher:x="2" launcher:y="0"
+        launcher:packageName="org.froggerpro.browser" launcher:className="org.froggerpro.browser.MainActivity" />
 
     <resolve launcher:container="-101" launcher:screen="3" launcher:x="3" launcher:y="0">
         <favorite launcher:packageName="app.grapheneos.camera" launcher:className="app.grapheneos.camera.ui.activities.MainActivity" />

@@ -10,10 +10,10 @@
 # Dark/Lab OPSEC controls work immediately without exposing KernelSU Manager inside
 # the isolated compartment.
 #
-#   - Dark compartment : ephemeral secondary user (Tor Browser, Orbot, RyuHeart w/ root,
+#   - Dark compartment : ephemeral secondary user (Tor Browser, RyuHeart w/ root,
 #                        Termux:X11, Files, Settings; clearnet browsers & personal apps hidden)
 #   - Lab compartment  : isolated secondary user for analyzing untrusted APKs with optional
-#                        proxy (RyuHeart w/ root, PCAPdroid, App Manager, Firefox Focus,
+#                        proxy (RyuHeart w/ root, PCAPdroid, App Manager, Kaeru Browser,
 #                        Termux:X11, Files, Settings; personal apps hidden)
 #
 # Usage (as root):
@@ -173,11 +173,11 @@ create_dark() {
     settings put --user "$uid" global wifi_scan_always_enabled 0 2>/dev/null || true
     settings put --user "$uid" global ble_scan_always_enabled 0 2>/dev/null || true
 
-    # Provision Dark anonymity base necessities (Tor Browser, Orbot, RyuHeart, Termux:X11).
-    install_compartment_apps "$uid" org.torproject.torbrowser org.torproject.android org.froggerpro.ryuheart com.termux.x11
+    # Provision Dark anonymity base necessities (Veil, Kaeru Browser, Tor Browser, RyuHeart, Termux:X11).
+    install_compartment_apps "$uid" org.froggerpro.veil org.froggerpro.browser org.torproject.torbrowser org.torproject.android org.froggerpro.ryuheart com.termux.x11
 
     # Trim every non-essential / personal / clearnet launcher app out of the Dark drawer.
-    prune_to_allowlist "$uid" $BASE_CORE_APPS org.torproject.torbrowser org.torproject.android
+    prune_to_allowlist "$uid" $BASE_CORE_APPS org.froggerpro.veil org.froggerpro.browser org.torproject.torbrowser org.torproject.android
 
     # Track Dark compartment UID so Burn/wipe-ephemeral catches custom-named Dark users too.
     mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
@@ -187,7 +187,7 @@ create_dark() {
     # Pre-grant KernelSU-Next root to RyuHeart inside this compartment (no KSU Manager needed).
     grant_root_for_user "$uid" org.froggerpro.ryuheart
 
-    log "Created Dark compartment user $uid ($name) [Tor Browser, Orbot, RyuHeart (root), Termux:X11, Files, Settings]."
+    log "Created Dark compartment user $uid ($name) [Veil, Kaeru Browser, Tor Browser, RyuHeart (root), Termux:X11, Files, Settings]."
     echo "USER_ID=$uid"
 }
 
@@ -217,18 +217,18 @@ create_lab() {
         log "Saved Lab proxy '$proxy' to $STATE_DIR/lab-proxy-$uid (not setting global http_proxy to avoid affecting User 0)."
     fi
 
-    # Provision Lab sandbox base necessities (PCAPdroid, KaeruPrivacyAudit, Firefox Focus, RyuHeart, Termux:X11).
-    install_compartment_apps "$uid" com.emanuelef.remote_capture org.froggerpro.privacyaudit org.mozilla.focus org.froggerpro.ryuheart com.termux.x11
+    # Provision Lab sandbox base necessities (PCAPdroid, KaeruPrivacyAudit, Kaeru Browser, RyuHeart, Termux:X11).
+    install_compartment_apps "$uid" com.emanuelef.remote_capture org.froggerpro.privacyaudit org.froggerpro.browser org.froggerpro.ryuheart com.termux.x11
 
     # Trim every non-essential / personal launcher app out of the Lab drawer.
-    prune_to_allowlist "$uid" $BASE_CORE_APPS com.emanuelef.remote_capture org.froggerpro.privacyaudit org.mozilla.focus
+    prune_to_allowlist "$uid" $BASE_CORE_APPS com.emanuelef.remote_capture org.froggerpro.privacyaudit org.froggerpro.browser
 
     if [ "$grant_root" = 1 ]; then
         # Pre-grant KernelSU-Next root to RyuHeart inside this compartment (pass --no-root for strict untrusted-APK isolation).
         grant_root_for_user "$uid" org.froggerpro.ryuheart
     fi
 
-    log "Created Lab compartment user $uid ($name) [RyuHeart (root=$grant_root), PCAPdroid, KaeruPrivacyAudit, Firefox Focus, Termux:X11, Files, Settings]."
+    log "Created Lab compartment user $uid ($name) [RyuHeart (root=$grant_root), PCAPdroid, KaeruPrivacyAudit, Kaeru Browser, Termux:X11, Files, Settings]."
     echo "USER_ID=$uid"
 }
 

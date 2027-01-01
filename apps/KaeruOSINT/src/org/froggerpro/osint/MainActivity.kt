@@ -260,7 +260,7 @@ private fun OsintApp(
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("osint", Context.MODE_PRIVATE) }
     // Remembered across launches. On first run it follows Tor: if a Tor SOCKS listener is up
-    // (Orbot, or Kaeru Dark mode, whose kill switch would block direct traffic anyway), Tor is on.
+    // (Veil, Orbot, or Kaeru Dark mode, whose kill switch would block direct traffic anyway), Tor is on.
     var useTor by remember { mutableStateOf(prefs.getBoolean("use_tor", false)) }
     var torUp by remember { mutableStateOf<Boolean?>(null) }
     var dohProviderId by tabStringPreference("infra_doh_provider", DohProvider.QUAD9.id)
@@ -303,7 +303,7 @@ private fun OsintApp(
                 title = stringResource(R.string.kaeru_osint),
                 subtitle = when {
                     tab == OsintTab.REVIEW -> "Private review · Local draft"
-                    useTor && torUp == false -> "Tor ON — 127.0.0.1:9050 offline (start Orbot)"
+                    useTor && torUp == false -> "Tor ON — 127.0.0.1:9050 offline (start Veil)"
                     useTor -> "Tor SOCKS5h (127.0.0.1:9050) · DoH: ${dohProvider.label}"
                     else -> "Direct HTTPS · DoH: ${dohProvider.label} — IP visible"
                 },

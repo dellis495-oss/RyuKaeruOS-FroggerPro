@@ -94,6 +94,16 @@ public final class KaeruDrawerPrefs {
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.privacyaudit", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.qr", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.recon", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.browser", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.calculator", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.drop", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.gallery", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.net", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.notes", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.pass", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.sdr", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.veil", CAT_KAERU);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.voice", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("com.rifsxd.ksunext", CAT_KAERU);
         DEFAULT_PKG_CATEGORY.put("com.termux.x11", CAT_KAERU);
         // Dark & Network

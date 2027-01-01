@@ -153,7 +153,7 @@
     <string name="burn_panic_lockdown">Burn / Panic Lockdown</string>
     <string name="physical_idle_defense_kaeru_bfu">Physical &amp; Idle Defense (kaeru-bfu)</string>
     <string name="android_compartments_qubes_style">Android Compartments (Qubes-style)</string>
-    <string name="minimal_base_necessity_secondary_users_w">Minimal base-necessity secondary users with RyuHeart root pre-granted: Dark ships Tor Browser + Orbot + RyuHeart; Lab ships PCAPdroid + App Manager + Firefox Focus + RyuHeart (saves proxy 127.0.0.1:8080 per-compartment without changing User 0).</string>
+    <string name="minimal_base_necessity_secondary_users_w">Minimal base-necessity secondary users with RyuHeart root pre-granted: Dark ships Veil + Kaeru Browser + Tor Browser + RyuHeart; Lab ships PCAPdroid + Privacy Audit + Kaeru Browser + RyuHeart (saves proxy 127.0.0.1:8080 per-compartment without changing User 0).</string>
     <string name="dark_ephemeral">+ Dark (Ephemeral)</string>
     <string name="lab_proxy">+ Lab (Per-Compartment Proxy)</string>
     <string name="switch_label">Switch</string>
@@ -280,7 +280,7 @@
     <string name="parrot_stop">Stop</string>
     <string name="parrot_status">Status</string>
     <string name="parrot_check_tor">Check Tor IP</string>
-    <string name="parrot_dark_blocked">Dark mode\'s kill-switch only lets Tor apps (Orbot, Tor Browser) and VPNs out, so AnonSurf can\'t run. Leave Dark mode first.</string>
+    <string name="parrot_dark_blocked">Dark mode\'s kill-switch only lets Tor apps (Veil, Orbot, Tor Browser) and VPNs out, so AnonSurf can\'t run. Leave Dark mode first.</string>
     <string name="parrot_mode_unknown">OS mode is unknown; AnonSurf is unavailable.</string>
     <string name="parrot_tor_state">Tor: %1$s</string>
     <string name="parrot_state_unknown">AnonSurf state is unknown (iptables unavailable).</string>

@@ -34,6 +34,11 @@ android_app {
     name: "KaeruGallery",
     defaults: ["kaeru_gallery_defaults"],
     manifest: "AndroidManifest.xml",
+    // The stock galleries.
+    overrides: [
+        "Glimpse",
+        "Gallery2",
+    ],
 }
 
 android_app {

@@ -151,10 +151,13 @@ echo ops > "$MODE_FILE"; fw_clear_all; check "leaving Dark lifts the hold" "$(ho
 
 # Tor UID trust
 PKGS="org.torproject.android 10200
+org.froggerpro.veil 10250
 com.evil.app 10300"
 trusted() { if tor_uid_trusted "$1"; then echo yes; else echo no; fi; }
 check "chroot Tor user" "$(trusted 105)" yes
 check "Orbot" "$(trusted 10200)" yes
+check "Veil" "$(trusted 10250)" yes
+check "Veil in a second user" "$(trusted 1010250)" yes
 check "Orbot in a second user" "$(trusted 1010200)" yes
 check "app that names its process tor" "$(trusted 10300)" no
 check "isolated process" "$(trusted 99001)" no

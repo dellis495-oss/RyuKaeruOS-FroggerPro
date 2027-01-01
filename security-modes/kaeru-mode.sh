@@ -538,7 +538,7 @@ fw_hardened_on() {
 }
 
 # Apps whose bundled Tor may pass the kill-switch while it runs.
-TOR_APP_PKGS="org.torproject.android org.torproject.torbrowser org.torproject.torbrowser_alpha \
+TOR_APP_PKGS="org.froggerpro.veil org.torproject.android org.torproject.torbrowser org.torproject.torbrowser_alpha \
 org.torproject.vpn org.onionshare.android org.briarproject.briar.android"
 
 # An app picks its own process name, so "tor" or "libtor.so" alone proves nothing: accept an app
@@ -553,18 +553,18 @@ tor_uid_trusted() {
     return 1
 }
 
-# Detect the UIDs running tor (inside chroot, Orbot, or Tor Browser across all users).
+# Detect the UIDs running tor (inside chroot, Veil, Orbot, or Tor Browser across all users).
 detect_tor_uids() {
     uids=""
     for pid in $(pgrep -x tor 2>/dev/null) $(pgrep -f libtor\.so 2>/dev/null); do
         u=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null)
         [ -n "$u" ] && tor_uid_trusted "$u" && uids="$uids $u"
     done
-    # Allow Orbot and Tor Browser UIDs across user 0 and any active Dark compartment users.
+    # Allow Veil, Orbot and Tor Browser UIDs across user 0 and any active Dark compartment users.
     user_ids=$(pm list users 2>/dev/null | sed -n 's/^[[:space:]]*UserInfo{\([0-9]*\):.*/\1/p')
     [ -n "$user_ids" ] || user_ids="0"
     for u in $user_ids; do
-        for pkg in org.torproject.android org.torproject.torbrowser; do
+        for pkg in org.froggerpro.veil org.torproject.android org.torproject.torbrowser; do
             puid=$(pm list packages -U --user "$u" "$pkg" 2>/dev/null | awk -v p="package:$pkg" '$1 == p { sub(/^uid:/, "", $2); print $2; exit }')
             if [ -n "$puid" ]; then
                 [ "$u" -gt 0 ] && [ "$puid" -lt 100000 ] && puid=$(( u * 100000 + puid ))

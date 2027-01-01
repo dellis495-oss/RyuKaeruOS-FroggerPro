@@ -41,7 +41,7 @@ object OsintEngine {
     const val TOR_HOST = "127.0.0.1"
     const val TOR_SOCKS_PORT = 9050
 
-    /** True if a Tor SOCKS listener (Orbot / Kaeru Dark) accepts connections on 127.0.0.1:9050. */
+    /** True if a Tor SOCKS listener (Veil / Orbot / Kaeru Dark) accepts connections on 127.0.0.1:9050. */
     suspend fun torReachable(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             java.net.Socket().use { it.connect(InetSocketAddress(TOR_HOST, TOR_SOCKS_PORT), 800) }

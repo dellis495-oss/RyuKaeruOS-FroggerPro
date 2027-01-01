@@ -35,6 +35,11 @@ android_app {
     name: "KaeruBrowser",
     defaults: ["kaeru_browser_defaults"],
     manifest: "AndroidManifest.xml",
+    // The stock browsers.
+    overrides: [
+        "Jelly",
+        "Browser2",
+    ],
 }
 
 android_app {
