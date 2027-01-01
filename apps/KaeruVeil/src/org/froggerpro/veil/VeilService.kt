@@ -11,7 +11,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.service.quicksettings.TileService
 import java.net.Inet4Address
@@ -102,7 +106,11 @@ class VeilService : VpnService() {
             watching = true
             getSystemService(ConnectivityManager::class.java).run {
                 network = activeNetwork // Veil is outside its own tunnel, so this is the real one.
-                registerDefaultNetworkCallback(networks)
+                // Not the default network: for the app that owns a VPN Android counts its own tunnel as that,
+                // and the tunnel never gets lost. This request leaves VPNs out.
+                registerBestMatchingNetworkCallback(
+                    NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+                    networks, Handler(Looper.getMainLooper()))
             }
             serverCheck = worker.scheduleWithFixedDelay({ runCatching { checkServer() } }, 60, 60, TimeUnit.SECONDS)
         }

@@ -391,7 +391,7 @@ object Blue {
     }
 
     suspend fun setStayAwake(on: Boolean) =
-        Root.runHost("settings put global stay_on_while_plugged_in ${if (on) 3 else 0}", 15)
+        Root.runHost("settings put global stay_on_while_plugged_in ${if (on) 15 else 0}", 15)
 
     suspend fun setVerifyAdb(on: Boolean) =
         Root.runHost("settings put global verifier_verify_adb_installs ${if (on) 1 else 0}", 15)
