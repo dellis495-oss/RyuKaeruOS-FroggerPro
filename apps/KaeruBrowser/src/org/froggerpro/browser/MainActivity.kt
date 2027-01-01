@@ -291,7 +291,11 @@ class MainActivity : ComponentActivity() {
         if (!canUseTor() || !OnlyTcp.locked) { engineSafe = false; return }
         ownTor.onPort = { port -> lastPort = port; connect() }
         if (ownTor.percent == 0) ownTor.start(bridges())
-        lifecycleScope.launch { engineSafe = !leaksAddress(); connect() }
+        lifecycleScope.launch {
+            engineSafe = !leaksAddress()
+            android.util.Log.i("KaeruOnion", "web engine keeps the address: $engineSafe")
+            connect()
+        }
     }
 
     /** Points the web engine at Tor, or at nothing while there is no Tor. */
@@ -523,11 +527,18 @@ class MainActivity : ComponentActivity() {
             @SuppressLint("SetJavaScriptEnabled")
             web.settings.javaScriptEnabled = true
             web.loadDataWithBaseURL("https://check.invalid/", "<script>window.k='';try{const p=new RTCPeerConnection();" +
-                "p.onicecandidate=e=>{k+=e.candidate?(e.candidate.candidate||''):'.'};p.createDataChannel('x');" +
+                "p.onicecandidate=e=>{k+=e.candidate?(e.candidate.candidate||'')+'\\n':'.'};p.createDataChannel('x');" +
                 "p.createOffer().then(o=>p.setLocalDescription(o)).catch(()=>{k+='.'})}catch(e){k+='.'}</script>", "text/html", "utf-8", null)
-            repeat(25) {
+            for (i in 1..25) {
                 delay(200)
                 val found = js(web, "window.k")
+                // With only TCP left and that going through Tor, a random name is all that a site can get.
+                if (onlyTor) {
+                    val all = org.json.JSONTokener(found).nextValue() as? String ?: continue
+                    if (Torrc.showsAddress(all.removeSuffix("."))) return true
+                    if (all.endsWith(".")) return false
+                    continue
+                }
                 if ("candidate" in found) return true
                 if (found.endsWith(".\"")) return false
             }

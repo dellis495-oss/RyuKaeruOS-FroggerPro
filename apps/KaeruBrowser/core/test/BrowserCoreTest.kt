@@ -67,5 +67,10 @@ fun main() {
     check(Torrc.progress("Jan 01 12:00:00.000 [notice] Bootstrapped 45% (requesting_descriptors): Asking") == 45 && Torrc.progress("Bootstrapped x%") == null)
     check(Torrc.port("250-net/listeners/socks=\"127.0.0.1:41235\"") == 41235 && Torrc.port("250-net/listeners/socks=\"\"") == null)
     check(Torrc.port("250-net/listeners/socks=\"10.0.0.1:41235\"") == null && Torrc.port("250 OK") == null)
+    val hidden = "candidate:1 1 tcp 1518280447 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.local 9 typ host tcptype active generation 0"
+    check(!Torrc.showsAddress("") && !Torrc.showsAddress("$hidden\n$hidden\n"))
+    for (c in listOf("candidate:1 1 udp 2122260223 192.168.1.7 50000 typ host", "$hidden\ncandidate:1 1 udp 1 203.0.113.9 50000 typ srflx raddr 0.0.0.0 rport 0",
+        "candidate:1 1 tcp 1 2001:db8::1 9 typ host", "candidate:1 1 udp 1 a.local 1 typ relay raddr 192.168.1.7 rport 1", "candidate:garbage"))
+        check(Torrc.showsAddress(c)) { c }
     println("BrowserCoreTest OK")
 }

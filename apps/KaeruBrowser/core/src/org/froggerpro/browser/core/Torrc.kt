@@ -43,4 +43,10 @@ object Torrc {
     fun progress(line: String): Int? = Regex("Bootstrapped (\\d{1,3})%").find(line)?.groupValues?.get(1)?.toInt()
 
     fun port(answer: String): Int? = Regex("net/listeners/socks=\"127\\.0\\.0\\.1:(\\d{1,5})\"").find(answer)?.groupValues?.get(1)?.toInt()
+
+    /** Whether WebRTC's own list of ways to reach this phone tells more than random names. One way per line. */
+    fun showsAddress(candidates: String) = candidates.lines().filter { it.isNotBlank() }.any { line ->
+        val part = line.trim().split(' ')
+        part.getOrNull(4)?.let { Regex("[0-9a-f-]{36}\\.local").matches(it) } != true || ("raddr" in part && part.getOrNull(part.indexOf("raddr") + 1) != "0.0.0.0")
+    }
 }
