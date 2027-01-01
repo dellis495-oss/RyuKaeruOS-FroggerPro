@@ -7,11 +7,13 @@ import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.os.LocaleList
 import android.os.Message
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -103,6 +105,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
@@ -115,11 +118,15 @@ import org.froggerpro.browser.core.Address
 import org.froggerpro.browser.core.Blocker
 import org.froggerpro.browser.core.DataUrl
 import org.froggerpro.browser.core.Search
+import org.froggerpro.browser.core.Torrc
 import org.froggerpro.common.KaeruTheme
 import org.froggerpro.common.LanAccess
 
 private const val MAX_TABS = 12
-private const val TOR_PORT = 9050
+/** Where Veil offers its Tor. */
+private const val VEIL_PORT = 9050
+/** Nothing answers here, and no app may: ports this low belong to the system. */
+private const val DEAD_PORT = 9
 private const val LAN_BLOCKED = "Android keeps this browser out of your home network until you allow it. Type the address again to be asked."
 
 /** Video call technology tells every site the real address, even behind Tor, so pages never get it. */
@@ -128,6 +135,19 @@ private const val NO_WEBRTC = "for (const n of ['RTCPeerConnection','webkitRTCPe
 
 /** The data of these outlives "erase", and few sites need them. */
 private const val NO_WORKERS = "try { delete Navigator.prototype.serviceWorker; delete window.caches; } catch (e) {}"
+
+/** Parts of the web that are attacked often or tell phones apart. Few sites miss them. */
+private const val SAFER = "for (const n of ['WebGLRenderingContext','WebGL2RenderingContext','GPU','WebAssembly','AudioContext','webkitAudioContext','OfflineAudioContext','webkitOfflineAudioContext'])" +
+    " try { Object.defineProperty(window, n, {value: undefined, writable: false, configurable: false}); } catch (e) {}" +
+    "for (const c of [window.HTMLCanvasElement, window.OffscreenCanvas]) try { const g = c.prototype.getContext;" +
+    "c.prototype.getContext = function(t, ...a) { return String(t).toLowerCase() === '2d' ? g.call(this, '2d', ...a) : null }; } catch (e) {}" +
+    "try { delete Navigator.prototype.gpu; } catch (e) {}"
+
+internal enum class Safety(val label: String, val about: String) {
+    STANDARD("Standard", "Sites work as usual."),
+    SAFER("Safer", "3D graphics, WebAssembly and sound processing are hidden from sites. Some will not work."),
+    SAFEST("Safest", "No scripts at all. Many sites will not work."),
+}
 
 private val HEADERS = mapOf("DNT" to "1", "Sec-GPC" to "1")
 private const val LOOP_MS = 15_000L
@@ -169,7 +189,21 @@ internal class Tab(val web: WebView) {
 class MainActivity : ComponentActivity() {
     internal val tabs = mutableStateListOf<Tab>()
     internal var current by mutableIntStateOf(-1)
+    /** Kaeru Onion: the same browser, but nothing ever leaves it outside Tor. */
+    internal val onlyTor by lazy { resources.getBoolean(R.bool.only_tor) }
+    internal val ownTor by lazy { TorProcess.of(this) }
+    internal var safety by mutableStateOf(Safety.STANDARD)
+    /** Pages really go through Tor right now. */
     internal var tor by mutableStateOf(false)
+    /** They must not go anywhere else. */
+    private val viaTor get() = onlyTor || tor
+    @Volatile private var torPort = VEIL_PORT
+    private var lastPort: Int? = null
+    /** The web engine was tested and keeps the real address to itself. */
+    private var engineSafe by mutableStateOf<Boolean?>(null)
+    /** What the owner wanted to open while Tor was still starting. */
+    private var waiting: Pair<String, Boolean>? = null
+    internal val engineLeaks get() = engineSafe == false
     internal var search by mutableStateOf(Search.DUCKDUCKGO)
     internal var scripts by mutableStateOf(true)
     internal var secure by mutableStateOf(true)
@@ -205,19 +239,33 @@ class MainActivity : ComponentActivity() {
     }
     private val askRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Our own resources must not be touched before the configuration is changed.
+        if (!base.resources.getBoolean(R.bool.only_tor)) return
+        // Language and time zone would tell sites a lot about where the owner is. This has to come before the web engine.
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        LocaleList.setDefault(LocaleList(Locale.US))
+        applyOverrideConfiguration(Configuration().apply { setLocales(LocaleList(Locale.US)) })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (onlyTor) {
+            safety = runCatching { Safety.valueOf(prefs.getString("safety", "").orEmpty()) }.getOrDefault(Safety.STANDARD)
+            if (canUseTor()) proxy(DEAD_PORT) {}
+        }
         blocker = assets.open("trackers.txt").bufferedReader().useLines { Blocker(it) }
         search = runCatching { Search.valueOf(prefs.getString("search", "").orEmpty()) }.getOrDefault(Search.DUCKDUCKGO)
-        scripts = prefs.getBoolean("scripts", true)
+        scripts = if (onlyTor) safety != Safety.SAFEST else prefs.getBoolean("scripts", true)
         setSecureScreen(prefs.getBoolean("secure", true))
         // A crash or a killed app leaves data behind, so every start begins empty.
         if (!engineStarted) runCatching { File(dataDir, "app_webview").deleteRecursively() }
         engineStarted = true
         wipeData()
-        val torBefore = prefs.getBoolean("tor", false)
-        if (!torBefore && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) ProxyController.getInstance().clearProxyOverride(mainExecutor) {}
+        val torBefore = !onlyTor && prefs.getBoolean("tor", false)
+        if (!onlyTor && !torBefore && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) ProxyController.getInstance().clearProxyOverride(mainExecutor) {}
         ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
             override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? = check(request.url, null)
         })
@@ -229,6 +277,57 @@ class MainActivity : ComponentActivity() {
             // Android may have closed the app while Tor was on. Never open the next page without it unasked.
             if (torBefore) useTor(true) { take(intent) } else take(intent)
         } else if (torBefore) useTor(true)
+        if (onlyTor) startOwnTor()
+    }
+
+    private fun canUseTor() = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+
+    private fun proxy(port: Int, then: () -> Unit) = ProxyController.getInstance().setProxyOverride(
+        ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$port").removeImplicitRules().build(), mainExecutor, then)
+
+    private fun startOwnTor() {
+        if (!canUseTor()) { engineSafe = false; return }
+        ownTor.onPort = { port -> lastPort = port; connect() }
+        if (ownTor.percent == 0) ownTor.start(bridges())
+        lifecycleScope.launch { engineSafe = !leaksAddress(); connect() }
+    }
+
+    /** Points the web engine at Tor, or at nothing while there is no Tor. */
+    private fun connect() {
+        val port = lastPort
+        if (port == null || engineSafe != true) { tor = false; proxy(DEAD_PORT) {}; return }
+        torPort = port
+        proxy(port) {
+            // Tor may have stopped again in the meantime.
+            if (lastPort != port || isDestroyed) return@proxy
+            tor = true
+            waiting?.let { (url, newTab) -> waiting = null; open(url, newTab) }
+        }
+    }
+
+    internal fun bridgeText() = prefs.getString("bridges", "").orEmpty()
+    private fun bridges() = Torrc.bridges(bridgeText()).orEmpty()
+    internal fun builtInBridges() = assets.open("bridges.txt").bufferedReader().use { it.readText().trim() }
+
+    /** False when a line is not a bridge. */
+    internal fun useBridges(text: String): Boolean {
+        val lines = Torrc.bridges(text) ?: return false
+        prefs.edit().putString("bridges", lines.joinToString("\n")).apply()
+        ownTor.start(lines)
+        return true
+    }
+
+    internal fun useSafety(level: Safety) {
+        prefs.edit().putString("safety", level.name).apply()
+        safety = level
+        scripts = level != Safety.SAFEST
+        newIdentity()
+    }
+
+    internal fun newIdentity() {
+        erase()
+        if (onlyTor) ownTor.newIdentity()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -251,11 +350,19 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) erase()
+        if (isFinishing) {
+            erase()
+            if (onlyTor) ownTor.run { onPort = {}; stop() }
+        }
         super.onDestroy()
     }
 
     private fun take(intent: Intent) {
+        if (onlyTor) {
+            // Another app could send a marked link to tie this session to the owner, so nothing opens by itself.
+            (intent.dataString ?: intent.getStringExtra(Intent.EXTRA_TEXT))?.take(8_000)?.replace(Regex("\\s+"), " ")?.trim()?.let { draft = it }
+            return
+        }
         val text = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_WEB_SEARCH -> intent.getStringExtra("query")
@@ -293,10 +400,15 @@ class MainActivity : ComponentActivity() {
     internal fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     internal fun open(url: String, newTab: Boolean = false) {
+        if (onlyTor && !tor) {
+            if (engineLeaks) say("This phone's web engine can't be used with Tor") else { waiting = url to newTab; say("This opens when Tor is connected.") }
+            return
+        }
         if (torPending) { say("Connecting to Tor. Try again in a moment."); return }
         val clean = Address.withoutTracking(url)
         val host = Address.host(clean)
         if (host != null && Address.isOnion(host) && !tor) { say(".onion pages need Tor. Switch it on in the menu."); return }
+        if (onlyTor && host != null && Address.isLocal(host)) { say("Your home network can't be reached through Tor."); return }
         if (host != null && lanBlocked(host)) {
             lanWaiting = url to newTab
             askLan.launch(LanAccess.PERMISSION)
@@ -310,7 +422,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Android 17 keeps apps out of the home network until the owner allows it. This phone itself is not meant. */
-    private fun lanBlocked(host: String) = !tor && Address.isLocal(host) && !Address.isThisPhone(host) && !LanAccess.granted(this)
+    private fun lanBlocked(host: String) = !viaTor && Address.isLocal(host) && !Address.isThisPhone(host) && !LanAccess.granted(this)
 
     internal fun openPlain(tab: Tab, url: String) {
         Address.host(url)?.let { plainAllowed += it }
@@ -328,6 +440,7 @@ class MainActivity : ComponentActivity() {
     /** Removes every trace: tabs, cookies, site data, cache and passwords typed in this session. */
     internal fun erase() {
         leaveFullscreen()
+        waiting = null
         session.incrementAndGet()
         val open = synchronized(running) { running.toList() }
         if (open.isNotEmpty()) thread { open.forEach { runCatching { it.disconnect() } } }
@@ -354,8 +467,7 @@ class MainActivity : ComponentActivity() {
     /** Only switches when Tor really answers. While it is on, a stopped Tor means no connection, never a direct one. */
     internal fun useTor(on: Boolean, then: () -> Unit = {}) {
         // Without the start script pages could use WebRTC, which shows the real address.
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) ||
-            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if (!canUseTor()) {
             prefs.edit().putBoolean("tor", false).apply()
             say("This web engine can't use Tor")
             return
@@ -371,7 +483,7 @@ class MainActivity : ComponentActivity() {
             val answers = withContext(Dispatchers.IO) {
                 runCatching {
                     Socket().use { s ->
-                        s.connect(InetSocketAddress("127.0.0.1", TOR_PORT), 2_000)
+                        s.connect(InetSocketAddress("127.0.0.1", VEIL_PORT), 2_000)
                         s.soTimeout = 2_000
                         s.getOutputStream().write(byteArrayOf(5, 1, 0))
                         s.getInputStream().read() == 5
@@ -392,8 +504,8 @@ class MainActivity : ComponentActivity() {
             }
             // Nothing from before may be linked to the Tor session.
             erase()
-            val config = ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$TOR_PORT").removeImplicitRules().build()
-            ProxyController.getInstance().setProxyOverride(config, mainExecutor) { tor = true; torPending = false; then() }
+            torPort = VEIL_PORT
+            proxy(VEIL_PORT) { tor = true; torPending = false; then() }
         }
     }
 
@@ -404,7 +516,7 @@ class MainActivity : ComponentActivity() {
      */
     private suspend fun leaksAddress(): Boolean {
         val net = getSystemService(ConnectivityManager::class.java)
-        if (net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return false
+        if (!onlyTor && net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return false
         val web = WebView(this)
         try {
             @SuppressLint("SetJavaScriptEnabled")
@@ -429,14 +541,14 @@ class MainActivity : ComponentActivity() {
         val plain = url.scheme == "http" && !Address.isLocal(host) && !Address.isOnion(host) && host !in plainAllowed
         val spy = blocker.blocks(host, tab?.page)
         // A public page must not reach into the home network.
-        val inside = Address.isLocal(host) && tab?.page?.let { !Address.isLocal(it) } == true
+        val inside = Address.isLocal(host) && onlyTor || Address.isLocal(host) && tab?.page?.let { !Address.isLocal(it) } == true
         if (!plain && !spy && !inside) return null
         tab?.blocked?.incrementAndGet()
         return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
     /** Kaeru Pass has no internet access and keeps nothing of what it sees. No other password manager gets to read pages. */
-    private fun passFillsIn(): Boolean = runCatching {
+    private fun passFillsIn(): Boolean = !onlyTor && runCatching {
         getSystemService(AutofillManager::class.java)?.autofillServiceComponentName?.packageName in listOf("org.froggerpro.pass", "org.froggerpro.pass.standalone")
     }.getOrDefault(false)
 
@@ -468,7 +580,7 @@ class MainActivity : ComponentActivity() {
         web.importantForAutofill = autofill
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(web, "$NO_WEBRTC\n$NO_WORKERS", setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(web, "$NO_WEBRTC\n$NO_WORKERS" + if (onlyTor && safety != Safety.STANDARD) "\n$SAFER" else "", setOf("*"))
         }
         web.webViewClient = Client(tab)
         web.webChromeClient = Chrome(tab)
@@ -492,7 +604,7 @@ class MainActivity : ComponentActivity() {
                 val scheme = request.url.scheme?.lowercase()
                 val host = request.url.host?.lowercase()
                 val blocked = scheme !in listOf("http", "https") || host == null ||
-                    (Address.isOnion(host) && !tor) ||
+                    (Address.isOnion(host) && !tor) || (onlyTor && (!tor || Address.isLocal(host))) ||
                     (scheme == "http" && !Address.isLocal(host) && !Address.isOnion(host) && host !in plainAllowed)
                 if (blocked) {
                     view.post { tab.problem = "This page was blocked, because it is not encrypted or can't be opened here." }
@@ -516,13 +628,13 @@ class MainActivity : ComponentActivity() {
             if (!request.isForMainFrame) return false
             val better = Address.withoutTracking(if (host in plainAllowed) url else Address.upgrade(url))
             if (better == url && !(Address.isOnion(host) && !tor)) return false
-            if (Address.isOnion(host) && !tor) { say(".onion pages need Tor. Switch it on in the menu."); return true }
+            if (Address.isOnion(host) && !tor) { say(if (onlyTor) "Tor is not connected right now." else ".onion pages need Tor. Switch it on in the menu."); return true }
             val now = SystemClock.elapsedRealtime()
             if (request.isRedirect && tab.corrected?.let { (u, at) -> u == better && now - at < LOOP_MS } == true) {
                 // The site sends us straight back. Only the tracking part is left in then; encryption is not given up.
                 if (Address.upgrade(url) == url) return false
                 tab.problem = "This site only works without encryption."
-                tab.plainOffer = if (tor) null else url
+                tab.plainOffer = if (viaTor) null else url
                 return true
             }
             tab.corrected = better to now
@@ -547,7 +659,7 @@ class MainActivity : ComponentActivity() {
             tab.problem = if (request.url.host?.let { lanBlocked(it) } == true) LAN_BLOCKED else error.description.toString()
             val url = request.url.toString()
             // Tor's exit could read and change an unencrypted page, so that is not offered there.
-            tab.plainOffer = if (url.startsWith("https://") && !tor) "http://" + url.substring(8) else null
+            tab.plainOffer = if (url.startsWith("https://") && !viaTor) "http://" + url.substring(8) else null
         }
 
         override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
@@ -602,7 +714,8 @@ class MainActivity : ComponentActivity() {
 
     /** Our own download, because Android's download service would go around Tor. */
     internal fun save(url: String, name: String) {
-        val viaTor = tor
+        val viaTor = viaTor
+        if (onlyTor && !tor) { say("Tor is not connected right now."); return }
         val started = session.get()
         val agent = tabs.getOrNull(current)?.web?.settings?.userAgentString
         val safeName = Address.safeDownloadName(name)
@@ -665,7 +778,7 @@ class MainActivity : ComponentActivity() {
     private fun fetch(url: String, name: String, viaTor: Boolean, agent: String?, started: Int) {
         val initialHost = Address.host(url) ?: throw IOException("invalid download address")
         val initialLocal = Address.isLocal(initialHost)
-        val proxy = if (viaTor) Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("127.0.0.1", TOR_PORT)) else Proxy.NO_PROXY
+        val proxy = if (viaTor) Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("127.0.0.1", torPort)) else Proxy.NO_PROXY
         var currentUrl = url
         var hops = 0
         while (true) {
@@ -764,7 +877,7 @@ private fun BrowserApp(activity: MainActivity) {
                     editing = it.isFocused
                 },
                 singleLine = true, placeholder = { Text("Search or address") },
-                label = { Text(if (activity.tor) "Tor" else if (tab?.url?.startsWith("http://") == true) "Not encrypted" else "Private") },
+                label = { Text(if (activity.tor) "Tor" else if (activity.onlyTor) "Tor is not connected" else if (tab?.url?.startsWith("http://") == true) "Not encrypted" else "Private") },
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
                     Address.fromInput(typed.text, activity.search)?.let { activity.open(it) }
@@ -776,7 +889,7 @@ private fun BrowserApp(activity: MainActivity) {
         }
         if (tab != null && tab.progress < 100) LinearProgressIndicator({ tab.progress / 100f }, Modifier.fillMaxWidth().height(2.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (tab == null) Home(activity)
+            if (tab == null) if (activity.onlyTor) OnionHome(activity) else Home(activity)
             else {
                 key(tab) {
                     AndroidView({ tab.web.also { w -> (w.parent as? ViewGroup)?.removeView(w) } }, Modifier.fillMaxSize())
@@ -789,7 +902,7 @@ private fun BrowserApp(activity: MainActivity) {
                 if (tab.blockedShown > 0) "${tab.blockedShown} blocked" else "", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button({ activity.erase() }) { Text("Erase") }
+            Button({ activity.newIdentity() }) { Text(if (activity.onlyTor) "New identity" else "Erase") }
             TextButton({ if (tab.progress < 100) tab.web.stopLoading() else tab.web.reload() }) { Text(if (tab.progress < 100) "Stop" else "Reload") }
         }
     }
@@ -854,12 +967,14 @@ private fun MenuDialog(activity: MainActivity, onClose: () -> Unit) = AlertDialo
     title = { Text("Menu") },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            Setting("Use Tor (erases everything first)", activity.tor) { activity.useTor(it); onClose() }
-            Setting("JavaScript (many sites need it)", activity.scripts) { activity.useScripts(it) }
+            if (activity.onlyTor) OnionSettings(activity, onClose) else {
+                Setting("Use Tor (erases everything first)", activity.tor) { activity.useTor(it); onClose() }
+                Setting("JavaScript (many sites need it)", activity.scripts) { activity.useScripts(it) }
+            }
             Setting("Block screenshots", activity.secure) { activity.setSecureScreen(it) }
             Text("Search with")
             Search.entries.forEach { s -> FilterChip(activity.search == s, { activity.useSearch(s) }, { Text(s.label) }) }
-            TextButton({ activity.askDefault(); onClose() }) { Text("Make this my browser") }
+            if (!activity.onlyTor) TextButton({ activity.askDefault(); onClose() }) { Text("Make this my browser") }
         }
     },
     confirmButton = { TextButton(onClose) { Text("Close") } },

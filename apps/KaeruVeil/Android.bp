@@ -58,6 +58,14 @@ cc_prebuilt_binary {
     srcs: ["prebuilt/tor"],
 }
 
+// Bridges for Kaeru Onion: the Tor Project's lyrebird, built by engine/build-obfs4.sh.
+cc_prebuilt_binary {
+    name: "kaeru_veil_obfs4",
+    defaults: ["kaeru_veil_program"],
+    stem: "obfs4",
+    srcs: ["prebuilt/obfs4"],
+}
+
 android_app {
     name: "KaeruVeil",
     required: [

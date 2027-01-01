@@ -50,5 +50,22 @@ fun main() {
     check(b.blocks("TRACKER.COM.", "NEWS.COM"))
     check(!b.blocks("tracker.com", "www.tracker.com") && !b.blocks("site.com", "news.com") && b.blocks("ads.site.com", "site.com"))
     check(!b.blocks("nottracker.com", "news.com"))
+    val fp = "A".repeat(40)
+    val cert = "b".repeat(70)
+    val o4 = "obfs4 192.0.2.7:443 $fp cert=$cert iat-mode=0"
+    check(Torrc.bridges("") == emptyList<String>() && Torrc.bridges(" \n\n") == emptyList<String>())
+    check(Torrc.bridges("  Bridge $o4 \r\n\n192.0.2.8:9001 $fp\n[2001:db8::1]:443") == listOf(o4, "192.0.2.8:9001 $fp", "[2001:db8::1]:443"))
+    for (bad in listOf("hello", "snowflake 192.0.2.3:80 $fp", "192.0.2.8", "192.0.2.8:99999", "300.1.1.1:443", "$o4\nhello", "obfs4 192.0.2.7:443 $fp",
+        "$o4\u000bControlPort 9051", "$o4 \"", "$o4 #x", "obfs4 192.0.2.7:443 $fp cert=$cert iat-mode=9"))
+        check(Torrc.bridges(bad) == null) { bad }
+    val plain = Torrc.write("/data/x/e", emptyList(), null)
+    check("SocksPort auto IsolateClientAddr IsolateDestAddr\n" in plain && "ControlSocket \"/data/x/e/c\"\n" in plain && "ClientOnly 1\n" in plain)
+    check("Bridge" !in plain && "ControlPort" !in plain && "9050" !in plain)
+    val bridged = Torrc.write("/data/x/e", listOf(o4), "/lib/libobfs4.so")
+    check("UseBridges 1\n" in bridged && "Bridge $o4\n" in bridged && "ClientTransportPlugin obfs4 exec /lib/libobfs4.so\n" in bridged)
+    check(runCatching { Torrc.write("/data/\"x", emptyList(), null) }.isFailure && runCatching { Torrc.write("/d", listOf(o4), null) }.isFailure)
+    check(Torrc.progress("Jan 01 12:00:00.000 [notice] Bootstrapped 45% (requesting_descriptors): Asking") == 45 && Torrc.progress("Bootstrapped x%") == null)
+    check(Torrc.port("250-net/listeners/socks=\"127.0.0.1:41235\"") == 41235 && Torrc.port("250-net/listeners/socks=\"\"") == null)
+    check(Torrc.port("250-net/listeners/socks=\"10.0.0.1:41235\"") == null && Torrc.port("250 OK") == null)
     println("BrowserCoreTest OK")
 }
