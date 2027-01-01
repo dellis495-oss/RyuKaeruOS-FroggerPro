@@ -17,6 +17,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStructure
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.EditorInfo
@@ -40,7 +41,6 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
@@ -138,6 +139,19 @@ private class PrivateWebView(context: Context) : WebView(context) {
         super.onCreateInputConnection(outAttrs).also { outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
 }
 
+/**
+ * Compose describes its own text fields to autofill, and Android then skips every view inside it, so the page would be
+ * left out. This frame hands over the open page and nothing else; the address field is nobody's business.
+ */
+private class PageOnlyAutofill(context: Context, private val page: () -> WebView?) : FrameLayout(context) {
+    override fun dispatchProvideAutofillStructure(structure: ViewStructure, flags: Int) {
+        onProvideAutofillStructure(structure, flags)
+        val web = page()?.takeIf { it.isAttachedToWindow } ?: return
+        structure.setChildCount(1)
+        web.dispatchProvideAutofillStructure(structure.newChild(0), flags)
+    }
+}
+
 internal class Tab(val web: WebView) {
     var url by mutableStateOf("")
     var title by mutableStateOf("")
@@ -174,6 +188,8 @@ class MainActivity : ComponentActivity() {
     /** Sites the owner opened without encryption, until everything is erased. */
     private val plainAllowed = java.util.Collections.synchronizedSet(HashSet<String>())
     private lateinit var blocker: Blocker
+    private lateinit var frame: PageOnlyAutofill
+    private var autofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
@@ -205,7 +221,9 @@ class MainActivity : ComponentActivity() {
         ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
             override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? = check(request.url, null)
         })
-        setContent { KaeruTheme { Surface(Modifier.fillMaxSize()) { BrowserApp(this) } } }
+        frame = PageOnlyAutofill(this) { tabs.getOrNull(current)?.web }
+        frame.addView(ComposeView(this).apply { setContent { KaeruTheme { Surface(Modifier.fillMaxSize()) { BrowserApp(this@MainActivity) } } } })
+        setContentView(frame)
         // Opened again from recent apps: the old link must not come back after it was erased.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             // Android may have closed the app while Tor was on. Never open the next page without it unasked.
@@ -225,6 +243,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Android's setting may have changed in the meantime.
+        autofill = if (passFillsIn()) View.IMPORTANT_FOR_AUTOFILL_YES else View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        frame.importantForAutofill = autofill
+        tabs.forEach { it.web.importantForAutofill = autofill }
         tabs.forEach { it.web.onResume() }
     }
 
@@ -443,7 +465,7 @@ class MainActivity : ComponentActivity() {
             // Leaves out the phone model and Android build.
             userAgentString = userAgentString.replace(Regex("\\(Linux; Android [^)]*\\)"), "(Linux; Android 10; K)").replace(" Version/4.0", "")
         }
-        web.importantForAutofill = if (passFillsIn()) View.IMPORTANT_FOR_AUTOFILL_YES else View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        web.importantForAutofill = autofill
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(web, "$NO_WEBRTC\n$NO_WORKERS", setOf("*"))
