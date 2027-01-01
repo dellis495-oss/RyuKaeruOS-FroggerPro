@@ -12,6 +12,12 @@
         <package android:name="org.froggerpro.notes" />
         <package android:name="org.froggerpro.files" />
         <package android:name="org.froggerpro.ryuheart" />
+        <!-- To tell a browser from an app that only claims to show a site. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <application
@@ -45,6 +51,24 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- Only Android itself can ask it, and only after the owner chose Pass in Android's settings. -->
+        <service
+            android:name=".PassAutofillService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/autofill" />
+        </service>
+        <activity
+            android:name=".AutofillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
 
         <!-- Clears a copied secret after 45 seconds, also when another app is in front. -->
         <service android:name=".ClipboardClearService" android:exported="false" />

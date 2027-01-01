@@ -626,7 +626,10 @@ object PassVaultCodec {
         append("    </Group>\n  </Root>\n</KeePassFile>\n")
     }
 
-    fun importKeePassXml(xml: String): List<PassEntry> {
+    fun importKeePassXml(xml: String): List<PassEntry> = importKeePass(xml).entries
+
+    /** [secrets] undoes the hiding of passwords inside a .kdbx file; it has to see every hidden value in order. */
+    internal fun importKeePass(xml: String, secrets: KeyStream? = null): ImportResult {
         // KeePass never writes a DOCTYPE; one could pull in other files. Android's parser does not
         // know the features below and throws, so the text check has to be the real guard.
         require(!xml.contains("<!DOCTYPE", ignoreCase = true) && !xml.contains("<!ENTITY", ignoreCase = true)) {
@@ -643,6 +646,15 @@ object PassVaultCodec {
         }
         val doc = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
         val entries = ArrayList<PassEntry>()
+        var files = 0
+        if (secrets != null) {
+            val values = doc.getElementsByTagName("Value")
+            for (i in 0 until values.length) {
+                val v = values.item(i) as org.w3c.dom.Element
+                if (!v.getAttribute("Protected").equals("True", ignoreCase = true)) continue
+                v.textContent = String(secrets.apply(java.util.Base64.getMimeDecoder().decode(v.textContent.orEmpty())), Charsets.UTF_8)
+            }
+        }
 
         fun directText(el: org.w3c.dom.Element, tag: String): String {
             val nl = el.childNodes
@@ -653,7 +665,12 @@ object PassVaultCodec {
             return ""
         }
 
+        // Deleted entries stay deleted.
+        val meta = doc.getElementsByTagName("Meta").item(0) as? org.w3c.dom.Element
+        val bin = meta?.takeIf { directText(it, "RecycleBinEnabled").equals("True", ignoreCase = true) }?.let { directText(it, "RecycleBinUUID") }.orEmpty()
+
         fun walkGroup(gEl: org.w3c.dom.Element, parentName: String, isTop: Boolean) {
+            if (bin.isNotEmpty() && directText(gEl, "UUID") == bin) return
             val gname = directText(gEl, "Name").trim().ifEmpty { parentName }
             val nl = gEl.childNodes
             for (i in 0 until nl.length) {
@@ -664,22 +681,30 @@ object PassVaultCodec {
                         val elChildren = node.childNodes
                         for (j in 0 until elChildren.length) {
                             val s = elChildren.item(j) as? org.w3c.dom.Element ?: continue
+                            if (s.tagName == "Binary") files++
                             if (s.tagName == "String") {
                                 val k = directText(s, "Key")
                                 if (k.isNotEmpty()) fields[k] = directText(s, "Value")
                             }
                         }
                         val tagsRaw = directText(node, "Tags")
-                        val tags = tagsRaw.replace(',', ';').split(';').map { it.trim() }.filter { it.isNotEmpty() }
+                        val apps = fields.filterKeys { ANDROID_APP.matches(it) }.values.filter { it.isNotBlank() }.map { "app:${it.trim()}" }
+                        val tags = (tagsRaw.replace(',', ';').split(';').map { it.trim() }.filter { it.isNotEmpty() } + apps).distinct()
+                        val otp = keePassOtp(fields)
+                        // Own fields of the entry have no place in Pass, so they go into the notes instead of getting lost.
+                        val more = fields.filter { (k, v) ->
+                            v.isNotBlank() && k !in KEEPASS_FIELDS && !ANDROID_APP.matches(k) && !k.startsWith("AndroidApp Signature") &&
+                                !(otp.isNotEmpty() && KEEPASS_OTP.any { k.startsWith(it) })
+                        }.map { (k, v) -> "$k: $v" }
                         entries.add(
                             PassEntry(
                                 title = (fields["Title"] ?: "").ifEmpty { "Untitled" },
                                 username = fields["UserName"] ?: fields["Username"] ?: "",
                                 password = fields["Password"] ?: "",
                                 url = fields["URL"] ?: "",
-                                totpUri = fields["otp"] ?: fields["TOTP"] ?: "",
+                                totpUri = otp,
                                 sshKey = fields["SSHKey"] ?: "",
-                                notes = fields["Notes"] ?: "",
+                                notes = (listOf(fields["Notes"].orEmpty()) + more).filter { it.isNotEmpty() }.joinToString("\n"),
                                 group = if (isTop) gname.ifEmpty { "General" } else gname.ifEmpty { "General" },
                                 tags = tags,
                             ),
@@ -699,6 +724,31 @@ object PassVaultCodec {
                 if (n.tagName == "Group") walkGroup(n, "General", true)
             }
         }
-        return entries
+        return ImportResult(entries, if (files == 0) emptyList() else listOf("$files attached files were not taken over"))
+    }
+
+    private val ANDROID_APP = Regex("AndroidApp\\d*")
+    private val KEEPASS_FIELDS = setOf("Title", "UserName", "Username", "Password", "URL", "Notes", "SSHKey")
+    private val KEEPASS_OTP = listOf("otp", "TOTP", "TimeOtp-")
+
+    /** The ways KeePass, KeePassXC and their add-ons store a 2FA secret. Empty when there is none that Pass can use. */
+    private fun keePassOtp(f: Map<String, String>): String {
+        fun uri(secret: String, period: String?, digits: String?, algorithm: String?): String = runCatching {
+            TotpSpec(secret, f["Title"].orEmpty().replace(":", " "), f["UserName"].orEmpty(),
+                algorithm.orEmpty().uppercase().removePrefix("HMAC-").replace("SHA-", "SHA").ifEmpty { "SHA1" },
+                digits?.toInt() ?: 6, period?.toInt() ?: 30).toUri().also { Totp.parseOtpAuth(it) }
+        }.getOrDefault("")
+        val otp = (f["otp"] ?: f["TOTP"]).orEmpty().trim()
+        if (otp.startsWith("otpauth://", ignoreCase = true)) return otp
+        if (otp.startsWith("key=", ignoreCase = true)) {
+            val m = otp.split('&').associate { it.substringBefore('=').lowercase() to it.substringAfter('=').replace("%3d", "=", ignoreCase = true) }
+            return uri(m["key"].orEmpty(), m["step"], m["size"], m["otphashmode"])
+        }
+        f["TOTP Seed"]?.let { seed ->
+            val set = f["TOTP Settings"].orEmpty().split(';')
+            return uri(seed, set.getOrNull(0)?.ifBlank { null }, set.getOrNull(1)?.ifBlank { null }, null)
+        }
+        f["TimeOtp-Secret-Base32"]?.let { return uri(it, f["TimeOtp-Period"], f["TimeOtp-Length"], f["TimeOtp-Algorithm"]) }
+        return ""
     }
 }

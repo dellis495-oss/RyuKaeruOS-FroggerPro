@@ -18,6 +18,7 @@ import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.autofill.AutofillManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.webkit.CookieManager
@@ -412,6 +413,11 @@ class MainActivity : ComponentActivity() {
         return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
+    /** Kaeru Pass has no internet access and keeps nothing of what it sees. No other password manager gets to read pages. */
+    private fun passFillsIn(): Boolean = runCatching {
+        getSystemService(AutofillManager::class.java)?.autofillServiceComponentName?.packageName in listOf("org.froggerpro.pass", "org.froggerpro.pass.standalone")
+    }.getOrDefault(false)
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun addTab(): Tab? {
         if (tabs.size >= MAX_TABS) { say("Close a tab first"); return null }
@@ -437,7 +443,7 @@ class MainActivity : ComponentActivity() {
             // Leaves out the phone model and Android build.
             userAgentString = userAgentString.replace(Regex("\\(Linux; Android [^)]*\\)"), "(Linux; Android 10; K)").replace(" Version/4.0", "")
         }
-        web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        web.importantForAutofill = if (passFillsIn()) View.IMPORTANT_FOR_AUTOFILL_YES else View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(web, "$NO_WEBRTC\n$NO_WORKERS", setOf("*"))

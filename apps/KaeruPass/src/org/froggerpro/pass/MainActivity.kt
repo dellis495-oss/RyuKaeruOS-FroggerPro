@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
+import android.view.autofill.AutofillManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -97,6 +99,7 @@ import org.froggerpro.common.KaeruTopBar
 import org.froggerpro.common.StatusPill
 import org.froggerpro.common.VaultFiles
 import org.froggerpro.common.YubiKeyOathCode
+import org.froggerpro.pass.core.ImportFile
 import org.froggerpro.pass.core.PassEntry
 import org.froggerpro.pass.core.PassVault
 import org.froggerpro.pass.core.PassVaultCodec
@@ -148,7 +151,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun resolveVaultFile(context: Context): File {
+internal fun resolveVaultFile(context: Context): File {
     val shared = File("/data/local/ryu-shared/vaults/kaerupass.kpv")
     if (shared.canWrite() || shared.parentFile?.canWrite() == true) return shared
     val local = File(context.filesDir, "vaults/kaerupass.kpv")
@@ -157,7 +160,7 @@ private fun resolveVaultFile(context: Context): File {
 }
 
 private const val MAX_INCOMING = 20_000
-private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
+private const val MAX_IMPORT_BYTES = 32 * 1024 * 1024
 
 private fun incomingEntry(text: String): PassEntry {
     if (!text.startsWith("otpauth://", ignoreCase = true)) return PassEntry(title = "Shared text", notes = text)
@@ -165,9 +168,8 @@ private fun incomingEntry(text: String): PassEntry {
     return PassEntry(title = issuer.ifBlank { "Imported 2FA" }, totpUri = text, group = "2FA")
 }
 
-/** KeePass XML or CSV, as other password managers export it. */
-private fun readImport(context: Context, uri: Uri): List<PassEntry> {
-    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+private fun readFile(context: Context, uri: Uri): ByteArray =
+    context.contentResolver.openInputStream(uri)?.use { input ->
         val out = java.io.ByteArrayOutputStream()
         val block = ByteArray(64 * 1024)
         while (true) {
@@ -178,11 +180,6 @@ private fun readImport(context: Context, uri: Uri): List<PassEntry> {
         }
         out.toByteArray()
     } ?: error("Could not read the file")
-    val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
-    val found = if (text.trimStart().startsWith("<")) PassVaultCodec.importKeePassXml(text) else PassVaultCodec.importCsv(text)
-    require(found.isNotEmpty()) { "No entries found in this file" }
-    return found
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -219,6 +216,8 @@ private fun KaeruPassApp(
     var ykOathCodes by remember { mutableStateOf<List<YubiKeyOathCode>>(emptyList()) }
     var ykStatusMsg by remember { mutableStateOf("") }
     var syncStatusMsg by remember { mutableStateOf("") }
+    /** An encrypted file from another password manager that waits for its password. */
+    var lockedImport by remember { mutableStateOf<ByteArray?>(null) }
     var showDuressDialog by remember { mutableStateOf(false) }
     var showShamirDialog by remember { mutableStateOf(false) }
     var showTotpRingDialog by remember { mutableStateOf(false) }
@@ -274,6 +273,7 @@ private fun KaeruPassApp(
         showEditor = false
         editingEntry = null
         exportText = null
+        lockedImport = null
         searchQuery = ""
         selectedGroup = "All"
     }
@@ -288,15 +288,40 @@ private fun KaeruPassApp(
     fun change(message: String, edit: (PassVault) -> PassVault) =
         session.update(edit) { failure -> scope.launch { snackbar.showSnackbar(failure ?: message) } }
 
+    /** Returns what went wrong, so the password can be typed again. */
+    suspend fun takeImport(bytes: ByteArray, password: String): String? {
+        val read = withContext(Dispatchers.Default) {
+            try { Result.success(ImportFile.read(bytes, password)) }
+            catch (_: OutOfMemoryError) { Result.failure(Exception("This file needs more memory than the app gets")) }
+            catch (e: Exception) { Result.failure(e) }
+        }
+        val got = read.getOrElse {
+            val problem = it.message ?: "Import failed"
+            if (password.isEmpty()) scope.launch { snackbar.showSnackbar(problem) }
+            return problem
+        }
+        val open = session.value ?: return "Vault locked"
+        val fresh = ImportFile.missing(open, got.entries)
+        val known = got.entries.size - fresh.size
+        val told = (listOf("Imported ${fresh.size} entries" + if (known > 0) ", $known were already here" else "") + got.notes).joinToString(". ")
+        if (fresh.isEmpty()) scope.launch { snackbar.showSnackbar(told) }
+        else change(told) { v -> fresh.fold(v) { all, e -> all.upsert(e) } }
+        return null
+    }
+
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                withContext(Dispatchers.IO) { runCatching { readImport(context, uri) } }
-                    .onSuccess { found ->
-                        change("Imported ${found.size} entries") { v -> found.fold(v) { all, e -> all.upsert(e) } }
-                    }
+                withContext(Dispatchers.IO) { runCatching { readFile(context, uri).let { it to ImportFile.needsPassword(it) } } }
+                    .onSuccess { (bytes, locked) -> if (locked) lockedImport = bytes else takeImport(bytes, "") }
                     .onFailure { snackbar.showSnackbar(it.message ?: "Import failed") }
             }
+        }
+    }
+
+    lockedImport?.let { bytes ->
+        ImportPasswordDialog(onDismiss = { lockedImport = null }) { password ->
+            takeImport(bytes, password).also { if (it == null) lockedImport = null }
         }
     }
 
@@ -436,7 +461,7 @@ private fun KaeruPassApp(
                                 modifier = Modifier.weight(1f),
                             ) { Text("XML") }
                             OutlinedButton(
-                                onClick = { importer.launch(arrayOf("text/*", "application/xml", "application/octet-stream")) },
+                                onClick = { importer.launch(arrayOf("*/*")) },
                                 modifier = Modifier.weight(1.2f),
                             ) { Text("Import") }
                         }
@@ -583,6 +608,35 @@ private fun KaeruPassApp(
                                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("New")
+                            }
+                        }
+                    }
+
+                    val autofill = remember { context.getSystemService(AutofillManager::class.java) }
+                    if (autofill?.isAutofillSupported == true) {
+                        val on = remember(nowEpoch) { autofill.hasEnabledAutofillServices() }
+                        KaeruCard {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Fill In Logins", color = KaeruTokens.TextPrimary, fontWeight = FontWeight.Bold)
+                                StatusPill(if (on) "ON" else "OFF", if (on) KaeruTokens.Emerald else KaeruTokens.SlateMuted)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                if (on) "Tap a login field in an app or Kaeru Browser and choose Unlock Kaeru Pass."
+                                else "Let Pass fill in names, passwords and codes in apps and Kaeru Browser. It asks for your passphrase every time.",
+                                fontSize = 12.sp,
+                                color = KaeruTokens.TextSecondary,
+                            )
+                            if (!on) {
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:${context.packageName}")))
+                                        }.onFailure { scope.launch { snackbar.showSnackbar("Android has no setting for this here") } }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("Choose Pass in Settings") }
                             }
                         }
                     }
@@ -925,7 +979,7 @@ private fun KaeruPassApp(
 }
 
 @Composable
-private fun PassUnlockCard(session: PassVaultSession, title: String, createLabel: String) {
+internal fun PassUnlockCard(session: PassVaultSession, title: String, createLabel: String) {
     var pass by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     KaeruCard {
@@ -1195,5 +1249,34 @@ private fun EntryEditorDialog(
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
+    )
+}
+
+@Composable
+private fun ImportPasswordDialog(onDismiss: () -> Unit, onPassword: suspend (String) -> String?) {
+    val scope = rememberCoroutineScope()
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Password of this file") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The password you used in KeePass or Aegis. Files that also need a key file can't be opened.")
+                OutlinedTextField(
+                    pass, { pass = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
+                )
+                problem?.let { Text(it, color = KaeruTokens.Crimson, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                busy = true
+                scope.launch { problem = onPassword(pass); busy = false }
+            }, enabled = !busy && pass.isNotEmpty()) { Text(if (busy) "Opening…" else "Import") }
+        },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("Cancel") } },
     )
 }

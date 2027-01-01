@@ -17,7 +17,7 @@ failed=0
 for tf in "$DIR"/core/test/*Test.kt; do
     base="$(basename "$tf" .kt)"
     cls="org.froggerpro.pass.core.${base}Kt"
-    if java -cp "$OUT:$STDLIB" "$cls"; then
+    if java -Dpass.data="$DIR/core/test/data" -cp "$OUT:$STDLIB" "$cls"; then
         echo "PASS $base"
     else
         echo "FAIL $base"
