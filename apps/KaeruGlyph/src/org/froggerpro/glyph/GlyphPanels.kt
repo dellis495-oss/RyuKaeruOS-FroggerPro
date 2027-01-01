@@ -107,7 +107,7 @@ private val QUICK_APP_SUGGESTIONS: List<Pair<String, String>> = listOf(
     "Element" to "im.vector.app",
     "Messages" to "org.froggerpro.messages",
     "Thunderbird" to "net.thunderbird.android",
-    "Dialer" to "com.android.dialer",
+    "Phone" to "org.froggerpro.phone",
 )
 
 @Composable

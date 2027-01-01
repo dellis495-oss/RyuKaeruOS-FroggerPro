@@ -40,7 +40,9 @@ endif
 # Default runtime permission grants for RyuHeart (must not depend on KAERU_INCLUDE_EUICC).
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.ryuheart.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.ryuheart.xml \
-    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.glyph.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.glyph.xml
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.glyph.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.glyph.xml \
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.clock.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.clock.xml \
+    $(LOCAL_PATH)/configs/sysconfig/org.froggerpro.clock.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/org.froggerpro.clock.xml
 
 # Privileged permission allowlists must share the APKs' system_ext partition.
 PRODUCT_COPY_FILES += \
@@ -148,7 +150,8 @@ PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 # Password/TOTP Vault (KaeruPass), Field Notes (KaeruNotes), Visual Firewall (KaeruNet),
 # Offline P2P Share (KaeruDrop), Private Voice Memos (KaeruVoice), RF Spectrum (KaeruSDR),
 # Private Browser (KaeruBrowser), Calculator/Vault (KaeruCalculator), Private Gallery (KaeruGallery),
-# Fail-Closed VPN/Tor (KaeruVeil), and Text/Picture Messages (KaeruMessages).
+# Fail-Closed VPN/Tor (KaeruVeil), Text/Picture Messages (KaeruMessages), Contacts (KaeruContacts),
+# Phone (KaeruPhone; LineageOS's Dialer stays for emergency calls) and Clock (KaeruClock).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruDolphy \
@@ -166,7 +169,10 @@ PRODUCT_PACKAGES += \
     KaeruCalculator \
     KaeruGallery \
     KaeruVeil \
-    KaeruMessages
+    KaeruMessages \
+    KaeruContacts \
+    KaeruPhone \
+    KaeruClock
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension

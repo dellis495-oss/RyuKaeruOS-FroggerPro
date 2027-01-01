@@ -78,8 +78,8 @@
         launcher:spanY="1" />
 
     <appwidget
-        launcher:packageName="com.android.deskclock"
-        launcher:className="com.android.alarmclock.DigitalAppWidgetProvider"
+        launcher:packageName="org.froggerpro.clock"
+        launcher:className="org.froggerpro.clock.Widget"
         launcher:screen="0"
         launcher:x="2"
         launcher:y="1"

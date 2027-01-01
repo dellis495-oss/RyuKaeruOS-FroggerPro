@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!--
+     Ryu KaeruOS: an alarm must be able to show itself without anyone having opened the clock first.
+     POWER_OFF_ALARM lets the phone start itself for an alarm. Both can be taken away (fixed="false").
+-->
+<exceptions>
+    <exception package="org.froggerpro.clock">
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
+        <permission name="org.codeaurora.permission.POWER_OFF_ALARM" fixed="false"/>
+    </exception>
+</exceptions>

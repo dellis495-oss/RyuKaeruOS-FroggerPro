@@ -4,4 +4,8 @@
     <string name="config_defaultBrowser" translatable="false">org.froggerpro.browser</string>
     <!-- The messages app on a new phone, and the one that takes over when Fossify Messages goes with an update. -->
     <string name="config_defaultSms" translatable="false">org.froggerpro.messages</string>
+    <!-- Our contacts and phone apps. LineageOS's phone app stays installed: Telecom itself switches to it for emergency calls. -->
+    <string name="config_systemContacts" translatable="false">org.froggerpro.contacts</string>
+    <string name="config_defaultDialer" translatable="false">org.froggerpro.phone</string>
+    <string name="config_dreamsDefaultComponent" translatable="false">org.froggerpro.clock/org.froggerpro.clock.Dream</string>
 </resources>

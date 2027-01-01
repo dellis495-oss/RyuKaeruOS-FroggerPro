@@ -131,6 +131,8 @@ public final class KaeruDrawerPrefs {
         DEFAULT_PKG_CATEGORY.put("chat.simplex.app", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("org.froggerpro.messages", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("org.fossify.messages", CAT_COMMS);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.phone", CAT_COMMS);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.contacts", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("com.android.dialer", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("com.android.contacts", CAT_COMMS);
         DEFAULT_PKG_CATEGORY.put("app.grapheneos.camera", CAT_COMMS);
@@ -141,6 +143,7 @@ public final class KaeruDrawerPrefs {
         DEFAULT_PKG_CATEGORY.put("dev.imranr.obtainium", CAT_SYSTEM);
         DEFAULT_PKG_CATEGORY.put("com.offsec.nethunter.store", CAT_SYSTEM);
         DEFAULT_PKG_CATEGORY.put("com.android.settings", CAT_SYSTEM);
+        DEFAULT_PKG_CATEGORY.put("org.froggerpro.clock", CAT_SYSTEM);
         DEFAULT_PKG_CATEGORY.put("com.android.deskclock", CAT_SYSTEM);
         DEFAULT_PKG_CATEGORY.put("com.android.calculator2", CAT_SYSTEM);
         DEFAULT_PKG_CATEGORY.put("org.lineageos.etar", CAT_SYSTEM);

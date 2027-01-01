@@ -42,8 +42,8 @@
 
     <!-- Keep the center of the single Home page clear for panel gestures. -->
     <appwidget
-        launcher:packageName="com.android.deskclock"
-        launcher:className="com.android.alarmclock.DigitalAppWidgetProvider"
+        launcher:packageName="org.froggerpro.clock"
+        launcher:className="org.froggerpro.clock.Widget"
         launcher:screen="0"
         launcher:x="0"
         launcher:y="1"
