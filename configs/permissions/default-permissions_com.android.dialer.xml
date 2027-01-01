@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<!--
+     Ryu KaeruOS: Kaeru Phone is the default phone app, so this one never gets the rights of that role. It still has to
+     show the call on its own when Telecom falls back to it: emergency calls, before the first unlock, or if our call
+     screen fails. All can be taken away (fixed="false").
+-->
+<exceptions>
+    <exception package="com.android.dialer">
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
+        <permission name="android.permission.READ_PHONE_STATE" fixed="false"/>
+        <permission name="android.permission.CALL_PHONE" fixed="false"/>
+        <permission name="android.permission.READ_CONTACTS" fixed="false"/>
+        <permission name="android.permission.READ_CALL_LOG" fixed="false"/>
+    </exception>
+</exceptions>

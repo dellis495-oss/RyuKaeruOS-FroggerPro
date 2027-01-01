@@ -42,6 +42,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.ryuheart.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.ryuheart.xml \
     $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.glyph.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.glyph.xml \
     $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.clock.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.clock.xml \
+    $(LOCAL_PATH)/configs/permissions/default-permissions_com.android.dialer.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_com.android.dialer.xml \
     $(LOCAL_PATH)/configs/sysconfig/org.froggerpro.clock.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/org.froggerpro.clock.xml
 
 # Privileged permission allowlists must share the APKs' system_ext partition.
@@ -376,6 +377,11 @@ PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/
 PRODUCT_VENDOR_PROPERTIES += vendor.gralloc.enable_snapalloc=1
 include device/nothing/FroggerPro/configs/props/display-stock.mk
 PRODUCT_VENDOR_PROPERTIES += vendor.usb.use_ffs_mtp=1
+
+# Translator between Android's audio parameters and the QTI audio HAL. Without it the HAL never
+# hears "call started" (vsid, call_state) and every phone call is silent in both directions.
+PRODUCT_PACKAGES += qtiaudiohalvendorextn
+PRODUCT_SYSTEM_EXT_PROPERTIES += ro.audio.ihaladaptervendorextension_enabled=true
 
 # Required default audio HAL loaded by audiohalservice.qti.
 PRODUCT_PACKAGES += libaudiocorehal.default
