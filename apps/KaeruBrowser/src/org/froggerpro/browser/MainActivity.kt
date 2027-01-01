@@ -529,20 +529,24 @@ class MainActivity : ComponentActivity() {
             web.loadDataWithBaseURL("https://check.invalid/", "<script>window.k='';try{const p=new RTCPeerConnection();" +
                 "p.onicecandidate=e=>{k+=e.candidate?(e.candidate.candidate||'')+'\\n':'.'};p.createDataChannel('x');" +
                 "p.createOffer().then(o=>p.setLocalDescription(o)).catch(()=>{k+='.'})}catch(e){k+='.'}</script>", "text/html", "utf-8", null)
+            var seen: String? = null
             for (i in 1..25) {
                 delay(200)
                 val found = js(web, "window.k")
                 // With only TCP left and that going through Tor, a random name is all that a site can get.
                 if (onlyTor) {
                     val all = org.json.JSONTokener(found).nextValue() as? String ?: continue
+                    seen = all
                     if (Torrc.showsAddress(all.removeSuffix("."))) return true
-                    if (all.endsWith(".")) return false
+                    if (all.endsWith(".")) break
                     continue
                 }
                 if ("candidate" in found) return true
                 if (found.endsWith(".\"")) return false
             }
-            return true
+            // Where WebRTC has nothing left to look for, it may never say that it is finished.
+            android.util.Log.i("KaeruOnion", "WebRTC: ran=${seen != null} finished=${seen?.endsWith(".")} ways=${seen?.count { it == '\n' }}")
+            return seen == null || !onlyTor
         } finally {
             web.destroy()
         }
