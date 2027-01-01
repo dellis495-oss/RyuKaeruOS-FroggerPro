@@ -27,6 +27,10 @@ object KaeruSuite {
     const val PKG_DROP = "org.froggerpro.drop"
     const val PKG_VOICE = "org.froggerpro.voice"
     const val PKG_SDR = "org.froggerpro.sdr"
+    const val PKG_BROWSER = "org.froggerpro.browser"
+    const val PKG_CALCULATOR = "org.froggerpro.calculator"
+    const val PKG_GALLERY = "org.froggerpro.gallery"
+    const val PKG_VEIL = "org.froggerpro.veil"
 
     /** Tab to show, as set by [KaeruShortcuts]. */
     const val EXTRA_TAB = "kaeru_open_tab"

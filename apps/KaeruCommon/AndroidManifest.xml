@@ -44,5 +44,13 @@
         <package android:name="org.froggerpro.drop.standalone" />
         <package android:name="org.froggerpro.voice.standalone" />
         <package android:name="org.froggerpro.sdr.standalone" />
+        <package android:name="org.froggerpro.browser" />
+        <package android:name="org.froggerpro.calculator" />
+        <package android:name="org.froggerpro.gallery" />
+        <package android:name="org.froggerpro.veil" />
+        <package android:name="org.froggerpro.browser.standalone" />
+        <package android:name="org.froggerpro.calculator.standalone" />
+        <package android:name="org.froggerpro.gallery.standalone" />
+        <package android:name="org.froggerpro.veil.standalone" />
     </queries>
 </manifest>
