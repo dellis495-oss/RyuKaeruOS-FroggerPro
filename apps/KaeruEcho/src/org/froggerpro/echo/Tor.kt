@@ -89,7 +89,7 @@ internal class Tor(private val ctx: Context, private val onState: () -> Unit, pr
         val rc = File(dir, "rc")
         rc.writeText("DataDirectory \"$dir/data\"\nControlSocket \"$dir/c\"\nSocksPort unix:\"$dir/s\"\nHiddenServiceDir \"$dir/h\"\n" +
             "HiddenServicePort 1 unix:\"$dir/l\"\nHiddenServiceMaxStreams 8\nHiddenServiceMaxStreamsCloseCircuit 1\n" +
-            "ClientOnly 1\nAvoidDiskWrites 1\nSafeLogging 1\nLog notice stdout\n__OwningControllerProcess ${myPid()}\n")
+            "ClientOnly 1\nSocksTimeout 45\nAvoidDiskWrites 1\nSafeLogging 1\nLog notice stdout\n__OwningControllerProcess ${myPid()}\n")
         val none = File(dir, "none").apply { writeText("") }
         val p = ProcessBuilder(program(), "--defaults-torrc", none.path, "-f", rc.path).directory(dir).redirectErrorStream(true).apply {
             environment().run { clear(); put("HOME", dir.path); put("TMPDIR", dir.path) }
@@ -135,6 +135,8 @@ internal class Tor(private val ctx: Context, private val onState: () -> Unit, pr
     fun shutOut(name: String) { File(doors, "$name.auth").delete(); reload() }
     private fun reload() { if (percent > 0) runCatching { ask("SIGNAL RELOAD") } }
     fun open(host: String, door: ByteArray) { runCatching { ask("ONION_CLIENT_AUTH_ADD $host x25519:${Base64.getEncoder().encodeToString(door)}") } }
+    /** Forgets where the others were. After a restart of theirs Tor would stay with the old places for up to 15 minutes. */
+    fun lookAgain() { runCatching { ask("SIGNAL NEWNYM") } }
     fun forget(host: String) { runCatching { ask("ONION_CLIENT_AUTH_REMOVE $host") } }
 
     /** A new key for one person: theirs to keep, and the part that Tor needs here. */
@@ -145,10 +147,11 @@ internal class Tor(private val ctx: Context, private val onState: () -> Unit, pr
     }
 
     /** A line to another phone. Takes a while and often fails, because the other one may be off. */
-    fun call(host: String): LocalSocket {
+    fun call(host: String, dialing: (LocalSocket) -> Unit): LocalSocket {
         val s = LocalSocket()
         try {
             s.connect(place("s"))
+            dialing(s)
             s.soTimeout = 120_000
             val d = DataInputStream(s.inputStream)
             s.outputStream.write(byteArrayOf(5, 1, 0))

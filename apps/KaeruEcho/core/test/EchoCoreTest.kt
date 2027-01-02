@@ -40,6 +40,8 @@ private class Memory(var list: List<Caller>) : Desk {
         return if (sha(b.toByteArray()).contentEquals(f.sha256)) Desk.Piece.DONE else Desk.Piece.BAD
     }
     override fun seen(who: String, ids: List<Id>) { seen += ids }
+    var onTurn: Talk.Line.() -> Unit = {}
+    override fun turn(who: String, line: Talk.Line) { check(who == "f"); line.onTurn() }
 }
 
 private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)
@@ -72,7 +74,7 @@ fun main() {
     // Every message survives the way through the wire
     val id = Talk.id()
     val all = listOf(Said.Ask("Ä 🐸", HOST, Talk.secret(), Talk.secret()), Said.Accept(""), Said.Text(id, 5, 60, "hé\u0000\n"), Said.File(id, 6, 0, Kind.VOICE, 7, sha(byteArrayOf())),
-        Said.Piece(id, 9, ByteArray(Wire.PIECE) { it.toByte() }), Said.Seen(listOf(id, Talk.id())), Said.Got(id), Said.Have(id, 3), Said.No(id))
+        Said.Piece(id, 9, ByteArray(Wire.PIECE) { it.toByte() }), Said.Seen(listOf(id, Talk.id())), Said.Got(id), Said.Have(id, 3), Said.No(id), Said.Turn)
     val line = ByteArrayOutputStream().also { o -> all.forEach { Wire.write(o, it) } }.toByteArray()
     ByteArrayInputStream(line).let { i ->
         for (want in all) { val got = Wire.read(i)!!; val a = ByteArrayOutputStream(); val b = ByteArrayOutputStream(); Wire.write(a, want); Wire.write(b, got); check(a.toByteArray().contentEquals(b.toByteArray())) }
@@ -97,6 +99,17 @@ fun main() {
     call(desk, key) { check(text(text)); check(text(text)); check(!text(Said.Text(Talk.id(), 1, 0, "unwanted"))); tell(Said.Seen(listOf(text.id))); tell(Said.Accept("Frog")) }
     call(desk, key) { check(text(text)) }
     check(desk.texts == listOf("hello") && desk.seen == listOf(text.id) && desk.accepted == "Frog")
+
+    // What waited at the called phone comes back on the same line
+    val home = Memory(emptyList())
+    desk.onTurn = { check(text(Said.Text(Talk.id(), 1, 0, "waited"))); check(!text(Said.Text(Talk.id(), 1, 0, "unwanted"))); tell(Said.Seen(listOf(text.id))) }
+    call(desk, key) { check(text(text)); listen("g", home) }
+    check(home.texts == listOf("waited") && home.seen == listOf(text.id))
+    // Nobody hands the word back and forth, and a guest never gets it
+    desk.onTurn = { tell(Said.Turn) }
+    fails("turn of a turn") { call(desk, key) { listen("g", home) } }
+    desk.onTurn = { error("guest got the word") }
+    fails("guest turn") { call(desk, guest) { listen("g", home) } }
 
     // A stranger hears the random number and nothing else
     for (k in listOf(Talk.secret(), ByteArray(32))) fails("stranger") { call(desk, k) { text(Said.Text(Talk.id(), 1, 0, "stranger")) } }

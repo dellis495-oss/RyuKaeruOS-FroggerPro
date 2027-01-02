@@ -31,7 +31,7 @@ class EchoService : Service() {
     override fun onDestroy() { Echo.of(this).stop("service"); super.onDestroy() }
 
     companion object {
-        fun wanted(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE).run { getBoolean("stay", false) && !getString("name", "").isNullOrEmpty() }
+        fun wanted(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE).run { getBoolean("stay", true) && !getString("name", "").isNullOrEmpty() }
         fun update(c: Context) {
             val i = Intent(c, EchoService::class.java)
             if (wanted(c)) runCatching { c.startForegroundService(i) } else { c.stopService(i); Wake.stop(c) }

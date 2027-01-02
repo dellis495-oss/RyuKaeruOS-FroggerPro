@@ -44,6 +44,10 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
     private val calls = Executors.newCachedThreadPool()
     private val room = Semaphore(12)
     private val busy = ConcurrentHashMap.newKeySet<String>()
+    /** Friends who should hear that we are reachable again. */
+    private val greet = ConcurrentHashMap.newKeySet<String>()
+    /** Calls that nobody has answered yet. */
+    private val dialing = ConcurrentHashMap<String, LocalSocket>()
     private val again = ConcurrentHashMap<String, ScheduledFuture<*>>()
     private val tries = ConcurrentHashMap<String, Int>()
     private val users = mutableSetOf<String>()
@@ -51,7 +55,7 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
     private val awake by lazy { ctx.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KaeruEcho:call") }
 
     private val net = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { work.schedule({ goAll(fresh = true) }, 5, TimeUnit.SECONDS) }
+        override fun onAvailable(network: Network) { work.schedule({ greetAll() }, 5, TimeUnit.SECONDS) }
     }
 
     // ---- on and off ----
@@ -67,7 +71,7 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
         ready = false
         tor.start { store.people().filter { it.host.isNotEmpty() }.associate { it.host to it.door } }
         ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net)
-        sweeping = work.scheduleWithFixedDelay({ runCatching { if (store.sweep()) changed() }; if (tor.percent == 100 && !ready) { ready = true; goAll(fresh = true) } else if (tor.percent < 100) ready = false }, 1, 5, TimeUnit.SECONDS)
+        sweeping = work.scheduleWithFixedDelay({ runCatching { if (store.sweep()) changed() }; if (tor.percent == 100 && !ready) { ready = true; greetAll() } else if (tor.percent < 100) ready = false }, 1, 5, TimeUnit.SECONDS)
     }
     @Volatile private var ready = false
 
@@ -105,7 +109,10 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
 
     fun goAll(fresh: Boolean) = store.people().forEach { go(it.id, fresh) }
 
-    private fun hasWork(f: Friend) = f.bond == Bond.ASKING || (f.bond == Bond.FRIEND && (f.tellYes || store.waiting(f.id).isNotEmpty() || (tells() && store.untold(f.id).isNotEmpty())))
+    /** Says hello to everyone, so that they bring what waited for us. */
+    private fun greetAll() { greet += store.people().filter { it.bond == Bond.FRIEND }.map { it.id }; goAll(fresh = true) }
+
+    private fun hasWork(f: Friend) = f.bond == Bond.ASKING || (f.bond == Bond.FRIEND && (f.tellYes || f.id in greet || store.waiting(f.id).isNotEmpty() || (tells() && store.untold(f.id).isNotEmpty())))
     fun tells() = prefs.getBoolean("tell", true)
 
     /** Calls [who] when there is something to bring. [fresh]: don't wait for the next try. */
@@ -116,11 +123,14 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
             // Whoever is calling already looks again at the end.
             if (!busy.add(who)) return@execute
             val ok = try { awake { runCatching { while (bring(who)) Unit } } } finally { busy.remove(who) }
+            if (ok.isFailure) tor.lookAgain()
             ok.exceptionOrNull()?.let { Log.i("KaeruEcho", "not brought: ${it.javaClass.simpleName} ${it.message}") }
             val f = store.person(who) ?: return@execute
             if (ok.isSuccess) tries.remove(who)
             if (!hasWork(f)) return@execute
             val n = tries.merge(who, 1, Int::plus)!!
+            // Someone who is off hears from us when there is something to bring, or calls us when they are back.
+            if (n >= 3 && greet.remove(who) && !hasWork(f)) return@execute
             val wait = if (ok.isSuccess) 1L else WAITS[min(n, WAITS.size) - 1]
             again[who] = work.schedule({ again.remove(who); go(who, false) }, wait, TimeUnit.SECONDS)
         }
@@ -130,7 +140,8 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
     private fun bring(who: String): Boolean {
         val f = store.person(who) ?: return false
         if (!hasWork(f)) return false
-        tor.call(f.host).use { s ->
+        tor.call(f.host) { dialing[who] = it }.use { s ->
+            dialing.remove(who)
             val call = Talk.Call(s.inputStream, s.outputStream, f.host, f.key)
             if (f.bond == Bond.ASKING) {
                 val mine = prefs.getString("door ${f.id}", null) ?: return false
@@ -139,18 +150,26 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
                 changed()
                 return false
             }
-            if (f.tellYes) { call.tell(Said.Accept(name)); store.person(who)?.let { store.put(it.with(tellYes = false)) } }
-            for (n in store.waiting(who)) {
-                val taken = when (val k = n.kind) {
-                    null -> call.text(Said.Text(n.id, n.at, n.seconds, n.text))
-                    else -> store.file(who, n.id).let { file -> call.file(Said.File(n.id, n.at, n.seconds, k, file.size, file.sha256()), file::read) }
-                }
-                store.mark(who, n.id, Mark.WAITING, if (taken) Mark.DELIVERED else Mark.REFUSED)
-                changed()
-            }
-            if (tells()) store.untold(who).takeIf { it.isNotEmpty() }?.let { ids -> call.tell(Said.Seen(ids)); ids.forEach { store.mark(who, it, Mark.SEEN, Mark.TOLD) } }
+            deliver(f, call)
+            greet.remove(who)
+            // Their phone may not find ours, so they bring theirs on this line too.
+            call.listen(who, this)
         }
         return store.person(who)?.let(::hasWork) == true
+    }
+
+    private fun deliver(f: Friend, call: Talk.Line) {
+        val who = f.id
+        if (f.tellYes) { call.tell(Said.Accept(name)); store.person(who)?.let { store.put(it.with(tellYes = false)) } }
+        for (n in store.waiting(who)) {
+            val taken = when (val k = n.kind) {
+                null -> call.text(Said.Text(n.id, n.at, n.seconds, n.text))
+                else -> store.file(who, n.id).let { file -> call.file(Said.File(n.id, n.at, n.seconds, k, file.size, file.sha256()), file::read) }
+            }
+            store.mark(who, n.id, Mark.WAITING, if (taken) Mark.DELIVERED else Mark.REFUSED)
+            changed()
+        }
+        if (tells()) store.untold(who).takeIf { it.isNotEmpty() }?.let { ids -> call.tell(Said.Seen(ids)); ids.forEach { store.mark(who, it, Mark.SEEN, Mark.TOLD) } }
     }
 
     // ---- taking calls ----
@@ -239,6 +258,18 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
     }
 
     override fun seen(who: String, ids: List<Id>) { store.readByOther(who, ids); changed() }
+
+    override fun turn(who: String, line: Talk.Line) {
+        // Our own attempt from before they came back would only hang.
+        dialing.remove(who)?.let { s -> runCatching { s.shutdownInput() } }
+        for (i in 1..20) {
+            if (busy.add(who)) {
+                try { store.person(who)?.takeIf { it.bond == Bond.FRIEND }?.let { deliver(it, line) } } finally { busy.remove(who) }
+                return
+            }
+            Thread.sleep(100)
+        }
+    }
 
     // ---- what the owner does ----
 

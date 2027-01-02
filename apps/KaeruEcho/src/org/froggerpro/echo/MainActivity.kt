@@ -231,7 +231,7 @@ private fun Welcome(a: MainActivity, done: () -> Unit) {
         Text("Both phones have to be on and connected at the same moment. Until then a message waits on your phone.", color = quiet)
         Text("If you lose this phone, your address and chats are gone. Nobody can bring them back.", color = quiet)
         OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name that your contacts see") }, singleLine = true, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words))
-        Button({ a.echo.prefs.edit().putString("name", name.trim()).commit(); a.begin(); done() }, enabled = name.isNotBlank()) { Text("Start") }
+        Button({ a.echo.prefs.edit().putString("name", name.trim()).commit(); a.askNotices(); a.begin(); done() }, enabled = name.isNotBlank()) { Text("Start") }
     }
 }
 
@@ -441,8 +441,8 @@ private fun Options(a: MainActivity, erased: () -> Unit) {
     }
     var erase by remember { mutableStateOf(false) }
     Page("Settings", { a.place = Place.Home }) {
-        Choice("stay", false, "Stay reachable", "Messages arrive while the app is closed. Uses more battery. Off: they only move while the app is open.") { if (it) a.askNotices(); EchoService.update(a) }
-        if (p.getBoolean("stay", false) && a.sleeps()) OutlinedButton({ a.askAwake() }) { Text("Let it work while the phone sleeps") }
+        Choice("stay", true, "Stay reachable", "Messages arrive while the app is closed. Uses more battery. Off: they only move while the app is open.") { if (it) a.askNotices(); EchoService.update(a) }
+        if (p.getBoolean("stay", true) && a.sleeps()) OutlinedButton({ a.askAwake() }) { Text("Let it work while the phone sleeps") }
         Choice("words", false, "Show names and words in notifications", "Off: notifications only say that there is a new message.")
         Choice("tell", true, "Tell others when I have read", "Off: your contacts only see \"delivered\".")
         Choice("secure", true, "Block screenshots", "Also hides the app in the list of recent apps.") { a.secure() }

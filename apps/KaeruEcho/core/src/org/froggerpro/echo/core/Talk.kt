@@ -34,6 +34,11 @@ object Talk {
         for (c in desk.callers()) if (MessageDigest.isEqual(proof(c.key, "call", host, number), given)) who = c
         val caller = who ?: return
         out.write(proof(caller.key, "answer", host, number)); out.flush()
+        listen(input, out, caller, desk, true)
+    }
+
+    /** Takes what the other side says until it hangs up. [turns]: it may hand the word to us. */
+    private fun listen(input: InputStream, out: OutputStream, caller: Caller, desk: Desk, turns: Boolean) {
         while (true) {
             val said = Wire.read(input) ?: return
             val answer = if (caller.invited) {
@@ -55,6 +60,12 @@ object Talk {
                 is Said.Seen -> { desk.seen(caller.who, said.ids); Said.Got(Wire.NONE) }
                 // A repeated question from someone who is a contact by now.
                 is Said.Ask -> Said.Got(Wire.NONE)
+                Said.Turn -> {
+                    if (!turns) throw IOException("unexpected turn")
+                    Wire.write(out, Said.Got(Wire.NONE))
+                    desk.turn(caller.who, Line(input, out))
+                    return
+                }
                 is Said.Got, is Said.Have, is Said.No -> throw IOException("unexpected answer")
             }
             Wire.write(out, answer)
@@ -62,7 +73,7 @@ object Talk {
     }
 
     /** Our side of a call to [host]. */
-    class Call(private val input: InputStream, private val out: OutputStream, host: String, key: ByteArray) {
+    class Call(input: InputStream, out: OutputStream, host: String, private val key: ByteArray) : Line(input, out) {
         init {
             val d = DataInputStream(input)
             val number = ByteArray(32).also { d.readFully(it) }
@@ -71,9 +82,15 @@ object Talk {
             if (!MessageDigest.isEqual(given, proof(key, "answer", host, number))) throw IOException("wrong phone")
         }
 
+        /** Hands the word to the other phone and takes what waited there. */
+        fun listen(who: String, desk: Desk) { tell(Said.Turn); listen(input, out, Caller(who, key, false), desk, false) }
+    }
+
+    /** The side that brings something. Who is at the other end is proven already. */
+    open class Line internal constructor(protected val input: InputStream, protected val out: OutputStream) {
         private fun say(said: Said): Said { Wire.write(out, said); return Wire.read(input) ?: throw IOException("hung up") }
 
-        /** For [Said.Ask], [Said.Accept] and [Said.Seen]. Returning means that the other phone has it. */
+        /** For [Said.Ask], [Said.Accept], [Said.Seen] and [Said.Turn]. Returning means that the other phone has it. */
         fun tell(said: Said) { if ((say(said) as? Said.Got)?.id != Wire.NONE) throw IOException("unexpected answer") }
 
         /** True: stored on the other phone. False: refused for good. */
@@ -119,4 +136,6 @@ interface Desk {
     fun file(who: String, file: Said.File): Long?
     fun piece(who: String, piece: Said.Piece): Piece
     fun seen(who: String, ids: List<Id>)
+    /** The time to bring them what waits here. */
+    fun turn(who: String, line: Talk.Line)
 }

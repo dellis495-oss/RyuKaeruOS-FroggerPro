@@ -31,6 +31,8 @@ sealed class Said {
     class File(val id: Id, val at: Long, val seconds: Int, val kind: Kind, val size: Long, val sha256: ByteArray) : Said()
     class Piece(val id: Id, val from: Long, val data: ByteArray) : Said()
     class Seen(val ids: List<Id>) : Said()
+    /** That was all from me. Now you: bring what waits for me, on this same line. */
+    object Turn : Said()
     /** Answer: stored for good. */
     class Got(val id: Id) : Said()
     /** Answer: this much of the file is already here. */
@@ -79,6 +81,7 @@ object Wire {
         is Said.Got -> { write(s.id.bytes); 7 }
         is Said.Have -> { write(s.id.bytes); writeLong(s.bytes); 8 }
         is Said.No -> { write(s.id.bytes); 9 }
+        Said.Turn -> 10
     }
 
     private fun DataInputStream.bytes(n: Int, max: Int = n): ByteArray { require(n in 0..max); return ByteArray(n).also { readFully(it) } }
@@ -97,6 +100,7 @@ object Wire {
         7 -> Said.Got(id())
         8 -> Said.Have(id(), readLong().also { require(it in 0..MAX_FILE) })
         9 -> Said.No(id())
+        10 -> Said.Turn
         else -> throw IOException("unknown message")
     }
 }
