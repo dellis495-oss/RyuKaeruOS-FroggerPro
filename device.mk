@@ -152,7 +152,8 @@ PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 # Offline P2P Share (KaeruDrop), Private Voice Memos (KaeruVoice), RF Spectrum (KaeruSDR),
 # Private Browser (KaeruBrowser), Calculator/Vault (KaeruCalculator), Private Gallery (KaeruGallery),
 # Fail-Closed VPN/Tor (KaeruVeil), Text/Picture Messages (KaeruMessages), Contacts (KaeruContacts),
-# Phone (KaeruPhone; LineageOS's Dialer stays for emergency calls) and Clock (KaeruClock).
+# Phone (KaeruPhone; LineageOS's Dialer stays for emergency calls), Clock (KaeruClock),
+# Tor-only Browser (KaeruOnion) and Phone-to-Phone Tor Messages (KaeruEcho).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruDolphy \
@@ -173,7 +174,9 @@ PRODUCT_PACKAGES += \
     KaeruMessages \
     KaeruContacts \
     KaeruPhone \
-    KaeruClock
+    KaeruClock \
+    KaeruOnion \
+    KaeruEcho
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension
