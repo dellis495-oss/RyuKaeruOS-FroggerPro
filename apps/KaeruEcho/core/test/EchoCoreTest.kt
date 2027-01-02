@@ -136,5 +136,27 @@ fun main() {
         while (Wire.read(i) != null) Wire.write(o, Said.Have(file.id, 0)) }) { i, o -> Talk.Call(i, o, HOST, key).file(file, ::part) } }
     // Hanging up instead of an answer is never "delivered"
     fails("no answer") { call({ i, o -> Talk.answer(i, o, HOST, object : Desk by desk { override fun text(who: String, text: Said.Text): Boolean = throw EOFException() }) }) { i, o -> Talk.Call(i, o, HOST, key).text(text) } }
+
+    // Stored things are locked, can't be swapped, and survive a crash in the middle of writing
+    val sealed = Sealed(Talk.secret())
+    check(sealed.open("a", sealed.close("a", byteArrayOf(1, 2))).contentEquals(byteArrayOf(1, 2)) && sealed.open("a", sealed.close("a", ByteArray(0))).isEmpty())
+    fun locked(run: () -> Unit) { try { run() } catch (_: java.security.GeneralSecurityException) { return }; error("opened") }
+    locked { sealed.open("b", sealed.close("a", byteArrayOf(1))) }
+    locked { Sealed(Talk.secret()).open("a", sealed.close("a", byteArrayOf(1))) }
+    val place = java.io.File.createTempFile("echo", null)
+    try {
+        val stored = SealedFile(sealed, place, "n")
+        check(stored.size == 0L)
+        for (at in 0 until data.size step Wire.PIECE) stored.append(part(at.toLong()))
+        check(stored.size == data.size.toLong() && stored.all().contentEquals(data) && stored.sha256().contentEquals(file.sha256))
+        check(stored.read(2L * Wire.PIECE).contentEquals(part(2L * Wire.PIECE)))
+        check(!place.readBytes().let { b -> (0 until b.size - 16).any { i -> (0 until 16).all { b[i + it] == data[it] } } }) { "readable" }
+        fails("after the end") { stored.append(ByteArray(1)) }
+        locked { SealedFile(sealed, place, "other").read(0) }
+        stored.dropRest(); check(stored.size == 5L * Wire.PIECE)
+        java.io.RandomAccessFile(place, "rw").use { it.setLength(it.length() - 7) }
+        stored.dropRest(); check(stored.size == 4L * Wire.PIECE)
+        stored.append(part(4L * Wire.PIECE)); stored.append(part(5L * Wire.PIECE)); check(stored.all().contentEquals(data))
+    } finally { place.delete() }
     println("EchoCoreTest OK")
 }
