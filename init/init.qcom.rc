@@ -27,6 +27,20 @@ on init
     setprop ro.boot.product.hardware.sku ${ro.boot.hardware.sku}
     start memory-init-boot
 
+# Charging while switched off. Android mounts and starts nothing else in this mode, but the battery
+# and the cable are only visible through the ADSP. Without it the charging screen sees no cable,
+# switches off after 10 seconds, the cable wakes the phone again, and after three rounds the
+# bootloader stops in fastboot. This has to be finished before init starts "class charger".
+on init && property:ro.bootmode=charger
+    wait /dev/block/platform/soc/${ro.boot.bootdevice}
+    symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
+    mount_all /vendor/etc/charger_fw_fstab.qti --early
+    # The modem starts together with the ADSP and needs its storage.
+    start vendor.rmt_storage
+    start vendor.tftp_server
+    start vendor.pd_mapper
+    exec_start vendor.froggerpro-modprobe
+
 on property:ro.boot.usbcontroller=*
     wait /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode
     write /sys/bus/platform/devices/${ro.boot.usb.dwc3_msm:-a600000.ssusb}/mode peripheral
