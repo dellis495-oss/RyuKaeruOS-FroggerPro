@@ -885,6 +885,7 @@ private var engineStarted = false
 private fun BrowserApp(activity: MainActivity) {
     val tab = activity.tabs.getOrNull(activity.current)
     var typed by remember { mutableStateOf(TextFieldValue("")) }
+    var justTapped by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var showTabs by remember { mutableStateOf(false) }
@@ -919,9 +920,13 @@ private fun BrowserApp(activity: MainActivity) {
                     request.createInputConnection(info).also { info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
                 })
             }) { OutlinedTextField(
-                typed, { typed = it },
+                typed, {
+                    // Lifting the finger sets the cursor, which would undo the selection made by the same tap.
+                    typed = if (justTapped && it.text == typed.text && it.selection.collapsed) typed.copy(selection = TextRange(0, typed.text.length)) else it
+                    justTapped = false
+                },
                 Modifier.weight(1f).onFocusChanged {
-                    if (it.isFocused && !editing) typed = typed.copy(selection = TextRange(0, typed.text.length))
+                    if (it.isFocused && !editing) { typed = typed.copy(selection = TextRange(0, typed.text.length)); justTapped = true }
                     editing = it.isFocused
                 },
                 singleLine = true, placeholder = { Text("Search or address") },
