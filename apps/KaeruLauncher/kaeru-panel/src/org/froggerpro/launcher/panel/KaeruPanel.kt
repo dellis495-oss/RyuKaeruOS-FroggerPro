@@ -28,15 +28,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AssistChip
@@ -111,7 +124,13 @@ private val PanelAccentBarBrush = Brush.verticalGradient(
     listOf(EmeraldGlow, KaeruTokens.Emerald),
 )
 
-private data class SuiteApp(val label: String, val pkg: String, val mark: String, val action: String? = null)
+private data class SuiteApp(
+    val label: String,
+    val pkg: String,
+    val mark: String,
+    val action: String? = null,
+    val icon: ImageVector? = null,
+)
 
 private val SUITE = listOf(
     SuiteApp("Crybaby", "org.froggerpro.assistant", "assistant"),
@@ -125,6 +144,21 @@ private val SUITE = listOf(
     SuiteApp("Camera", "org.froggerpro.camera", "camera"),
     SuiteApp("QR", "org.froggerpro.qr", "qr"),
     SuiteApp("Keyboard", "org.froggerpro.keyboard", "keyboard"),
+    SuiteApp("Browser", "org.froggerpro.browser", "browser", icon = Icons.Filled.Public),
+    SuiteApp("Onion", "org.froggerpro.onion", "onion", icon = Icons.Filled.Security),
+    SuiteApp("Veil", "org.froggerpro.veil", "veil", icon = Icons.Filled.VpnLock),
+    SuiteApp("Gallery", "org.froggerpro.gallery", "gallery", icon = Icons.Filled.PhotoLibrary),
+    SuiteApp("Calculator", "org.froggerpro.calculator", "calculator", icon = Icons.Filled.Calculate),
+    SuiteApp("Messages", "org.froggerpro.messages", "messages", icon = Icons.Filled.Sms),
+    SuiteApp("Contacts", "org.froggerpro.contacts", "contacts", icon = Icons.Filled.Contacts),
+    SuiteApp("Phone", "org.froggerpro.phone", "phone", icon = Icons.Filled.Call),
+    SuiteApp("Clock", "org.froggerpro.clock", "clock", icon = Icons.Filled.Alarm),
+    SuiteApp("Pass", "org.froggerpro.pass", "pass", icon = Icons.Filled.Key),
+    SuiteApp("Notes", "org.froggerpro.notes", "notes", icon = Icons.Filled.Description),
+    SuiteApp("Net", "org.froggerpro.net", "net", icon = Icons.Filled.Lan),
+    SuiteApp("Drop", "org.froggerpro.drop", "drop", icon = Icons.Filled.Share),
+    SuiteApp("Voice", "org.froggerpro.voice", "voice", icon = Icons.Filled.Mic),
+    SuiteApp("SDR", "org.froggerpro.sdr", "sdr", icon = Icons.Filled.Sensors),
     SuiteApp("Security", "org.froggerpro.ryuheart", "privacyaudit", "org.froggerpro.ryuheart.action.SECURITY_SETTINGS"),
 )
 
@@ -350,7 +384,20 @@ fun KaeruPanel(close: () -> Unit) {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    KaeruMark(symbol = app.mark)
+                                    if (app.icon != null) {
+                                        Box(
+                                            Modifier
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
+                                                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.30f), RoundedCornerShape(9.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(app.icon, contentDescription = null, tint = EmeraldGlow, modifier = Modifier.size(17.dp))
+                                        }
+                                    } else {
+                                        KaeruMark(symbol = app.mark)
+                                    }
                                     Text(
                                         app.label,
                                         fontSize = 13.sp,

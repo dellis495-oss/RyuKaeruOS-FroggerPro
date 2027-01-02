@@ -45,25 +45,63 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -80,17 +118,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.ProxyConfig
@@ -119,8 +170,12 @@ import org.froggerpro.browser.core.Blocker
 import org.froggerpro.browser.core.DataUrl
 import org.froggerpro.browser.core.Search
 import org.froggerpro.browser.core.Torrc
+import org.froggerpro.common.KaeruAlertDialog
+import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTheme
+import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.LanAccess
+import org.froggerpro.common.StatusPill
 
 private const val MAX_TABS = 12
 /** Where Veil offers its Tor. */
@@ -915,136 +970,897 @@ private fun BrowserApp(activity: MainActivity) {
     LaunchedEffect(tab, tab?.url, editing) { if (!editing) typed = TextFieldValue(tab?.url.orEmpty()) }
     LaunchedEffect(activity.draft) { activity.draft?.let { typed = TextFieldValue(it); activity.draft = null } }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            InterceptPlatformTextInput({ request, next ->
-                // The keyboard must not learn addresses and searches.
-                next.startInputMethod(PlatformTextInputMethodRequest { info ->
-                    request.createInputConnection(info).also { info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
-                })
-            }) { OutlinedTextField(
-                typed, {
-                    // Lifting the finger sets the cursor, which would undo the selection made by the same tap.
-                    typed = if (justTapped && it.text == typed.text && it.selection.collapsed) typed.copy(selection = TextRange(0, typed.text.length)) else it
-                    justTapped = false
-                },
-                Modifier.weight(1f).onFocusChanged {
-                    if (it.isFocused && !editing) { typed = typed.copy(selection = TextRange(0, typed.text.length)); justTapped = true }
-                    editing = it.isFocused
-                },
-                singleLine = true, placeholder = { Text("Search or address") },
-                label = { Text(if (activity.tor) "Tor" else if (activity.onlyTor) "Tor is not connected" else if (tab?.url?.startsWith("http://") == true) "Not encrypted" else "Private") },
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    Address.fromInput(typed.text, activity.search)?.let { activity.open(it) }
-                    focus.clearFocus()
-                }),
-            ) }
-            TextButton({ showTabs = true }) { Text("${activity.tabs.size}") }
-            TextButton({ menu = true }) { Text("Menu") }
+    val isPlainHttp = tab?.url?.startsWith("http://") == true
+    val isHttps = tab?.url?.startsWith("https://") == true
+    val securityIcon: ImageVector
+    val securityTint: Color
+    val securityDesc: String
+    when {
+        activity.tor -> {
+            securityIcon = Icons.Filled.VpnLock
+            securityTint = KaeruTokens.EmeraldGlow
+            securityDesc = "Tor connected"
         }
-        if (tab != null && tab.progress < 100) LinearProgressIndicator({ tab.progress / 100f }, Modifier.fillMaxWidth().height(2.dp))
+        activity.onlyTor -> {
+            securityIcon = Icons.Filled.Warning
+            securityTint = if (activity.engineLeaks) KaeruTokens.Crimson else KaeruTokens.Amber
+            securityDesc = "Tor is not connected"
+        }
+        isPlainHttp -> {
+            securityIcon = Icons.Filled.Warning
+            securityTint = KaeruTokens.Amber
+            securityDesc = "Not encrypted"
+        }
+        isHttps -> {
+            securityIcon = Icons.Filled.Lock
+            securityTint = KaeruTokens.Emerald
+            securityDesc = "Encrypted"
+        }
+        else -> {
+            securityIcon = Icons.Filled.Search
+            securityTint = KaeruTokens.TextSecondary
+            securityDesc = "Private"
+        }
+    }
+
+    val capsuleShape = remember { RoundedCornerShape(999.dp) }
+    val chromeAccent = when {
+        activity.tor -> KaeruTokens.Emerald
+        activity.onlyTor && activity.engineLeaks -> KaeruTokens.Crimson
+        isPlainHttp || activity.onlyTor -> KaeruTokens.Amber
+        else -> KaeruTokens.Emerald
+    }
+    val chromeHairline = remember(chromeAccent) {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.28f to chromeAccent.copy(alpha = 0.30f),
+            0.5f to chromeAccent.copy(alpha = 0.56f),
+            0.72f to chromeAccent.copy(alpha = 0.30f),
+            1f to Color.Transparent,
+        )
+    }
+    val capsuleBorder = remember(editing, chromeAccent) {
+        if (editing) {
+            Brush.verticalGradient(listOf(chromeAccent.copy(alpha = 0.78f), chromeAccent.copy(alpha = 0.35f)))
+        } else {
+            KaeruTokens.DefaultSpecularBorderBrush
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KaeruTokens.Obsidian)
+            .imePadding(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KaeruTokens.NavBarSurface)
+                .statusBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(capsuleShape)
+                        .background(KaeruTokens.Surface)
+                        .border(if (editing) 1.5.dp else 1.dp, capsuleBorder, capsuleShape)
+                        .padding(start = 7.dp, end = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(securityTint.copy(alpha = 0.14f))
+                                .border(1.dp, securityTint.copy(alpha = 0.30f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = securityIcon,
+                                contentDescription = securityDesc,
+                                tint = securityTint,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            InterceptPlatformTextInput({ request, next ->
+                                // The keyboard must not learn addresses and searches.
+                                next.startInputMethod(PlatformTextInputMethodRequest { info ->
+                                    request.createInputConnection(info).also {
+                                        info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                                    }
+                                })
+                            }) {
+                                BasicTextField(
+                                    value = typed,
+                                    onValueChange = {
+                                        // Lifting the finger sets the cursor, which would undo the selection made by the same tap.
+                                        typed = if (justTapped && it.text == typed.text && it.selection.collapsed) {
+                                            typed.copy(selection = TextRange(0, typed.text.length))
+                                        } else {
+                                            it
+                                        }
+                                        justTapped = false
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged {
+                                            if (it.isFocused && !editing) {
+                                                typed = typed.copy(selection = TextRange(0, typed.text.length))
+                                                justTapped = true
+                                            }
+                                            editing = it.isFocused
+                                        },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = KaeruTokens.TextPrimary,
+                                        fontSize = 14.sp,
+                                        fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
+                                    ),
+                                    cursorBrush = SolidColor(KaeruTokens.EmeraldGlow),
+                                    keyboardOptions = KeyboardOptions(
+                                        autoCorrectEnabled = false,
+                                        keyboardType = KeyboardType.Uri,
+                                        imeAction = ImeAction.Go,
+                                    ),
+                                    keyboardActions = KeyboardActions(onGo = {
+                                        Address.fromInput(typed.text, activity.search)?.let { activity.open(it) }
+                                        focus.clearFocus()
+                                    }),
+                                    decorationBox = { inner ->
+                                        if (typed.text.isEmpty()) {
+                                            Text(
+                                                text = when {
+                                                    activity.onlyTor && !activity.tor -> "Connecting to Tor…"
+                                                    activity.tor -> "Search or .onion address"
+                                                    else -> "Search or address"
+                                                },
+                                                fontSize = 14.sp,
+                                                color = KaeruTokens.TextMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        inner()
+                                    },
+                                )
+                            }
+                        }
+                        if (editing && typed.text.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(KaeruTokens.SurfaceHighest)
+                                    .clickable(role = Role.Button) { typed = TextFieldValue("") },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Clear address",
+                                    tint = KaeruTokens.TextSecondary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        } else if (!editing && isPlainHttp) {
+                            StatusPill("HTTP", KaeruTokens.Amber)
+                        }
+                    }
+                }
+
+                val tabBadgeShape = remember { RoundedCornerShape(10.dp) }
+                val tabActive = activity.tabs.isNotEmpty()
+                Box(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .widthIn(min = 38.dp)
+                        .clip(tabBadgeShape)
+                        .background(if (tabActive) KaeruTokens.SurfaceElevated else KaeruTokens.Surface)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (tabActive) KaeruTokens.Emerald.copy(alpha = 0.60f) else KaeruTokens.BorderSubtle,
+                            shape = tabBadgeShape,
+                        )
+                        .semantics { contentDescription = "Tabs (${activity.tabs.size})" }
+                        .clickable(role = Role.Button) { showTabs = true }
+                        .padding(horizontal = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "${activity.tabs.size}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (tabActive) KaeruTokens.EmeraldGlow else KaeruTokens.TextSecondary,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(KaeruTokens.Surface)
+                        .border(1.dp, KaeruTokens.BorderSubtle, CircleShape)
+                        .clickable(role = Role.Button) { menu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "Menu",
+                        tint = KaeruTokens.TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (tab != null && tab.progress < 100) {
+                LinearProgressIndicator(
+                    progress = { tab.progress / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp),
+                    color = KaeruTokens.EmeraldGlow,
+                    trackColor = KaeruTokens.SurfaceHighest,
+                )
+            } else {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(chromeHairline))
+            }
+        }
+
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (tab == null) if (activity.onlyTor) OnionHome(activity) else Home(activity)
-            else {
+            if (tab == null) {
+                if (activity.onlyTor) OnionHome(activity) else Home(activity)
+            } else {
                 key(tab) {
                     AndroidView({ tab.web.also { w -> (w.parent as? ViewGroup)?.removeView(w) } }, Modifier.fillMaxSize())
                 }
                 tab.problem?.let { Problem(activity, tab, it) }
             }
         }
-        if (tab != null && !editing) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(
-                if (tab.blockedShown > 0) "${tab.blockedShown} blocked" else "", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button({ activity.newIdentity() }) { Text(if (activity.onlyTor) "New identity" else "Erase") }
-            TextButton({ if (tab.progress < 100) tab.web.stopLoading() else tab.web.reload() }) { Text(if (tab.progress < 100) "Stop" else "Reload") }
+
+        if (tab != null && !editing) {
+            val canGoBack = remember(tab, tab.url, tab.progress) { tab.web.canGoBack() }
+            val canGoForward = remember(tab, tab.url, tab.progress) { tab.web.canGoForward() }
+            val eraseShape = remember { RoundedCornerShape(999.dp) }
+            val eraseAccent = Color(0xFFFF7A70)
+            val eraseBrush = remember {
+                Brush.horizontalGradient(
+                    listOf(KaeruTokens.Crimson.copy(alpha = 0.24f), KaeruTokens.Crimson.copy(alpha = 0.14f)),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(KaeruTokens.NavBarSurface)
+                    .navigationBarsPadding(),
+            ) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(chromeHairline))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { if (tab.web.canGoBack()) tab.web.goBack() },
+                            enabled = canGoBack,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = if (canGoBack) KaeruTokens.TextPrimary else KaeruTokens.TextMuted.copy(alpha = 0.35f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { if (tab.web.canGoForward()) tab.web.goForward() },
+                            enabled = canGoForward,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Forward",
+                                tint = if (canGoForward) KaeruTokens.TextPrimary else KaeruTokens.TextMuted.copy(alpha = 0.35f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background((if (tab.blockedShown > 0) KaeruTokens.Emerald else KaeruTokens.SlateMuted).copy(alpha = 0.14f))
+                            .border(
+                                1.dp,
+                                (if (tab.blockedShown > 0) KaeruTokens.Emerald else KaeruTokens.BorderSubtle).copy(alpha = 0.45f),
+                                RoundedCornerShape(999.dp),
+                            )
+                            .semantics { contentDescription = "${tab.blockedShown} trackers blocked" }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Shield,
+                            contentDescription = null,
+                            tint = if (tab.blockedShown > 0) KaeruTokens.EmeraldGlow else KaeruTokens.TextMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "${tab.blockedShown}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (tab.blockedShown > 0) KaeruTokens.EmeraldGlow else KaeruTokens.TextSecondary,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(eraseShape)
+                            .background(eraseBrush)
+                            .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.58f), eraseShape)
+                            .clickable(role = Role.Button) { activity.newIdentity() }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteSweep,
+                            contentDescription = null,
+                            tint = eraseAccent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = if (activity.onlyTor) "New Identity" else "Erase",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = eraseAccent,
+                            maxLines = 1,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { if (tab.progress < 100) tab.web.stopLoading() else tab.web.reload() },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (tab.progress < 100) Icons.Filled.Close else Icons.Filled.Refresh,
+                            contentDescription = if (tab.progress < 100) "Stop loading" else "Reload",
+                            tint = if (tab.progress < 100) KaeruTokens.Amber else KaeruTokens.TextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 
     if (menu) MenuDialog(activity) { menu = false }
-    if (showTabs) AlertDialog(
-        onDismissRequest = { showTabs = false },
-        title = { Text("Tabs") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                activity.tabs.forEachIndexed { i, t ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ activity.current = i; showTabs = false }, Modifier.weight(1f)) {
-                            Text(t.title.ifBlank { t.url.ifBlank { "New tab" } }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (showTabs) {
+        KaeruAlertDialog(
+            onDismissRequest = { showTabs = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Public,
+                        contentDescription = null,
+                        tint = KaeruTokens.Emerald,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text("Open Tabs", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    StatusPill("${activity.tabs.size} / $MAX_TABS", KaeruTokens.Emerald)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (activity.tabs.isEmpty()) {
+                        Text(
+                            text = "No open tabs. Start typing an address or open a new tab.",
+                            fontSize = 13.sp,
+                            color = KaeruTokens.TextSecondary,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    } else {
+                        activity.tabs.forEachIndexed { i, t ->
+                            val selected = i == activity.current
+                            val host = Address.host(t.url) ?: t.url.ifBlank { "Blank page" }
+                            KaeruCard(
+                                accent = if (selected) KaeruTokens.Emerald else null,
+                                onClick = { activity.current = i; showTabs = false },
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) KaeruTokens.EmeraldGlow else KaeruTokens.BorderSubtle),
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = t.title.ifBlank { host },
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) KaeruTokens.EmeraldGlow else KaeruTokens.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = host,
+                                            fontSize = 11.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = KaeruTokens.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (t.blockedShown > 0) {
+                                        StatusPill("${t.blockedShown}", KaeruTokens.Cyan)
+                                    }
+                                    IconButton(
+                                        onClick = { activity.closeTab(i) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Close,
+                                            contentDescription = "Close tab",
+                                            tint = KaeruTokens.TextSecondary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        TextButton({ activity.closeTab(i) }) { Text("Close") }
                     }
                 }
-                if (activity.tabs.isEmpty()) Text("No open tabs")
-            }
-        },
-        confirmButton = { TextButton({ activity.current = -1; showTabs = false; if (!activity.onlyTor && !activity.tor) activity.open(HOME_PAGE, newTab = true) }) { Text("New tab") } },
-        dismissButton = { TextButton({ showTabs = false }) { Text("Done") } },
-    )
+            },
+            confirmButton = {
+                TextButton({
+                    activity.current = -1
+                    showTabs = false
+                    if (!activity.onlyTor && !activity.tor) activity.open(HOME_PAGE, newTab = true)
+                }) { Text("New tab", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton({ showTabs = false }) { Text("Done") } },
+        )
+    }
     activity.download?.let { (url, name) ->
-        AlertDialog(
+        KaeruAlertDialog(
             onDismissRequest = { activity.download = null },
-            title = { Text("Download $name?") },
-            text = { Text("From ${Address.host(url) ?: "this page"}. Downloads stay on the phone when you erase.") },
-            confirmButton = { TextButton({ activity.download = null; activity.save(url, name) }) { Text("Download") } },
+            icon = { Icon(Icons.Filled.Download, contentDescription = null, tint = KaeruTokens.Emerald) },
+            title = { Text("Download $name?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "From ${Address.host(url) ?: "this page"}. Downloads stay on the phone when you erase.",
+                    color = KaeruTokens.TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton({ activity.download = null; activity.save(url, name) }) {
+                    Text("Download", fontWeight = FontWeight.Bold)
+                }
+            },
             dismissButton = { TextButton({ activity.download = null }) { Text("Cancel") } },
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Home(activity: MainActivity) = Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-    Text("Kaeru Browser", style = MaterialTheme.typography.headlineMedium)
-    Text(
-        if (activity.tor) "Everything goes through Tor. For the strongest anonymity use Tor Browser."
-        else "Nothing is kept. Sites and your network still see your address.",
-        Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    HomeLink(activity)
+private fun Home(activity: MainActivity) {
+    val accent = if (activity.tor) KaeruTokens.EmeraldGlow else KaeruTokens.Emerald
+    val haloBrush = remember(accent) {
+        Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.04f)))
+    }
+    val ringBorder = remember(accent) {
+        Brush.verticalGradient(listOf(accent.copy(alpha = 0.72f), accent.copy(alpha = 0.18f)))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(78.dp)
+                .clip(CircleShape)
+                .background(haloBrush)
+                .border(1.5.dp, ringBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (activity.tor) Icons.Filled.VpnLock else Icons.Filled.Shield,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(36.dp),
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "Kaeru Browser",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = KaeruTokens.TextPrimary,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(
+                    text = if (activity.tor) "Tor Active" else "Zero History",
+                    color = if (activity.tor) KaeruTokens.EmeraldGlow else KaeruTokens.Emerald,
+                )
+                StatusPill("Trackers Blocked", KaeruTokens.Cyan)
+                if (activity.secure) StatusPill("Anti-Capture", KaeruTokens.Emerald)
+                if (!activity.scripts) StatusPill("JS Off", KaeruTokens.Amber)
+            }
+        }
+        KaeruCard(accent = if (activity.tor) KaeruTokens.Emerald else null) {
+            Text(
+                text = if (activity.tor) {
+                    "Everything goes through Tor. For the strongest anonymity use Tor Browser."
+                } else {
+                    "Nothing is kept. Sites and your network still see your address."
+                },
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                color = KaeruTokens.TextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        HomeLink(activity)
+    }
 }
 
 /** Our own site. */
 @Composable
-internal fun HomeLink(activity: MainActivity) = TextButton({ activity.open(HOME_PAGE) }) { Text("reapingonline.org") }
-internal const val HOME_PAGE = "https://reapingonline.org/"
-
-@Composable
-private fun Problem(activity: MainActivity, tab: Tab, text: String) = Surface(Modifier.fillMaxSize()) {
-    Column(Modifier.padding(24.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-        Text("This page did not open", style = MaterialTheme.typography.titleLarge)
-        Text(text)
-        Button({ tab.problem = null; tab.web.reload() }) { Text("Try again") }
-        tab.plainOffer?.let { url ->
-            Text("The site may not support encryption. Without it, others on the network can read and change the page.")
-            TextButton({ activity.openPlain(tab, url) }) { Text("Open without encryption") }
+internal fun HomeLink(activity: MainActivity) {
+    val iconShape = remember { RoundedCornerShape(10.dp) }
+    val iconBg = remember {
+        Brush.verticalGradient(listOf(KaeruTokens.Emerald.copy(alpha = 0.22f), KaeruTokens.Emerald.copy(alpha = 0.08f)))
+    }
+    KaeruCard(
+        accent = KaeruTokens.Emerald,
+        onClick = { activity.open(HOME_PAGE) },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(iconShape)
+                    .background(iconBg)
+                    .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), iconShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Language,
+                    contentDescription = null,
+                    tint = KaeruTokens.EmeraldGlow,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "reapingonline.org",
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = KaeruTokens.TextPrimary,
+                )
+                Text(
+                    text = "Open Ryū Kaeru home",
+                    fontSize = 12.5.sp,
+                    color = KaeruTokens.TextSecondary,
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = KaeruTokens.EmeraldGlow,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
 
+internal const val HOME_PAGE = "https://reapingonline.org/"
+
 @Composable
-private fun MenuDialog(activity: MainActivity, onClose: () -> Unit) = AlertDialog(
-    onDismissRequest = onClose,
-    title = { Text("Menu") },
-    text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            if (activity.onlyTor) OnionSettings(activity, onClose) else {
-                Setting("Use Tor (erases everything first)", activity.tor) { activity.useTor(it); onClose() }
-                Setting("JavaScript (many sites need it)", activity.scripts) { activity.useScripts(it) }
+private fun Problem(activity: MainActivity, tab: Tab, text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KaeruTokens.Obsidian)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        KaeruCard(accent = KaeruTokens.Crimson) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(KaeruTokens.Crimson.copy(alpha = 0.16f))
+                        .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = KaeruTokens.Crimson,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StatusPill("Connection Error", KaeruTokens.Crimson)
+                    Text(
+                        text = "This page did not open",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = KaeruTokens.TextPrimary,
+                    )
+                }
             }
-            Setting("Block screenshots", activity.secure) { activity.setSecureScreen(it) }
-            Text("Search with")
-            Search.entries.forEach { s -> FilterChip(activity.search == s, { activity.useSearch(s) }, { Text(s.label) }) }
-            if (!activity.onlyTor) TextButton({ activity.askDefault(); onClose() }) { Text("Make this my browser") }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KaeruTokens.CodeSurface)
+                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = text,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = KaeruTokens.TextSecondary,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = { tab.problem = null; tab.web.reload() },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Try again", fontWeight = FontWeight.Bold)
+            }
+            tab.plainOffer?.let { url ->
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(KaeruTokens.Amber.copy(alpha = 0.10f))
+                        .border(1.dp, KaeruTokens.Amber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "The site may not support encryption. Without it, others on the network can read and change the page.",
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = KaeruTokens.TextSecondary,
+                        )
+                        OutlinedButton(
+                            onClick = { activity.openPlain(tab, url) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, KaeruTokens.Amber.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = KaeruTokens.Amber),
+                        ) {
+                            Icon(Icons.Filled.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open without encryption", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MenuDialog(activity: MainActivity, onClose: () -> Unit) = KaeruAlertDialog(
+    onDismissRequest = onClose,
+    title = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = if (activity.onlyTor) Icons.Filled.VpnLock else Icons.Filled.Shield,
+                contentDescription = null,
+                tint = KaeruTokens.Emerald,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = if (activity.onlyTor) "Onion Controls" else "Browser Controls",
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            StatusPill(
+                text = if (activity.tor) "Tor" else if (activity.onlyTor) "Starting" else "Private",
+                color = if (activity.tor) KaeruTokens.EmeraldGlow else if (activity.onlyTor) KaeruTokens.Amber else KaeruTokens.Cyan,
+            )
         }
     },
-    confirmButton = { TextButton(onClose) { Text("Close") } },
+    text = {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (activity.onlyTor) {
+                OnionSettings(activity, onClose)
+            } else {
+                Setting(
+                    label = "Use Tor",
+                    subtitle = "Erases everything first",
+                    icon = Icons.Filled.VpnLock,
+                    accent = KaeruTokens.Cyan,
+                    on = activity.tor,
+                ) { activity.useTor(it); onClose() }
+                Setting(
+                    label = "JavaScript",
+                    subtitle = "Many sites need it",
+                    icon = Icons.Filled.Language,
+                    accent = KaeruTokens.Emerald,
+                    on = activity.scripts,
+                ) { activity.useScripts(it) }
+            }
+            Setting(
+                label = "Block screenshots",
+                subtitle = "Protects screen and app switcher",
+                icon = Icons.Filled.Security,
+                accent = KaeruTokens.Emerald,
+                on = activity.secure,
+            ) { activity.setSecureScreen(it) }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Search engine",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = KaeruTokens.TextPrimary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Search.entries.forEach { s ->
+                        FilterChip(
+                            selected = activity.search == s,
+                            onClick = { activity.useSearch(s) },
+                            label = { Text(s.label, fontWeight = if (activity.search == s) FontWeight.Bold else FontWeight.Medium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = KaeruTokens.SurfaceElevated,
+                                labelColor = KaeruTokens.TextSecondary,
+                                selectedContainerColor = KaeruTokens.ActivePill,
+                                selectedLabelColor = KaeruTokens.EmeraldGlow,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            if (!activity.onlyTor) {
+                OutlinedButton(
+                    onClick = { activity.askDefault(); onClose() },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, KaeruTokens.Emerald.copy(alpha = 0.45f)),
+                    contentPadding = PaddingValues(vertical = 10.dp),
+                ) {
+                    Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Make this my browser", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    },
+    confirmButton = { TextButton(onClose) { Text("Close", fontWeight = FontWeight.Bold) } },
 )
 
 @Composable
-private fun Setting(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(on, onChange)
+private fun Setting(
+    label: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    on: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val rowShape = remember { RoundedCornerShape(12.dp) }
+    val iconShape = remember { RoundedCornerShape(9.dp) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(KaeruTokens.Surface)
+            .border(1.dp, KaeruTokens.BorderSubtle, rowShape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(iconShape)
+                .background(accent.copy(alpha = if (on) 0.18f else 0.08f))
+                .border(1.dp, accent.copy(alpha = if (on) 0.36f else 0.16f), iconShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (on) accent else KaeruTokens.TextMuted,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = KaeruTokens.TextPrimary,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = KaeruTokens.TextSecondary,
+            )
+        }
+        Switch(checked = on, onCheckedChange = onChange)
     }
+}

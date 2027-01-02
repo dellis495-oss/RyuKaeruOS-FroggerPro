@@ -689,7 +689,7 @@ private fun AppActionMenuDialog(
             }
         },
         text = {
-            Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ActionMenuItem("Pin to Home", onPin)
                 ActionMenuItem("App Info", onAppInfo)
                 ActionMenuItem("Add to Folder", onAddToFolder)
@@ -705,13 +705,22 @@ private fun AppActionMenuDialog(
 
 @Composable
 private fun ActionMenuItem(label: String, onClick: () -> Unit, destructive: Boolean = false) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            label,
-            modifier = Modifier.fillMaxWidth(),
-            color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        )
-    }
+    val shape = RoundedCornerShape(12.dp)
+    val accent = if (destructive) KaeruTokens.Crimson else ObsidianBorder
+    val bg = if (destructive) Color(0xFF281214) else ObsidianElevated
+    Text(
+        label,
+        color = if (destructive) Color(0xFFFF8E8A) else MaterialTheme.colorScheme.onSurface,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.dp, accent, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    )
 }
 
 @Composable

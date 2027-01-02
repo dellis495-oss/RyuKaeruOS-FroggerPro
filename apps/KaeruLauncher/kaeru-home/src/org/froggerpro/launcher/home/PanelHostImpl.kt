@@ -24,18 +24,29 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import org.froggerpro.common.KaeruTokens
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -241,18 +252,54 @@ class PanelHostImpl(
                             .statusBarsPadding().navigationBarsPadding(),
                     ) {
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            Modifier.fillMaxWidth()
+                                .background(KaeruTokens.TopBarBgBrush)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(width = 3.dp, height = 16.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(KaeruTokens.EmeraldGlow),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    stringResource(title).uppercase(),
+                                    color = KaeruTokens.TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    letterSpacing = 1.0.sp,
+                                )
+                            }
                             Text(
-                                stringResource(title),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                style = MaterialTheme.typography.titleMedium,
+                                stringResource(R.string.kaeru_panel_close),
+                                color = KaeruTokens.EmeraldGlow,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(KaeruTokens.ActivePill)
+                                    .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.50f), RoundedCornerShape(999.dp))
+                                    .clickable(onClick = ::close)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
                             )
-                            TextButton(onClick = ::close) { Text(stringResource(R.string.kaeru_panel_close)) }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0f to Color.Transparent,
+                                        0.3f to KaeruTokens.Emerald.copy(alpha = 0.45f),
+                                        0.7f to KaeruTokens.Emerald.copy(alpha = 0.45f),
+                                        1f to Color.Transparent,
+                                    ),
+                                ),
+                        )
                         body(::close)
                     }
                 }
