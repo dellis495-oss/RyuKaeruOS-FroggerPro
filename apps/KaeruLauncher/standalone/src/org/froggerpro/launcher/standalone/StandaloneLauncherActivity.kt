@@ -83,6 +83,7 @@ import org.froggerpro.launcher.home.PanelHostImpl
 import org.froggerpro.launcher.panel.KaeruPanelRegistration
 import org.froggerpro.launcher.settings.KaeruSettingsActivity
 import org.froggerpro.launcher.terminal.TerminalRegistration
+import android.text.format.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -178,10 +179,20 @@ class StandaloneLauncherActivity : ComponentActivity() {
     }
 }
 
+private val EVERYDAY = listOf(
+    "phone.standalone/org.froggerpro.phone.MainActivity", "messages.standalone/org.froggerpro.messages.MainActivity",
+    "contacts.standalone/org.froggerpro.contacts.MainActivity", "camera.standalone/org.froggerpro.camera.MainActivity",
+    "gallery.standalone/org.froggerpro.gallery.MainActivity", "browser.standalone/org.froggerpro.browser.MainActivity",
+    "files.standalone/org.froggerpro.files.MainActivity", "clock.standalone/org.froggerpro.clock.MainActivity",
+    "echo.standalone/org.froggerpro.echo.MainActivity", "onion.standalone/org.froggerpro.browser.MainActivity",
+    "assistant.standalone/org.froggerpro.assistant.MainActivity", "ryuheart.standalone/org.froggerpro.ryuheart.MainActivity",
+).joinToString("\n") { "org.froggerpro.$it" }
+
 private class StandaloneLayoutStore(ctx: Context) : HomeLayoutStore {
     private val prefs = ctx.getSharedPreferences("kaeru_standalone_home", Context.MODE_PRIVATE)
     val pinnedKeys = mutableStateListOf<String>().apply {
-        val saved = prefs.getString("pins", "") ?: ""
+        // Until the owner pins or unpins something: the everyday apps, as far as they are installed.
+        val saved = prefs.getString("pins", null) ?: EVERYDAY
         addAll(saved.split('\n').filter { it.isNotBlank() })
     }
 
@@ -231,13 +242,12 @@ private fun StandaloneHomeScreen(
     }
 
     LaunchedEffect(Unit) {
-        val tFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val dFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
         while (true) {
             val d = Date()
-            nowText = tFmt.format(d)
+            nowText = SimpleDateFormat(if (DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm", Locale.getDefault()).format(d)
             dateText = dFmt.format(d)
-            delay(15_000L)
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
         }
     }
 
@@ -359,7 +369,7 @@ private fun StandaloneHomeScreen(
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                app.label,
+                                app.label.removePrefix("Kaeru "),
                                 fontSize = 13.sp,
                                 color = Color.White,
                                 maxLines = 1,
