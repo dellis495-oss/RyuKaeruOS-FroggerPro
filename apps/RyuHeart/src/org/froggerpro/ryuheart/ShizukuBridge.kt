@@ -1,14 +1,12 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Direct Binder client for Shizuku v13 (moe.shizuku.server.IShizukuService) with zero
-// external AAR/Maven dependencies. Enables non-root ADB-level (uid=2000) shell commands
-// and userspace PRoot Linux chroots on unrooted Android devices.
+// Runs commands with ADB rights (uid 2000) through RyuHeart's own access service (AccessMain), or
+// through the separate Shizuku app when that is what is running. Both speak the same Binder API.
 package org.froggerpro.ryuheart
 
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
@@ -31,7 +29,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.TimeUnit
 
-enum class ShizukuState { NOT_INSTALLED, STOPPED, NEED_PERMISSION, READY }
+enum class ShizukuState { STOPPED, NEED_PERMISSION, READY }
 
 data class ShizukuStatus(
     val state: ShizukuState,
@@ -41,8 +39,6 @@ data class ShizukuStatus(
 )
 
 object ShizukuBridge {
-    const val MANAGER_PKG = "moe.shizuku.privileged.api"
-    const val USB_ADB_START_CMD = "adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh"
     const val PROOT_ROOT = "/data/local/tmp/kaeru-proot"
 
     private const val SERVICE_DESC = "moe.shizuku.server.IShizukuService"
@@ -119,13 +115,32 @@ object ShizukuBridge {
         }
     }
 
-    internal fun onBinderReceived(newBinder: IBinder, packageName: String) {
+    @Volatile private var own = false
+
+    /** RyuHeart's own service is running, not the separate Shizuku app. */
+    fun isOwn(): Boolean = own && currentBinder() != null
+
+    internal fun ownBinder(): IBinder? = currentBinder()?.takeIf { own }
+
+    /** [mine]: RyuHeart's own service, which is preferred when both run. */
+    @Synchronized
+    internal fun onBinderReceived(newBinder: IBinder, packageName: String, mine: Boolean = false) {
+        if (!mine && isOwn()) return
+        if (binder === newBinder) return
         binder = newBinder
+        own = mine
+        serverVersion = -1
+        serverUid = -1
+        serverSeContext = ""
+        permissionGranted = false
         runCatching {
             newBinder.linkToDeath({
-                binder = null
-                permissionGranted = false
-                bumpRevision()
+                if (binder === newBinder) {
+                    binder = null
+                    own = false
+                    permissionGranted = false
+                    bumpRevision()
+                }
             }, 0)
         }
         runCatching { attachApplicationV13(newBinder, packageName) }
@@ -154,17 +169,9 @@ object ShizukuBridge {
         }
     }
 
-    fun isManagerInstalled(ctx: Context): Boolean = runCatching {
-        ctx.packageManager.getPackageInfo(MANAGER_PKG, 0)
-        true
-    }.getOrDefault(false)
-
     /** Fast snapshot from cached volatile fields (no synchronous Binder IPC during composition). */
     fun cachedStatus(ctx: Context): ShizukuStatus {
-        if (binder == null) {
-            return if (isManagerInstalled(ctx)) ShizukuStatus(ShizukuState.STOPPED)
-            else ShizukuStatus(ShizukuState.NOT_INSTALLED)
-        }
+        if (binder == null) return ShizukuStatus(ShizukuState.STOPPED)
         return ShizukuStatus(
             state = if (permissionGranted) ShizukuState.READY else ShizukuState.NEED_PERMISSION,
             uid = serverUid,
@@ -177,11 +184,7 @@ object ShizukuBridge {
     suspend fun statusAsync(ctx: Context): ShizukuStatus = withContext(Dispatchers.IO) { status(ctx) }
 
     fun status(ctx: Context): ShizukuStatus {
-        val b = currentBinder()
-        if (b == null) {
-            return if (isManagerInstalled(ctx)) ShizukuStatus(ShizukuState.STOPPED)
-            else ShizukuStatus(ShizukuState.NOT_INSTALLED)
-        }
+        val b = currentBinder() ?: return ShizukuStatus(ShizukuState.STOPPED)
         val ver = if (serverVersion >= 0) serverVersion else queryInt(b, TX_GET_VERSION)
         val uid = if (serverUid >= 0) serverUid else queryInt(b, TX_GET_UID)
         val se = serverSeContext.ifBlank { queryString(b, TX_GET_SELINUX_CONTEXT) }
@@ -213,18 +216,11 @@ object ShizukuBridge {
         }
     }
 
-    fun openManager(ctx: Context) {
-        val launch = ctx.packageManager.getLaunchIntentForPackage(MANAGER_PKG)
-        val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases"))
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { ctx.startActivity(intent) }
-    }
-
-    /** Execute a shell command inside Shizuku's privileged shell process (uid=2000 or 0). */
+    /** Execute a shell command with ADB rights (uid 2000). */
     suspend fun run(cmd: String, timeoutSec: Long = 180): Root.Result = withContext(Dispatchers.IO) {
-        val b = currentBinder() ?: return@withContext Root.Result(127, "", "Shizuku binder not connected")
+        val b = currentBinder() ?: return@withContext Root.Result(127, "", "App access is off. Turn it on under Home > App access.")
         val procBinder = newProcess(b, arrayOf("/system/bin/sh", "-c", cmd))
-            ?: return@withContext Root.Result(127, "", "Shizuku newProcess failed (is permission granted?)")
+            ?: return@withContext Root.Result(127, "", "The command could not start. Check Home > App access.")
         try {
             val stdinPfd = queryPfd(procBinder, TX_PROC_OUTPUT)
             val stdoutPfd = queryPfd(procBinder, TX_PROC_INPUT)
@@ -232,12 +228,8 @@ object ShizukuBridge {
             runCatching { stdinPfd?.close() }
 
             coroutineScope {
-                val outJob = async {
-                    stdoutPfd?.use { pfd -> FileInputStream(pfd.fileDescriptor).bufferedReader().readText() }.orEmpty()
-                }
-                val errJob = async {
-                    stderrPfd?.use { pfd -> FileInputStream(pfd.fileDescriptor).bufferedReader().readText() }.orEmpty()
-                }
+                val outJob = async { readBoundedPfd(stdoutPfd) }
+                val errJob = async { readBoundedPfd(stderrPfd) }
                 val finished = waitTimeout(procBinder, timeoutSec)
                 val code = if (finished) {
                     queryInt(procBinder, TX_PROC_WAIT_FOR, PROCESS_DESC)
@@ -260,6 +252,23 @@ object ShizukuBridge {
             Root.Result(127, "", t.message ?: t.toString())
         }
     }
+
+    private const val MAX_CAPTURE_BYTES = 2 * 1024 * 1024
+
+    /** Reads up to [MAX_CAPTURE_BYTES] from [pfd] and discards the remainder so the child cannot stall or OOM. */
+    private fun readBoundedPfd(pfd: ParcelFileDescriptor?): String = pfd?.use { fd ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        FileInputStream(fd.fileDescriptor).use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                val remaining = MAX_CAPTURE_BYTES - out.size()
+                if (remaining > 0) out.write(buf, 0, minOf(n, remaining))
+            }
+        }
+        out.toString(Charsets.UTF_8.name())
+    }.orEmpty()
 
     /** List non-root PRoot chroot directories under /data/local/tmp/kaeru-proot via Shizuku. */
     suspend fun listProotChroots(): Map<Chroot, String> {
@@ -299,7 +308,7 @@ object ShizukuBridge {
         var handoff: File? = null
         try {
             if (currentBinder() == null) {
-                return@withContext Result.failure(IllegalStateException("Shizuku is not connected"))
+                return@withContext Result.failure(IllegalStateException("App access is off"))
             }
             val stageDir = File(ctx.cacheDir, "proot-dl").apply { mkdirs() }
             val fname: String
@@ -309,7 +318,7 @@ object ShizukuBridge {
             val hashAlgo: String
 
             when (chroot) {
-                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Install Parrot under Linux > Environments (no Shizuku required)"))
+                Chroot.PARROT -> return@withContext Result.failure(IllegalStateException("Install Parrot under Linux > Environments (nothing else needed)"))
                 Chroot.ALPINE -> {
                     fname = "alpine-minirootfs-${StandaloneBootstrap.ALPINE_VER}-aarch64.tar.gz"
                     url = StandaloneBootstrap.ALPINE_URL
@@ -369,7 +378,7 @@ object ShizukuBridge {
 
             // Stage verified archive in app-specific external files dir so Shizuku uid=2000 can read it,
             // then re-verify SHA-256 inside Shizuku before extracting and delete immediately in finally.
-            onProgress("Extracting ${chroot.label} into $PROOT_ROOT/${chroot.id} via Shizuku…")
+            onProgress("Extracting ${chroot.label} into $PROOT_ROOT/${chroot.id} …")
             val pubDir = ctx.getExternalFilesDir(null) ?: ctx.cacheDir
             handoff = File(pubDir, fname)
             localFile.copyTo(handoff, overwrite = true)
@@ -540,6 +549,19 @@ class ShizukuReceiverProvider : ContentProvider() {
                 val pkg = context?.packageName ?: "org.froggerpro.ryuheart"
                 container?.binder?.let { ShizukuBridge.onBinderReceived(it, pkg) }
                 Bundle()
+            }
+            "ryuAccess" -> {
+                @Suppress("DEPRECATION")
+                val b = extras.getParcelable<BinderContainer>(ShizukuApi.EXTRA_BINDER)?.binder ?: return null
+                ShizukuBridge.onBinderReceived(b, context?.packageName ?: return null, mine = true)
+                Bundle()
+            }
+            "ryuUserService" -> {
+                @Suppress("DEPRECATION")
+                val service = extras.getParcelable<BinderContainer>(ShizukuApi.EXTRA_BINDER)?.binder ?: return null
+                val token = extras.getString("shizuku:user-service-arg-token") ?: return null
+                val server = PhoneAccess.attachUserService(service, token) ?: return null
+                Bundle().apply { putParcelable(ShizukuApi.EXTRA_BINDER, BinderContainer(server)) }
             }
             "getBinder" -> {
                 val b = ShizukuBridge.currentBinder() ?: return null

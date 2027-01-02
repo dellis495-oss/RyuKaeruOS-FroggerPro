@@ -337,14 +337,13 @@ private fun RunDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Terminal, contentDescription = null, tint = KaeruTokens.Emerald, modifier = Modifier.size(20.dp))
@@ -577,14 +576,13 @@ fun PackagesScreen(model: AppModel) = PageColumn {
         AlertDialog(
             onDismissRequest = { pickCategory = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(14.dp),
             icon = {
                 Box(
                     Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
-                        .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                        .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Default.Category, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))

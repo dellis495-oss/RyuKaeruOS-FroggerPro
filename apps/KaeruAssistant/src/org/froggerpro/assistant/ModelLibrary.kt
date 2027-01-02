@@ -5,7 +5,11 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.URL
 import java.security.MessageDigest
+import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 import org.froggerpro.assistant.core.ChatTemplate
 import org.froggerpro.assistant.core.GgufInspector
@@ -20,6 +24,18 @@ internal enum class ModelSlot(val id: String) {
     }
 }
 
+/** Models we vouch for: one exact file each, from Qwen's own repository. */
+internal enum class PinnedModel(val fileName: String, val length: Long, val sha256: String, val url: String) {
+    SMALL(
+        "qwen-0.5b.gguf", 491400032L, "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    ),
+    LARGE(
+        "qwen-1.5b.gguf", 1117320736L, "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    ),
+}
+
 internal data class CustomModelInfo(
     val name: String,
     val sizeBytes: Long,
@@ -28,14 +44,15 @@ internal data class CustomModelInfo(
 )
 
 internal object ModelLibrary {
-    private const val LENGTH = 1117320736L
-    private const val SHA = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
     private const val MAX_CUSTOM_BYTES = 4L * 1024L * 1024L * 1024L
     private const val MIN_CUSTOM_BYTES = 16L * 1024L * 1024L
 
-    fun file(ctx: Context) = File(ctx.noBackupFilesDir, "qwen-1.5b.gguf")
+    fun file(ctx: Context, model: PinnedModel) = File(ctx.noBackupFilesDir, model.fileName)
     fun customFile(ctx: Context) = File(ctx.noBackupFilesDir, "custom-user.gguf")
-    fun installed(ctx: Context) = file(ctx).length() == LENGTH
+    fun installed(ctx: Context, model: PinnedModel = PinnedModel.LARGE) = file(ctx, model).length() == model.length
+
+    /** The small model is part of the ROM; the standalone app downloads it. */
+    fun smallReady(ctx: Context) = !ctx.standalone || installed(ctx, PinnedModel.SMALL)
     fun customInstalled(ctx: Context): Boolean = customFile(ctx).let { it.isFile && it.length() >= MIN_CUSTOM_BYTES }
 
     fun selectedSlot(ctx: Context): ModelSlot {
@@ -97,16 +114,37 @@ internal object ModelLibrary {
         return ok
     }
 
+    /** Copies the 1.5B model from a file the user picked. */
     suspend fun install(ctx: Context, uri: Uri, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         require(uri.scheme == "content")
-        val dest = file(ctx)
-        require(ctx.noBackupFilesDir.usableSpace > LENGTH + 268435456L)
+        store(ctx, PinnedModel.LARGE, progress) { requireNotNull(ctx.contentResolver.openInputStream(uri)) }
+    }
+
+    /** Downloads [model] from its publisher after a tap. Only the exact pinned file is kept. */
+    suspend fun download(ctx: Context, model: PinnedModel, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        check(!ChatEngine.cloudBlocked()) { "Downloads are off in Dark, RF Silent, or the Lab airgap." }
+        store(ctx, model, progress) {
+            val conn = (URL(model.url).openConnection() as HttpsURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                setRequestProperty("Accept-Encoding", "identity")
+            }
+            if (conn.responseCode != 200) {
+                conn.disconnect()
+                throw IOException("The download server answered ${conn.responseCode}.")
+            }
+            conn.inputStream
+        }
+    }
+
+    private suspend fun store(ctx: Context, model: PinnedModel, progress: (Float) -> Unit, open: () -> InputStream) = coroutineScope {
+        require(ctx.noBackupFilesDir.usableSpace > model.length + 268435456L) { "Not enough free storage" }
         val part = File.createTempFile("model", ".part", ctx.noBackupFilesDir)
         try {
             val sha = MessageDigest.getInstance("SHA-256")
             var size = 0L
             var next = 0L
-            requireNotNull(ctx.contentResolver.openInputStream(uri)).use { input ->
+            open().use { input ->
                 part.outputStream().use { output ->
                     val buffer = ByteArray(262144)
                     while (true) {
@@ -114,9 +152,9 @@ internal object ModelLibrary {
                         val n = input.read(buffer)
                         if (n < 0) break
                         size += n
-                        require(size <= LENGTH)
+                        require(size <= model.length) { "This is not the expected model file" }
                         if (size >= next) {
-                            withContext(Dispatchers.Main) { progress(size.toFloat() / LENGTH) }
+                            withContext(Dispatchers.Main) { progress(size.toFloat() / model.length) }
                             next = size + 8L * 1024 * 1024
                         }
                         sha.update(buffer, 0, n)
@@ -125,9 +163,11 @@ internal object ModelLibrary {
                     output.fd.sync()
                 }
             }
-            require(size == LENGTH && sha.digest().joinToString("") { "%02x".format(it) } == SHA)
+            require(size == model.length && sha.digest().joinToString("") { "%02x".format(it) } == model.sha256) {
+                "This is not the expected model file"
+            }
             ensureActive()
-            check(part.renameTo(dest))
+            check(part.renameTo(file(ctx, model))) { "Could not save the model" }
         } finally {
             part.delete()
         }

@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -61,12 +63,21 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
     val hold = remember { HoldToFire(HOLD_MS) }
     var covered by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
+    val isActive = progress > 0f
+    val borderBrush = remember(isActive) {
+        Brush.verticalGradient(
+            listOf(
+                KaeruTokens.Crimson.copy(alpha = if (isActive) 0.95f else 0.60f),
+                KaeruTokens.Crimson.copy(alpha = if (isActive) 0.72f else 0.30f),
+            ),
+        )
+    }
     Box(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.tertiaryContainer, shape)
-            .border(1.dp, KaeruTokens.Crimson.copy(alpha = if (progress > 0f) 0.90f else 0.45f), shape)
+            .background(BurnBgBrush, shape)
+            .border(1.dp, borderBrush, shape)
             // Sees each event before the gesture below does, and consumes nothing.
             .motionEventSpy { ev ->
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN) covered = false
@@ -147,7 +158,7 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                         "Hold to erase Android and Linux",
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.5.sp,
+                        fontSize = 16.sp,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -157,7 +168,7 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                             "With root this erases Android and Linux and factory resets the phone. It can take up to 16 minutes and cannot be undone. Linux must be flashed again. Without root it clears Kaeru session data."
                         },
                         color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
-                        fontSize = 11.5.sp,
+                        fontSize = 13.sp,
                         lineHeight = 15.sp,
                     )
                 }
@@ -167,7 +178,7 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
                     Modifier
                         .fillMaxWidth(progress.coerceIn(0f, 1f))
                         .height(3.dp)
-                        .background(KaeruTokens.Crimson),
+                        .background(BurnProgressBrush),
                 )
             }
         }
@@ -175,6 +186,8 @@ fun BurnTile(onBurn: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 const val HOLD_MS = 1500L
+private val BurnBgBrush = Brush.verticalGradient(listOf(Color(0xFF42171A), Color(0xFF2B1012)))
+private val BurnProgressBrush = Brush.horizontalGradient(listOf(KaeruTokens.Crimson, Color(0xFFFF7A70)))
 private const val COVERED =
     MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED
 

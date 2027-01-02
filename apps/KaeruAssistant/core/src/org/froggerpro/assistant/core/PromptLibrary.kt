@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
 // SPDX-License-Identifier: GPL-3.0-only
-// Categorized offline prompt workflow library for Kaeru Assistant.
+// Categorized offline prompt workflow library for Crybaby.
 package org.froggerpro.assistant.core
 
 enum class PromptCategory(val label: String) {

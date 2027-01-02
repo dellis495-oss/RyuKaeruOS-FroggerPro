@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+// Private web browser: no history, trackers blocked, optional Tor. Kaeru Onion is the same
+// source with its own Tor and no way around it.
+
+java_defaults {
+    name: "kaeru_browser_defaults",
+    srcs: [
+        "core/src/**/*.kt",
+        "src/**/*.kt",
+    ],
+    static_libs: [
+        "kaeru-common",
+        "androidx.activity_activity-compose",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.material3_material3",
+        "androidx.compose.material_material-icons-extended",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.core_core-ktx",
+        "androidx.webkit_webkit",
+        "kotlinx_coroutines_android",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "29",
+    system_ext_specific: true,
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+}
+
+android_app {
+    name: "KaeruBrowser",
+    defaults: ["kaeru_browser_defaults"],
+    manifest: "AndroidManifest.xml",
+    resource_dirs: [
+        "res",
+        "res-browser",
+    ],
+    // The stock browsers.
+    overrides: [
+        "Jelly",
+        "Browser2",
+    ],
+}
+
+android_app {
+    name: "KaeruBrowserStandalone",
+    defaults: ["kaeru_standalone_release_version", "kaeru_browser_defaults"],
+    manifest: ":kaeru_browser_standalone_manifest",
+    resource_dirs: [
+        "res",
+        "res-browser",
+    ],
+    package_name: "org.froggerpro.browser.standalone",
+}
+
+genrule {
+    name: "kaeru_browser_standalone_manifest",
+    srcs: ["AndroidManifest.xml"],
+    out: ["AndroidManifest-kaerubrowser.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|g' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.browser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.browser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.browser.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.browser.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.browser.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
+}
+
+java_defaults {
+    name: "kaeru_onion_defaults",
+    defaults: ["kaeru_browser_defaults"],
+    resource_dirs: [
+        "res",
+        "res-onion",
+    ],
+    asset_dirs: [
+        "assets",
+        "onion-assets",
+    ],
+    jni_libs: ["libkaeru_onlytcp"],
+    compile_multilib: "64",
+}
+
+cc_library_shared {
+    name: "libkaeru_onlytcp",
+    srcs: [
+        "jni/clock.c",
+        "jni/onlytcp.c",
+    ],
+    header_libs: ["jni_headers"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    sdk_version: "current",
+    stl: "none",
+    compile_multilib: "64",
+    system_ext_specific: true,
+}
+
+android_app {
+    name: "KaeruOnion",
+    defaults: ["kaeru_onion_defaults"],
+    manifest: "AndroidManifest-onion.xml",
+    package_name: "org.froggerpro.onion",
+    required: [
+        "kaeru_veil_tor",
+        "kaeru_veil_obfs4",
+    ],
+}
+
+android_app {
+    name: "KaeruOnionStandalone",
+    defaults: ["kaeru_standalone_release_version", "kaeru_onion_defaults"],
+    manifest: ":kaeru_onion_standalone_manifest",
+    package_name: "org.froggerpro.onion.standalone",
+}
+
+genrule {
+    name: "kaeru_onion_standalone_manifest",
+    srcs: ["AndroidManifest-onion.xml"],
+    out: ["AndroidManifest-kaeruonion.xml"],
+    cmd: "sed -e 's|xmlns:android=\"http://schemas.android.com/apk/res/android\"|xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"|' " +
+        "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|g' " +
+        "-e '0,/<application/s|<application|<permission android:name=\"org.froggerpro.browser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><uses-permission android:name=\"org.froggerpro.browser.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" tools:node=\"remove\" /><permission android:name=\"org.froggerpro.onion.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" android:protectionLevel=\"signature\" /><uses-permission android:name=\"org.froggerpro.onion.standalone.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\" /><application|' " +
+        "-e 's|</application>|<provider android:name=\"androidx.startup.InitializationProvider\" android:authorities=\"org.froggerpro.onion.standalone.androidx-startup\" android:exported=\"false\" tools:node=\"merge\" tools:replace=\"android:authorities\" /></application>|' " +
+        "$(in) > $(out)",
+}

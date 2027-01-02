@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!-- Android 11+ hides other packages by default. Without these the suite menu and the
          hand-offs between Kaeru apps report every app as missing. Our own packages only. -->
+    <uses-permission android:name="org.froggerpro.ryuheart.READ_STYLE" />
+    <uses-permission android:name="org.froggerpro.ryuheart.standalone.READ_STYLE" />
     <queries>
         <package android:name="org.froggerpro.assistant" />
         <package android:name="org.froggerpro.ryuheart" />
@@ -21,6 +23,7 @@
         <package android:name="org.froggerpro.launcher" />
         <package android:name="org.froggerpro.ryuheart.standalone" />
         <package android:name="org.froggerpro.osint.standalone" />
+        <package android:name="org.froggerpro.assistant.standalone" />
         <package android:name="org.froggerpro.recon.standalone" />
         <package android:name="org.froggerpro.dolphy.standalone" />
         <package android:name="org.froggerpro.privacyaudit.standalone" />
@@ -29,5 +32,25 @@
         <package android:name="org.froggerpro.qr.standalone" />
         <package android:name="org.froggerpro.keyboard.standalone" />
         <package android:name="org.froggerpro.launcher.standalone" />
+        <package android:name="org.froggerpro.pass" />
+        <package android:name="org.froggerpro.notes" />
+        <package android:name="org.froggerpro.net" />
+        <package android:name="org.froggerpro.drop" />
+        <package android:name="org.froggerpro.voice" />
+        <package android:name="org.froggerpro.sdr" />
+        <package android:name="org.froggerpro.pass.standalone" />
+        <package android:name="org.froggerpro.notes.standalone" />
+        <package android:name="org.froggerpro.net.standalone" />
+        <package android:name="org.froggerpro.drop.standalone" />
+        <package android:name="org.froggerpro.voice.standalone" />
+        <package android:name="org.froggerpro.sdr.standalone" />
+        <package android:name="org.froggerpro.browser" />
+        <package android:name="org.froggerpro.calculator" />
+        <package android:name="org.froggerpro.gallery" />
+        <package android:name="org.froggerpro.veil" />
+        <package android:name="org.froggerpro.browser.standalone" />
+        <package android:name="org.froggerpro.calculator.standalone" />
+        <package android:name="org.froggerpro.gallery.standalone" />
+        <package android:name="org.froggerpro.veil.standalone" />
     </queries>
 </manifest>

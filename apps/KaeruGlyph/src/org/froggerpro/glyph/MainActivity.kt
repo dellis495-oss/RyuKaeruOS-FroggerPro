@@ -206,14 +206,14 @@ private fun KaeruGlyphApp(
     if (incomingText != null) {
         AlertDialog(
             onDismissRequest = onConsumeText,
-            containerColor = Color(0xFF121A24),
+            containerColor = Color(0xFF16161C),
             title = { Text("Scroll this on the matrix?", fontWeight = FontWeight.Bold) },
             text = {
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF070B0F))
+                        .background(Color(0xFF050507))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                         .padding(10.dp),
                 ) {
@@ -260,7 +260,7 @@ private fun KaeruGlyphApp(
             val navColors = NavigationBarItemDefaults.colors(
                 selectedIconColor = KaeruTokens.Emerald,
                 selectedTextColor = KaeruTokens.Emerald,
-                indicatorColor = Color(0xFF143524),
+                indicatorColor = Color(0xFF0F3524),
                 unselectedIconColor = KaeruTokens.SlateMuted,
                 unselectedTextColor = KaeruTokens.SlateMuted,
             )
@@ -272,35 +272,35 @@ private fun KaeruGlyphApp(
                         .background(KaeruTokens.BorderSubtle),
                 )
                 NavigationBar(
-                    containerColor = Color(0xFF0E141C),
+                    containerColor = Color(0xFF0D0D11),
                     tonalElevation = 0.dp,
                 ) {
                     NavigationBarItem(
                         selected = tab == GlyphTab.LIVE,
                         onClick = { tab = GlyphTab.LIVE },
                         icon = { Icon(Icons.Filled.AutoAwesome, null) },
-                        label = { Text("Live", fontSize = 11.sp, fontWeight = if (tab == GlyphTab.LIVE) FontWeight.SemiBold else FontWeight.Normal) },
+                        label = { Text("Live", fontSize = 13.sp, fontWeight = if (tab == GlyphTab.LIVE) FontWeight.SemiBold else FontWeight.Normal) },
                         colors = navColors,
                     )
                     NavigationBarItem(
                         selected = tab == GlyphTab.STUDIO,
                         onClick = { tab = GlyphTab.STUDIO },
                         icon = { Icon(Icons.Filled.Brush, null) },
-                        label = { Text("Studio", fontSize = 11.sp, fontWeight = if (tab == GlyphTab.STUDIO) FontWeight.SemiBold else FontWeight.Normal) },
+                        label = { Text("Studio", fontSize = 13.sp, fontWeight = if (tab == GlyphTab.STUDIO) FontWeight.SemiBold else FontWeight.Normal) },
                         colors = navColors,
                     )
                     NavigationBarItem(
                         selected = tab == GlyphTab.TRIGGERS,
                         onClick = { tab = GlyphTab.TRIGGERS },
                         icon = { Icon(Icons.Filled.Bolt, null) },
-                        label = { Text("Triggers", fontSize = 11.sp, fontWeight = if (tab == GlyphTab.TRIGGERS) FontWeight.SemiBold else FontWeight.Normal) },
+                        label = { Text("Triggers", fontSize = 13.sp, fontWeight = if (tab == GlyphTab.TRIGGERS) FontWeight.SemiBold else FontWeight.Normal) },
                         colors = navColors,
                     )
                     NavigationBarItem(
                         selected = tab == GlyphTab.HAL,
                         onClick = { tab = GlyphTab.HAL },
                         icon = { Icon(Icons.Filled.Memory, null) },
-                        label = { Text("HAL", fontSize = 11.sp, fontWeight = if (tab == GlyphTab.HAL) FontWeight.SemiBold else FontWeight.Normal) },
+                        label = { Text("HAL", fontSize = 13.sp, fontWeight = if (tab == GlyphTab.HAL) FontWeight.SemiBold else FontWeight.Normal) },
                         colors = navColors,
                     )
                 }
@@ -366,7 +366,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                         listOf(
                             KaeruTokens.Emerald.copy(alpha = if (litCount > 0) 0.18f else 0.06f),
                             Color(0xFF0E151E),
-                            Color(0xFF070B0F),
+                            Color(0xFF050507),
                         ),
                     ),
                 )
@@ -477,7 +477,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                     ) {
-                        Text(stringResource(R.string.frog_live), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                        Text(stringResource(R.string.frog_live), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { GlyphEngine.setTorch(ctx, !uiState.torchOn) },
@@ -493,14 +493,14 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                         Text(
                             if (uiState.torchOn) "ON" else "TORCH",
                             color = if (uiState.torchOn) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             maxLines = 1,
                         )
                     }
                     OutlinedButton(onClick = { GlyphEngine.toggleAlwaysOn(ctx, null) }) {
                         Icon(Icons.Filled.PowerSettingsNew, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.off), color = KaeruTokens.Crimson, fontSize = 12.sp)
+                        Text(stringResource(R.string.off), color = KaeruTokens.Crimson, fontSize = 14.sp)
                     }
                 }
             }
@@ -541,7 +541,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(stringResource(R.string.master_glyph_power), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(stringResource(R.string.enable_matrix_animations_hardware_cues), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                        Text(stringResource(R.string.enable_matrix_animations_hardware_cues), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     }
                 }
                 Switch(
@@ -570,7 +570,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                         Spacer(Modifier.width(6.dp))
                         Text(
                             stringResource(R.string.matrix_brightness_1_s, (brightness * 100).toInt()),
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f),
                         )
@@ -587,7 +587,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                         colors = SliderDefaults.colors(
                             thumbColor = KaeruTokens.Emerald,
                             activeTrackColor = KaeruTokens.Emerald,
-                            inactiveTrackColor = Color(0xFF1F2D3E),
+                            inactiveTrackColor = Color(0xFF2A2B33),
                         ),
                     )
                 }
@@ -613,7 +613,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                         Spacer(Modifier.width(8.dp))
                         Text(
                             stringResource(R.string.red_alert_led_1_s, (redLed * 100).toInt()),
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f),
                         )
@@ -629,7 +629,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                         colors = SliderDefaults.colors(
                             thumbColor = KaeruTokens.Crimson,
                             activeTrackColor = KaeruTokens.Crimson,
-                            inactiveTrackColor = Color(0xFF1F2D3E),
+                            inactiveTrackColor = Color(0xFF2A2B33),
                         ),
                     )
                 }
@@ -645,12 +645,12 @@ private fun LiveControlTab(uiState: GlyphUiState) {
             count = GlyphPreset.entries.size,
             accent = KaeruTokens.Emerald,
         ) {
-            Text("Tap play · Hold pin", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Tap play · Hold pin", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             stringResource(R.string.glyph_presets_tap_to_play_long_press_or),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
+            fontSize = 13.sp,
         )
 
         GlyphPreset.entries.chunked(2).forEach { pair ->
@@ -686,15 +686,15 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(
                                 if (isActive) {
-                                    Brush.linearGradient(listOf(Color(0xFF143524), Color(0xFF121A24)))
+                                    Brush.linearGradient(listOf(Color(0xFF0F3524), Color(0xFF16161C)))
                                 } else {
-                                    Brush.linearGradient(listOf(Color(0xFF121A24), Color(0xFF121A24)))
+                                    Brush.linearGradient(listOf(Color(0xFF16161C), Color(0xFF16161C)))
                                 },
                             )
-                            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+                            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
                             .semantics {
                                 stateDescription = when {
                                     isAod -> "Always on"
@@ -716,7 +716,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF070B0F))
+                                    .background(Color(0xFF050507))
                                     .border(
                                         1.dp,
                                         if (isActive) KaeruTokens.Emerald.copy(alpha = 0.45f) else KaeruTokens.BorderSubtle,
@@ -738,7 +738,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                                         preset.title + if (isAod) " ★" else "",
                                         color = if (isActive) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
@@ -752,7 +752,7 @@ private fun LiveControlTab(uiState: GlyphUiState) {
                                 Text(
                                     customSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     lineHeight = 13.sp,
@@ -962,7 +962,7 @@ private fun PixelStudioTab() {
                         stringResource(R.string.slot_1_s, s + 1),
                         color = if (sel) KaeruTokens.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp,
+                        fontSize = 13.sp,
                     )
                 }
             }
@@ -974,7 +974,7 @@ private fun PixelStudioTab() {
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xFF070B0F))
+                .background(Color(0xFF050507))
                 .border(1.dp, if (playing) KaeruTokens.Emerald else KaeruTokens.Cyan.copy(alpha = 0.45f), RoundedCornerShape(26.dp))
                 .padding(14.dp),
         ) {
@@ -1141,10 +1141,10 @@ private fun PixelStudioTab() {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedButton(onClick = { setGrid(GlyphArtLibrary.FROG_OPEN.copyOf()) }) {
-                Text(stringResource(R.string.load_frog), fontSize = 11.5.sp)
+                Text(stringResource(R.string.load_frog), fontSize = 13.sp)
             }
             OutlinedButton(onClick = { setGrid(GlyphArtLibrary.SHIELD_ART.copyOf()) }) {
-                Text(stringResource(R.string.load_shield), fontSize = 11.5.sp)
+                Text(stringResource(R.string.load_shield), fontSize = 13.sp)
             }
             OutlinedButton(onClick = {
                 val inv = IntArray(GlyphHalClient.GRID_CELLS) { idx ->
@@ -1153,10 +1153,10 @@ private fun PixelStudioTab() {
                     if (!GlyphHalClient.isValidCell(r, c)) 0 else if (grid[idx] > 0) 0 else brushLevel
                 }
                 setGrid(inv)
-            }) { Text(stringResource(R.string.invert), fontSize = 11.5.sp) }
+            }) { Text(stringResource(R.string.invert), fontSize = 13.sp) }
 
             OutlinedButton(onClick = { setGrid(IntArray(GlyphHalClient.GRID_CELLS)) }) {
-                Text(stringResource(R.string.clear), color = KaeruTokens.Crimson, fontSize = 11.5.sp)
+                Text(stringResource(R.string.clear), color = KaeruTokens.Crimson, fontSize = 13.sp)
             }
         }
 
@@ -1198,7 +1198,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         HeroPanel(
-            eyebrow = "AUTOMATED HARDWARE CUES",
+            eyebrow = "",
             title = "Glyph Triggers",
             body = "Drive the rear 137-LED matrix and Red Alert LED automatically from calls, notifications, charging, flip posture, Quiet Hours, per-app rules, and Ryū security mode changes.",
             accent = KaeruTokens.Amber,
@@ -1244,7 +1244,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
                             "Place face-down to play your chosen preset on the Glyph Matrix" +
                                 if (uiState.flipFaceDown) " (FACE DOWN)" else "",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.5.sp,
+                            fontSize = 13.sp,
                         )
                     }
                 }
@@ -1258,7 +1258,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text("Flip-to-Glyph Preset", color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+            Text("Flip-to-Glyph Preset", color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1305,7 +1305,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Filled.PhoneInTalk, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(16.dp))
-                Text(stringResource(R.string.incoming_call_animation), color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(stringResource(R.string.incoming_call_animation), color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             Spacer(Modifier.height(4.dp))
             Row(
@@ -1324,7 +1324,7 @@ private fun TriggersTab(uiState: GlyphUiState) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Filled.Notifications, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(16.dp))
-                Text(stringResource(R.string.notification_pulse), color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(stringResource(R.string.notification_pulse), color = KaeruTokens.Emerald, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             Spacer(Modifier.height(4.dp))
             Row(
@@ -1357,9 +1357,9 @@ private fun TriggersTab(uiState: GlyphUiState) {
                 onDispose { hostLifecycle?.removeObserver(obs) }
             }
             if (listenerOn) {
-                Text("Notification access granted — notification & per-app cues are live.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                Text("Notification access granted — notification & per-app cues are live.", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
             } else {
-                Text("Notification cues are off until Kaeru Glyph has notification access.", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
+                Text("Notification cues are off until Kaeru Glyph has notification access.", fontSize = 14.sp, color = MaterialTheme.colorScheme.tertiary)
                 Spacer(Modifier.height(4.dp))
                 OutlinedButton(
                     onClick = {
@@ -1372,10 +1372,19 @@ private fun TriggersTab(uiState: GlyphUiState) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(stringResource(R.string.grant_notification_listener_access), fontSize = 12.sp)
+                    Text(stringResource(R.string.grant_notification_listener_access), fontSize = 14.sp)
                 }
             }
         }
+
+        // Hardware Posture & Signal Triggers
+        PostureTriggersCard()
+
+        // Live Telemetry & Security HUD
+        TelemetryHudCard()
+
+        // Tactical Alert Patterns (EVIL_TWIN, BLE_TRACKER, RF_ANOMALY, DURESS_COVERT, KILLSWITCH_TRIP)
+        TacticalAlertsCard()
 
         // Per-App Notification Cue Rules
         PerAppRulesCard()
@@ -1420,7 +1429,7 @@ private fun TriggerSwitchCard(
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                    Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
             }
             Switch(
@@ -1446,7 +1455,7 @@ private fun HalDiagTab(uiState: GlyphUiState) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         HeroPanel(
-            eyebrow = "NANOGLYPH AIDL HARDWARE INTERFACE",
+            eyebrow = "",
             title = if (uiState.halAvailable) "Matrix HAL Connected" else "Matrix HAL Offline",
             body = stringResource(R.string.network_permission_none_100_offline),
             accent = if (uiState.halAvailable) KaeruTokens.Violet else KaeruTokens.Crimson,
@@ -1484,7 +1493,7 @@ private fun HalDiagTab(uiState: GlyphUiState) {
         }
 
         SectionHeader("Security Posture Cue Tester", count = 10, accent = KaeruTokens.Amber)
-        Text(stringResource(R.string.test_security_posture_cues_kaeru_glyph), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+        Text(stringResource(R.string.test_security_posture_cues_kaeru_glyph), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1508,10 +1517,10 @@ private fun HalDiagTab(uiState: GlyphUiState) {
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = KaeruTokens.Emerald, contentColor = MaterialTheme.colorScheme.onPrimary),
             ) {
-                Text(stringResource(R.string.re_probe_glyph_hal), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(stringResource(R.string.re_probe_glyph_hal), fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
             OutlinedButton(onClick = { GlyphEngine.resetHalTimingStats() }) {
-                Text("RESET TIMING", fontSize = 11.5.sp, color = KaeruTokens.Violet)
+                Text("RESET TIMING", fontSize = 13.sp, color = KaeruTokens.Violet)
             }
         }
         Spacer(Modifier.height(12.dp))

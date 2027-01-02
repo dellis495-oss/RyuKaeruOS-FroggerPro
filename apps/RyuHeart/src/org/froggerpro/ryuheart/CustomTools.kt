@@ -160,14 +160,13 @@ internal fun CustomToolDialog(tool: CustomTool, role: String, onDismiss: () -> U
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Build, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))

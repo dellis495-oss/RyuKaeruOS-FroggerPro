@@ -136,7 +136,7 @@ object Prefs {
         while (it.hasNext()) {
             val k = it.next()
             if (k in KEYS && !obj.isNull(k)) {
-                raw[k] = obj.optString(k, null)
+                raw[k] = obj.optString(k)
                 count++
             }
         }

@@ -4,6 +4,13 @@
 # Shizuku server deserializes moe.shizuku.api.BinderContainer by exact class name.
 -keep class moe.shizuku.api.BinderContainer** { *; }
 -keep class org.froggerpro.ryuheart.ShizukuReceiverProvider { *; }
+# Started by class name through app_process; its native methods are registered by name.
+-keep class org.froggerpro.ryuheart.AccessShell { public static void main(java.lang.String[]); }
+-keep class org.froggerpro.ryuheart.AccessMain { public static void main(java.lang.String[]); }
+-keep class org.froggerpro.ryuheart.BuiltInAdbNative { *; }
+-keep class org.froggerpro.ryuheart.AccessGrants { *; }
+-keep class org.froggerpro.ryuheart.AccessGrants$* { *; }
+-keep class org.froggerpro.ryuheart.AccessCommand { *; }
 # Keep pure-logic APIs exercised by RyuHeartTests instrumentation tests under R8.
 -keep class org.froggerpro.ryuheart.Root {
     public static final org.froggerpro.ryuheart.Root INSTANCE;
@@ -48,3 +55,9 @@
 -keep class org.froggerpro.ryuheart.CustomTool { *; }
 -keep class org.froggerpro.ryuheart.CustomTool$* { *; }
 -keep class org.froggerpro.ryuheart.Blue { *; }
+# Slot choice and widget text, exercised by RyuHeartTests.
+-keep class org.froggerpro.ryuheart.LinuxSlot { public *; }
+-keep class org.froggerpro.ryuheart.StatusWidget$Companion { public *; }
+-keep class org.froggerpro.ryuheart.RootTakeoverStatus { *; }
+-keep class org.froggerpro.ryuheart.LinuxInbox { public *; }
+-keep class org.froggerpro.ryuheart.LinuxInbox$Item { *; }

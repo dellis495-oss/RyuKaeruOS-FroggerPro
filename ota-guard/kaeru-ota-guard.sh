@@ -35,8 +35,16 @@ other_slot() {
 other_slot_kind() {
     slot=$(other_slot)
     [ -n "$slot" ] && [ -r "$BY_NAME/boot$slot" ] || { echo unknown; return; }
-    [ "$(dd if="$BY_NAME/boot$slot" bs=4096 count=1 2>/dev/null | wc -c)" -eq 4096 ] || { echo unknown; return; }
-    header=$(dd if="$BY_NAME/boot$slot" bs=4096 count=1 2>/dev/null | tr '\000' '\n' | tr -cd '\n -~')
+    tmp=$(mktemp "$STATE_DIR/.hdr.XXXXXX" 2>/dev/null || mktemp 2>/dev/null) || { echo unknown; return; }
+    dd if="$BY_NAME/boot$slot" of="$tmp" bs=4096 count=1 2>/dev/null || { rm -f "$tmp"; echo unknown; return; }
+    sz=$(wc -c < "$tmp" 2>/dev/null | tr -d ' \n')
+    if [ "${sz:-0}" -ne 4096 ]; then
+        rm -f "$tmp"
+        echo unknown
+        return
+    fi
+    header=$(tr '\000' '\n' < "$tmp" | tr -cd '\n -~')
+    rm -f "$tmp"
     if echo "$header" | grep -q '^ANDROID!' &&
         echo "$header" | grep -Eq 'pmos_(boot|root)|(^| )root=|plymouth|systemd\.'; then
         echo linux
@@ -68,7 +76,8 @@ turn_off() {
 turn_on() {
     [ -f "$DISABLED" ] || return 0
     left=""
-    while read -r u; do
+    while IFS= read -r u || [ -n "$u" ]; do
+        [ -n "$u" ] || continue
         users | grep -qx "$u" || continue
         pm enable --user "$u" "$PKG" >/dev/null 2>&1 </dev/null || left="$left $u"
     done < "$DISABLED"

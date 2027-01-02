@@ -29,6 +29,7 @@
 #   kaeru-mode usb-gadget <default|rndis|ecm|hid|mass_storage> [iso_path]
 #   kaeru-mode burn
 #   kaeru-mode boot-init
+#   kaeru-mode intrusion <start|stop|status>
 
 STATE_DIR="/data/local/kaeru"
 MODE_FILE="$STATE_DIR/mode"
@@ -82,6 +83,8 @@ valid_iface() {
 #   kernel.io_uring_disabled=2     disables io_uring system-wide (major kernel LPE attack surface)
 #   kernel.perf_event_paranoid=3   blocks unprivileged perf_event side-channels
 #   vm.mmap_rnd_bits=24            max ASLR mmap entropy on ARM64 VA_BITS=39 (compat max: 16)
+#   net.ipv4.conf.*.rp_filter=2    loose, never 1: with a VPN on, strict drops every answer to the VPN app's
+#                                  own connections outside its tunnel, so no VPN or Tor app can connect
 #   fs.protected_fifos/regular=2   blocks FIFO/file spoofing in world-writable sticky dirs
 apply_baseline_sysctls() {
     failed=""
@@ -104,8 +107,8 @@ apply_baseline_sysctls() {
         "fs.protected_symlinks=1" \
         "net.ipv4.tcp_syncookies=1" \
         "net.ipv4.tcp_rfc1337=1" \
-        "net.ipv4.conf.all.rp_filter=1" \
-        "net.ipv4.conf.default.rp_filter=1" \
+        "net.ipv4.conf.all.rp_filter=2" \
+        "net.ipv4.conf.default.rp_filter=2" \
         "net.ipv4.conf.all.accept_redirects=0" \
         "net.ipv4.conf.default.accept_redirects=0" \
         "net.ipv4.conf.all.send_redirects=0" \
@@ -204,17 +207,18 @@ app_sandbox_net() {
     [ -n "$uid" ] || die "cannot resolve UID for '$pkg'"
     mkdir -p "$STATE_DIR"
     touch "$APP_NET_BLOCK_FILE" && chmod 600 "$APP_NET_BLOCK_FILE"
-    tmp="$APP_NET_BLOCK_FILE.tmp"
+    tmp=$(mktemp "$APP_NET_BLOCK_FILE.XXXXXX") || die "cannot create temp file"
+    chmod 600 "$tmp"
     grep -Fxv "$pkg" "$APP_NET_BLOCK_FILE" > "$tmp" 2>/dev/null || true
     case "$action" in
         block|off|1)
             echo "$pkg" >> "$tmp"
-            mv "$tmp" "$APP_NET_BLOCK_FILE" && chmod 600 "$APP_NET_BLOCK_FILE"
+            mv -f "$tmp" "$APP_NET_BLOCK_FILE" || { rm -f "$tmp"; die "cannot update $APP_NET_BLOCK_FILE"; }
             app_sandbox_apply_uid_net "$uid" block
             log "Blocked network for $pkg (uid=$uid)."
             ;;
         allow|on|0)
-            mv "$tmp" "$APP_NET_BLOCK_FILE" && chmod 600 "$APP_NET_BLOCK_FILE"
+            mv -f "$tmp" "$APP_NET_BLOCK_FILE" || { rm -f "$tmp"; die "cannot update $APP_NET_BLOCK_FILE"; }
             app_sandbox_apply_uid_net "$uid" allow
             log "Restored network for $pkg (uid=$uid)."
             ;;
@@ -260,13 +264,12 @@ app_sandbox_status() {
 exploit_prot_app() {
     pkg="${1:-}"; opt="${2:-}"
     valid_pkg "$pkg" || die "usage: kaeru-mode exploit-prot app <pkg> <jit-off|jit-on|dcl-strict|dcl-normal|clear>"
-    tmp="${EXPLOIT_PROT_LIST}.tmp"
+    tmp=$(mktemp "${EXPLOIT_PROT_LIST}.XXXXXX") || die "cannot create temp file"
+    chmod 644 "$tmp"
     cur=""
     if [ -f "$EXPLOIT_PROT_LIST" ]; then
         cur=$(awk -v p="$pkg" '$1==p { $1=""; sub(/^ +/, ""); print; exit }' "$EXPLOIT_PROT_LIST" 2>/dev/null || true)
         awk -v p="$pkg" '$1!=p' "$EXPLOIT_PROT_LIST" > "$tmp" 2>/dev/null || true
-    else
-        : > "$tmp"
     fi
     jit=""; dcl=""
     for tok in $cur; do
@@ -285,8 +288,7 @@ exploit_prot_app() {
     esac
     merged="${jit}${jit:+${dcl:+ }}${dcl}"
     [ -n "$merged" ] && echo "$pkg $merged" >> "$tmp"
-    mv "$tmp" "$EXPLOIT_PROT_LIST"
-    chmod 644 "$EXPLOIT_PROT_LIST"
+    mv -f "$tmp" "$EXPLOIT_PROT_LIST" || { rm -f "$tmp"; die "cannot update $EXPLOIT_PROT_LIST"; }
     log "Per-app exploit protection for $pkg: ${merged:-<default>} (takes effect on next app launch)."
 }
 
@@ -536,7 +538,7 @@ fw_hardened_on() {
 }
 
 # Apps whose bundled Tor may pass the kill-switch while it runs.
-TOR_APP_PKGS="org.torproject.android org.torproject.torbrowser org.torproject.torbrowser_alpha \
+TOR_APP_PKGS="org.froggerpro.veil org.torproject.android org.torproject.torbrowser org.torproject.torbrowser_alpha \
 org.torproject.vpn org.onionshare.android org.briarproject.briar.android"
 
 # An app picks its own process name, so "tor" or "libtor.so" alone proves nothing: accept an app
@@ -551,18 +553,18 @@ tor_uid_trusted() {
     return 1
 }
 
-# Detect the UIDs running tor (inside chroot, Orbot, or Tor Browser across all users).
+# Detect the UIDs running tor (inside chroot, Veil, Orbot, or Tor Browser across all users).
 detect_tor_uids() {
     uids=""
     for pid in $(pgrep -x tor 2>/dev/null) $(pgrep -f libtor\.so 2>/dev/null); do
         u=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null)
         [ -n "$u" ] && tor_uid_trusted "$u" && uids="$uids $u"
     done
-    # Allow Orbot and Tor Browser UIDs across user 0 and any active Dark compartment users.
+    # Allow Veil, Orbot and Tor Browser UIDs across user 0 and any active Dark compartment users.
     user_ids=$(pm list users 2>/dev/null | sed -n 's/^[[:space:]]*UserInfo{\([0-9]*\):.*/\1/p')
     [ -n "$user_ids" ] || user_ids="0"
     for u in $user_ids; do
-        for pkg in org.torproject.android org.torproject.torbrowser; do
+        for pkg in org.froggerpro.veil org.torproject.android org.torproject.torbrowser; do
             puid=$(pm list packages -U --user "$u" "$pkg" 2>/dev/null | awk -v p="package:$pkg" '$1 == p { sub(/^uid:/, "", $2); print $2; exit }')
             if [ -n "$puid" ]; then
                 [ "$u" -gt 0 ] && [ "$puid" -lt 100000 ] && puid=$(( u * 100000 + puid ))
@@ -1793,11 +1795,16 @@ boot_init() {
     if [ "$(settings get secure kaeru_setup_applied 2>/dev/null)" = "1" ] && [ ! -e "$STATE_DIR/setup-applied" ]; then
         echo "before $(date '+%F %T') (migrated)" > "$STATE_DIR/setup-applied" 2>/dev/null && chmod 600 "$STATE_DIR/setup-applied"
     fi
+    ran_setup=0
     if [ "$(settings get secure kaeru_setup_applied 2>/dev/null)" = "0" ]; then
-        setup_apply >/dev/null 2>&1 || true
+        setup_apply >/dev/null 2>&1 && ran_setup=1 || true
     fi
     # Re-apply any per-app network sandbox blocks saved in /data/local/kaeru/net-blocked-apps.
     app_sandbox_reapply_net >/dev/null 2>&1 || true
+    # Skip the previous-boot dark->hardened reset if setup_apply just applied the user's first-boot choice.
+    if [ "$ran_setup" = "1" ]; then
+        return 0
+    fi
     # If previous mode was dark, boot back cleanly into hardened posture.
     # If previous mode was hardened, re-arm the inbound firewall on boot.
     # If Lab ran with the airgap armed, re-arm it: firewall rules do not survive a reboot, and an
@@ -2052,9 +2059,10 @@ watch_list() {
     # A removal alone is not an alert, but it still moves the baseline.
     if [ "$wl_scope" = boot ]; then
         (umask 077; { printf '%s\n' "$boot_id"; printf '%s\n' "$wl_new"; } > "$wl_base.tmp.$$") &&
-            mv -f "$wl_base.tmp.$$" "$wl_base"
+            mv -f "$wl_base.tmp.$$" "$wl_base" || rm -f "$wl_base.tmp.$$"
     else
-        (umask 077; printf '%s\n' "$wl_new" > "$wl_base.tmp.$$") && mv -f "$wl_base.tmp.$$" "$wl_base"
+        (umask 077; printf '%s\n' "$wl_new" > "$wl_base.tmp.$$") &&
+            mv -f "$wl_base.tmp.$$" "$wl_base" || rm -f "$wl_base.tmp.$$"
     fi
 }
 
@@ -2176,6 +2184,57 @@ monitor_footholds() {
     watch_list unknown_apk_sources "Install-unknown-apps grant" "$unk"
 }
 
+# The security monitor (selinux_guard) is an init service on our ROM. On other rooted phones, where
+# RyuHeart's Takeover installs this script, it runs as a plain background process instead.
+MONITOR_PID="$STATE_DIR/intrusion.pid"
+MONITOR_SELF="$0"
+MONITOR_SHELL=/system/bin/sh
+
+# Prints the pid of the monitor started by `intrusion start`. A leftover number that now belongs to
+# another program does not count.
+monitor_process() {
+    monitor_pid=$(cat "$MONITOR_PID" 2>/dev/null)
+    case "$monitor_pid" in ""|*[!0-9]*) return 1 ;; esac
+    tr '\0' ' ' < "/proc/$monitor_pid/cmdline" 2>/dev/null | grep -q ' selinux-guard 30 $' || return 1
+    echo "$monitor_pid"
+}
+
+# Prints running or stopped (or init's own word while the service changes state).
+monitor_state() {
+    monitor_service=$(getprop init.svc.kaeru_selinux_guard 2>/dev/null)
+    if [ -n "$monitor_service" ]; then
+        echo "$monitor_service"
+    elif monitor_process >/dev/null; then
+        echo running
+    else
+        echo stopped
+    fi
+}
+
+intrusion_monitor() {
+    case "${1:-status}" in
+        status) echo "intrusion_monitor=$(monitor_state)" ;;
+        start|stop)
+            if [ -n "$(getprop init.svc.kaeru_selinux_guard 2>/dev/null)" ]; then
+                setprop "ctl.$1" kaeru_selinux_guard || die "could not $1 the security monitor"
+                return 0
+            fi
+            if [ "$1" = stop ]; then
+                monitor_old=$(monitor_process) && { kill "$monitor_old" || die "could not stop the security monitor"; }
+                rm -f "$MONITOR_PID"
+                return 0
+            fi
+            monitor_process >/dev/null && return 0
+            mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+            setsid "$MONITOR_SHELL" "$MONITOR_SELF" selinux-guard 30 </dev/null >/dev/null 2>&1 &
+            echo "$!" > "$MONITOR_PID"
+            sleep 1
+            monitor_process >/dev/null || { rm -f "$MONITOR_PID"; die "the security monitor ended right after starting"; }
+            ;;
+        *) die "usage: kaeru-mode intrusion <start|stop|status>" ;;
+    esac
+}
+
 print_intrusion_status() {
     read -r status_boot_id < /proc/sys/kernel/random/boot_id 2>/dev/null || status_boot_id=""
     status_events=""
@@ -2188,7 +2247,7 @@ print_intrusion_status() {
             fi
         done
     fi
-    echo "intrusion_monitor=$(getprop init.svc.kaeru_selinux_guard)"
+    echo "intrusion_monitor=$(monitor_state)"
     echo "intrusion_events=$status_events"
     hist_n=0
     [ -f "$INTRUSION_HIST" ] && hist_n=$(wc -l < "$INTRUSION_HIST" 2>/dev/null | tr -d ' ')
@@ -2249,6 +2308,7 @@ intrusion_remediate() {
             ;;
         proxy_hijack)
             settings put global http_proxy :0 2>/dev/null || true
+            settings delete global http_proxy 2>/dev/null || true
             settings delete global global_http_proxy_host 2>/dev/null || true
             settings delete global global_http_proxy_port 2>/dev/null || true
             intrusion_ack proxy_hijack
@@ -2394,7 +2454,7 @@ selinux_guard() {
 USB_AUTOLOAD_FILE="$STATE_DIR/usb_autoload"
 USB_AUTOLOAD_LOG="$STATE_DIR/usb-autoload.log"
 USB_MOD_DIRS="/vendor_dlkm/lib/modules /system_dlkm/lib/modules"
-USB_ADAPTER_MODULES="88XXau rtl8xxxu rtw88_8822bu rtw88_8821cu rtw88_8723du mt7921u mt76x0u mt76x2u mt7601u ath9k_htc carl9170 rt2800usb rtl8187 btusb cp210x ch341 ftdi_sio pl2303 cdc_acm r8152 ax88179_178a cdc_ether cdc_ncm gs_usb"
+USB_ADAPTER_MODULES="88XXau rtl8xxxu rtw88_8822bu rtw88_8821cu rtw88_8723du mt7921u mt76x0u mt76x2u mt7601u mt7663u ath9k_htc carl9170 rt2800usb rt73usb rt2500usb rtl8187 btusb cp210x ch341 ftdi_sio pl2303 cdc_acm r8152 ax88179_178a cdc_ether cdc_ncm gs_usb"
 
 usb_autoload_enabled() {
     want=$(cat "$USB_AUTOLOAD_FILE" 2>/dev/null)
@@ -2751,6 +2811,7 @@ case "$cmd" in
         ;;
     setup-apply)         setup_apply ;;
     selinux-guard)       selinux_guard "$@" ;;
+    intrusion)           intrusion_monitor "$@" ;;
     intrusion-check)     intrusion_check ;;
     intrusion-ack)       intrusion_ack "${1:-all}" ;;
     intrusion-reset-baselines) intrusion_reset_baselines ;;
@@ -2759,5 +2820,5 @@ case "$cmd" in
     usb-autoload)        usb_autoload "$@" ;;
     usb-autoload-set)    usb_autoload_set "$@" ;;
     usb-autoload-check)  usb_autoload_check "$@" ;;
-    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|anonsurf-status|parrot-tor|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply|selinux-guard|usb-autoload|usb-autoload-set|usb-autoload-check)" ;;
+    *)                   die "unknown command '$cmd' (run with: status|set|tor-start|tor-stop|tor-newnym|tor-guard|anonsurf-status|parrot-tor|airgap|dark-overlay-*|rf-*|usb-*|burn|setup-apply|selinux-guard|intrusion|usb-autoload|usb-autoload-set|usb-autoload-check)" ;;
 esac

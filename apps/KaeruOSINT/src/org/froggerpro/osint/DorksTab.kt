@@ -5,7 +5,10 @@
 // Startpage, Brave, Google, Bing, Yandex, GitHub Code), category filters, and Custom Dork Composer.
 package org.froggerpro.osint
 
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -51,6 +56,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -84,6 +90,15 @@ internal fun DorksCasebookTab(
     var noteIocs by remember { mutableStateOf<OsintAnalyzers.ExtractedIocs?>(null) }
     var noteFind by remember { mutableStateOf("") }
     var showNoteFind by remember { mutableStateOf(false) }
+    var kcaseBusy by remember { mutableStateOf(false) }
+    var kcaseExportUri by remember { mutableStateOf<Uri?>(null) }
+    var kcaseExportCaseId by remember { mutableStateOf("") }
+    var kcaseImportBlob by remember { mutableStateOf<ByteArray?>(null) }
+    var kcaseImportError by remember { mutableStateOf<String?>(null) }
+    var kcaseInspected by remember { mutableStateOf<UnpackedCaseBundle?>(null) }
+    var showCorrelateDialog by remember { mutableStateOf(false) }
+    var correlateInput by remember { mutableStateOf("") }
+    var correlateReport by remember { mutableStateOf<IocCorrelator.CorrelationReport?>(null) }
 
     // Selectable Dork Engine, Categories & Custom Dork Composer
     var engineId by tabStringPreference("dorks_engine", SearchEngine.DUCKDUCKGO.id)
@@ -115,11 +130,196 @@ internal fun DorksCasebookTab(
             .onFailure { loadFailed = true }
     }
     val scope = rememberCoroutineScope()
+    fun clearImportBlob() {
+        kcaseImportBlob?.fill(0)
+        kcaseImportBlob = null
+        kcaseImportError = null
+    }
+    fun clearInspectedBundle() {
+        kcaseInspected?.let { FieldCaseHelper.wipeBundle(it) }
+        kcaseInspected = null
+    }
+    val kcaseExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) {
+            kcaseExportCaseId = FieldCaseHelper.defaultCaseId()
+            kcaseExportUri = uri
+        }
+    }
+    val kcaseImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        clearImportBlob()
+        clearInspectedBundle()
+        kcaseBusy = true
+        scope.launch {
+            try {
+                val blob = withContext(Dispatchers.IO) {
+                    appCtx.contentResolver.openInputStream(uri)?.use { stream ->
+                        FieldCaseHelper.readBounded(stream)
+                    } ?: error("Could not open selected .kcase file")
+                }
+                kcaseImportBlob = blob
+                kcaseImportError = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(ctx, e.message ?: "Could not read .kcase bundle", Toast.LENGTH_LONG).show()
+            } finally {
+                kcaseBusy = false
+            }
+        }
+    }
+    kcaseExportUri?.let { uri ->
+        val createdAt = remember(uri) { FieldCaseHelper.isoTimestamp() }
+        val exportInputs = remember(uri, notes, target) {
+            FieldCaseHelper.buildExportInputs(notes, target, createdAt)
+        }
+        FieldCaseExportDialog(
+            initialCaseId = kcaseExportCaseId.ifEmpty { FieldCaseHelper.defaultCaseId() },
+            itemCount = exportInputs.size,
+            onDismiss = { kcaseExportUri = null },
+            onConfirm = { caseId, passChars ->
+                kcaseExportUri = null
+                kcaseBusy = true
+                scope.launch {
+                    var packed: ByteArray? = null
+                    try {
+                        withContext(Dispatchers.IO) {
+                            require(exportInputs.isNotEmpty()) { "Nothing to export" }
+                            val blob = FieldCaseBundle.pack(
+                                caseId = caseId,
+                                createdAt = createdAt,
+                                origin = "android",
+                                inputs = exportInputs,
+                                passphrase = passChars,
+                            )
+                            packed = blob
+                            appCtx.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(blob)
+                                out.flush()
+                            } ?: error("Could not open destination file")
+                        }
+                        Toast.makeText(ctx, "Exported encrypted $caseId.kcase", Toast.LENGTH_SHORT).show()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Toast.makeText(ctx, e.message ?: "Export failed", Toast.LENGTH_LONG).show()
+                    } finally {
+                        passChars.fill('\u0000')
+                        packed?.fill(0)
+                        kcaseBusy = false
+                    }
+                }
+            },
+        )
+    }
+    kcaseImportBlob?.let { blob ->
+        FieldCaseImportPassphraseDialog(
+            busy = kcaseBusy,
+            error = kcaseImportError,
+            onDismiss = { clearImportBlob() },
+            onUnlock = { passChars ->
+                kcaseBusy = true
+                kcaseImportError = null
+                scope.launch {
+                    try {
+                        val unpacked = withContext(Dispatchers.IO) {
+                            FieldCaseBundle.unpackAndVerify(blob, passChars)
+                        }
+                        clearImportBlob()
+                        kcaseInspected = unpacked
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        kcaseImportError = e.message ?: "Wrong passphrase or tampered .kcase bundle"
+                    } finally {
+                        passChars.fill('\u0000')
+                        kcaseBusy = false
+                    }
+                }
+            },
+        )
+    }
+    kcaseInspected?.let { bundle ->
+        val osintItems = remember(bundle) { FieldCaseHelper.extractOsintItems(bundle) }
+        FieldCaseInspectDialog(
+            bundle = bundle,
+            osintImportCount = osintItems.size,
+            onCopySummary = {
+                copyText(ctx, "verified .kcase manifest", FieldCaseHelper.formatManifestSummary(bundle.manifest), sensitive = true)
+            },
+            onImportOsint = {
+                val block = FieldCaseHelper.formatOsintImport(bundle)
+                if (block.isNotEmpty() && !readOnly) {
+                    notes = if (notes.isBlank()) block else "${notes.trimEnd()}\n\n$block"
+                    dirty = true
+                    editSeq = Casebook.nextSeq()
+                    Toast.makeText(ctx, "Imported ${osintItems.size} verified OSINT item(s)", Toast.LENGTH_SHORT).show()
+                } else if (readOnly) {
+                    Toast.makeText(ctx, "Disable read-only mode to import into Casebook", Toast.LENGTH_LONG).show()
+                }
+                clearInspectedBundle()
+            },
+            onDismiss = { clearInspectedBundle() },
+        )
+    }
+    if (showCorrelateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCorrelateDialog = false },
+            title = { Text("Cross-Case IOC Correlator") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Separate cases with '=== case-name ===' lines. Defangs URLs/domains/IPv4 offline.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = correlateInput,
+                        onValueChange = { correlateInput = it.take(100_000) },
+                        label = { Text("Cases & notes") },
+                        minLines = 5,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val rep = correlateReport
+                    if (rep != null) {
+                        Text(
+                            rep.toMarkdown(),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = KaeruTokens.Cyan,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { org.froggerpro.common.copyText(ctx, "IOC overlap report", rep.toMarkdown()) }) {
+                                Text("Copy MD")
+                            }
+                            TextButton(onClick = { org.froggerpro.common.copyText(ctx, "IOC overlap JSON", rep.toCanonicalJson()) }) {
+                                Text("Copy JSON")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val cases = IocCorrelator.splitCases(correlateInput)
+                    correlateReport = if (cases.size >= 2) IocCorrelator.correlate(cases) else null
+                    if (cases.size < 2) {
+                        Toast.makeText(ctx, "Add at least 2 '=== case-name ===' sections", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Correlate") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCorrelateDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
-            containerColor = Color(0xFF121A24),
-            shape = RoundedCornerShape(20.dp),
+            containerColor = Color(0xFF16161C),
+            shape = RoundedCornerShape(14.dp),
             title = { Text("Erase private notes?", fontWeight = FontWeight.Bold) },
             text = { Text("This permanently removes the local Casebook and its encryption key.") },
             dismissButton = {
@@ -169,6 +369,8 @@ internal fun DorksCasebookTab(
     }
     DisposableEffect(Unit) {
         onDispose {
+            kcaseImportBlob?.fill(0)
+            kcaseInspected?.let { FieldCaseHelper.wipeBundle(it) }
             if (latestLoaded && latestDirty && latestSeq != 0L) {
                 val text = latestNotes
                 val seq = latestSeq
@@ -304,12 +506,12 @@ internal fun DorksCasebookTab(
                                 Toast.makeText(ctx, "Select a smaller excerpt and paste it in Review.", Toast.LENGTH_LONG).show()
                             else review(notes)
                         },
-                        label = { Text("Review a copy", fontSize = 11.sp) },
+                        label = { Text("Review a copy", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && notes.isNotBlank(),
                         onClick = { noteIocs = OsintAnalyzers.extractIocs(notes) },
-                        label = { Text("Extract IOCs", fontSize = 11.sp) },
+                        label = { Text("Extract IOCs", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly,
@@ -320,28 +522,56 @@ internal fun DorksCasebookTab(
                             dirty = true
                             editSeq = Casebook.nextSeq()
                         },
-                        label = { Text("+ Timestamp", fontSize = 11.sp) },
+                        label = { Text("+ Timestamp", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly,
                         onClick = { appendNoteBlock(OsintAnalyzers.casebookTemplate(target, "case")) },
-                        label = { Text("+ Case Template", fontSize = 11.sp) },
+                        label = { Text("+ Case Template", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly,
                         onClick = { appendNoteBlock(OsintAnalyzers.casebookTemplate(target, "pivot")) },
-                        label = { Text("+ Pivot Log", fontSize = 11.sp) },
+                        label = { Text("+ Pivot Log", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping,
                         onClick = { copyText(ctx, "casebook notes", notes, sensitive = true) },
-                        label = { Text(stringResource(R.string.copy_notes), fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.copy_notes), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                    )
+                    AssistChip(
+                        enabled = loaded && !wiping && !kcaseBusy && (notes.isNotBlank() || target.isNotBlank()),
+                        onClick = {
+                            val name = FieldCaseHelper.defaultFileName(FieldCaseHelper.defaultCaseId())
+                            runCatching { kcaseExportLauncher.launch(name) }
+                                .onFailure { Toast.makeText(ctx, "Document picker unavailable", Toast.LENGTH_SHORT).show() }
+                        },
+                        label = { Text(stringResource(R.string.kcase_export_chip), fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                    )
+                    AssistChip(
+                        enabled = loaded && !wiping && !kcaseBusy,
+                        onClick = {
+                            runCatching { kcaseImportLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { Toast.makeText(ctx, "Document picker unavailable", Toast.LENGTH_SHORT).show() }
+                        },
+                        label = { Text(stringResource(R.string.kcase_import_chip), fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Filled.FolderOpen, null) },
+                    )
+                    AssistChip(
+                        enabled = !wiping && !kcaseBusy,
+                        onClick = {
+                            correlateInput = notes
+                            correlateReport = null
+                            showCorrelateDialog = true
+                        },
+                        label = { Text("Correlate IOCs", fontSize = 13.sp) },
                     )
                     AssistChip(
                         enabled = loaded && !wiping && !readOnly && notes.isNotEmpty(),
                         onClick = { confirmWipe = true },
-                        label = { Text(stringResource(R.string.wipe), fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.wipe), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Filled.Delete, null) },
                     )
                 }
@@ -351,11 +581,11 @@ internal fun DorksCasebookTab(
             item(key = "note_iocs") {
                 SectionCard("Casebook IOCs (${bi.totalCount} unique · tap to pivot)") {
                     if (bi.isEmpty()) {
-                        Text("No IOCs detected in your Casebook notes.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No IOCs detected in your Casebook notes.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            AssistChip(onClick = { copyText(ctx, "Casebook IOCs", bi.toPlainList(false)) }, label = { Text("Copy Plain", fontSize = 11.sp) })
-                            AssistChip(onClick = { copyText(ctx, "Defanged Casebook IOCs", bi.toPlainList(true)) }, label = { Text("Copy Defanged", fontSize = 11.sp) })
+                            AssistChip(onClick = { copyText(ctx, "Casebook IOCs", bi.toPlainList(false)) }, label = { Text("Copy Plain", fontSize = 13.sp) })
+                            AssistChip(onClick = { copyText(ctx, "Defanged Casebook IOCs", bi.toPlainList(true)) }, label = { Text("Copy Defanged", fontSize = 13.sp) })
                             TextButton(onClick = { noteIocs = null }) { Text("Dismiss") }
                         }
                         NotePivotRow("IPs", bi.ipv4s + bi.ipv6s, OsintTab.DOMAIN, onPivot)
@@ -373,7 +603,7 @@ internal fun DorksCasebookTab(
         item(key = "dork_controls") {
             KaeruCard(accent = KaeruTokens.Cyan) {
                 SectionHeader("OSINT Dork Studio", count = dorks.size, accent = KaeruTokens.Cyan) {
-                    FilterChip(selected = showComposer, onClick = { showComposer = !showComposer }, label = { Text("Composer", fontSize = 11.sp) })
+                    FilterChip(selected = showComposer, onClick = { showComposer = !showComposer }, label = { Text("Composer", fontSize = 13.sp) })
                 }
                 Spacer(Modifier.height(4.dp))
                 OptionList(SearchEngine.values().map { it.label }, searchEngine.label) { picked ->
@@ -418,10 +648,10 @@ internal fun DorksCasebookTab(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(d.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(d.label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             StatusPill(d.category.label, KaeruTokens.SlateMuted)
                         }
-                        Text(d.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(d.description, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         d.queryPreview?.let { q ->
                             Text(q, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = KaeruTokens.Cyan, maxLines = 2)
                         }
@@ -448,7 +678,7 @@ private fun NotePivotRow(
 ) {
     if (items.isEmpty()) return
     Spacer(Modifier.height(4.dp))
-    Text("$label (${items.size})", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = KaeruTokens.Cyan)
+    Text("$label (${items.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = KaeruTokens.Cyan)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items.take(20).forEach { v ->
             AssistChip(

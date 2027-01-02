@@ -7,7 +7,7 @@
     <!-- Emerald outer ring matching Kaeru Suite badge language -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#CC3DDC84"
+        android:strokeColor="#CC16B870"
         android:strokeWidth="2.2"
         android:pathData="M54,20 a34,34 0 1,0 0,68 a34,34 0 1,0 0,-68 z" />
     <!-- Mobile ADB: Cyan smartphone chassis + midnight screen + emerald >_ prompt -->
@@ -20,14 +20,14 @@
     <!-- Top speaker & bottom USB-C indicator -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF8AB4F8"
+        android:strokeColor="#FF9FD8BE"
         android:strokeWidth="2.2"
         android:strokeLineCap="round"
         android:pathData="M49,35.5 H59 M50,73 H58" />
     <!-- Emerald ADB shell prompt >_ -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF3DDC84"
+        android:strokeColor="#FF16B870"
         android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

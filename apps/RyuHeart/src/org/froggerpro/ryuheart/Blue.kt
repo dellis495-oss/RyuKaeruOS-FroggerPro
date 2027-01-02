@@ -391,7 +391,7 @@ object Blue {
     }
 
     suspend fun setStayAwake(on: Boolean) =
-        Root.runHost("settings put global stay_on_while_plugged_in ${if (on) 3 else 0}", 15)
+        Root.runHost("settings put global stay_on_while_plugged_in ${if (on) 15 else 0}", 15)
 
     suspend fun setVerifyAdb(on: Boolean) =
         Root.runHost("settings put global verifier_verify_adb_installs ${if (on) 1 else 0}", 15)
@@ -486,7 +486,7 @@ object Blue {
                 Finding("Sideloaded apps (not from a store)", sideloaded,
                     note = "Installed via adb or APK file (checked natively via PackageManager)."),
                 Finding("SELinux", listOf(st.selinux), warn = !st.selinuxEnforcing && st.selinux != "?",
-                    note = "Authorize Shizuku under Linux to also inspect listening sockets, device admins and notification listeners."),
+                    note = "Turn on App access (Home) to also inspect listening sockets, device admins and notification listeners."),
                 Finding("ADB", adbLines, warn = st.adbUsb || st.adbWifi),
                 Finding("VPN, DNS and proxy", netLines),
             )
@@ -511,7 +511,7 @@ object Blue {
             add(Finding("Sideloaded apps (not from a store)", s("sideload"),
                 note = "Installed by adb or an APK file; installer=null also covers ROM-preinstalled updates."))
             add(Finding("SELinux", selinux, warn = selinux.firstOrNull()?.equals("Enforcing", true) != true,
-                note = if (isRoot) "Permissive usually means an app ran setenforce 0 (NetHunter does)." else "Checked via Shizuku (uid=2000)."))
+                note = if (isRoot) "Permissive usually means an app ran setenforce 0 (NetHunter does)." else "Checked with ADB rights."))
             add(Finding("Listening sockets", s("listen"), note = "Protocol, address:port. Details: Recon → Sockets."))
             add(Finding("ADB", adb, warn = adb.any { it.endsWith(": 1") || (it.startsWith("adb TCP port") && it.substringAfter(": ").isNotBlank() && it.substringAfter(": ") != "-1") ||
                 (it.startsWith("adb listen address") && it.substringAfter(": ").isNotBlank()) }))
@@ -613,11 +613,11 @@ fun BlueQuick(model: AppModel) {
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("BLUE TEAM DEFENSE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                        Text("BLUE TEAM DEFENSE", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
                         TextButton(enabled = !busySetting, onClick = { refreshState() }) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(3.dp))
-                            Text(stringResource(R.string.refresh), fontSize = 11.sp)
+                            Text(stringResource(R.string.refresh), fontSize = 13.sp)
                         }
                     }
                     Text(
@@ -749,8 +749,8 @@ fun BlueQuick(model: AppModel) {
                 }
                 if (!isRoot) {
                     Text(
-                        if (shizukuReady) "Shizuku active (uid=2000): settings toggles, phone check and snapshots enabled."
-                        else "Read-only without root. Authorize Shizuku under Linux to toggle settings & inspect sockets.",
+                        if (shizukuReady) "App access is on: settings toggles, phone check and snapshots enabled."
+                        else "Read-only without root. Turn on App access (Home) to toggle settings & inspect sockets.",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (shizukuReady) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -860,7 +860,7 @@ fun BlueQuick(model: AppModel) {
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
-                                Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                                Text(f.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                                 StatusPill(if (f.lines.isEmpty()) "CLEAN" else "${f.lines.size}", accent)
                             }
                             if (f.lines.isNotEmpty()) {
@@ -869,7 +869,7 @@ fun BlueQuick(model: AppModel) {
                                     Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF070B0F))
+                                        .background(Color(0xFF050507))
                                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -908,7 +908,7 @@ fun BlueQuick(model: AppModel) {
                                     if (isRoot) {
                                         Sessions.open(title, cmd); model.go(Page.TERMINAL)
                                     } else if (!shizukuReady) {
-                                        model.message.value = "Authorize Shizuku under Linux to run $title without root."
+                                        model.message.value = "Turn on App access (Home) to run $title without root."
                                     } else {
                                         scope.launch {
                                             busySetting = true
@@ -938,8 +938,8 @@ fun BlueQuick(model: AppModel) {
                                     Icon(monitorIcon(title), contentDescription = null, tint = mAccent, modifier = Modifier.size(16.dp))
                                 }
                                 Column(Modifier.weight(1f)) {
-                                    Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                                    Text(if (isRoot) "Live stream" else "Snapshot", fontSize = 10.sp, color = mAccent)
+                                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                    Text(if (isRoot) "Live stream" else "Snapshot", fontSize = 12.sp, color = mAccent)
                                 }
                             }
                         }
@@ -978,7 +978,7 @@ fun BlueQuick(model: AppModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp, max = 420.dp)
-                            .background(Color(0xFF070B0F), RoundedCornerShape(10.dp))
+                            .background(Color(0xFF050507), RoundedCornerShape(10.dp))
                             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                             .verticalScroll(rememberScrollState())
                             .padding(10.dp),

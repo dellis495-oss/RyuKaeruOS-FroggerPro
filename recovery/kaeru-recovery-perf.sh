@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Boost CPU frequency policies and recovery UI priority in AERA recovery so
-# software-rendered 1260x2800 LVGL UI and OTA decompression run smoothly.
+# Boost CPU frequency policies and recovery UI priority in recovery so the
+# software-rendered 1260x2800 UI and OTA decompression run smoothly.
 
 # Ensure all cores are online.
 for c in /sys/devices/system/cpu/cpu[0-9]*/online; do

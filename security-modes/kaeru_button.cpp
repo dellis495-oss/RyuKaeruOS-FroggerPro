@@ -57,6 +57,8 @@ constexpr int64_t kRapidWindowMs = 2400;
 constexpr int64_t kHoldArmStartMs = 1000;
 constexpr int64_t kHoldTickStepMs = 1000;
 constexpr int64_t kActionCooldownMs = 600;
+constexpr int64_t kAwakeMarginMs = 3000;
+constexpr int64_t kBurnAwakeMs = 90000;
 
 volatile sig_atomic_t g_stop = 0;
 
@@ -346,7 +348,18 @@ void ActionDoublePressLockdown() {
     SpawnDetached({"/system/bin/sh", "-c", script});
 }
 
+// Keeps the phone awake for |ms|, then lets go by itself. With the screen off the phone may
+// otherwise sleep in the middle of a hold, which stops the countdown.
+void StayAwake(int64_t ms) {
+    int fd = open("/sys/power/wake_lock", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    std::string line = "kaeru_button " + std::to_string(ms * 1000000LL);
+    if (write(fd, line.c_str(), line.size()) < 0) Log("wake_lock failed: %s", strerror(errno));
+    close(fd);
+}
+
 void ActionPanicBurn(const ButtonConfig& cfg, const char* trigger) {
+    StayAwake(kBurnAwakeMs);  // until kaeru-burn holds its own lock
     Log("HARDWARE PANIC / BURN triggered by %s!", trigger);
     HapticWaveform({180, 60, 180, 60, 350}, {255, 0, 255, 0, 255});
     GlyphCue("burn");
@@ -542,6 +555,7 @@ int RunDaemon() {
                 now = NowMs();
 
                 if (ev.value == 1) { // Key down
+                    StayAwake(cfg.hold_ms + kAwakeMarginMs);
                     pressed = true;
                     press_start_ms = now;
                     hold_ticks_emitted = 0;

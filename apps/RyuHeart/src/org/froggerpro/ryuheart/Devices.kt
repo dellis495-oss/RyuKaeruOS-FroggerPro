@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -121,7 +122,7 @@ fun ThisPhoneScreen(model: AppModel) = PageColumn {
     LaunchedEffect(model.rootOk.value, shizukuRev) { if (model.rootOk.value != null) reload() }
 
     if (model.rootOk.value == false && !canChange) Notice(
-        "View only", "Changing these needs root or Shizuku. You can change most of them in Developer options.", Tone.INFO,
+        "View only", "Changing these needs root or App access. You can change most of them in Developer options.", Tone.INFO,
         actionLabel = "Open",
         onAction = {
             runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
@@ -211,6 +212,7 @@ fun ThisPhoneScreen(model: AppModel) = PageColumn {
             if (!Launch.pinMobileAdbShortcut(ctx)) model.message.value = "This launcher does not support pinned shortcuts."
         }
     }
+    KaeruAddonsSection(model)
     if (listenerDialog) ListenerDialog(
         address, debuggingOn = st.adbUsb || st.adbWifi, onDismiss = { listenerDialog = false },
     ) { listenerDialog = false; apply { Blue.setAdbListener(it) } }
@@ -224,14 +226,13 @@ private fun ListenerDialog(address: String?, debuggingOn: Boolean, onDismiss: ()
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Terminal, null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
@@ -281,7 +282,9 @@ private fun AuthorizedPanel(model: AppModel, canChange: Boolean, st: Blue.Device
         }
     }
 
-    LaunchedEffect(canChange, st.adbUsb, st.adbWifi) { if (canChange) keys = model.adb.authorizedKeys() }
+    // Approving a computer happens in a system window over this page, so read the list again after it.
+    val front = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(canChange, st.adbUsb, st.adbWifi, front) { if (canChange && front) keys = model.adb.authorizedKeys() }
 
     val list = keys?.getOrNull()
     Panel(
@@ -291,7 +294,7 @@ private fun AuthorizedPanel(model: AppModel, canChange: Boolean, st: Blue.Device
         },
     ) {
         when {
-            !canChange -> Hint("Seeing the list needs root or Shizuku.")
+            !canChange -> Hint("Seeing the list needs root or App access.")
             keys == null || busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
             list == null -> Hint(keys?.exceptionOrNull()?.message.orEmpty())
             list.isEmpty() -> Hint("None. A computer appears here after you approve it.")
@@ -613,14 +616,13 @@ private fun RestartDialog(device: String, onDismiss: () -> Unit, onRestart: (Res
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KaeruTokens.Amber.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Amber.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(KaeruTokens.Amber.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.RestartAlt, null, tint = KaeruTokens.Amber, modifier = Modifier.size(20.dp))

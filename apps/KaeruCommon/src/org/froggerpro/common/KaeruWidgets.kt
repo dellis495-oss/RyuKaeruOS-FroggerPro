@@ -5,6 +5,11 @@
 // by the caller so each app keeps its copy in its own strings.xml.
 package org.froggerpro.common
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.Image
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -46,9 +51,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -57,7 +64,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -69,9 +78,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** Which hero artwork and framing crop a screen displays. */
+enum class HeroArt(internal val drawableRes: Int, internal val bias: Float) {
+    FACE(R.drawable.kaeru_ronin, -0.92f),
+    BLADE(R.drawable.kaeru_ronin, 0.22f),
+    STANCE(R.drawable.kaeru_ronin, -0.10f),
+    DRAGON(R.drawable.kaeru_dragon_banner, 0f),
+}
+
 /**
- * Landing panel shown before a tool has results: a layered Obsidian card with a soft accent
- * highlight, pill eyebrow badge, bold title, readable summary, and caller-provided actions/gauges.
+ * The panel at the top of a screen: what this screen is for, and its main actions. [art] puts the
+ * ronin or dragon artwork behind the title; when [art] is null, an optional dot-matrix overlay and
+ * radial accent glow give non-photo hero panels tactical depth.
  */
 @Composable
 fun HeroPanel(
@@ -80,87 +98,185 @@ fun HeroPanel(
     body: String,
     accent: Color = KaeruTokens.Emerald,
     modifier: Modifier = Modifier,
+    art: HeroArt? = null,
+    showDotMatrix: Boolean = (art == null),
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = MaterialTheme.shapes.large
+    val fadeInto = KaeruTokens.CardSheenBottom
+    val borderBrush = remember(accent, art) {
+        if (art == null) KaeruTokens.specularBorderBrush(accent.copy(alpha = 0.55f))
+        else KaeruTokens.DefaultSpecularBorderBrush
+    }
+    val topHairlineBrush = remember(accent) {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.30f to accent.copy(alpha = 0.72f),
+            0.70f to accent.copy(alpha = 0.45f),
+            1f to Color.Transparent,
+        )
+    }
+    val titleColor = remember(accent) {
+        lerp(accent, KaeruTokens.EmeraldGlow, if (accent == KaeruTokens.Emerald) 0.18f else 0f)
+    }
     Box(
-        modifier = modifier
+        modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        accent.copy(alpha = 0.14f),
-                        MaterialTheme.colorScheme.surfaceContainer,
-                        MaterialTheme.colorScheme.surfaceContainer,
-                    ),
-                ),
-            )
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            .background(KaeruTokens.CardSheenBrush)
+            .border(1.dp, borderBrush, shape),
     ) {
-        Column(Modifier.padding(18.dp)) {
-            Box(
+        if (art == null) {
+            Spacer(
                 Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(accent.copy(alpha = 0.14f))
-                    .border(1.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    eyebrow.uppercase(),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                    letterSpacing = 0.9.sp,
+                    .matchParentSize()
+                    .drawWithCache {
+                        val glow = Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = 0.14f), Color.Transparent),
+                            center = Offset(size.width * 0.82f, size.height * 0.16f),
+                            radius = (size.maxDimension * 0.65f).coerceAtLeast(1f),
+                        )
+                        onDrawBehind { drawRect(glow) }
+                    },
+            )
+            if (showDotMatrix) {
+                DotMatrix(color = accent, modifier = Modifier.matchParentSize())
+            }
+        }
+        Column(Modifier.fillMaxWidth()) {
+            if (art != null) {
+                RoninPicture(art, fadeInto, accent = accent)
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.5.dp)
+                        .background(topHairlineBrush),
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                title,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 26.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                body,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 19.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            content()
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (art == null) 16.dp else 2.dp, bottom = 16.dp)) {
+                if (eyebrow.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            eyebrow,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                }
+                Text(
+                    title,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 29.sp,
+                    color = titleColor,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(body, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp)
+                Spacer(Modifier.height(12.dp))
+                content()
+            }
         }
     }
 }
 
-/** Faint dot grid that fades out toward the left, drawn behind hero content. */
+/** The hero artwork with multi-stop atmospheric scrim, obsidian vignette, and subtle rim-light. Decoration only. */
+@Composable
+fun RoninPicture(
+    art: HeroArt,
+    into: Color,
+    modifier: Modifier = Modifier,
+    accent: Color = KaeruTokens.Emerald,
+) {
+    val sideVignette = remember {
+        Brush.horizontalGradient(
+            0f to KaeruTokens.Obsidian.copy(alpha = 0.42f),
+            0.18f to Color.Transparent,
+            0.82f to Color.Transparent,
+            1f to KaeruTokens.Obsidian.copy(alpha = 0.42f),
+        )
+    }
+    val verticalScrim = remember(into) {
+        Brush.verticalGradient(
+            0f to KaeruTokens.Obsidian.copy(alpha = 0.24f),
+            0.32f to Color.Transparent,
+            0.68f to into.copy(alpha = 0.48f),
+            0.90f to into.copy(alpha = 0.90f),
+            1f to into,
+        )
+    }
+    val rimLight = remember(accent) {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.28f to accent.copy(alpha = 0.48f),
+            0.5f to lerp(accent, Color.White, 0.22f).copy(alpha = 0.65f),
+            0.72f to accent.copy(alpha = 0.48f),
+            1f to Color.Transparent,
+        )
+    }
+    Box(modifier.fillMaxWidth().height(172.dp)) {
+        Image(
+            painterResource(art.drawableRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = BiasAlignment(0f, art.bias),
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().background(sideVignette))
+        Box(Modifier.fillMaxSize().background(verticalScrim))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .align(Alignment.TopCenter)
+                .background(rimLight),
+        )
+    }
+}
+
+/** Faint dot grid that fades out toward the left, cached per-size for 120 Hz scrolling. */
 @Composable
 fun DotMatrix(color: Color = KaeruTokens.Emerald, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val step = 11.dp.toPx()
-        val dot = 2.2.dp.toPx()
-        val bottom = size.height
-        // One draw call per column: every dot in a column has the same fade.
-        var x = step / 2f
-        while (x < size.width) {
-            val fade = (x / size.width).coerceIn(0f, 1f)
-            val column = buildList {
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val step = 11.dp.toPx()
+            val dot = 2.2.dp.toPx()
+            val bottom = size.height
+            val columns = mutableListOf<Pair<List<Offset>, Color>>()
+            var x = step / 2f
+            while (x < size.width) {
+                val fade = (x / size.width).coerceIn(0f, 1f)
+                val pts = mutableListOf<Offset>()
                 var y = step / 2f
                 while (y < bottom) {
-                    add(Offset(x, y))
+                    pts.add(Offset(x, y))
                     y += step
                 }
+                if (pts.isNotEmpty()) {
+                    columns.add(pts to color.copy(alpha = 0.10f * fade * fade))
+                }
+                x += step
             }
-            drawPoints(column, PointMode.Points, color.copy(alpha = 0.10f * fade * fade), strokeWidth = dot, cap = StrokeCap.Round)
-            x += step
-        }
-    }
+            onDrawBehind {
+                for ((pts, col) in columns) {
+                    drawPoints(pts, PointMode.Points, col, strokeWidth = dot, cap = StrokeCap.Round)
+                }
+            }
+        },
+    )
 }
 
-/** Tappable capability tile for landing grids: icon badge, title, subtitle, chevron. */
+/** Tappable capability tile for landing grids: obsidian sheen, tinted icon well, title, subtitle, chevron. */
 @Composable
 fun FeatureTile(
     icon: ImageVector,
@@ -170,35 +286,54 @@ fun FeatureTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = remember { RoundedCornerShape(14.dp) }
+    val iconShape = remember { RoundedCornerShape(11.dp) }
+    val topHairline = remember(accent) {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            0.4f to accent.copy(alpha = 0.28f),
+            1f to Color.Transparent,
+        )
+    }
+    val iconWellBrush = remember(accent) {
+        Brush.verticalGradient(listOf(accent.copy(alpha = 0.20f), accent.copy(alpha = 0.08f)))
+    }
+    val iconBorderColor = remember(accent) { accent.copy(alpha = 0.30f) }
     val m = if (onClick != null) modifier.clip(shape).clickable(role = Role.Button, onClick = onClick) else modifier
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = shape,
-        modifier = m,
+    Box(
+        modifier = m
+            .clip(shape)
+            .background(KaeruTokens.CardSheenBrush)
+            .border(1.dp, KaeruTokens.DefaultSpecularBorderBrush, shape),
     ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(topHairline),
+        )
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier
+                modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.14f)),
+                    .clip(iconShape)
+                    .background(iconWellBrush)
+                    .border(1.dp, iconBorderColor, iconShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     subtitle,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 16.sp,
+                    lineHeight = 18.sp,
                 )
             }
             if (onClick != null) {
@@ -224,7 +359,17 @@ fun ActionTileRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = remember { RoundedCornerShape(14.dp) }
+    val iconShape = remember { RoundedCornerShape(10.dp) }
+    val iconWellBrush = remember(accent, enabled) {
+        Brush.verticalGradient(
+            listOf(
+                accent.copy(alpha = if (enabled) 0.20f else 0.08f),
+                accent.copy(alpha = if (enabled) 0.08f else 0.04f),
+            ),
+        )
+    }
+    val iconBorderColor = remember(accent, enabled) { accent.copy(alpha = if (enabled) 0.28f else 0.10f) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -236,8 +381,9 @@ fun ActionTileRow(
         Box(
             Modifier
                 .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = if (enabled) 0.14f else 0.06f)),
+                .clip(iconShape)
+                .background(iconWellBrush)
+                .border(1.dp, iconBorderColor, iconShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -251,8 +397,8 @@ fun ActionTileRow(
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -260,7 +406,7 @@ fun ActionTileRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     subtitle,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -277,7 +423,7 @@ fun ActionTileRow(
     }
 }
 
-/** Small-caps section label with an optional count badge and trailing actions. */
+/** Section title with an optional count badge and trailing actions. */
 @Composable
 fun SectionHeader(
     title: String,
@@ -287,14 +433,11 @@ fun SectionHeader(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     Row(modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 3.dp, height = 14.dp).clip(RoundedCornerShape(2.dp)).background(accent))
-        Spacer(Modifier.width(8.dp))
         Text(
-            title.uppercase(),
-            fontSize = 11.sp,
+            title,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         if (count != null) {
@@ -316,7 +459,7 @@ fun KvRow(
 ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(key, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(key, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(1.dp))
             Text(
                 value,
@@ -391,13 +534,17 @@ fun ScanPipeline(steps: List<ScanStep>, modifier: Modifier = Modifier) {
 /** Animates only while it is on screen, so an idle pipeline never redraws. */
 @Composable
 private fun PulsingDot(tint: Color) {
-    val pulse = rememberInfiniteTransition(label = "pipelinePulse")
-    val alpha by pulse.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
-        label = "pulseAlpha",
-    )
+    val staticMode = LocalInspectionMode.current
+    val alpha = if (staticMode) 0.85f else {
+        val pulse = rememberInfiniteTransition(label = "pipelinePulse")
+        val a by pulse.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+            label = "pulseAlpha",
+        )
+        a
+    }
     Box(Modifier.size(8.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(tint))
 }
 
@@ -425,21 +572,52 @@ fun StrengthMeter(bits: Double, label: String, modifier: Modifier = Modifier) {
     }
     val fill by animateFloatAsState((tier + 1) / 5f, tween(450), label = "strengthFill")
     val track = MaterialTheme.colorScheme.surfaceContainerHigh
+    val border = KaeruTokens.BorderSubtle
     Column(modifier.fillMaxWidth()) {
-        Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-            val gap = 4.dp.toPx()
-            val segW = (size.width - gap * 4) / 5f
-            for (i in 0 until 5) {
-                val x = i * (segW + gap)
-                val on = (i + 1) / 5f <= fill + 0.001f
-                drawRoundRect(
-                    color = if (on) color else track,
-                    topLeft = Offset(x, 0f),
-                    size = Size(segW, size.height),
-                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                )
-            }
-        }
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .drawWithCache {
+                    val gap = 4.dp.toPx()
+                    val segW = (size.width - gap * 4) / 5f
+                    val r = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    val padY = 1.dp.toPx()
+                    val glowColor = color.copy(alpha = 0.24f)
+                    val fillBrush = Brush.verticalGradient(listOf(lerp(color, Color.White, 0.22f), color))
+                    val borderStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx())
+                    val xs = FloatArray(5) { i -> i * (segW + gap) }
+                    onDrawBehind {
+                        for (i in 0 until 5) {
+                            val x = xs[i]
+                            val on = (i + 1) / 5f <= fill + 0.001f
+                            if (on) {
+                                drawRoundRect(
+                                    color = glowColor,
+                                    topLeft = Offset(x, -padY),
+                                    size = Size(segW, size.height + padY * 2f),
+                                    cornerRadius = r,
+                                )
+                                drawRoundRect(
+                                    brush = fillBrush,
+                                    topLeft = Offset(x, 0f),
+                                    size = Size(segW, size.height),
+                                    cornerRadius = r,
+                                )
+                            } else {
+                                drawRoundRect(color = track, topLeft = Offset(x, 0f), size = Size(segW, size.height), cornerRadius = r)
+                                drawRoundRect(
+                                    color = border,
+                                    topLeft = Offset(x, 0f),
+                                    size = Size(segW, size.height),
+                                    cornerRadius = r,
+                                    style = borderStroke,
+                                )
+                            }
+                        }
+                    }
+                },
+        )
         Spacer(Modifier.height(4.dp))
         Text(label, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = color)
     }
@@ -460,23 +638,40 @@ fun VisualActionTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = remember { RoundedCornerShape(14.dp) }
+    val lowBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val borderBrush = remember(accent, enabled, badge) {
+        if (enabled && !badge.isNullOrBlank()) KaeruTokens.specularBorderBrush(accent.copy(alpha = 0.40f))
+        else KaeruTokens.DefaultSpecularBorderBrush
+    }
     val clickableMod = if (onClick != null) {
         modifier.clip(shape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     } else {
         modifier
     }
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (enabled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (enabled && accent != KaeruTokens.Emerald) accent.copy(alpha = 0.28f) else KaeruTokens.BorderSubtle,
-        ),
-        shape = shape,
-        modifier = clickableMod,
+    Box(
+        modifier = clickableMod
+            .clip(shape)
+            .then(
+                if (enabled) Modifier.background(KaeruTokens.CardSheenBrush)
+                else Modifier.background(lowBg),
+            )
+            .border(1.dp, borderBrush, shape),
     ) {
+        if (enabled) {
+            Spacer(
+                Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val glow = Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = 0.09f), Color.Transparent),
+                            center = Offset(size.width * 0.20f, size.height * 0.20f),
+                            radius = (size.maxDimension * 0.85f).coerceAtLeast(1f),
+                        )
+                        onDrawBehind { drawRect(glow) }
+                    },
+            )
+        }
         Column(Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -505,8 +700,8 @@ fun VisualActionTile(
             Spacer(Modifier.height(10.dp))
             Text(
                 title,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -587,28 +782,31 @@ fun GaugeProgressRow(
             StatusPill(valueText, accent)
         }
         Spacer(Modifier.height(6.dp))
-        Canvas(
+        Spacer(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(7.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .semantics { contentDescription = "$label: $valueText" },
-        ) {
-            val r = CornerRadius(size.height / 2f, size.height / 2f)
-            drawRoundRect(color = track, size = size, cornerRadius = r)
-            val fillW = (size.width * animated).coerceAtLeast(if (animated > 0f) size.height else 0f)
-            if (fillW > 0f) {
-                drawRoundRect(
-                    color = accent.copy(alpha = 0.28f),
-                    size = Size(fillW, size.height),
-                    cornerRadius = r,
-                )
-                drawRoundRect(
-                    color = accent,
-                    size = Size(fillW, size.height),
-                    cornerRadius = r,
-                )
-            }
-        }
+                .border(0.75.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(999.dp))
+                .semantics { contentDescription = "$label: $valueText" }
+                .drawWithCache {
+                    val r = CornerRadius(size.height / 2f, size.height / 2f)
+                    val glowColor = accent.copy(alpha = 0.28f)
+                    val fillBrush = Brush.horizontalGradient(
+                        listOf(lerp(accent, Color.Black, 0.14f), accent, lerp(accent, Color.White, 0.24f)),
+                        startX = 0f,
+                        endX = size.width.coerceAtLeast(1f),
+                    )
+                    onDrawBehind {
+                        drawRoundRect(color = track, size = size, cornerRadius = r)
+                        val fillW = (size.width * animated).coerceAtLeast(if (animated > 0f) size.height else 0f)
+                        if (fillW > 0f) {
+                            val fillSize = Size(fillW, size.height)
+                            drawRoundRect(color = glowColor, size = fillSize, cornerRadius = r)
+                            drawRoundRect(brush = fillBrush, size = fillSize, cornerRadius = r)
+                        }
+                    }
+                },
+        )
     }
 }

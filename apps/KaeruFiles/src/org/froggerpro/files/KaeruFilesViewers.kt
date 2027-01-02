@@ -205,8 +205,7 @@ internal fun FileThumb(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(10.dp))
-            .background(tint.copy(alpha = 0.12f))
-            .border(1.dp, tint.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+            .background(tint.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
         val loaded = bmp
@@ -262,7 +261,7 @@ internal fun BreadcrumbBar(
             ) {
                 Text(
                     label,
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     fontWeight = if (isLast) FontWeight.Bold else FontWeight.Normal,
                     color = if (isLast) KaeruTokens.Emerald else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -344,12 +343,12 @@ internal fun ImagePreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+        Surface(color = Color(0xFF08080B), modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0E141C))
+                        .background(Color(0xFF0D0D11))
                         .statusBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -366,7 +365,7 @@ internal fun ImagePreviewDialog(
                     Button(onClick = { onDismiss(); onInspectExif() }) {
                         Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("EXIF", fontSize = 12.sp)
+                        Text("EXIF", fontSize = 14.sp)
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") }
                 }
@@ -543,12 +542,12 @@ internal fun HexAndTextViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = Color(0xFF0A0F14), modifier = Modifier.fillMaxSize()) {
+        Surface(color = Color(0xFF08080B), modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0E141C))
+                        .background(Color(0xFF0D0D11))
                         .statusBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -581,7 +580,7 @@ internal fun HexAndTextViewerDialog(
                                 if (t != ViewerTab.TEXT) editMode = false
                                 activeTab = t
                             },
-                            label = { Text(t.label, fontSize = 11.sp) },
+                            label = { Text(t.label, fontSize = 13.sp) },
                         )
                     }
                     val exportSnippet = remember(activeTab, textLines, hexLines, extractedStrings, forensicsReport, file.name, fileSize) {
@@ -608,10 +607,10 @@ internal fun HexAndTextViewerDialog(
                             onClick = {
                                 val prompt = "Inspect this local file excerpt (${file.name}, ${activeTab.label}):\n\n$exportSnippet"
                                 if (!KaeruSuite.sendTextToApp(ctx, KaeruSuite.PKG_ASSISTANT, prompt, subject = file.name, maxChars = 3000)) {
-                                    Toast.makeText(ctx, "Kaeru Assistant not installed", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(ctx, "Crybaby not installed", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            label = { Text("Ask Assistant", fontSize = 11.sp) },
+                            label = { Text("Ask Crybaby", fontSize = 13.sp) },
                         )
                     }
                 }
@@ -637,7 +636,7 @@ internal fun HexAndTextViewerDialog(
                             } else {
                                 Text(
                                     "Editing UTF-8 text (atomic save)",
-                                    fontSize = 12.sp,
+                                    fontSize = 14.sp,
                                     color = KaeruTokens.Amber,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f),
@@ -656,7 +655,7 @@ internal fun HexAndTextViewerDialog(
                                 }) {
                                     Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Edit", fontSize = 11.sp)
+                                    Text("Edit", fontSize = 13.sp)
                                 }
                             } else if (editMode) {
                                 Button(onClick = {
@@ -675,17 +674,17 @@ internal fun HexAndTextViewerDialog(
                                 }) {
                                     Icon(Icons.Default.Save, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Save", fontSize = 11.sp)
+                                    Text("Save", fontSize = 13.sp)
                                 }
                                 TextButton(onClick = { editMode = false; editStatus = null }) {
-                                    Text("Cancel", fontSize = 11.sp)
+                                    Text("Cancel", fontSize = 13.sp)
                                 }
                             }
                         }
                         editStatus?.let { st ->
                             Text(
                                 st,
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
                                 color = if (st.startsWith("Save failed")) KaeruTokens.Crimson else KaeruTokens.Emerald,
                                 modifier = Modifier.padding(vertical = 3.dp),
                             )
@@ -755,7 +754,7 @@ internal fun HexAndTextViewerDialog(
                                 onClick = { hexPage = (hexPage - 1).coerceAtLeast(0) },
                             ) {
                                 Icon(Icons.Default.ChevronLeft, null, modifier = Modifier.size(16.dp))
-                                Text("Prev 64K", fontSize = 11.sp)
+                                Text("Prev 64K", fontSize = 13.sp)
                             }
                             Text(
                                 String.format(Locale.US, "0x%06X–0x%06X", pageStart, pageEnd),
@@ -768,7 +767,7 @@ internal fun HexAndTextViewerDialog(
                                 enabled = hexPage + 1 < totalHexPages,
                                 onClick = { hexPage = (hexPage + 1).coerceAtMost(totalHexPages - 1) },
                             ) {
-                                Text("Next 64K", fontSize = 11.sp)
+                                Text("Next 64K", fontSize = 13.sp)
                                 Icon(Icons.Default.ChevronRight, null, modifier = Modifier.size(16.dp))
                             }
                         }
@@ -783,7 +782,7 @@ internal fun HexAndTextViewerDialog(
                                 value = hexPatternInput,
                                 onValueChange = { hexPatternInput = it },
                                 singleLine = true,
-                                label = { Text("Hex bytes (e.g. 50 4B 03 04) or \"ASCII\"", fontSize = 11.sp) },
+                                label = { Text("Hex bytes (e.g. 50 4B 03 04) or \"ASCII\"", fontSize = 13.sp) },
                                 modifier = Modifier.weight(1f),
                             )
                             Button(onClick = {
@@ -807,7 +806,7 @@ internal fun HexAndTextViewerDialog(
                                         }
                                     }
                                 }
-                            }) { Text("Find", fontSize = 11.sp) }
+                            }) { Text("Find", fontSize = 13.sp) }
                             if (hexMatches.size > 1) {
                                 OutlinedButton(onClick = {
                                     val nextIdx = (hexMatchIdx + 1) % hexMatches.size
@@ -815,7 +814,7 @@ internal fun HexAndTextViewerDialog(
                                     val off = hexMatches[nextIdx]
                                     hexPage = (off / HEX_PAGE_SIZE).toInt()
                                     hexSearchMsg = String.format(Locale.US, "Match %d/%d @ 0x%08X", nextIdx + 1, hexMatches.size, off)
-                                }) { Text("Next", fontSize = 11.sp) }
+                                }) { Text("Next", fontSize = 13.sp) }
                             }
                         }
                         hexSearchMsg?.let { msgText ->
@@ -870,7 +869,7 @@ internal fun HexAndTextViewerDialog(
                                 FilterChip(
                                     selected = minStringLen == lenOpt,
                                     onClick = { minStringLen = lenOpt },
-                                    label = { Text("Min $lenOpt", fontSize = 11.sp) },
+                                    label = { Text("Min $lenOpt", fontSize = 13.sp) },
                                 )
                             }
                             Spacer(Modifier.weight(1f))
@@ -896,7 +895,7 @@ internal fun HexAndTextViewerDialog(
                         ) {
                             if (filteredStrings.isEmpty() && !loadingTab) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No printable ASCII strings matched.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    Text("No printable ASCII strings matched.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                                 }
                             } else {
                                 SelectionContainer {
@@ -946,13 +945,13 @@ private fun ForensicsReportPane(
 ) {
     if (error != null) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text("Forensics error: $error", color = KaeruTokens.Crimson, fontSize = 12.sp)
+            Text("Forensics error: $error", color = KaeruTokens.Crimson, fontSize = 14.sp)
         }
         return
     }
     if (report == null) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text("Analyzing magic bytes, entropy, and headers…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text("Analyzing magic bytes, entropy, and headers…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }
         return
     }
@@ -981,13 +980,13 @@ private fun ForensicsReportPane(
                         Text(
                             "EXTENSION MISMATCH / SPOOFING DETECTED",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             color = KaeruTokens.Crimson,
                         )
                         Text(
                             "File '${report.file.name}' claims extension '.${report.file.extension.lowercase(Locale.US)}', " +
                                 "but magic bytes identify it as ${report.magic.label}.",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -999,7 +998,7 @@ private fun ForensicsReportPane(
         KaeruCard(accent = if (report.magic.extensionMismatch) KaeruTokens.Crimson else KaeruTokens.Emerald) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Magic-Byte Signature", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("Magic-Byte Signature", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     StatusPill(report.magic.id, if (report.magic.extensionMismatch) KaeruTokens.Crimson else KaeruTokens.Emerald)
                 }
                 KvRow("Detected Type", report.magic.label)
@@ -1015,7 +1014,7 @@ private fun ForensicsReportPane(
         KaeruCard(accent = entropyColor) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shannon Entropy", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("Shannon Entropy", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     StatusPill(report.entropy.classification.label.uppercase(Locale.US), entropyColor)
                 }
                 Text(
@@ -1037,7 +1036,7 @@ private fun ForensicsReportPane(
             KaeruCard(accent = if (kh.valid) KaeruTokens.Emerald else KaeruTokens.Crimson) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(".kaeru Container Header (Unencrypted Metadata)", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(".kaeru Container Header (Unencrypted Metadata)", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         StatusPill(if (kh.valid) "v${kh.version} VALID" else "INVALID", if (kh.valid) KaeruTokens.Emerald else KaeruTokens.Crimson)
                     }
                     KvRow("Magic", kh.magic)
@@ -1055,14 +1054,14 @@ private fun ForensicsReportPane(
             KaeruCard(accent = if (png.metadataEntries.isNotEmpty()) KaeruTokens.Amber else KaeruTokens.Emerald) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("PNG Chunks (${png.chunks.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text("PNG Chunks (${png.chunks.size})", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         StatusPill(
                             if (png.metadataEntries.isEmpty()) "CLEAN" else "${png.metadataEntries.size} METADATA",
                             if (png.metadataEntries.isEmpty()) KaeruTokens.Emerald else KaeruTokens.Amber,
                         )
                     }
                     if (png.metadataEntries.isEmpty()) {
-                        Text("No ancillary tEXt/iTXt/zTXt/eXIf/tIME metadata chunks.", fontSize = 11.sp, color = KaeruTokens.Emerald)
+                        Text("No ancillary tEXt/iTXt/zTXt/eXIf/tIME metadata chunks.", fontSize = 13.sp, color = KaeruTokens.Emerald)
                     } else {
                         SelectionContainer {
                             Column {
@@ -1079,12 +1078,12 @@ private fun ForensicsReportPane(
             KaeruCard(accent = if (pdf.entries.isNotEmpty() || pdf.hasXmp) KaeruTokens.Amber else KaeruTokens.Emerald) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("PDF /Info Metadata", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text("PDF /Info Metadata", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         StatusPill("PDF ${pdf.version ?: "?"}", KaeruTokens.Cyan)
                     }
                     KvRow("XMP Stream", if (pdf.hasXmp) "Present" else "None detected")
                     if (pdf.entries.isEmpty()) {
-                        Text("No plain /Info tags found.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No plain /Info tags found.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         SelectionContainer {
                             Column {

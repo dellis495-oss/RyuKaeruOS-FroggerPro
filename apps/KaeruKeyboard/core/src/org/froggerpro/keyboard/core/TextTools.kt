@@ -3,6 +3,9 @@
 package org.froggerpro.keyboard.core
 
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 enum class TextTransform(val label: String, val group: String) {
@@ -13,6 +16,7 @@ enum class TextTransform(val label: String, val group: String) {
     HEX_ENCODE("Hex Enc", "CODEC"),
     HEX_DECODE("Hex Dec", "CODEC"),
     SHA256("SHA-256", "CODEC"),
+    JWT_DECODE("JWT Dec", "CODEC"),
     STRIP_TRACKERS("Strip Trackers", "PRIVACY"),
     DEFANG("Defang", "PRIVACY"),
     REFANG("Refang", "PRIVACY"),
@@ -21,6 +25,7 @@ enum class TextTransform(val label: String, val group: String) {
     UPPER("UPPER", "FORMAT"),
     LOWER("lower", "FORMAT"),
     TRIM_LINES("Trim Lines", "FORMAT"),
+    UNIX_TIME("Unix Time", "FORMAT"),
 }
 
 sealed class TransformResult {
@@ -65,7 +70,41 @@ object TextTools {
             TextTransform.UPPER -> TransformResult.Ok(input.uppercase(Locale.ROOT))
             TextTransform.LOWER -> TransformResult.Ok(input.lowercase(Locale.ROOT))
             TextTransform.TRIM_LINES -> TransformResult.Ok(trimLines(input))
+            TextTransform.JWT_DECODE -> decodeJwt(input)
+            TextTransform.UNIX_TIME -> unixTime(input)
         }
+    }
+
+    private val UTC_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT).withZone(ZoneOffset.UTC)
+    private const val LAST_SECOND = 253_402_300_799L // 9999-12-31 23:59:59
+    private const val MILLIS_FROM = 100_000_000_000L // larger numbers are milliseconds
+    private val JWT_TIME = Regex("\"(iat|nbf|exp|auth_time)\": (\\d{1,12})(?![\\d.eE])")
+
+    /** Seconds or milliseconds since 1970 as a UTC date. */
+    fun unixTime(input: String): TransformResult {
+        val n = input.trim().toLongOrNull() ?: return TransformResult.Err("Not a Unix time")
+        val seconds = if (n >= MILLIS_FROM || n <= -MILLIS_FROM) Math.floorDiv(n, 1000L) else n
+        if (seconds !in -LAST_SECOND..LAST_SECOND) return TransformResult.Err("Out of range")
+        return TransformResult.Ok(UTC_FORMAT.format(Instant.ofEpochSecond(seconds)))
+    }
+
+    /** Header and payload of a signed web token as readable JSON, with its times as dates. Never checks the signature. */
+    fun decodeJwt(input: String): TransformResult {
+        val token = input.trim().substringAfterLast(' ')
+        val parts = token.split('.')
+        if (parts.size != 3) return TransformResult.Err("Not a JWT")
+        val shown = parts.take(2).map { part ->
+            val raw = base64Decode(part.replace('-', '+').replace('_', '/'))
+            if (raw !is TransformResult.Ok || !raw.output.trimStart().startsWith("{")) return TransformResult.Err("Not a JWT")
+            when (val json = formatJson(raw.output, pretty = true)) {
+                is TransformResult.Ok -> json.output
+                is TransformResult.Err -> return TransformResult.Err("Not a JWT")
+            }
+        }
+        val times = JWT_TIME.findAll(shown[1]).mapNotNull { m ->
+            (unixTime(m.groupValues[2]) as? TransformResult.Ok)?.let { "${m.groupValues[1]} = ${it.output}" }
+        }
+        return TransformResult.Ok((shown + times + "(signature not checked)").joinToString("\n"))
     }
 
     fun base64Encode(bytes: ByteArray): String {

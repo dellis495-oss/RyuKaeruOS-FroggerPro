@@ -158,7 +158,7 @@ enum class Role(
         Blue.Tool("Tor exit & logs", "Inspect Tor daemon status, exit IP and recent circuit events", "curl", "curl", "curl",
             "curl -s --max-time 15 --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip; echo; tail -n 15 /tmp/tor.log 2>/dev/null || true"),
         Blue.Tool("DNS leak test (Tor)", "Resolve \$DOMAIN only through Tor and show the resolver path", "curl", "curl", "curl",
-            "d=\"\${DOMAIN:?set DOMAIN}\"; echo '[*] via Tor SOCKS5h (remote DNS):'; curl -s --max-time 25 --socks5-hostname 127.0.0.1:9050 \"https://dns.google/resolve?name=\$d&type=A\" || echo 'SOCKS5 9050 unreachable'; echo; echo '[!] If a local resolver answers faster you are leaking DNS.'"),
+            "d=\"\${DOMAIN:?set DOMAIN}\"; echo '[*] via Tor SOCKS5h (remote DNS):'; curl -s --max-time 25 --socks5-hostname 127.0.0.1:9050 -H 'accept: application/dns-json' \"https://cloudflare-dns.com/dns-query?name=\$d&type=A\" || echo 'SOCKS5 9050 unreachable'; echo; echo '[!] If a local resolver answers faster you are leaking DNS.'"),
         Blue.Tool("Tor circuits & guards", "List current Tor circuits and entry guards (needs ControlPort 9051)", "nc", "netcat-openbsd", "openbsd-netcat",
             "c=\$(od -An -tx1 /tmp/tor-data/control_auth_cookie 2>/dev/null | tr -d ' \\n'); [ -n \"\$c\" ] && auth=\"AUTHENTICATE \$c\" || auth='AUTHENTICATE \"\"'; printf '%s\\r\\nGETINFO circuit-status\\r\\nGETINFO entry-guards\\r\\nQUIT\\r\\n' \"\$auth\" | nc -w 5 127.0.0.1 9051 || echo 'ControlPort 9051 not open (start Tor above first)'"),
         Blue.Tool("Shred file (RAM overlay)", "Overwrite and remove \$FILE in place — only inside the amnesic overlay", "shred", "coreutils", "coreutils",
@@ -1234,7 +1234,7 @@ fun MobileQuick(model: AppModel) {
                             inspectOutput = "Logcat $pkg" to (r.out.ifBlank { r.err }.trim().ifBlank { "(no matching logcat lines)" })
                         }
                     } else {
-                        model.message.value = "Authorize Shizuku under Linux to read other apps' logcat without root."
+                        model.message.value = "Turn on App access (Home) to read other apps' logcat without root."
                     }
                 },
                 label = { Text("Logcat \$PKG") },
@@ -1272,7 +1272,7 @@ fun MobileQuick(model: AppModel) {
                     if (isRoot || shizukuReady) {
                         runHost({ Root.runHost("am force-stop ${Root.q(pkg)}", 15) }, "Force-stopped $pkg.")
                     } else {
-                        model.message.value = "Force-stop requires root or Shizuku."
+                        model.message.value = "Force-stop requires root or App access."
                     }
                 },
                 label = { Text("Force-Stop") },
@@ -1287,7 +1287,7 @@ fun MobileQuick(model: AppModel) {
                     if (isRoot || shizukuReady) {
                         confirmClear = true
                     } else {
-                        model.message.value = "Clear data requires root or Shizuku."
+                        model.message.value = "Clear data requires root or App access."
                     }
                 },
                 label = { Text("Clear Data") },
@@ -1506,7 +1506,7 @@ fun RolePicker(model: AppModel) {
     var pickerExpanded by remember { mutableStateOf(false) }
     val role = model.role.value
     val accent = role.accentColor()
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(14.dp)
     Box(Modifier.fillMaxWidth()) {
         Row(
             Modifier

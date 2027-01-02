@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.keyboard.ui
 
+import com.android.inputmethod.latin.R
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -33,21 +34,27 @@ class KaeruToolbarView @JvmOverloads constructor(
     }
 
     private companion object {
-        const val SURFACE_LOW = "#0C1219"
-        const val SURFACE_CARD = "#0F151D"
-        const val BORDER = "#243242"
-        const val EMERALD = "#3DDC84"
-        const val EMERALD_DIM = "#143524"
-        const val CYAN = "#38BDF8"
-        const val CYAN_DIM = "#0E2A3A"
+        const val SURFACE_LOW = "#0D0D11"
+        const val SURFACE_SHEEN_TOP = "#191922"
+        const val SURFACE_SHEEN_BOT = "#121218"
+        const val SURFACE_CARD = "#14141A"
+        const val BORDER = "#2A2B36"
+        const val BORDER_SPECULAR = "#3A3D4D"
+        const val EMERALD = "#16B870"
+        const val EMERALD_GLOW = "#2CE896"
+        const val EMERALD_DIM = "#0F3524"
+        const val CYAN = "#9FD8BE"
+        const val CYAN_DIM = "#1B2A24"
         const val AMBER = "#F59E0B"
         const val AMBER_DIM = "#2E210A"
-        const val VIOLET = "#A78BFA"
-        const val VIOLET_DIM = "#211938"
-        const val TEXT_PRIMARY = "#EAEFF4"
+        const val VIOLET = "#C6CDCA"
+        const val VIOLET_DIM = "#252630"
+        const val TEXT_PRIMARY = "#F0F3F1"
     }
 
     private var listener: Listener? = null
+    private val burnTrack: View
+    private val burnFill: View
     private val btnKaeru: TextView
     private val btnTerm: TextView
     private val btnProfile: TextView
@@ -59,7 +66,10 @@ class KaeruToolbarView @JvmOverloads constructor(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.parseColor(SURFACE_LOW))
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#111118"), Color.parseColor(SURFACE_LOW)),
+        )
 
         val outer = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -108,10 +118,56 @@ class KaeruToolbarView @JvmOverloads constructor(
         val divider = View(context).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#663DDC84"), Color.parseColor(BORDER), Color.TRANSPARENT),
+                intArrayOf(Color.parseColor("#8C2CE896"), Color.parseColor(BORDER), Color.TRANSPARENT),
             )
         }
         addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)))
+
+        burnTrack = View(context).apply {
+            setBackgroundColor(Color.parseColor("#0D0D11"))
+            visibility = GONE
+        }
+        burnFill = View(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor(EMERALD), Color.parseColor(EMERALD_GLOW)),
+            )
+            visibility = GONE
+        }
+        val burnWrap = android.widget.FrameLayout(context).apply {
+            addView(burnTrack, android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
+            addView(burnFill, android.widget.FrameLayout.LayoutParams(0, dp(2)))
+        }
+        addView(burnWrap, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    /** Updates the live 2dp clipboard burn countdown bar beneath the toolbar. */
+    fun updateBurnProgress(remainingMs: Long?, fractionRemaining: Float) {
+        val frac = fractionRemaining.coerceIn(0f, 1f)
+        if (remainingMs == null || frac <= 0f) {
+            burnTrack.visibility = GONE
+            burnFill.visibility = GONE
+            return
+        }
+        burnTrack.visibility = VISIBLE
+        burnFill.visibility = VISIBLE
+        val colorHex = when {
+            frac < 0.20f -> "#F0524F"
+            frac < 0.50f -> AMBER
+            else -> EMERALD_GLOW
+        }
+        burnFill.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor(colorHex), Color.parseColor(colorHex)),
+        )
+        post {
+            val w = burnTrack.width
+            if (w > 0) {
+                val lp = burnFill.layoutParams
+                lp.width = (w * frac).toInt().coerceAtLeast(dp(2))
+                burnFill.layoutParams = lp
+            }
+        }
     }
 
     fun setListener(l: Listener?) {
@@ -158,7 +214,7 @@ class KaeruToolbarView @JvmOverloads constructor(
             text = label
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = resources.getFont(R.font.barlow_bold)
             setPadding(dp(9), dp(4), dp(9), dp(4))
             styleChip(this, active = active)
             setOnClickListener { onClick() }
@@ -170,18 +226,28 @@ class KaeruToolbarView @JvmOverloads constructor(
         accentHex: String = EMERALD,
         fillHex: String = EMERALD_DIM,
     ) {
-        val bg = GradientDrawable().apply {
-            cornerRadius = dp(999).toFloat()
-            if (active) {
-                setColor(Color.parseColor(fillHex))
-                setStroke(dp(1), Color.parseColor(accentHex))
-            } else {
-                setColor(Color.parseColor(SURFACE_CARD))
-                setStroke(dp(1), Color.parseColor(BORDER))
+        val bg = if (active) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    if (fillHex == EMERALD_DIM) Color.parseColor("#164731") else Color.parseColor(fillHex),
+                    Color.parseColor(fillHex),
+                ),
+            ).apply {
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), Color.parseColor(if (accentHex == EMERALD) EMERALD_GLOW else accentHex))
+            }
+        } else {
+            GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor(SURFACE_SHEEN_TOP), Color.parseColor(SURFACE_SHEEN_BOT)),
+            ).apply {
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), Color.parseColor(BORDER_SPECULAR))
             }
         }
         tv.background = bg
-        tv.setTextColor(Color.parseColor(if (active) accentHex else TEXT_PRIMARY))
+        tv.setTextColor(Color.parseColor(if (active) (if (accentHex == EMERALD) EMERALD_GLOW else accentHex) else TEXT_PRIMARY))
     }
 
     private fun chipLp(): LayoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {

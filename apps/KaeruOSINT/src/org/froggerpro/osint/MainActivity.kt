@@ -260,7 +260,7 @@ private fun OsintApp(
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("osint", Context.MODE_PRIVATE) }
     // Remembered across launches. On first run it follows Tor: if a Tor SOCKS listener is up
-    // (Orbot, or Kaeru Dark mode, whose kill switch would block direct traffic anyway), Tor is on.
+    // (Veil, Orbot, or Kaeru Dark mode, whose kill switch would block direct traffic anyway), Tor is on.
     var useTor by remember { mutableStateOf(prefs.getBoolean("use_tor", false)) }
     var torUp by remember { mutableStateOf<Boolean?>(null) }
     var dohProviderId by tabStringPreference("infra_doh_provider", DohProvider.QUAD9.id)
@@ -291,19 +291,19 @@ private fun OsintApp(
     val navColors = NavigationBarItemDefaults.colors(
         selectedIconColor = KaeruTokens.Emerald,
         selectedTextColor = KaeruTokens.Emerald,
-        indicatorColor = Color(0xFF143524),
+        indicatorColor = Color(0xFF0F3524),
         unselectedIconColor = KaeruTokens.SlateMuted,
         unselectedTextColor = KaeruTokens.SlateMuted,
     )
 
     Scaffold(
-        containerColor = Color(0xFF0A0F14),
+        containerColor = Color(0xFF08080B),
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_osint),
                 subtitle = when {
                     tab == OsintTab.REVIEW -> "Private review · Local draft"
-                    useTor && torUp == false -> "Tor ON — 127.0.0.1:9050 offline (start Orbot)"
+                    useTor && torUp == false -> "Tor ON — 127.0.0.1:9050 offline (start Veil)"
                     useTor -> "Tor SOCKS5h (127.0.0.1:9050) · DoH: ${dohProvider.label}"
                     else -> "Direct HTTPS · DoH: ${dohProvider.label} — IP visible"
                 },
@@ -325,19 +325,19 @@ private fun OsintApp(
                             prefs.edit().putBoolean("use_tor", useTor).apply()
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF143524),
+                            selectedContainerColor = Color(0xFF0F3524),
                             selectedLabelColor = KaeruTokens.Emerald,
                         ),
-                        label = { Text(stringResource(R.string.tor), fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.tor), fontSize = 13.sp) },
                     )
                 },
             )
         },
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(color = Color(0xFF1F2D3E), thickness = 1.dp)
+                HorizontalDivider(color = Color(0xFF2A2B33), thickness = 1.dp)
                 NavigationBar(
-                    containerColor = Color(0xFF0E141C),
+                    containerColor = Color(0xFF0D0D11),
                     tonalElevation = 0.dp,
                 ) {
                     NavigationBarItem(

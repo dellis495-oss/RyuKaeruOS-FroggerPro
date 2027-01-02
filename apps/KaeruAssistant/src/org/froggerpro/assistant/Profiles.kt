@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import org.froggerpro.assistant.core.PerformancePolicy
 import org.froggerpro.common.ActionTileRow
+import org.froggerpro.common.KaeruAccess
 import org.froggerpro.common.KaeruRoot
 import org.froggerpro.common.KaeruTokens
 import org.froggerpro.common.MetricTile
@@ -64,7 +65,7 @@ private fun isGamePackage(pm: PackageManager, pkg: String): Boolean = runCatchin
 
 /** Detects whether the active foreground window belongs to a game package (optional root). */
 internal fun detectForegroundGame(ctx: Context): String? {
-    val res = KaeruRoot.exec(
+    val res = KaeruAccess.exec(
         "dumpsys window displays 2>/dev/null | grep -m1 -E 'mCurrentFocus=Window\\{' | grep -Eo '[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+/' | head -1",
         timeoutSec = 3,
         maxOut = 256,
@@ -117,7 +118,7 @@ internal suspend fun applySystemProfile(ctx: Context, selected: String): String 
     val gameCmd = if (fgGame != null) {
         "\ncmd game mode ${effective.gameMode} ${KaeruRoot.q(fgGame)} 2>/dev/null"
     } else ""
-    val sync = KaeruRoot.exec(
+    val sync = KaeruAccess.exec(
         "settings put global kaeru_perf_profile ${KaeruRoot.q(effective.id)}$gameCmd",
         timeoutSec = 5,
         maxOut = 256,
@@ -125,7 +126,7 @@ internal suspend fun applySystemProfile(ctx: Context, selected: String): String 
     when {
         fgGame != null && sync.ok -> "Auto detected game ($fgGame) · applied ${effective.id} (${effective.gameMode} game mode)."
         sync.ok -> "Applied ${effective.id} system-wide across Kaeru soft frame-rate hints."
-        else -> "Saved ${effective.id} locally (root unavailable for system-wide sync)."
+        else -> "Saved ${effective.id} locally (system-wide sync needs App access or root)."
     }
 }
 
@@ -140,7 +141,7 @@ internal suspend fun syncPerAppRefreshOverrides(
     val cmd = buildString {
         appendLine("settings put global kaeru_fps_overrides ${KaeruRoot.q(encoded)}")
         for (name in packages) {
-            val pkg = "org.froggerpro.$name"
+            val pkg = appCtx.suitePackage(name)
             val hint = overrides[pkg] ?: PerformancePolicy.RefreshHint.AUTO
             if (hint == PerformancePolicy.RefreshHint.AUTO || hint.softFps <= 0) {
                 appendLine("cmd game reset ${KaeruRoot.q(pkg)} 2>/dev/null || true")
@@ -149,9 +150,9 @@ internal suspend fun syncPerAppRefreshOverrides(
             }
         }
     }
-    val sync = KaeruRoot.exec(cmd, timeoutSec = 8, maxOut = 512)
+    val sync = KaeruAccess.exec(cmd, timeoutSec = 8, maxOut = 512)
     if (sync.ok) "Synced per-app soft frame-rate hints (120 Hz panel timing preserved)."
-    else "Saved per-app hints locally (root unavailable for system-wide sync)."
+    else "Saved per-app hints locally (system-wide sync needs App access or root)."
 }
 
 /** Periodic, opportunistic counters. No wake locks or exact alarms. */
@@ -230,13 +231,13 @@ class HealthJob : JobService() {
                         selectedContainerColor = KaeruTokens.Emerald.copy(alpha = 0.18f),
                         selectedLabelColor = KaeruTokens.Emerald,
                     ),
-                    label = { Text(name, fontSize = 12.sp) },
+                    label = { Text(name, fontSize = 14.sp) },
                 )
             }
         }
 
         Text(
-            "Heat or battery saver takes priority. Auto detects foreground games when root is granted. Physical display stays at 120 Hz for optical fingerprint timing.",
+            "Heat or battery saver takes priority. Auto detects foreground games when App access or root is allowed. Physical display stays at 120 Hz for optical fingerprint timing.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -256,15 +257,15 @@ class HealthJob : JobService() {
         }
         Box {
             OutlinedButton(onClick = { hintMenu = true }, shape = RoundedCornerShape(12.dp)) {
-                Text("org.froggerpro.$hintPkg  ▾", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text("${ctx.suitePackage(hintPkg)}  ▾", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
             }
             DropdownMenu(hintMenu, { hintMenu = false }) {
                 packages.forEach { name ->
-                    DropdownMenuItem(text = { Text("org.froggerpro.$name") }, onClick = { hintPkg = name; hintMenu = false })
+                    DropdownMenuItem(text = { Text(ctx.suitePackage(name)) }, onClick = { hintPkg = name; hintMenu = false })
                 }
             }
         }
-        val fullPkg = "org.froggerpro.$hintPkg"
+        val fullPkg = ctx.suitePackage(hintPkg)
         val currentHint = overrides[fullPkg] ?: PerformancePolicy.RefreshHint.AUTO
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PerformancePolicy.RefreshHint.entries.forEach { hint ->
@@ -281,7 +282,7 @@ class HealthJob : JobService() {
                         selectedContainerColor = KaeruTokens.Cyan.copy(alpha = 0.18f),
                         selectedLabelColor = KaeruTokens.Cyan,
                     ),
-                    label = { Text(hint.label, fontSize = 12.sp) },
+                    label = { Text(hint.label, fontSize = 14.sp) },
                 )
             }
         }
@@ -289,7 +290,7 @@ class HealthJob : JobService() {
             TextButton(onClick = {
                 overrides = emptyMap()
                 scope.launch { syncStatus = syncPerAppRefreshOverrides(ctx, emptyMap()) }
-            }) { Text("Reset all per-app refresh hints", fontSize = 12.sp) }
+            }) { Text("Reset all per-app refresh hints", fontSize = 14.sp) }
         }
 
         HorizontalDivider(color = KaeruTokens.BorderSubtle)

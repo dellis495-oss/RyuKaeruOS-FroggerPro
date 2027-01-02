@@ -132,7 +132,10 @@
         <item>@dimen/swipe_up_max_velocity</item>
     </array>
 
-    <string-array name="filtered_components" ></string-array>
+    <!-- LineageOS's phone app is only kept for emergency calls; two phone icons would confuse. -->
+    <string-array name="filtered_components" translatable="false">
+        <item>com.android.dialer/com.android.dialer.main.impl.MainActivity</item>
+    </string-array>
     <string-array name="default_featured_widget_apps" translatable="false">
     </string-array>
 

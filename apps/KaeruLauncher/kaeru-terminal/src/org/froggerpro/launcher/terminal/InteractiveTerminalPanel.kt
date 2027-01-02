@@ -56,10 +56,12 @@ import org.froggerpro.launcher.settings.Prefs
 internal fun TerminalPanel(close: () -> Unit) {
     val context = LocalContext.current
     val bridge = remember(context) { RyuBridge(context) }
+    // Termux no longer ships with the ROM; its tab is only shown to people who installed it.
+    val hasTermux = remember(context) { TermuxBridge.installed(context) }
     var mode by remember {
         mutableStateOf(
             if (TerminalSession.pendingCommand != null) TerminalMode.LAUNCHER_ACTIONS
-            else modeFromPref(Prefs.get(context).terminalDefaultTab),
+            else modeFromPref(Prefs.get(context).terminalDefaultTab, hasTermux),
         )
     }
     val pending = TerminalSession.pendingCommand
@@ -73,8 +75,10 @@ internal fun TerminalPanel(close: () -> Unit) {
         ) {
             FilterChip(mode == TerminalMode.ANDROID, { mode = TerminalMode.ANDROID },
                 { Text(stringResource(R.string.kaeru_terminal_shell)) })
-            FilterChip(mode == TerminalMode.TERMUX_COMMANDS, { mode = TerminalMode.TERMUX_COMMANDS },
-                { Text(stringResource(R.string.kaeru_terminal_commands)) })
+            if (hasTermux) {
+                FilterChip(mode == TerminalMode.TERMUX_COMMANDS, { mode = TerminalMode.TERMUX_COMMANDS },
+                    { Text(stringResource(R.string.kaeru_terminal_commands)) })
+            }
             FilterChip(mode == TerminalMode.LAUNCHER_ACTIONS, { mode = TerminalMode.LAUNCHER_ACTIONS },
                 { Text(stringResource(R.string.kaeru_terminal_launcher_actions)) })
             TextButton(onClick = {
@@ -98,8 +102,8 @@ private enum class ExtraKeyProfile(val label: String) {
     CTRL_NAV("Ctrl/Nav"),
 }
 
-private fun modeFromPref(pref: String): TerminalMode = when (pref) {
-    "termux" -> TerminalMode.TERMUX_COMMANDS
+private fun modeFromPref(pref: String, hasTermux: Boolean): TerminalMode = when (pref) {
+    "termux" -> if (hasTermux) TerminalMode.TERMUX_COMMANDS else TerminalMode.ANDROID
     "cli" -> TerminalMode.LAUNCHER_ACTIONS
     else -> TerminalMode.ANDROID
 }
@@ -283,12 +287,12 @@ private fun LocalShellPanel(pool: ShellPool) {
                 FilterChip(
                     selected = keyProfile == p,
                     onClick = { keyProfile = p },
-                    label = { Text(p.label, fontSize = 11.sp) },
+                    label = { Text(p.label, fontSize = 13.sp) },
                 )
             }
-            TextButton(onClick = shell::showKeyboard) { Text(stringResource(R.string.kaeru_terminal_keyboard), fontSize = 12.sp) }
+            TextButton(onClick = shell::showKeyboard) { Text(stringResource(R.string.kaeru_terminal_keyboard), fontSize = 14.sp) }
             TextButton(onClick = { shell.onPasteTextFromClipboard(shell.session) }) {
-                Text(stringResource(R.string.kaeru_terminal_paste), fontSize = 12.sp)
+                Text(stringResource(R.string.kaeru_terminal_paste), fontSize = 14.sp)
             }
         }
         Row(

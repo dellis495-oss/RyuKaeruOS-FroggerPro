@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org> -->
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- RyuHeart flagship adaptive foreground: Obsidian plate + Ouroboros dragon crest + emerald frog-heart + crimson pulse core. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Unified Obsidian backing circle matching the 12-icon Kaeru suite -->
+    <path
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Outer subtle dragon-crest sweeping arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2CE896"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M31.5,41 A25.5,25.5 0 0,1 67,31.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#16B870"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M76.5,67 A25.5,25.5 0 0,1 41,76.5" />
+    <!-- Dragon horn crest spikes (left & right upper shoulders) -->
+    <path
+        android:fillColor="#2CE896"
+        android:pathData="M33,38 L29.5,31.5 L37.5,34.5 Z M75,38 L78.5,31.5 L70.5,34.5 Z" />
+    <!-- Sculpted frog-heart emerald shield crest -->
+    <path
+        android:fillColor="#16B870"
+        android:pathData="M54,75 C51.5,73 35.5,62 35.5,49.5 C35.5,42.5 40.5,37.5 46.8,37.5 C49.6,37.5 52,38.8 54,41 C56,38.8 58.4,37.5 61.2,37.5 C67.5,37.5 72.5,42.5 72.5,49.5 C72.5,62 56.5,73 54,75 Z" />
+    <!-- Subtle inner top rim highlight on the emerald frog-heart -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2CE896"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M39.5,46.5 C40.5,42 43.4,40 46.8,40 C49.4,40 51.8,41.3 54,43.5 C56.2,41.3 58.6,40 61.2,40 C64.6,40 67.5,42 68.5,46.5" />
+    <!-- Twin raised frog eye sockets -->
+    <path
+        android:fillColor="#08080B"
+        android:pathData="M43.5,43.5 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0 M58.1,43.5 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+    <!-- Soft mint eye glints -->
+    <path
+        android:fillColor="#9FD8BE"
+        android:pathData="M45.7,42.1 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0 M60.3,42.1 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0" />
+    <!-- Obsidian inner heart chamber -->
+    <path
+        android:fillColor="#08080B"
+        android:pathData="M54,68.2 L44.2,57.8 A6.6,6.6 0 0,1 54,49.4 A6.6,6.6 0 0,1 63.8,57.8 Z" />
+    <!-- Tactical Crimson heart core -->
+    <path
+        android:fillColor="#F0524F"
+        android:pathData="M54,64.8 L47.6,58.1 A4.3,4.3 0 0,1 54,52.5 A4.3,4.3 0 0,1 60.4,58.1 Z" />
+    <!-- Crimson core specular highlight -->
+    <path
+        android:fillColor="#FF7A70"
+        android:pathData="M49.4,55.2 a1.9,1.3 0 1,0 3.8,0 a1.9,1.3 0 1,0 -3.8,0" />
+</vector>

@@ -8,6 +8,7 @@ package org.froggerpro.common
 enum class SuiteKind(val label: String) {
     EMPTY("Empty"),
     URL("Web address"),
+    OTPAUTH("Authenticator URI"),
     EMAIL("Email"),
     CIDR("Network range"),
     IPV4("IPv4 address"),
@@ -24,7 +25,7 @@ enum class SuiteKind(val label: String) {
  * [mark] picks the pixel icon drawn by KaeruMark.
  */
 enum class SuiteApp(val label: String, val pkg: String, val mark: String) {
-    ASSISTANT("Assistant", "org.froggerpro.assistant", "assistant"),
+    ASSISTANT("Crybaby", "org.froggerpro.assistant", "assistant"),
     RYUHEART("RyuHeart", "org.froggerpro.ryuheart", "frog"),
     OSINT("OSINT", "org.froggerpro.osint", "osint"),
     RECON("Recon", "org.froggerpro.recon", "recon"),
@@ -36,6 +37,12 @@ enum class SuiteApp(val label: String, val pkg: String, val mark: String) {
     QR("QR", "org.froggerpro.qr", "qr"),
     KEYBOARD("Keyboard", "org.froggerpro.keyboard", "keyboard"),
     LAUNCHER("Launcher", "org.froggerpro.launcher", "launcher"),
+    PASS("Pass", "org.froggerpro.pass", "pass"),
+    NOTES("Notes", "org.froggerpro.notes", "notes"),
+    NET("Net", "org.froggerpro.net", "net"),
+    DROP("Drop", "org.froggerpro.drop", "drop"),
+    VOICE("Voice", "org.froggerpro.voice", "voice"),
+    SDR("SDR", "org.froggerpro.sdr", "sdr"),
     ;
 
     companion object {
@@ -72,6 +79,7 @@ object SuiteRoutes {
     private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     private val HEX = Regex("^[0-9A-Fa-f]+$")
     private val URL = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
+    private val OTPAUTH = Regex("^otpauth://\\S+$", RegexOption.IGNORE_CASE)
     private val DOMAIN =
         Regex("^(?=.{3,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z][A-Za-z0-9-]{1,62}\\.?$")
 
@@ -83,6 +91,7 @@ object SuiteRoutes {
         val t = raw.trim()
         return when {
             t.isEmpty() -> SuiteKind.EMPTY
+            OTPAUTH.matches(t) -> SuiteKind.OTPAUTH
             URL.matches(t) -> SuiteKind.URL
             MAC.matches(t) -> SuiteKind.MAC
             CIDR.matches(t) -> SuiteKind.CIDR
@@ -133,6 +142,12 @@ object SuiteRoutes {
         if (kind == SuiteKind.EMPTY) return emptyList()
         val host = hostOf(text)
         val routes = buildList {
+            if (kind == SuiteKind.OTPAUTH) {
+                add(SuiteRoute(SuiteApp.PASS, "Add TOTP secret", text))
+                add(SuiteRoute(SuiteApp.FILES, "Save encrypted (.kaeru)", text))
+                if (text.length <= MAX_QR) add(SuiteRoute(SuiteApp.QR, "Make a QR code", text))
+                return@buildList
+            }
             when (kind) {
                 SuiteKind.PACKAGE -> add(SuiteRoute(SuiteApp.PRIVACY, "Audit this app", text))
                 SuiteKind.URL -> add(SuiteRoute(SuiteApp.PRIVACY, "Strip trackers offline", text))
@@ -140,6 +155,9 @@ object SuiteRoutes {
                 else -> Unit
             }
             add(SuiteRoute(SuiteApp.OSINT, if (kind == SuiteKind.TEXT) "Open as target text" else "Look up", text))
+            if (kind == SuiteKind.IPV4 || kind == SuiteKind.IPV6 || kind == SuiteKind.CIDR) {
+                add(SuiteRoute(SuiteApp.NET, "Inspect firewall rule", text))
+            }
             if (host != null) {
                 val ports = "Check ports and banners"
                 add(if (hasRecon) SuiteRoute(SuiteApp.RECON, ports, host) else SuiteRoute(SuiteApp.RYUHEART, ports, host, TAB_PORTS))
@@ -151,6 +169,8 @@ object SuiteRoutes {
                 add(SuiteRoute(SuiteApp.RYUHEART, "Use as target", if (kind == SuiteKind.URL) text else host ?: text))
             }
             add(SuiteRoute(SuiteApp.ASSISTANT, "Draft an offline question", text))
+            add(SuiteRoute(SuiteApp.NOTES, "Save as field note", text))
+            add(SuiteRoute(SuiteApp.DROP, "Send via KaeruDrop", text))
             add(SuiteRoute(SuiteApp.FILES, "Save encrypted (.kaeru)", text))
             if (text.length <= MAX_QR) add(SuiteRoute(SuiteApp.QR, "Make a QR code", text))
             if (fitsGlyph(text)) add(SuiteRoute(SuiteApp.GLYPH, "Scroll on the Glyph Matrix", text))

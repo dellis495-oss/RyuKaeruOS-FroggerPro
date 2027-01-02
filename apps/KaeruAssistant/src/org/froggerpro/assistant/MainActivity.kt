@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
@@ -101,8 +102,8 @@ open class MainActivity : ComponentActivity() {
                     if (opened) ChatScreen(this, prefs, active, gated)
                     if (gated) {
                         Column(Modifier.safeDrawingPadding().padding(24.dp)) {
-                            org.froggerpro.common.HeroPanel("PRIVATE CHAT", "Kaeru Assistant",
-                                "Unlock to continue with chat, models and device health.")
+                            org.froggerpro.common.HeroPanel("", "Crybaby",
+                                "Unlock to continue with chat, models and device health.", art = org.froggerpro.common.HeroArt.DRAGON)
                             Button(onClick = {
                                 val id = ++epoch
                                 unlock?.cancel()
@@ -240,6 +241,7 @@ private enum class Mode { Local, Cloud, System }
     var drawer by remember { mutableStateOf(false) }
     var activeSlot by remember { mutableStateOf(ModelLibrary.selectedSlot(activity)) }
     var available by remember { mutableStateOf(ModelLibrary.installed(activity)) }
+    var smallReady by remember { mutableStateOf(ModelLibrary.smallReady(activity)) }
     var customInfo by remember { mutableStateOf(ModelLibrary.customInfo(activity)) }
     var customTemplate by remember { mutableStateOf(customInfo?.template ?: ChatTemplate.CHATML) }
     val list = rememberLazyListState()
@@ -253,6 +255,7 @@ private enum class Mode { Local, Cloud, System }
     var setup by remember { mutableStateOf(false) }
     var showTuning by remember { mutableStateOf(false) }
     var showWorkflows by remember { mutableStateOf(false) }
+    var showOfflineTools by remember { mutableStateOf(false) }
     var inferenceConfig by remember {
         mutableStateOf(
             InferenceConfig(
@@ -486,6 +489,7 @@ private enum class Mode { Local, Cloud, System }
             confirm = false
             showTuning = false
             showWorkflows = false
+            showOfflineTools = false
         }
     }
     fun transfer(uri: Uri, secret: String, all: Boolean, rom: Boolean) {
@@ -553,6 +557,24 @@ private enum class Mode { Local, Cloud, System }
             task?.start()
         }
     }
+    fun downloadModel(model: PinnedModel) {
+        if (task != null) return
+        task = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                operation = if (model == PinnedModel.SMALL) "Downloading Qwen 0.5B" else "Downloading Qwen 1.5B"
+                progress = 0f
+                ModelLibrary.download(activity, model) { progress = it }
+                if (model == PinnedModel.SMALL) smallReady = true else available = true
+                chooseSlot(if (model == PinnedModel.SMALL) ModelSlot.BUNDLED_05B else ModelSlot.PINNED_15B)
+                activity.notice("Verified model ready")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                activity.notice("Download failed. ${err.message ?: "Check the connection."}")
+            } finally { progress = null; operation = ""; task = null }
+        }
+        task?.start()
+    }
     val importCustomModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && task == null) {
             task = scope.launch(start = CoroutineStart.LAZY) {
@@ -603,7 +625,7 @@ private enum class Mode { Local, Cloud, System }
                     historyVersion++
                 },
                 exportMarkdown = {
-                    val title = messages.firstOrNull()?.text?.take(48) ?: "Kaeru Assistant Chat"
+                    val title = messages.firstOrNull()?.text?.take(48) ?: "Crybaby Chat"
                     val md = AssistantStats.formatChatMarkdown(title, messages.map { it.author to it.text })
                     org.froggerpro.common.copyText(activity, "Chat Markdown", md)
                     activity.notice("Conversation copied as Markdown")
@@ -622,6 +644,15 @@ private enum class Mode { Local, Cloud, System }
                 hasAttachment = file != null,
                 onPick = { picked -> draft = picked },
                 onDismiss = { showWorkflows = false },
+            )
+        }
+        if (showOfflineTools && !busy) {
+            OfflineToolsDialog(
+                onInsert = { output ->
+                    draft = if (draft.isBlank()) output.take(8000)
+                    else (draft.trimEnd() + "\n\n" + output).take(8000)
+                },
+                onDismiss = { showOfflineTools = false },
             )
         }
         backupFile?.let { uri ->
@@ -687,7 +718,7 @@ private enum class Mode { Local, Cloud, System }
         }
         if (clearRequested) AlertDialog(onDismissRequest = { clearRequested = false },
             title = { Text("Clear this conversation?") },
-            text = { Text("Removes the current chat from Assistant. Other chats and provider records are unchanged.") },
+            text = { Text("Removes the current chat from Crybaby. Other chats and provider records are unchanged.") },
             confirmButton = { TextButton(onClick = {
                 clearRequested = false
                 drafts.clear(); messages.clear(); localContext.clear(); cloudContext.clear(); cloudConfirmed = false; file = null; draft = ""; historyVersion++
@@ -715,7 +746,7 @@ private enum class Mode { Local, Cloud, System }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Kaeru Assistant",
+                        "Crybaby",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -728,7 +759,7 @@ private enum class Mode { Local, Cloud, System }
                             Mode.Cloud -> "${cloudConfig.preset.label} · ${cloudConfig.effectiveModel}"
                             Mode.System -> "Device health & recovery"
                         },
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -754,7 +785,7 @@ private enum class Mode { Local, Cloud, System }
                 if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                 Text(operation + if (fraction != null) " · ${(100 * fraction).toInt()}%" else "")
-                if (progress != null) TextButton(onClick = { task?.cancel() }) { Text("Cancel import") }
+                if (progress != null) TextButton(onClick = { task?.cancel() }) { Text("Cancel") }
                 return@Column
             }
             Setup(setupState, setupPage, { setupPage = it },
@@ -763,11 +794,12 @@ private enum class Mode { Local, Cloud, System }
                 activity, available, activeSlot, ::chooseSlot,
                 { runCatching { importModel.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
                 {
-                    if (ModelLibrary.file(activity).delete() || !ModelLibrary.installed(activity)) {
+                    if (ModelLibrary.file(activity, PinnedModel.LARGE).delete() || !ModelLibrary.installed(activity)) {
                         if (activeSlot == ModelSlot.PINNED_15B) chooseSlot(ModelSlot.BUNDLED_05B)
                         available = false
                     } else activity.notice("Could not remove model")
                 },
+                smallReady, ::downloadModel,
                 customInfo,
                 { runCatching { importCustomModel.launch(arrayOf("*/*")) }.onFailure { activity.notice("Document picker unavailable") } },
                 {
@@ -862,12 +894,20 @@ private enum class Mode { Local, Cloud, System }
                 )
             }
             if (mode == Mode.Local) {
-                AssistChip(
-                    enabled = !busy,
-                    onClick = { showTuning = true },
-                    label = { Text("Tune", fontSize = 11.sp) },
-                    leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(
+                        enabled = !busy,
+                        onClick = { showOfflineTools = true },
+                        label = { Text("Tools", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    )
+                    AssistChip(
+                        enabled = !busy,
+                        onClick = { showTuning = true },
+                        label = { Text("Tune", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                    )
+                }
             }
         }
         if (mode == Mode.Local && lastLocalTelemetry.isNotEmpty()) {
@@ -921,7 +961,8 @@ private enum class Mode { Local, Cloud, System }
                                 )
                             }
                             Text(
-                                msg.author,
+                                // Saved chats keep the old author name.
+                                if (msg.author == "Assistant") "Crybaby" else msg.author,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
@@ -970,7 +1011,7 @@ private enum class Mode { Local, Cloud, System }
                                 Spacer(Modifier.width(4.dp))
                                 org.froggerpro.common.SuiteSendChip(
                                     text = { msg.text },
-                                    subject = "Assistant reply",
+                                    subject = "Crybaby reply",
                                     modifier = Modifier.align(Alignment.CenterVertically),
                                 )
                             }
@@ -1085,6 +1126,9 @@ private enum class Mode { Local, Cloud, System }
                 IconButton(enabled = !busy, onClick = { showWorkflows = true }) {
                     Icon(Icons.Filled.AutoAwesome, contentDescription = "Workflows", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconButton(enabled = !busy, onClick = { showOfflineTools = true }) {
+                    Icon(Icons.Filled.Build, contentDescription = "Offline tools", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             IconButton(enabled = !busy && messages.isNotEmpty(), onClick = { clearRequested = true }) {
                 Icon(Icons.Filled.DeleteOutline, contentDescription = "Clear chat", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1096,8 +1140,8 @@ private enum class Mode { Local, Cloud, System }
 private fun notifyReply(ctx: Context) {
     val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
     if (!nm.areNotificationsEnabled()) return
-    nm.createNotificationChannel(NotificationChannel("reply", "Assistant replies", NotificationManager.IMPORTANCE_DEFAULT))
+    nm.createNotificationChannel(NotificationChannel("reply", "Crybaby replies", NotificationManager.IMPORTANCE_DEFAULT))
     nm.notify(1, Notification.Builder(ctx, "reply").setSmallIcon(R.drawable.ic_assistant_tile)
-        .setContentTitle("Kaeru Assistant").setContentText("Reply ready")
+        .setContentTitle("Crybaby").setContentText("Reply ready")
         .setVisibility(Notification.VISIBILITY_SECRET).setTimeoutAfter(8000).build())
 }

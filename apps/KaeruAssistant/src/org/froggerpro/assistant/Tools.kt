@@ -98,7 +98,7 @@ internal fun loadAttachment(ctx: Context, uri: Uri): Attachment {
                         ) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = KaeruTokens.Emerald)
                             Spacer(Modifier.width(4.dp))
-                            Text("Copy", fontSize = 11.5.sp, color = KaeruTokens.Emerald)
+                            Text("Copy", fontSize = 13.sp, color = KaeruTokens.Emerald)
                         }
                     }
                     Box(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)) {

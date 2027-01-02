@@ -21,6 +21,12 @@ data class RyuFavorite(val id: String, val title: String)
 class RyuBridge(context: Context) {
     private val ctx = context.applicationContext
 
+    // Same flavour as this launcher: only that RyuHeart defines the permission this app holds.
+    private val pkg = if (ctx.packageName.endsWith(".standalone")) "$RYUHEART.standalone" else RYUHEART
+    private val bridge = ComponentName(pkg, "$RYUHEART.KaeruBridgeActivity")
+    private val statusUri = Uri.parse("content://$pkg.status/status")
+    private val favoritesUri = Uri.parse("content://$pkg.favorites/favorites")
+
     /** Sends a non-destructive action (see [BridgeSyntax.isSendable]); "burn" is refused here. */
     fun send(action: String): Boolean = BridgeSyntax.isSendable(action) && start(action)
 
@@ -29,7 +35,7 @@ class RyuBridge(context: Context) {
 
     private fun start(action: String): Boolean = runCatching {
         ctx.startActivity(
-            Intent().setComponent(BRIDGE).putExtra("action", action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent().setComponent(bridge).putExtra("action", action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         true
     }.getOrDefault(false)
@@ -39,11 +45,11 @@ class RyuBridge(context: Context) {
         val signal = CancellationSignal()
         val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
         try {
-            ctx.contentResolver.query(STATUS, null, null, null, null, signal)?.use { c ->
+            ctx.contentResolver.query(statusUri, null, null, null, null, signal)?.use { c ->
                 val k = c.getColumnIndexOrThrow("key")
                 val v = c.getColumnIndexOrThrow("value")
                 val rows = ArrayList<Pair<String, String>>()
-                while (c.moveToNext()) rows += c.getString(k) to c.getString(v)
+                while (c.moveToNext()) rows += c.getString(k).orEmpty() to c.getString(v).orEmpty()
                 StatusSnapshot.fromRows(rows)
             } ?: StatusSnapshot.fromRows(emptyList())
         } catch (e: CancellationException) {
@@ -59,10 +65,10 @@ class RyuBridge(context: Context) {
         val signal = CancellationSignal()
         val handle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) signal.cancel() }
         try {
-            ctx.contentResolver.query(FAVORITES, null, null, null, null, signal)?.use { c ->
+            ctx.contentResolver.query(favoritesUri, null, null, null, null, signal)?.use { c ->
                 val id = c.getColumnIndexOrThrow("id")
                 val title = c.getColumnIndexOrThrow("title")
-                buildList { while (c.moveToNext()) add(RyuFavorite(c.getString(id), c.getString(title))) }
+                buildList { while (c.moveToNext()) add(RyuFavorite(c.getString(id).orEmpty(), c.getString(title).orEmpty())) }
             }.orEmpty()
         } catch (e: CancellationException) {
             throw e
@@ -75,8 +81,6 @@ class RyuBridge(context: Context) {
 
     companion object {
         private const val BURN = "burn"
-        private val BRIDGE = ComponentName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.KaeruBridgeActivity")
-        private val STATUS = Uri.parse("content://org.froggerpro.ryuheart.status/status")
-        private val FAVORITES = Uri.parse("content://org.froggerpro.ryuheart.favorites/favorites")
+        private const val RYUHEART = "org.froggerpro.ryuheart"
     }
 }

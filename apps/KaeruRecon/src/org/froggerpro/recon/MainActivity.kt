@@ -237,15 +237,14 @@ private fun ReconApp(
     if (privacyInfo) {
         AlertDialog(
             onDismissRequest = { privacyInfo = false },
-            containerColor = Color(0xFF121A24),
-            shape = RoundedCornerShape(20.dp),
+            containerColor = Color(0xFF16161C),
+            shape = RoundedCornerShape(14.dp),
             icon = {
                 Box(
                     Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
-                        .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                        .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Filled.Shield, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(22.dp))
@@ -255,7 +254,7 @@ private fun ReconApp(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Capture guard", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        Text("Capture guard", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         StatusPill(
                             if (flagSecure) "BLOCKED" else "ALLOWED",
                             if (flagSecure) KaeruTokens.Emerald else KaeruTokens.Amber,
@@ -264,7 +263,7 @@ private fun ReconApp(
                     HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     Text("Permissions for this tab", style = MaterialTheme.typography.titleSmall, color = KaeruTokens.Cyan)
                     if (neededPerms.isEmpty()) {
-                        Text("No runtime permission requested here.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("No runtime permission requested here.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             neededPerms.forEach { permission ->
@@ -274,14 +273,14 @@ private fun ReconApp(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF161F2A))
+                                        .background(Color(0xFF1C1C23))
                                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                                         .padding(horizontal = 10.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
                                         name.replaceFirstChar { it.uppercase() },
-                                        fontSize = 12.sp,
+                                        fontSize = 14.sp,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -295,14 +294,14 @@ private fun ReconApp(
                     }
                     Text(
                         "Nearby devices and location can reveal sensitive information.",
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF161F2A))
+                            .background(Color(0xFF1C1C23))
                             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -320,7 +319,7 @@ private fun ReconApp(
                             checked = glyphAlerts,
                             onCheckedChange = { glyphAlerts = it },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF041D10),
+                                checkedThumbColor = Color(0xFF040E09),
                                 checkedTrackColor = KaeruTokens.Emerald,
                             ),
                         )
@@ -350,13 +349,13 @@ private fun ReconApp(
     val navColors = NavigationBarItemDefaults.colors(
         selectedIconColor = KaeruTokens.Emerald,
         selectedTextColor = KaeruTokens.Emerald,
-        indicatorColor = Color(0xFF143524),
+        indicatorColor = Color(0xFF0F3524),
         unselectedIconColor = KaeruTokens.SlateMuted,
         unselectedTextColor = KaeruTokens.SlateMuted,
     )
 
     Scaffold(
-        containerColor = Color(0xFF0A0F14),
+        containerColor = Color(0xFF08080B),
         topBar = {
             KaeruTopBar(
                 title = stringResource(R.string.kaeru_recon),
@@ -373,16 +372,16 @@ private fun ReconApp(
                     ) {
                         Icon(Icons.Filled.Shield, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Privacy", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Privacy", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 },
             )
         },
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(color = Color(0xFF1F2D3E), thickness = 1.dp)
+                HorizontalDivider(color = Color(0xFF2A2B33), thickness = 1.dp)
                 NavigationBar(
-                    containerColor = Color(0xFF0E141C),
+                    containerColor = Color(0xFF0D0D11),
                     tonalElevation = 0.dp,
                 ) {
                     NavigationBarItem(

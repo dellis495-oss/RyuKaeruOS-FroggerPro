@@ -222,6 +222,22 @@ class GlyphCueReceiver : BroadcastReceiver() {
                 GlyphEngine.startPresetLoop(context, preset, duration)
             }
             ACTION_CLEAR -> GlyphEngine.clearAll(context)
+            ACTION_TELEMETRY -> {
+                GlyphBackgroundService.ensureRunning(context)
+                val telemetry = TelemetryState(
+                    posture = TelemetryPosture.fromId(intent.getStringExtra("posture")),
+                    micActive = intent.getBooleanExtra("mic_active", false),
+                    cameraActive = intent.getBooleanExtra("camera_active", false),
+                    sshActive = intent.getBooleanExtra("ssh_active", false),
+                    usbNcmActive = intent.getBooleanExtra("usb_ncm_active", false),
+                    idsAlert = intent.getBooleanExtra("ids_alert", false),
+                    transferProgressPct = if (intent.hasExtra("transfer_pct")) intent.getIntExtra("transfer_pct", 0) else null,
+                    sdrSignalPct = if (intent.hasExtra("sdr_pct")) intent.getIntExtra("sdr_pct", 0) else null,
+                    tick = intent.getIntExtra("tick", 0),
+                    tacticalAlert = TacticalAlert.fromId(intent.getStringExtra("tactical_alert")),
+                )
+                GlyphEngine.updateTelemetry(context, telemetry, respectPrefs = true)
+            }
         }
     }
 
@@ -229,6 +245,7 @@ class GlyphCueReceiver : BroadcastReceiver() {
         const val ACTION_CUE = "org.froggerpro.glyph.ACTION_CUE"
         const val ACTION_SHOW_PRESET = "org.froggerpro.glyph.ACTION_SHOW_PRESET"
         const val ACTION_CLEAR = "org.froggerpro.glyph.ACTION_CLEAR"
+        const val ACTION_TELEMETRY = "org.froggerpro.glyph.ACTION_TELEMETRY"
     }
 }
 

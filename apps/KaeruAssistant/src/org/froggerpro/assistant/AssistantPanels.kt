@@ -26,7 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -40,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,23 +55,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.launch
 import org.froggerpro.assistant.core.AssistantPersona
 import org.froggerpro.assistant.core.ContextTurnsPreset
 import org.froggerpro.assistant.core.GgufMetadata
 import org.froggerpro.assistant.core.InferenceConfig
+import org.froggerpro.assistant.core.OfflineToolCall
+import org.froggerpro.assistant.core.OfflineToolResult
+import org.froggerpro.assistant.core.OfflineTools
 import org.froggerpro.assistant.core.PromptCategory
 import org.froggerpro.assistant.core.PromptLibrary
 import org.froggerpro.assistant.core.ReplyLengthPreset
 import org.froggerpro.assistant.core.SamplingPreset
 import org.froggerpro.common.KaeruCard
 import org.froggerpro.common.KaeruTokens
+import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.KvRow
 import org.froggerpro.common.SectionHeader
 import org.froggerpro.common.StatusPill
@@ -80,15 +90,14 @@ private fun DialogIconHeader(icon: ImageVector, title: String, subtitle: String,
             Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.14f))
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
         }
         Column {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -110,7 +119,7 @@ internal fun LocalInferenceDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         title = {
             DialogIconHeader(
                 icon = Icons.Filled.Tune,
@@ -131,7 +140,7 @@ internal fun LocalInferenceDialog(
                             selected = config.persona == p,
                             onClick = { onChange(config.copy(persona = p)) },
                             colors = obsidianChipColors(KaeruTokens.Emerald),
-                            label = { Text(p.label, fontSize = 12.sp) },
+                            label = { Text(p.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -170,7 +179,7 @@ internal fun LocalInferenceDialog(
                             selected = config.sampling == s,
                             onClick = { onChange(config.copy(sampling = s)) },
                             colors = obsidianChipColors(KaeruTokens.Cyan),
-                            label = { Text(s.label, fontSize = 12.sp) },
+                            label = { Text(s.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -183,7 +192,7 @@ internal fun LocalInferenceDialog(
                             selected = config.replyLength == l,
                             onClick = { onChange(config.copy(replyLength = l)) },
                             colors = obsidianChipColors(KaeruTokens.Amber),
-                            label = { Text(l.label, fontSize = 12.sp) },
+                            label = { Text(l.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -201,7 +210,7 @@ internal fun LocalInferenceDialog(
                             selected = config.contextTurns == t,
                             onClick = { onChange(config.copy(contextTurns = t)) },
                             colors = obsidianChipColors(KaeruTokens.Violet),
-                            label = { Text(t.label, fontSize = 12.sp) },
+                            label = { Text(t.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -230,7 +239,7 @@ internal fun PromptWorkflowDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         title = {
             DialogIconHeader(
                 icon = Icons.Filled.AutoAwesome,
@@ -258,14 +267,14 @@ internal fun PromptWorkflowDialog(
                         selected = category == null,
                         onClick = { category = null },
                         colors = obsidianChipColors(KaeruTokens.Emerald),
-                        label = { Text("All", fontSize = 12.sp) },
+                        label = { Text("All", fontSize = 14.sp) },
                     )
                     for (c in PromptCategory.entries) {
                         FilterChip(
                             selected = category == c,
                             onClick = { category = if (category == c) null else c },
                             colors = obsidianChipColors(KaeruTokens.Cyan),
-                            label = { Text(c.label, fontSize = 12.sp) },
+                            label = { Text(c.label, fontSize = 14.sp) },
                         )
                     }
                 }
@@ -304,7 +313,7 @@ internal fun PromptWorkflowDialog(
                                 Text(
                                     item.title,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 15.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
@@ -313,7 +322,7 @@ internal fun PromptWorkflowDialog(
                             }
                             Text(
                                 item.prompt.trim(),
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -358,7 +367,7 @@ private fun GgufModelMetaCard(label: String, meta: GgufMetadata, accent: Color) 
                 Icon(Icons.Filled.Memory, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = accent)
+                Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = accent)
                 meta.modelName?.let {
                     Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -422,10 +431,318 @@ internal fun GgufInspectorCard(availableLarge: Boolean, availableCustom: Boolean
                 Spacer(Modifier.width(6.dp))
                 Text(if (inspecting) "Inspecting…" else "Inspect GGUF headers")
             }
-            smallMeta?.let { GgufModelMetaCard("Built-in 0.5B", it, KaeruTokens.Emerald) }
-            largeMeta?.let { GgufModelMetaCard("Imported 1.5B", it, KaeruTokens.Cyan) }
+            smallMeta?.let { GgufModelMetaCard("Qwen 0.5B", it, KaeruTokens.Emerald) }
+            largeMeta?.let { GgufModelMetaCard("Qwen 1.5B", it, KaeruTokens.Cyan) }
             customMeta?.let { GgufModelMetaCard("Custom GGUF", it, KaeruTokens.Amber) }
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
+}
+
+/**
+ * Offline Suite-Wide Report Bridge card: paste any KaeruRecon, KaeruPrivacyAudit, KaeruOSINT,
+ * or RyuHeart JSON/text report to redact PII/secrets and copy a structured local-GGUF prompt.
+ */
+@Composable
+internal fun SuiteReportBridgeCard() {
+    val ctx = LocalContext.current
+    var rawReport by remember { mutableStateOf("") }
+    var parsed by remember { mutableStateOf<org.froggerpro.assistant.core.ParsedSuiteReport?>(null) }
+
+    KaeruCard(accent = KaeruTokens.Emerald) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("Suite report bridge", accent = KaeruTokens.Emerald)
+            Text(
+                "Paste a JSON or text report from KaeruRecon, KaeruPrivacyAudit, KaeruOSINT, or RyuHeart to redact secrets/MACs/IPs and build a 1-tap prompt for offline GGUF models.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = rawReport,
+                onValueChange = { rawReport = it.take(12_000) },
+                label = { Text("Paste report JSON or text") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    enabled = rawReport.isNotBlank(),
+                    onClick = {
+                        val p = org.froggerpro.assistant.core.SuiteReportBridge.parse(rawReport)
+                        parsed = p
+                        val prompt = org.froggerpro.assistant.core.SuiteReportBridge.buildPrompt(p)
+                        org.froggerpro.common.copyText(ctx, "Redacted Suite Prompt", prompt)
+                        android.widget.Toast.makeText(ctx, "Redacted ${p.source.label} prompt copied", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                ) {
+                    Text("Redact & copy prompt")
+                }
+                if (rawReport.isNotBlank()) {
+                    TextButton(onClick = { rawReport = ""; parsed = null }) { Text("Clear") }
+                }
+            }
+            parsed?.let { rep ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(rep.source.label.uppercase(Locale.US), KaeruTokens.Cyan)
+                    StatusPill("${rep.findingCount} ITEMS", KaeruTokens.Emerald)
+                    if (rep.highSeverityCount > 0) {
+                        StatusPill("${rep.highSeverityCount} FLAGGED", KaeruTokens.Amber)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class OfflineToolSpec(val id: String, val label: String, val summary: String) {
+    RYU_HEALTH("ryu_health", "Health", "Summarize local battery, thermal, RAM, storage, and display status."),
+    RECON_DIFF("recon_diff", "Recon Diff", "Compare two recon snapshots for added and removed entries."),
+    NET_EXPLAIN("net_explain", "Net Explain", "Offline reference for ports, protocols, and IPv4 CIDRs."),
+    VOICE_TO_NOTES("voice_to_notes", "Voice Notes", "Turn a transcript into Markdown notes and action items."),
+    IR_RUNBOOK("ir_runbook", "IR Runbook", "Offline containment, preservation, and recovery playbooks."),
+}
+
+/**
+ * Sandboxed offline quick-tools dialog backed by [OfflineToolsBridge].
+ * Requires zero API key and zero network access; outputs are redacted via ReportRedactor.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun OfflineToolsDialog(
+    onInsert: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf(OfflineToolSpec.RYU_HEALTH) }
+    var baseline by remember { mutableStateOf("") }
+    var current by remember { mutableStateOf("") }
+    var topic by remember { mutableStateOf("") }
+    var incident by remember { mutableStateOf(OfflineTools.IR_RUNBOOK_KEYS.first()) }
+    var transcript by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<OfflineToolResult?>(null) }
+
+    fun runSelected() {
+        val args = when (selected) {
+            OfflineToolSpec.RYU_HEALTH -> emptyMap()
+            OfflineToolSpec.RECON_DIFF -> mapOf("baseline" to baseline, "current" to current)
+            OfflineToolSpec.NET_EXPLAIN -> mapOf("topic" to topic)
+            OfflineToolSpec.VOICE_TO_NOTES -> mapOf("transcript" to transcript)
+            OfflineToolSpec.IR_RUNBOOK -> mapOf("incident" to incident)
+        }
+        val call = OfflineToolCall(selected.id, args)
+        running = true
+        scope.launch {
+            try {
+                result = OfflineToolsBridge.execute(ctx, call)
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp),
+        title = {
+            DialogIconHeader(
+                icon = Icons.Filled.Build,
+                title = "Offline Tools",
+                subtitle = "Zero API key · Zero network · Redacted output",
+                accent = KaeruTokens.Emerald,
+            )
+        },
+        text = {
+            val view = LocalView.current
+            SideEffect {
+                var p = view.parent
+                while (p != null) {
+                    if (p is DialogWindowProvider) {
+                        KaeruWindow.hardenWindow(p.window)
+                        break
+                    }
+                    p = p.parent
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (tool in OfflineToolSpec.entries) {
+                        FilterChip(
+                            selected = selected == tool,
+                            onClick = {
+                                selected = tool
+                                result = null
+                            },
+                            colors = obsidianChipColors(KaeruTokens.Emerald),
+                            label = { Text(tool.label, fontSize = 14.sp) },
+                        )
+                    }
+                }
+                Text(
+                    selected.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                when (selected) {
+                    OfflineToolSpec.RYU_HEALTH -> {
+                        Text(
+                            "Reads your device's live health snapshot locally with no network call.",
+                            fontSize = 12.sp,
+                            color = KaeruTokens.Cyan,
+                        )
+                    }
+                    OfflineToolSpec.RECON_DIFF -> {
+                        OutlinedTextField(
+                            value = baseline,
+                            onValueChange = { baseline = it.take(OfflineTools.MAX_INPUT_CHARS) },
+                            label = { Text("Baseline snapshot") },
+                            minLines = 3,
+                            maxLines = 5,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = current,
+                            onValueChange = { current = it.take(OfflineTools.MAX_INPUT_CHARS) },
+                            label = { Text("Current snapshot") },
+                            minLines = 3,
+                            maxLines = 5,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    OfflineToolSpec.NET_EXPLAIN -> {
+                        OutlinedTextField(
+                            value = topic,
+                            onValueChange = { topic = it.take(128) },
+                            label = { Text("Port, protocol, or IPv4 CIDR") },
+                            placeholder = { Text("443, wireguard, 192.168.1.0/24") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf("443", "22", "9050", "wireguard", "192.168.1.0/24").forEach { sample ->
+                                FilterChip(
+                                    selected = topic.trim().equals(sample, ignoreCase = true),
+                                    onClick = { topic = sample },
+                                    colors = obsidianChipColors(KaeruTokens.Cyan),
+                                    label = { Text(sample, fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
+                                )
+                            }
+                        }
+                    }
+                    OfflineToolSpec.VOICE_TO_NOTES -> {
+                        OutlinedTextField(
+                            value = transcript,
+                            onValueChange = { transcript = it.take(OfflineTools.MAX_INPUT_CHARS) },
+                            label = { Text("Transcript or field notes") },
+                            minLines = 4,
+                            maxLines = 7,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    OfflineToolSpec.IR_RUNBOOK -> {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            OfflineTools.IR_RUNBOOK_KEYS.forEach { key ->
+                                FilterChip(
+                                    selected = incident == key,
+                                    onClick = { incident = key },
+                                    colors = obsidianChipColors(KaeruTokens.Amber),
+                                    label = { Text(key, fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalButton(enabled = !running, onClick = ::runSelected) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (running) "Running…" else "Run tool")
+                    }
+                    TextButton(
+                        enabled = !running,
+                        onClick = {
+                            result = null
+                            when (selected) {
+                                OfflineToolSpec.RECON_DIFF -> { baseline = ""; current = "" }
+                                OfflineToolSpec.NET_EXPLAIN -> topic = ""
+                                OfflineToolSpec.VOICE_TO_NOTES -> transcript = ""
+                                OfflineToolSpec.RYU_HEALTH, OfflineToolSpec.IR_RUNBOOK -> Unit
+                            }
+                        },
+                    ) { Text("Clear") }
+                }
+                result?.let { res ->
+                    val shape = RoundedCornerShape(12.dp)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .border(1.dp, if (res.ok) KaeruTokens.Emerald.copy(alpha = 0.4f) else MaterialTheme.colorScheme.error, shape)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusPill(res.tool.uppercase(Locale.US), KaeruTokens.Cyan)
+                            StatusPill(if (res.ok) "OK" else "ERROR", if (res.ok) KaeruTokens.Emerald else KaeruTokens.Crimson)
+                        }
+                        RichReply(res.output)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FilledTonalButton(
+                                enabled = res.ok && res.output.isNotBlank(),
+                                onClick = {
+                                    onInsert(res.output)
+                                    onDismiss()
+                                },
+                            ) { Text("Insert into chat") }
+                            TextButton(
+                                enabled = res.output.isNotBlank(),
+                                onClick = {
+                                    org.froggerpro.common.copyText(ctx, "Offline tool output", res.output)
+                                    android.widget.Toast.makeText(ctx, "Copied redacted output", android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                            ) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Copy")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }

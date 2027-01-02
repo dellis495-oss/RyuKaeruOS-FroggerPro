@@ -70,7 +70,7 @@ import org.froggerpro.common.KaeruTokens
 
 /** Smallest comfortable touch target. */
 internal val TOUCH = 48.dp
-private val PANEL_SHAPE = RoundedCornerShape(18.dp)
+private val PANEL_SHAPE = RoundedCornerShape(14.dp)
 
 enum class Tone { INFO, GOOD, WARN, BAD }
 

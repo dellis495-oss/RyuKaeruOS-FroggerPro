@@ -248,6 +248,7 @@ fun TerminalScreen(model: AppModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val current = Sessions.current.value
+    val ownAccess = ShizukuBridge.revision.value.let { ShizukuBridge.isOwn() }
     val mods = remember { Modifiers() }
     var viewRef by remember { mutableStateOf<TerminalView?>(null) }
     var fontSize by remember { mutableIntStateOf(28) }
@@ -478,8 +479,12 @@ fun TerminalScreen(model: AppModel) {
                         onClick = {
                             newMenu = false
                             if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
-                            else Sessions.openLocal("Android shell", "exec /system/bin/sh")
+                            else Sessions.openAndroid()
                         },
+                    )
+                    if (ownAccess) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.adb_shell)) },
+                        onClick = { newMenu = false; Sessions.openAdb() },
                     )
                     DropdownMenuItem(
                         text = { Text(if (model.stoppingSessions.value) "Stopping sessions…" else "Kill all sessions") },
@@ -495,7 +500,7 @@ fun TerminalScreen(model: AppModel) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Card(
                     Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
@@ -503,9 +508,8 @@ fun TerminalScreen(model: AppModel) {
                         Box(
                             Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
-                                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Default.Terminal, null, Modifier.size(28.dp), tint = KaeruTokens.Emerald)
@@ -523,8 +527,9 @@ fun TerminalScreen(model: AppModel) {
                             for (c in Chroot.values()) Button(onClick = { model.shell(c) }) { Text(c.label) }
                             OutlinedButton(onClick = {
                                 if (model.rootOk.value == true) Sessions.open("Android root", "exec /system/bin/sh")
-                                else Sessions.openLocal("Android shell", "exec /system/bin/sh")
+                                else Sessions.openAndroid()
                             }) { Text(stringResource(R.string.host)) }
+                            if (ownAccess) OutlinedButton(onClick = { Sessions.openAdb() }) { Text(stringResource(R.string.adb_shell)) }
                         }
                     }
                 }
@@ -602,7 +607,7 @@ private fun RenameSessionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         title = { Text("Rename Session", fontWeight = FontWeight.SemiBold) },
         text = {
             OutlinedTextField(
@@ -671,7 +676,7 @@ private fun ScrollbackSearchPanel(
             }
             Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             TextButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                Text("Refresh", fontSize = 12.sp)
+                Text("Refresh", fontSize = 14.sp)
             }
         }
         if (matches.isNotEmpty()) {
@@ -808,7 +813,6 @@ private fun ExtraKeys(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(KaeruTokens.Crimson.copy(alpha = 0.14f))
-                        .border(1.dp, KaeruTokens.Crimson.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                         .clickable { mods.ctrl = false; mods.alt = false; send("\u0003") }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center,
@@ -854,7 +858,7 @@ private fun ExtraKeys(
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
                     .clickable { onFontDelta(-3) }
                     .padding(horizontal = 8.dp, vertical = 7.dp),
-            ) { Text(stringResource(R.string.a), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            ) { Text(stringResource(R.string.a), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Box(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -862,7 +866,7 @@ private fun ExtraKeys(
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
                     .clickable { onFontDelta(3) }
                     .padding(horizontal = 8.dp, vertical = 7.dp),
-            ) { Text(stringResource(R.string.a_2), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            ) { Text(stringResource(R.string.a_2), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

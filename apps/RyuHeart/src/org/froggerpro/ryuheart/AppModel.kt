@@ -31,6 +31,8 @@ enum class Tab { HOME, LINUX, TOOLS, DEVICES, TERMINAL }
 /** Every place in the app. Go there with [AppModel.go]. */
 enum class Page(val tab: Tab) {
     HOME(Tab.HOME),
+    TAKEOVER(Tab.HOME),
+    ACCESS(Tab.HOME),
     ENVIRONMENTS(Tab.LINUX),
     PACKAGES(Tab.LINUX),
     DESKTOP(Tab.LINUX),
@@ -145,6 +147,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val status = mutableStateMapOf<Chroot, ChrootStatus>()
     val sharedVault = mutableStateOf<SharedVaultStatus?>(null)
     val sharedVaultBusy = mutableStateOf<String?>(null)
+    /** Files Linux sent through the vault. Empty while it is locked. */
+    val fromLinux = mutableStateOf<List<LinuxInbox.Item>>(emptyList())
     val busy = mutableStateMapOf<Chroot, String>()
     private val statusChecks = mutableStateMapOf<Chroot, Job>()
     fun isCheckingStatus(c: Chroot): Boolean = c in statusChecks
@@ -351,7 +355,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun runKaeruAction(label: String, action: suspend () -> Root.Result) = viewModelScope.launch {
         if (rootOk.value != true) {
-            message.value = "OS Security Posture ($label) requires root (KernelSU-Next / Magisk / Ryū KaeruOS). PRoot Linux shells, Shizuku, Recon, and USB OTG work without root!"
+            message.value = "OS Security Posture ($label) requires root (KernelSU-Next / Magisk / Ryū KaeruOS). PRoot Linux shells, App access, Recon, and USB OTG work without root!"
             return@launch
         }
         osModeBusy.value = true
@@ -368,6 +372,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val previousRole = role.value
             KaeruMode.setMode(mode, unmountChroots).also { result ->
                 if (result.ok && quickRole != null && role.value == previousRole) setRole(quickRole)
+                BridgeScope.launch { StatusWidget.refresh(ctx) }
             }
         }
 
@@ -409,6 +414,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         message.value = text
     }
 
+    /** Work that must finish even if its page is closed. */
+    fun background(block: suspend () -> Unit) = viewModelScope.launch { block() }
+
     fun refreshAll() = viewModelScope.launch {
         val previousBackend = useProot
         rootOk.value = Root.available()
@@ -435,6 +443,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         sharedVault.value = ChrootTools.sharedStatus()
+        refreshFromLinux()
+    }
+
+    private suspend fun refreshFromLinux() {
+        fromLinux.value = if (sharedVault.value?.unlocked != true) emptyList()
+        else try { LinuxInbox.list() } catch (e: java.io.IOException) { emptyList() }
+    }
+
+    fun saveFromLinux(items: List<LinuxInbox.Item>) = viewModelScope.launch {
+        var saved = 0
+        val problem = try {
+            for (item in items) {
+                sharedVaultBusy.value = "Saving ${item.name}…"
+                LinuxInbox.receive(ctx, item)
+                saved++
+            }
+            null
+        } catch (e: java.io.IOException) {
+            e.message
+        } finally {
+            sharedVaultBusy.value = null
+        }
+        refreshFromLinux()
+        message.value = if (problem == null) "Saved to Downloads: $saved file${if (saved == 1) "" else "s"}."
+        else "Saved $saved of ${items.size}. $problem"
+    }
+
+    fun deleteFromLinux(item: LinuxInbox.Item) = viewModelScope.launch {
+        try { LinuxInbox.drop(item) } catch (e: java.io.IOException) { message.value = e.message }
+        refreshFromLinux()
     }
 
     fun initSharedVault(passphrase: String) = viewModelScope.launch {
@@ -454,6 +492,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val r = ChrootTools.sharedUnlock(passphrase)
         sharedVaultBusy.value = null
         sharedVault.value = ChrootTools.sharedStatus()
+        refreshFromLinux()
         message.value = if (r.ok) "Shared vault unlocked."
         else (r.err + "\n" + r.out).trim().ifBlank { "Shared vault unlock failed (${r.code})" }
         for (c in Chroot.values()) refresh(c)
@@ -465,6 +504,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val r = ChrootTools.sharedLock(force)
         sharedVaultBusy.value = null
         sharedVault.value = ChrootTools.sharedStatus()
+        refreshFromLinux()
         message.value = if (r.ok) "Shared vault locked."
         else (r.err + "\n" + r.out).trim().ifBlank { "Shared vault lock failed (${r.code})" }
         for (c in Chroot.values()) refresh(c)
@@ -1244,6 +1284,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * to Linux > Environments and ask the user to confirm first).
      */
     fun handleIntent(i: Intent) {
+        // Our own notification. Another app can at most open this page.
+        if (i.getStringExtra(MainActivity.EXTRA_PAGE) == Page.ACCESS.name) return go(Page.ACCESS)
         // The Red Team launcher alias opens straight into the board for this launch only
         // (no persisted last-role, no OS-mode change).
         if (i.component?.className?.endsWith(".RedTeamLauncher") == true) {
@@ -1271,7 +1313,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             go(Page.WORKSPACE)
             return
         }
-        if (i.component?.className?.endsWith(".MobileLauncher") == true) {
+        if (i.component?.className?.endsWith(".MobileLauncher") == true ||
+            i.hasExtra(ConsoleChoices.PACKAGE_SCREEN) || i.hasExtra(ConsoleChoices.PRESET)
+        ) {
             // External navigation may preselect labels only. It cannot supply a target or execute.
             transferRequested.value = i.getBooleanExtra(ConsoleChoices.PACKAGE_SCREEN, false)
             val choice = i.getStringExtra(ConsoleChoices.PRESET)

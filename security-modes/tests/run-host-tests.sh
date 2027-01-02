@@ -19,10 +19,20 @@ shell=$(command -v mksh || command -v bash)
 echo "shell: $shell"
 status=0
 
+"$shell" "$here/shell-lib-test.sh" || status=1
 "$shell" "$here/bfu-test.sh" || status=1
+"$shell" "$here/monitor-test.sh" || status=1
+"$shell" "$here/yubikey-test.sh" || status=1
+"$shell" "$here/doctor-test.sh" || status=1
+"$shell" "$here/usb-gadget-test.sh" || status=1
+"$shell" "$here/panic-test.sh" || status=1
+"$shell" "$here/usb-linux-test.sh" || status=1
+"$shell" "$here/usb-backup-test.sh" || status=1
+bash "$here/vpn-route-test.sh" || status=1
 # Burn runs against stubs in a throwaway directory only, never as root.
 if [ "$(id -u)" != 0 ]; then
     BURN_SHELL=$shell bash "$here/burn-test.sh" || status=1
+    BURN_SHELL=$shell bash "$MODES_DIR/../recovery/ryu/tests/linux-wipe-test.sh" || status=1
 else
     echo "SKIPPED: burn tests (never run as root)"
 fi

@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -219,6 +221,7 @@ private fun SharedVaultPanel(model: AppModel) {
     val busy = model.sharedVaultBusy.value
     var promptMode by remember { mutableStateOf<Boolean?>(null) } // true = init, false = unlock
     var lockConfirm by remember { mutableStateOf(false) }
+    var showInbox by remember { mutableStateOf(false) }
 
     val (pillLabel, pillColor, tone) = when {
         vault.error != null -> Triple("Error", MaterialTheme.colorScheme.error, Tone.BAD)
@@ -256,6 +259,10 @@ private fun SharedVaultPanel(model: AppModel) {
                     accent = KaeruTokens.Emerald,
                 )
                 Hint("Loot & wordlists bound at /mnt/shared")
+                val arrived = model.fromLinux.value
+                if (arrived.isNotEmpty()) FilledTonalButton(enabled = busy == null, onClick = { showInbox = true }) {
+                    Text("From Linux: ${arrived.size} file${if (arrived.size == 1) "" else "s"}")
+                }
                 ButtonFlow {
                     OutlinedButton(enabled = busy == null, onClick = { lockConfirm = true }) {
                         Icon(Icons.Default.Lock, null, Modifier.size(16.dp))
@@ -301,12 +308,39 @@ private fun SharedVaultPanel(model: AppModel) {
             },
         )
     }
+    if (showInbox && model.fromLinux.value.isNotEmpty()) FromLinuxDialog(model) { showInbox = false }
     if (lockConfirm) ConfirmDialog(
         "Lock Shared Vault?",
         "This unmounts any chroot running from the Shared Vault and locks p3 (ryu_shared).",
         "Lock",
         onDismiss = { lockConfirm = false },
     ) { model.lockSharedVault(force = false) }
+}
+
+@Composable
+private fun FromLinuxDialog(model: AppModel, onDismiss: () -> Unit) {
+    val items = model.fromLinux.value
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp),
+        title = { Text("Files from Linux") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Hint("Saving moves a file out of the shared vault into this phone's Downloads, where other apps can open it.")
+                for (item in items) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Hint(bytes(item.size))
+                    }
+                    TextButton(onClick = { model.deleteFromLinux(item) }) { Text("Delete") }
+                    TextButton(onClick = { onDismiss(); model.saveFromLinux(listOf(item)) }) { Text("Save") }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onDismiss(); model.saveFromLinux(items) }) { Text("Save all") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 @Composable
@@ -327,14 +361,13 @@ private fun SharedVaultPassphraseDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(if (isInit) Icons.Default.Lock else Icons.Default.LockOpen, null, tint = KaeruTokens.Emerald, modifier = Modifier.size(20.dp))
@@ -400,7 +433,7 @@ private fun EnvironmentPanel(model: AppModel, c: Chroot, onExpand: (Long) -> Uni
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, borderColor),
     ) {
@@ -550,7 +583,7 @@ private fun ExpandDialog(model: AppModel, c: Chroot, currentGb: Long, onClose: (
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
@@ -592,7 +625,7 @@ fun DesktopScreen(model: AppModel) = PageColumn {
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, accent.copy(alpha = if (installed) 0.40f else 0.22f)),
     ) {

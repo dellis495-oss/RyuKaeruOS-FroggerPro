@@ -13,3 +13,39 @@ library, contact the distributor of this APK.
 
 Licence texts: GPL-2.0, LGPL-3.0, BSD-3-Clause, 0BSD and GPL-3.0 are available at
 https://spdx.org/licenses/ and in the upstream repositories.
+
+
+================================================================================
+App access (libryuadb.so and RyuHeart's access service)
+
+libryuadb.so is RyuHeart's own ADB client (GPL-3.0-only, native-adb/ in the source), statically
+linked with BoringSSL (Apache-2.0 with ISC, MIT and OpenSSL-licensed parts, Copyright the BoringSSL
+and OpenSSL authors) from the Android source tree. The pairing protocol follows Android's own adb
+(Apache-2.0, Copyright The Android Open Source Project).
+
+The access service speaks the API of Shizuku, so apps made for Shizuku work with it. Its behaviour
+follows Shizuku (Apache-2.0, https://github.com/RikkaApps/Shizuku) and Shizuku-Next (Apache-2.0,
+https://github.com/rushiranpise/Shizuku-Next, tag v14.0.48-next). It is not made, supported or
+endorsed by those projects. The interface comes from Shizuku-API:
+
+MIT License
+
+Copyright (c) 2021 RikkaW
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

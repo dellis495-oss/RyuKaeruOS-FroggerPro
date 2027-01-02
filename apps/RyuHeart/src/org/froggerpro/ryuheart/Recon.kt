@@ -153,7 +153,6 @@ object Recon {
         QUAD9("Quad9", "https://dns.quad9.net:5053/dns-query"),
         QUAD9_RAW("Quad9 Raw", "https://dns10.quad9.net:5053/dns-query"),
         CLOUDFLARE("Cloudflare", "https://cloudflare-dns.com/dns-query"),
-        GOOGLE("Google", "https://dns.google/resolve"),
     }
 
     enum class DnsRecordType(val label: String, val qtype: String) {
@@ -739,7 +738,7 @@ object Recon {
         val r = when {
             isRoot -> Root.run("netstat -tunap 2>&1", 30)
             ShizukuBridge.currentBinder() != null -> ShizukuBridge.run("netstat -tuna 2>&1", 30)
-            else -> return Result.failure(Exception("Authorize Shizuku under Linux (or root) to inspect device sockets."))
+            else -> return Result.failure(Exception("Turn on App access (Home) to inspect device sockets."))
         }
         if (!r.ok && r.out.isBlank()) return Result.failure(Exception((r.err + r.out).trim().ifEmpty { "netstat failed" }))
         val list = r.out.lines().mapNotNull { line ->
@@ -1098,9 +1097,8 @@ object Recon {
                 add(AuditItem("Privilege", "Root granted to RyuHeart (uid 0)", false))
             } else {
                 val shizTxt = when (shizuku?.state) {
-                    ShizukuState.READY -> "Rootless PRoot + Shizuku (uid=${shizuku.uid})"
-                    ShizukuState.NEED_PERMISSION -> "Rootless PRoot (Shizuku needs authorization)"
-                    ShizukuState.STOPPED -> "Rootless PRoot (Shizuku stopped)"
+                    ShizukuState.READY -> "Rootless PRoot + App access (uid=${shizuku.uid})"
+                    ShizukuState.NEED_PERMISSION, ShizukuState.STOPPED -> "Rootless PRoot (App access off)"
                     else -> "Rootless PRoot (no root required)"
                 }
                 add(AuditItem("Mode", shizTxt, false))
@@ -1109,7 +1107,7 @@ object Recon {
             add(AuditItem("Verified boot", "$vbState, bootloader $lockStr", vbState != "green" && vbState != "?"))
             add(AuditItem("Debuggable build", if (p["ro.debuggable"] == "1") "yes (userdebug)" else "no", p["ro.debuggable"] == "1"))
             add(AuditItem("USB debugging", if (adb) "on" else "off", adb))
-            add(AuditItem("Listening sockets", listening?.toString() ?: "authorize Shizuku (or root) to inspect"))
+            add(AuditItem("Listening sockets", listening?.toString() ?: "turn on App access to inspect"))
             for (c in Chroot.values()) {
                 val s = model.status[c]
                 add(AuditItem("${c.label} ${if (root) "chroot" else "PRoot"}", when {
@@ -1159,7 +1157,7 @@ private fun WirelessSuiteTab() {
     val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HeroPanel(
-            eyebrow = "WIRELESS & RF RECON SUITE",
+            eyebrow = "",
             title = "Spectrum, BLE Radar & Cell Intel",
             body = "Wi-Fi spectrum and security survey, BLE tracker radar (AirTag, Tile, SmartTag, Flipper), " +
                 "cell tower and 2G downgrade inspector, GNSS constellation monitor and LAN banner recon.",
@@ -1477,7 +1475,7 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
                                         .fillMaxWidth()
                                         .padding(vertical = 2.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF070B0F))
+                                        .background(Color(0xFF050507))
                                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1569,7 +1567,7 @@ private fun DomainTab(model: AppModel, onOpenUtils: () -> Unit) {
                             ) {
                                 StatusPill(chk.status.name, col)
                                 Column(Modifier.weight(1f)) {
-                                    Text(chk.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text(chk.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Text(chk.detail, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -1942,7 +1940,7 @@ private fun SocketsTab() {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF070B0F))
+                            .background(Color(0xFF050507))
                             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
@@ -2133,7 +2131,7 @@ private fun PortsTab(model: AppModel) {
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF070B0F))
+                                .background(Color(0xFF050507))
                                 .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {

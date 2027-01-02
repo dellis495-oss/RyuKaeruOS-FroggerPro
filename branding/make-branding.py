@@ -8,7 +8,7 @@ Writes kaeru-emblem.svg, kaeru-emblem-{512,1024}.png, kaeru-wordmark.png, kaeru-
 ryu-kaeruos-reference.gif, adaptive/legacy icons, aera/ryu_kaeruos_splash.inc, and bootanimation-<hash>.zip
 (stored zip: desc.txt + part0 intro, part1 loop, part2 outro, 30 fps, centered on 1260x2800).
 """
-import glob, hashlib, io, math, os, shutil, sys, zipfile
+import glob, hashlib, io, math, os, shutil, subprocess, sys, tempfile, zipfile
 from PIL import Image, ImageDraw, ImageFont
 
 _args = [a for a in sys.argv[1:] if a != "--fast"]
@@ -653,10 +653,20 @@ if __name__ == "__main__":
     wordmark(1600).save(os.path.join(OUT, "kaeru-wordmark.png"), optimize=True)
     if os.path.exists(ART):
         if not fast:
-            counts = art_bootanimation(
-                os.path.join(OUT, "bootanimation.zip"),
-                gif_path=os.path.join(OUT, "ryu-kaeruos-reference.gif"),
-            )
+            # the boot intro is the ronin sword draw (make-ronin.py); the emblem one is the fallback
+            brand = os.path.dirname(os.path.abspath(__file__))
+            ronin = os.path.join(brand, "art", "ronin-five-beat.gif")
+            if os.path.exists(ronin):
+                with tempfile.TemporaryDirectory() as tmp:
+                    subprocess.run([sys.executable, os.path.join(brand, "make-ronin.py"), ronin,
+                                    os.path.join(brand, "kaeru-wallpaper-1260x2800.jpg"), tmp, "720",
+                                    "--zip", os.path.join(OUT, "bootanimation.zip")], check=True)
+                counts = "ronin"
+            else:
+                counts = art_bootanimation(
+                    os.path.join(OUT, "bootanimation.zip"),
+                    gif_path=os.path.join(OUT, "ryu-kaeruos-reference.gif"),
+                )
         wp_out = os.path.join(OUT, "kaeru-wallpaper-1260x2800.jpg")
         if os.path.exists(CUSTOM_WP):
             shutil.copyfile(CUSTOM_WP, wp_out)

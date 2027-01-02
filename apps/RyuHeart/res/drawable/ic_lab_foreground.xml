@@ -7,16 +7,16 @@
     <!-- Emerald outer ring matching Kaeru Suite badge language -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#CC3DDC84"
+        android:strokeColor="#CC16B870"
         android:strokeWidth="2.2"
         android:pathData="M54,20 a34,34 0 1,0 0,68 a34,34 0 1,0 0,-68 z" />
     <!-- Lab: Containment Erlenmeyer flask in Steel + Emerald reagent -->
     <path
-        android:fillColor="#FF143524"
+        android:fillColor="#FF0F3524"
         android:pathData="M42,58 H66 L76,75 C77.5,77.5 75.7,80 72.8,80 H35.2 C32.3,80 30.5,77.5 32,75 Z" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF8AB4F8"
+        android:strokeColor="#FF9FD8BE"
         android:strokeWidth="3.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
@@ -24,17 +24,17 @@
     <!-- Emerald reagent meniscus & bubbles -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF3DDC84"
+        android:strokeColor="#FF16B870"
         android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:pathData="M40,60 H68" />
     <path
-        android:fillColor="#FF3DDC84"
+        android:fillColor="#FF16B870"
         android:pathData="M49,68 a3.5,3.5 0 1,0 0,7 a3.5,3.5 0 1,0 0,-7 z" />
     <path
         android:fillColor="#FF38BDF8"
         android:pathData="M60,64 a2.5,2.5 0 1,0 0,5 a2.5,2.5 0 1,0 0,-5 z" />
     <path
-        android:fillColor="#FF3DDC84"
+        android:fillColor="#FF16B870"
         android:pathData="M54,48 a2.5,2.5 0 1,0 0,5 a2.5,2.5 0 1,0 0,-5 z" />
 </vector>

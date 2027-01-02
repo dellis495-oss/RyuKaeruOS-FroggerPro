@@ -264,12 +264,16 @@ object PluginEngine {
         )
     }
 
+    private fun safePluginId(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9_-]"), "_").trim('_').ifEmpty { "plugin" }
+
     fun installPlugin(context: Context, plugin: InstalledPlugin): Pair<Boolean, String> {
+        val safeId = safePluginId(plugin.id)
         val ext = if (plugin.format == "dolphy-py") "dolphyplugin" else "kaeruplugin"
-        val out = File(pluginDir(context), "${plugin.id}.$ext")
+        val out = File(pluginDir(context), "$safeId.$ext")
         return try {
             out.writeText(plugin.sourceText, StandardCharsets.UTF_8)
-            setPluginEnabled(context, plugin.id, true)
+            setPluginEnabled(context, safeId, true)
             true to "Installed '${plugin.name}' (${plugin.format})."
         } catch (t: Throwable) {
             false to "Install failed: ${t.message}"
@@ -278,9 +282,10 @@ object PluginEngine {
 
     fun deletePlugin(context: Context, plugin: InstalledPlugin): Boolean {
         if (plugin.builtIn) return false
+        val safeId = safePluginId(plugin.id)
         val dir = pluginDir(context)
-        val f1 = File(dir, "${plugin.id}.kaeruplugin")
-        val f2 = File(dir, "${plugin.id}.dolphyplugin")
+        val f1 = File(dir, "$safeId.kaeruplugin")
+        val f2 = File(dir, "$safeId.dolphyplugin")
         return f1.delete() || f2.delete()
     }
 
@@ -397,7 +402,6 @@ object PluginEngine {
         }
         return runCatching {
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-            p.outputStream.use { it.write(plugin.sourceText.toByteArray(StandardCharsets.UTF_8)) }
             val buf = StringBuilder()
             val reader = Thread {
                 runCatching {
@@ -411,8 +415,13 @@ object PluginEngine {
                     }
                 }
             }.apply { isDaemon = true; start() }
-            val finished = p.waitFor(PY_TIMEOUT_SEC, java.util.concurrent.TimeUnit.SECONDS)
-            if (!finished) p.destroyForcibly()
+            // Write stdin after starting the stdout reader so large scripts or early exits cannot deadlock.
+            runCatching { p.outputStream.use { it.write(plugin.sourceText.toByteArray(StandardCharsets.UTF_8)) } }
+            val finished = try {
+                p.waitFor(PY_TIMEOUT_SEC, java.util.concurrent.TimeUnit.SECONDS)
+            } finally {
+                if (p.isAlive) p.destroyForcibly()
+            }
             reader.join(1000)
             val raw = synchronized(buf) { buf.toString() }
             formatPythonResult(raw, if (finished) p.exitValue() else 124, finished)

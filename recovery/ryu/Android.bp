@@ -1,0 +1,112 @@
+// SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+// SPDX-License-Identifier: GPL-3.0-only
+
+package {
+    default_applicable_licenses: ["ryu_recovery_license"],
+}
+
+license {
+    name: "ryu_recovery_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["SPDX-license-identifier-GPL-3.0-only"],
+}
+
+license {
+    name: "ryu_recovery_lvgl_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["SPDX-license-identifier-MIT"],
+    license_text: ["third_party/lvgl/LICENCE.txt"],
+}
+
+cc_defaults {
+    name: "ryu_recovery_defaults",
+    recovery: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-DLV_CONF_INCLUDE_SIMPLE",
+    ],
+    cpp_std: "gnu++20",
+}
+
+// The drawing library (see third_party/lvgl/README.ryu). lv_conf.h is ours.
+cc_library_static {
+    name: "libryu_lvgl",
+    defaults: ["ryu_recovery_defaults"],
+    licenses: ["ryu_recovery_lvgl_license"],
+    srcs: ["third_party/lvgl/src/**/*.c"],
+    local_include_dirs: [
+        ".",
+        "third_party/lvgl",
+    ],
+    cflags: [
+        "-O2",
+        // Upstream code, kept unchanged.
+        "-Wno-uninitialized",
+        "-Wno-unused-function",
+        "-Wno-unused-parameter",
+    ],
+}
+
+// TARGET_RECOVERY_UI_LIB with FROGGER_RECOVERY=ryu: make_device() with our screens.
+cc_library_static {
+    name: "librecovery_ui_ryu",
+    defaults: [
+        "recovery_defaults",
+        "ryu_recovery_defaults",
+    ],
+    srcs: [
+        "boot_backup.cpp",
+        "boot_check.cpp",
+        "console.cpp",
+        "display.cpp",
+        "hardware.cpp",
+        "install_policy.cpp",
+        "preflight.cpp",
+        "recovery_text.cpp",
+        "rescue.cpp",
+        "rescue_bundle.cpp",
+        "rollback_guard.cpp",
+        "run_tool.cpp",
+        "ryu_device.cpp",
+        "ryu_ui.cpp",
+        "screens.cpp",
+        "settings.cpp",
+        "shell.cpp",
+        "sink_minui.cpp",
+        "slots.cpp",
+        "sparse_flash.cpp",
+        "touch_reader.cpp",
+        "usb_drive.cpp",
+        "usb_install.cpp",
+    ],
+    local_include_dirs: [
+        ".",
+        "third_party/lvgl",
+    ],
+    whole_static_libs: [
+        "libavb",
+        "libryu_lvgl",
+    ],
+    // Headers only: gr_*() must be the ones inside librecovery_ui.so, which has opened the panel.
+    include_dirs: ["bootable/recovery/minui/include"],
+    shared_libs: [
+        "libbase",
+        "libcrypto",
+        "liblog",
+        "libpng",
+        "librecovery_ui",
+    ],
+}
+
+// Reads or sets the slot that starts next.
+cc_binary {
+    name: "ryu-slot",
+    defaults: ["ryu_recovery_defaults"],
+    srcs: ["ryu-slot.cpp"],
+    shared_libs: [
+        "libbase",
+        "libboot_control_client",
+    ],
+}

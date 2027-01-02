@@ -58,8 +58,7 @@ import org.froggerpro.common.StatusPill
                             Modifier
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(KaeruTokens.Emerald.copy(alpha = 0.14f))
-                                .border(1.dp, KaeruTokens.Emerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                .background(KaeruTokens.Emerald.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Filled.Forum, contentDescription = null, tint = KaeruTokens.Emerald, modifier = Modifier.size(19.dp))
@@ -84,13 +83,13 @@ import org.froggerpro.common.StatusPill
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("New chat", fontSize = 12.sp)
+                            Text("New chat", fontSize = 14.sp)
                         }
                         if (current) {
                             OutlinedButton(onClick = exportMarkdown) {
                                 Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Copy MD", fontSize = 12.sp)
+                                Text("Copy MD", fontSize = 14.sp)
                             }
                         }
                     }
@@ -101,12 +100,11 @@ import org.froggerpro.common.StatusPill
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(KaeruTokens.Amber.copy(alpha = 0.12f))
-                                .border(1.dp, KaeruTokens.Amber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                                 .padding(10.dp),
                         ) {
                             Text(
                                 "Six chats open. Delete a previous chat to make room.",
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                                 color = KaeruTokens.Amber,
                             )
                         }
@@ -165,7 +163,7 @@ import org.froggerpro.common.StatusPill
                                 Text(
                                     chat.firstOrNull()?.text?.take(64) ?: "Conversation",
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 15.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
@@ -175,10 +173,10 @@ import org.froggerpro.common.StatusPill
                             if (pending == i) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(onClick = { pending = null; delete(i) }) {
-                                        Text("Confirm delete", fontSize = 12.sp, color = KaeruTokens.Crimson)
+                                        Text("Confirm delete", fontSize = 14.sp, color = KaeruTokens.Crimson)
                                     }
                                     TextButton(onClick = { pending = null }) {
-                                        Text("Cancel", fontSize = 12.sp)
+                                        Text("Cancel", fontSize = 14.sp)
                                     }
                                 }
                             } else {
@@ -186,7 +184,7 @@ import org.froggerpro.common.StatusPill
                                     TextButton(onClick = { pending = i }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                                         Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp), tint = KaeruTokens.SlateMuted)
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Delete", fontSize = 11.5.sp, color = KaeruTokens.SlateMuted)
+                                        Text("Delete", fontSize = 13.sp, color = KaeruTokens.SlateMuted)
                                     }
                                 }
                             }
@@ -198,7 +196,7 @@ import org.froggerpro.common.StatusPill
                         Icon(Icons.Filled.Lock, contentDescription = null, tint = KaeruTokens.SlateMuted, modifier = Modifier.size(14.dp))
                         Text(
                             "Reopening starts in Local. Cloud sessions are never resumed from history.",
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

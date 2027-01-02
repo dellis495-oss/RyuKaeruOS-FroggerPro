@@ -277,6 +277,35 @@ ok "and the request stays" grep -aq kaeru_burn "$R/dev/block/misc"
 new_root; arm "$burn_request"; echo 5 > "$R/sys/devices/sda/sda14/size"; wipe
 ok "an unknown Linux size is left alone, Android is still reset" [ "$(grep -c '^discard' "$R/log") $(tail -n 1 "$R/log")" = "2 reboot " ]
 
+boots() { # running slot, boot_a, boot_b
+    printf 'androidboot.slot_suffix = "%s"\n' "$1" > "$R/proc/bootconfig"
+    part sde sde1 boot_a 196608 259:1; part sde sde2 boot_b 196608 259:2
+    { printf 'ANDROID!\0%s' "$2"; head -c 8192 /dev/zero; } > "$R/dev/block/sde1"
+    { printf 'ANDROID!\0%s' "$3"; head -c 8192 /dev/zero; } > "$R/dev/block/sde2"
+}
+blank() { [ "$(head -c 4096 "$R/dev/block/$1" | tr -d '\0' | wc -c)" = 0 ]; }
+new_root; boots _a "" "quiet pmos_root_uuid=x"; arm "$burn_request"; wipe
+ok "Linux's start-up files are blanked" blank sde2
+ok "Android's are not" not blank sde1
+ok "and it still restarts" [ "$(tail -n 1 "$R/log")" = "reboot " ]
+new_root; boots _b "root=x" ""; arm "$burn_request"; wipe
+ok "also with Linux in slot A" blank sde1
+ok "and Android in slot B stays" not blank sde2
+new_root; boots _b "" "quiet pmos_root_uuid=x"; arm "$burn_request"; wipe
+ok "never the slot that is running" not blank sde2
+new_root; boots _a "" ""; arm "$burn_request"; wipe
+ok "two Androids: both stay" eval 'not blank sde1 && not blank sde2'
+new_root; boots "" "" "pmos_root_uuid=x"; arm "$burn_request"; wipe
+ok "unknown running slot: both stay" eval 'not blank sde1 && not blank sde2'
+new_root; boots _a "" "pmos_root_uuid=x"; echo 5 > "$R/sys/devices/sda/sda14/size"; arm "$burn_request"; wipe
+ok "Linux not erased: it stays startable" not blank sde2
+new_root; boots _a "" "pmos_root_uuid=x"; ln -sfn "$R/dev/block/sde1" "$R/dev/block/by-name/boot_b"; arm "$burn_request"; wipe
+ok "a wrong boot_b link never hits Android" not blank sde1
+
+new_root; burn run --typo
+ok "unknown flag to run is refused" [ "$rc" = 2 ]
+ok "and erases nothing" not logged 'discard|service call recovery'
+
 ok "nothing outside the test directory was ever a target" no_escape
 echo "burn tests: $checks checks, $fails failed"
 [ "$fails" = 0 ]

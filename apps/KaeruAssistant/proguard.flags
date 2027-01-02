@@ -1,1 +1,2 @@
-# No app-specific keep rules yet; add them with the first reflective or serialized class.
+# The access service sends its binder in this parcelable, by class name.
+-keep class moe.shizuku.api.BinderContainer** { *; }

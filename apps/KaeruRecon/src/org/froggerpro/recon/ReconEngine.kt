@@ -30,6 +30,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.froggerpro.common.KaeruAccess
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -580,16 +581,16 @@ object ReconEngine {
 
     /**
      * Neighbour table. Apps cannot read /proc/net/arp on Android 10+, so this falls back to
-     * `ip neigh`, and with [useRoot] to `su -c ip neigh` (KernelSU asks the first time).
+     * `ip neigh`, and with [askAccess] to the same with App access or root (both ask the first time).
      */
-    suspend fun readArpTable(useRoot: Boolean = false): List<ArpEntry> = withContext(Dispatchers.IO) {
+    suspend fun readArpTable(askAccess: Boolean = false): List<ArpEntry> = withContext(Dispatchers.IO) {
         val f = File("/proc/net/arp")
         if (f.canRead()) {
             runCatching { parseProcArp(f.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
         }
         runCmd("/system/bin/ip", "neigh", "show")?.let { parseIpNeigh(it) }?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
-        if (useRoot) {
-            runCmd("su", "-c", "ip neigh show")?.let { parseIpNeigh(it) }?.let { return@withContext it }
+        if (askAccess) {
+            KaeruAccess.exec("ip neigh show").takeIf { it.ok }?.let { return@withContext parseIpNeigh(it.text) }
         }
         emptyList()
     }

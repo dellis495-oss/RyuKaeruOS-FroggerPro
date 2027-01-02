@@ -171,11 +171,16 @@ object NetToolsEngine {
     }
 
     fun probeRtsp(ip: String, port: Int): String {
+        val cleanIp = ip.trim()
+        if (cleanIp.isEmpty() || port !in 1..65535 || cleanIp.any { it.isWhitespace() || it == '/' || it == '\r' || it == '\n' }) {
+            return ""
+        }
+        val authority = if (':' in cleanIp && !cleanIp.startsWith('[')) "[$cleanIp]" else cleanIp
         return try {
             Socket().use { s ->
-                s.connect(InetSocketAddress(ip, port), 500)
+                s.connect(InetSocketAddress(cleanIp, port), 500)
                 s.soTimeout = 500
-                val req = "OPTIONS rtsp://$ip:$port/ RTSP/1.0\r\nCSeq: 1\r\n\r\n"
+                val req = "OPTIONS rtsp://$authority:$port/ RTSP/1.0\r\nCSeq: 1\r\n\r\n"
                 s.getOutputStream().write(req.toByteArray(StandardCharsets.US_ASCII))
                 val line = s.getInputStream().bufferedReader().readLine() ?: ""
                 if (line.startsWith("RTSP/")) line else ""
@@ -359,8 +364,8 @@ object NetToolsEngine {
         val safeTitle = escapeHtml(title)
         val safeBody = escapeHtml(body)
         return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-            "<title>$safeTitle</title><style>body{background:#070B0F;color:#EAEFF4;font-family:sans-serif;padding:24px}" +
-            "h1{color:#3DDC84}pre{background:#0F151D;padding:12px;border-radius:8px}</style></head>" +
+            "<title>$safeTitle</title><style>body{background:#050507;color:#F0F3F1;font-family:sans-serif;padding:24px}" +
+            "h1{color:#16B870}pre{background:#16161C;padding:12px;border-radius:8px}</style></head>" +
             "<body><h1>$safeTitle</h1><p>$safeBody</p></body></html>"
     }
 

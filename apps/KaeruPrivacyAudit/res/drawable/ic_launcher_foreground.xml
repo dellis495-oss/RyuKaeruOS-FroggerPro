@@ -4,11 +4,24 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Privacy shield with checkmark -->
+    <!-- Subtle obsidian backing circle -->
     <path
-        android:fillColor="#FF3DDC84"
-        android:pathData="M54,24L30,34v18c0,15.5 10.2,29.9 24,34 13.8,-4.1 24,-18.5 24,-34V34L54,24z" />
+        android:fillColor="#14141A"
+        android:strokeColor="#2A2B36"
+        android:strokeWidth="1.5"
+        android:pathData="M54,23a31,31 0 1,0 0,62a31,31 0 1,0 0,-62z" />
+    <!-- Privacy shield -->
     <path
-        android:fillColor="#FF070B0F"
-        android:pathData="M49,64L39,54l4,-4 6,6 15,-15 4,4 -19,19z" />
+        android:fillColor="#FF16B870"
+        android:pathData="M54,27L33,36v15.8c0,13.5 8.9,26.1 21,29.7 12.1,-3.6 21,-16.2 21,-29.7V36L54,27z" />
+    <!-- Inner emerald bevel rim -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2CE896"
+        android:strokeWidth="1.4"
+        android:pathData="M54,30.2L36,37.9v13.9c0,11.8 7.8,22.8 18,26 10.2,-3.2 18,-14.2 18,-26V37.9L54,30.2z" />
+    <!-- Checkmark cutout -->
+    <path
+        android:fillColor="#FF08080B"
+        android:pathData="M49.5,63.5L40.5,54.5l3.8,-3.8 5.2,5.2 14.2,-14.2 3.8,3.8 -18,18z" />
 </vector>

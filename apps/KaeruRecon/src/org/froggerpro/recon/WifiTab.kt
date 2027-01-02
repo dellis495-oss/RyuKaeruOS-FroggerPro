@@ -3,6 +3,7 @@
 // Wi-Fi Spectrum, Evil-Twin Analyzer, Multi-Band Channel Advisor, and AP Survey UI.
 package org.froggerpro.recon
 
+import org.froggerpro.common.HeroArt
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -121,6 +122,15 @@ internal fun WifiTab(
     val rssiHistory = remember { LinkedHashMap<String, MutableList<Float>>() }
     val hasWifiScan = hasWifiScanPerm(ctx)
 
+    val surveyPrefs = remember { ctx.getSharedPreferences("wifi_survey", Context.MODE_PRIVATE) }
+    var spots by remember { mutableStateOf(SignalSurvey.decode(surveyPrefs.getString("spots", null))) }
+    var measuring by remember { mutableStateOf<String?>(null) }
+    var surveyNote by remember { mutableStateOf<String?>(null) }
+    fun keepSpots(next: List<SignalSurvey.Spot>) {
+        spots = next
+        surveyPrefs.edit().putString("spots", SignalSurvey.encode(next)).apply()
+    }
+
     fun load(fresh: Boolean) {
         val r = ReconEngine.readWifiCache(ctx)
         val list = r.getOrDefault(emptyList())
@@ -163,6 +173,16 @@ internal fun WifiTab(
                 val wasScanning = scanning
                 scanning = false
                 load(updated)
+                measuring?.let { name ->
+                    measuring = null
+                    if (updated && err == null) {
+                        val seen = aps.map { SignalSurvey.Reading(it.ssid, it.bssid, it.band, it.rssi) }
+                        keepSpots(SignalSurvey.save(spots, SignalSurvey.Spot(name, System.currentTimeMillis(), seen)))
+                        surveyNote = "Saved $name with ${seen.size} access points."
+                    } else {
+                        surveyNote = "The radio gave no new measurement, so nothing was saved. Try again."
+                    }
+                }
                 status = when {
                     updated -> "Fresh survey · ${aps.size} APs · ${java.text.DateFormat.getTimeInstance().format(java.util.Date())}"
                     wasScanning -> "The radio could not complete the scan; showing the cached survey."
@@ -184,6 +204,8 @@ internal fun WifiTab(
         delay(WIFI_SCAN_TIMEOUT_MS)
         if (scanning) {
             scanning = false
+            if (measuring != null) surveyNote = "The radio gave no new measurement, so nothing was saved. Try again."
+            measuring = null
             load(false)
             status = "No scan result after ${WIFI_SCAN_TIMEOUT_MS / 1000}s; showing the cached survey."
         }
@@ -210,163 +232,11 @@ internal fun WifiTab(
         }
     }
 
-    // Top action row
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Button(onClick = { scan() }, enabled = !scanning) {
-            Text(if (scanning) "Scanning…" else stringResource(R.string.scan_wi_fi))
-        }
-        OutlinedButton(onClick = {
-            if (!hasWifiScanPerm(ctx)) onRequestPerms() else {
-                load(false)
-                status = "Cached survey · ${aps.size} APs"
-            }
-        }) { Text(stringResource(R.string.read_cache)) }
-        if (aps.isNotEmpty()) {
-            OutlinedButton(onClick = {
-                val csv = buildString {
-                    appendLine("SSID,BSSID,Vendor,Band,Channel,WidthMHz,Standard,DFS,RSSI,Security,Capabilities,Risk,EvilTwinFlag")
-                    aps.forEach { a ->
-                        val et = a.bssid in evilTwinBssids
-                        appendLine(
-                            "\"${a.ssid.replace("\"", "\"\"")}\",${a.bssid},\"${a.vendor}\",${a.band},${a.channel}," +
-                                "${a.widthMhz},\"${a.standard}\",${a.isDfs},${a.rssi},${a.security}," +
-                                "\"${a.capabilities.joinToString(";")}\",\"${a.riskFlag ?: ""}\",$et"
-                        )
-                    }
-                }
-                copyText(ctx, "Wi-Fi CSV", csv)
-            }) { Text("CSV", fontSize = 11.sp) }
-        }
-    }
-
-    // Cadence & Sort controls
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Cadence:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ReconAnalyzers.WifiCadence.entries.forEach { c ->
-            FilterChip(
-                selected = cadence == c,
-                onClick = {
-                    if (c != ReconAnalyzers.WifiCadence.MANUAL && !hasWifiScan) onRequestPerms()
-                    else cadence = c
-                },
-                label = { Text(c.label, fontSize = 11.sp) },
-            )
-        }
-        Spacer(Modifier.width(4.dp))
-        Text("Sort:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ReconAnalyzers.WifiSortMode.entries.forEach { s ->
-            FilterChip(
-                selected = sortMode == s,
-                onClick = { sortMode = s },
-                label = { Text(s.label, fontSize = 11.sp) },
-            )
-        }
-    }
-
-    if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
-    if (!hasWifiScan) {
-        Text(stringResource(R.string.grant_location_permission_to_read_wi_fi), fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
-    }
-    when (blocker) {
-        ReconEngine.WifiBlocker.LOCATION_OFF -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Location is off — Android hides all Wi-Fi scan results until it is on.",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(onClick = {
-                runCatching { ctx.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }) { Text("Location", fontSize = 11.sp) }
-        }
-        ReconEngine.WifiBlocker.WIFI_AND_SCANNING_OFF -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Wi-Fi is off and Wi-Fi scanning is disabled — the radio cannot survey.",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(onClick = {
-                runCatching { ctx.startActivity(Intent(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            }) { Text("Wi-Fi", fontSize = 11.sp) }
-        }
-        ReconEngine.WifiBlocker.NONE -> Unit
-    }
-    status?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    err?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-    Spacer(Modifier.height(4.dp))
-
     val openCount = aps.count { it.security == "OPEN" || it.security == "WEP" }
     val dfsCount = channelAdvice.dfsApCount
     val count24 = aps.count { it.band == "2.4 GHz" }
     val count5 = aps.count { it.band == "5 GHz" }
     val count6 = channelAdvice.sixGhzApCount
-    if (aps.isNotEmpty()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            MetricTile("APs", "${aps.size}", KaeruTokens.Emerald, Icons.Filled.Router, modifier = Modifier.weight(1f))
-            MetricTile("Open/WEP", "$openCount", if (openCount > 0) KaeruTokens.Crimson else KaeruTokens.Cyan, Icons.Filled.LockOpen, modifier = Modifier.weight(1f))
-            MetricTile("Evil-Twin", "${evilTwinAlerts.size}", if (evilTwinAlerts.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.Warning, modifier = Modifier.weight(1f))
-            MetricTile("DFS / 6G", "$dfsCount/$count6", KaeruTokens.Violet, Icons.Filled.Wifi, modifier = Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(6.dp))
-        KaeruCard {
-            Text("Band Distribution", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(6.dp))
-            SegmentedBar(
-                segments = listOf(
-                    BarSegment("2.4 GHz", count24.toFloat(), KaeruTokens.Emerald, "$count24"),
-                    BarSegment("5 GHz", count5.toFloat(), KaeruTokens.Cyan, "$count5"),
-                    BarSegment("6 GHz", count6.toFloat(), KaeruTokens.Violet, "$count6"),
-                ),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Filter SSID, BSSID, vendor, standard, security...", fontSize = 12.sp) },
-            leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Filled.Close, "Clear", modifier = Modifier.size(16.dp))
-                    }
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf("All", "2.4 GHz", "5 GHz", "6 GHz").forEach { b ->
-                FilterChip(
-                    selected = bandFilter == b,
-                    onClick = { bandFilter = b },
-                    label = { Text(b, fontSize = 11.sp) },
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ReconAnalyzers.WifiFilterPreset.entries.forEach { preset ->
-                FilterChip(
-                    selected = filterPreset == preset,
-                    onClick = { filterPreset = preset },
-                    label = { Text(preset.label, fontSize = 11.sp) },
-                )
-            }
-        }
-    }
-
     val visibleAps = remember(aps, bandFilter, filterPreset, query, sortMode, evilTwinBssids) {
         ReconAnalyzers.filterAndSortWifi(aps, bandFilter, filterPreset, query, sortMode, evilTwinBssids)
     }
@@ -381,24 +251,186 @@ internal fun WifiTab(
 
     SelectionContainer {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-            if (aps.isEmpty()) {
-                item(key = "wifi_hero") {
-                    HeroPanel(
-                        eyebrow = "WI-FI SPECTRUM & SECURITY SURVEY",
-                        title = "Wireless Recon Ready",
-                        body = "Scan nearby 2.4 / 5 / 6 GHz access points to detect Evil-Twin & security-downgrade conflicts, inspect Wi-Fi 6/6E/7 standards, DFS channels, Passpoint/802.11mc RTT capabilities, and get multi-band channel recommendations.",
-                        accent = KaeruTokens.Emerald,
-                    ) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StatusPill("2.4 / 5 / 6 GHz", KaeruTokens.Cyan)
-                            StatusPill("Evil-Twin Detector", KaeruTokens.Crimson)
-                            StatusPill("Channel Advisor", KaeruTokens.Emerald)
-                            StatusPill("Spectrum Plot", KaeruTokens.Violet)
+            item(key = "wifi_hero") {
+                val best = channelAdvice.best5NonDfs ?: channelAdvice.best24
+                HeroPanel(
+                    eyebrow = "",
+                    title = if (aps.isEmpty() || best == null) "What is on the air?" else "Best channel here: ${best.bestChannel}",
+                    body = if (aps.isEmpty()) "Scan for Wi-Fi networks nearby. Fake copies, weak security and crowded channels are pointed out."
+                    else "${aps.size} access points, " + (if (openCount == 0) "none open" else "$openCount open or badly protected"),
+                    art = HeroArt.DRAGON,
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button(onClick = { scan() }, enabled = !scanning) {
+                            Text(if (scanning) "Scanning…" else if (aps.isEmpty()) stringResource(R.string.scan_wi_fi) else "Scan again")
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Button(onClick = { scan() }, enabled = !scanning) { Text(stringResource(R.string.scan_wi_fi)) }
+                        if (aps.isEmpty()) {
+                            OutlinedButton(onClick = {
+                                if (!hasWifiScanPerm(ctx)) onRequestPerms() else {
+                                    load(false)
+                                    status = "Last known results · ${aps.size} access points"
+                                }
+                            }) { Text(stringResource(R.string.read_cache)) }
+                        } else {
+                            OutlinedButton(onClick = {
+                                val csv = buildString {
+                                    appendLine("SSID,BSSID,Vendor,Band,Channel,WidthMHz,Standard,DFS,RSSI,Security,Capabilities,Risk,EvilTwinFlag")
+                                    aps.forEach { a ->
+                                        val et = a.bssid in evilTwinBssids
+                                        appendLine(
+                                            "\"${a.ssid.replace("\"", "\"\"")}\",${a.bssid},\"${a.vendor}\",${a.band},${a.channel}," +
+                                                "${a.widthMhz},\"${a.standard}\",${a.isDfs},${a.rssi},${a.security}," +
+                                                "\"${a.capabilities.joinToString(";")}\",\"${a.riskFlag ?: ""}\",$et"
+                                        )
+                                    }
+                                }
+                                copyText(ctx, "Wi-Fi CSV", csv)
+                            }) { Text("Copy as CSV") }
+                        }
                     }
                 }
+            }
+            item(key = "wifi_controls") {
+                Column {
+                    // Cadence & Sort controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Cadence:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ReconAnalyzers.WifiCadence.entries.forEach { c ->
+                            FilterChip(
+                                selected = cadence == c,
+                                onClick = {
+                                    if (c != ReconAnalyzers.WifiCadence.MANUAL && !hasWifiScan) onRequestPerms()
+                                    else cadence = c
+                                },
+                                label = { Text(c.label, fontSize = 13.sp) },
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sort:", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ReconAnalyzers.WifiSortMode.entries.forEach { s ->
+                            FilterChip(
+                                selected = sortMode == s,
+                                onClick = { sortMode = s },
+                                label = { Text(s.label, fontSize = 13.sp) },
+                            )
+                        }
+                    }
+
+                    if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    if (!hasWifiScan) {
+                        Text(stringResource(R.string.grant_location_permission_to_read_wi_fi), fontSize = 14.sp, color = MaterialTheme.colorScheme.tertiary)
+                    }
+                    when (blocker) {
+                        ReconEngine.WifiBlocker.LOCATION_OFF -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Location is off — Android hides all Wi-Fi scan results until it is on.",
+                                fontSize = 14.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(onClick = {
+                                runCatching { ctx.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }) { Text("Location", fontSize = 13.sp) }
+                        }
+                        ReconEngine.WifiBlocker.WIFI_AND_SCANNING_OFF -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Wi-Fi is off and Wi-Fi scanning is disabled — the radio cannot survey.",
+                                fontSize = 14.sp, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(onClick = {
+                                runCatching { ctx.startActivity(Intent(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }) { Text("Wi-Fi", fontSize = 13.sp) }
+                        }
+                        ReconEngine.WifiBlocker.NONE -> Unit
+                    }
+                    status?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    err?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error) }
+                    Spacer(Modifier.height(4.dp))
+
+                    if (aps.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            MetricTile("APs", "${aps.size}", KaeruTokens.Emerald, Icons.Filled.Router, modifier = Modifier.weight(1f))
+                            MetricTile("Open/WEP", "$openCount", if (openCount > 0) KaeruTokens.Crimson else KaeruTokens.Cyan, Icons.Filled.LockOpen, modifier = Modifier.weight(1f))
+                            MetricTile("Evil-Twin", "${evilTwinAlerts.size}", if (evilTwinAlerts.isNotEmpty()) KaeruTokens.Crimson else KaeruTokens.Emerald, Icons.Filled.Warning, modifier = Modifier.weight(1f))
+                            MetricTile("DFS / 6G", "$dfsCount/$count6", KaeruTokens.Violet, Icons.Filled.Wifi, modifier = Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        KaeruCard {
+                            Text("Band Distribution", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(6.dp))
+                            SegmentedBar(
+                                segments = listOf(
+                                    BarSegment("2.4 GHz", count24.toFloat(), KaeruTokens.Emerald, "$count24"),
+                                    BarSegment("5 GHz", count5.toFloat(), KaeruTokens.Cyan, "$count5"),
+                                    BarSegment("6 GHz", count6.toFloat(), KaeruTokens.Violet, "$count6"),
+                                ),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("Filter SSID, BSSID, vendor, standard, security...", fontSize = 14.sp) },
+                            leadingIcon = { Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp)) },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(Icons.Filled.Close, "Clear", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf("All", "2.4 GHz", "5 GHz", "6 GHz").forEach { b ->
+                                FilterChip(
+                                    selected = bandFilter == b,
+                                    onClick = { bandFilter = b },
+                                    label = { Text(b, fontSize = 13.sp) },
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ReconAnalyzers.WifiFilterPreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = filterPreset == preset,
+                                    onClick = { filterPreset = preset },
+                                    label = { Text(preset.label, fontSize = 13.sp) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item(key = "wifi_baseline") {
+                SiteBaselineCard(ctx = ctx, wifiAps = aps)
+            }
+            item(key = "wifi_survey") {
+                SignalSurveyCard(
+                    spots = spots,
+                    measuring = measuring,
+                    note = surveyNote,
+                    onMeasure = { name ->
+                        surveyNote = null
+                        if (!scanning) scan()
+                        // An old scan would be from another room, so only a scan that really started counts.
+                        if (scanning) measuring = name
+                        else surveyNote = "Android allows four scans in two minutes. Wait a moment, stay here and try again."
+                    },
+                    onRemove = { spot -> keepSpots(spots - spot) },
+                    onClear = { keepSpots(emptyList()) },
+                )
             }
             if (evilTwinAlerts.isNotEmpty()) {
                 item(key = "wifi_evil_twins") {
@@ -455,7 +487,7 @@ private fun WifiEvilTwinCard(alerts: List<ReconAnalyzers.EvilTwinAlert>) {
             Text(
                 "EVIL-TWIN / SSID CONFLICT ANALYZER (${alerts.size})",
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
                 color = accent,
             )
         }
@@ -476,7 +508,7 @@ private fun WifiEvilTwinCard(alerts: List<ReconAnalyzers.EvilTwinAlert>) {
             }
             Text(
                 alert.summary,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -495,7 +527,7 @@ private fun WifiEvilTwinCard(alerts: List<ReconAnalyzers.EvilTwinAlert>) {
 private fun WifiChannelAdvisorCard(advice: ReconAnalyzers.WifiChannelAdvice) {
     if (advice.best24 == null && advice.best5NonDfs == null && advice.best6Psc == null) return
     KaeruCard(accent = KaeruTokens.Emerald) {
-        Text("Multi-Band Channel Congestion Advisor", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Emerald)
+        Text("Multi-Band Channel Congestion Advisor", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = KaeruTokens.Emerald)
         Spacer(Modifier.height(4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             advice.best24?.let {
@@ -553,7 +585,7 @@ private fun WifiSpectrumCard(
     }
     KaeruCard(accent = KaeruTokens.Cyan) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("$spectrumBand Channel Spectrum", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = KaeruTokens.Cyan)
+            Text("$spectrumBand Channel Spectrum", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = KaeruTokens.Cyan)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (bestLabel != null) {
                     StatusPill(bestLabel, KaeruTokens.Emerald)
@@ -582,29 +614,22 @@ private fun WifiApCard(
         ap.security == "OPEN" || ap.security == "WEP" -> KaeruTokens.Crimson
         else -> KaeruTokens.Emerald
     }
-    val borderColor = when {
-        isEvilTwin -> KaeruTokens.Crimson.copy(alpha = 0.6f)
-        ap.riskFlag != null -> KaeruTokens.Amber.copy(alpha = 0.5f)
-        else -> KaeruTokens.BorderSubtle
-    }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, borderColor),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().clickable(
+    KaeruCard(
+        flat = true,
+        accent = if (accentColor == KaeruTokens.Emerald) null else accentColor,
+        modifier = Modifier.clickable(
             onClickLabel = if (expanded) "Hide details" else "Show details",
             role = Role.Button,
             onClick = onToggleExpand,
         ).semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor.copy(alpha = 0.14f))
-                        .border(1.dp, accentColor.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                        .background(accentColor.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -619,13 +644,13 @@ private fun WifiApCard(
                     Text(
                         ap.ssid,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
+                        fontSize = 16.sp,
                         color = if (ap.hidden) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         "${ap.bssid} · ${ap.vendor}",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -682,7 +707,7 @@ private fun WifiApCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(Icons.Filled.Warning, null, tint = KaeruTokens.Crimson, modifier = Modifier.size(13.dp))
-                    Text(stringResource(R.string.alert_1_s, it), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Crimson)
+                    Text(stringResource(R.string.alert_1_s, it), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Crimson)
                 }
             }
             if (expanded) {
@@ -693,7 +718,7 @@ private fun WifiApCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF161F2A))
+                        .background(Color(0xFF1C1C23))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
                         .padding(10.dp),
                 ) {
@@ -702,7 +727,7 @@ private fun WifiApCard(
                         KvRow("Raw Capabilities", ap.rawCapabilities)
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("RSSI Signal History (${rssiHistory.size} samples — re-scan to track)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("RSSI Signal History (${rssiHistory.size} samples — re-scan to track)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(4.dp))
                     SparklineChart(values = rssiHistory, color = if (ap.riskFlag != null || isEvilTwin) KaeruTokens.Crimson else KaeruTokens.Emerald)
                 }
@@ -711,12 +736,12 @@ private fun WifiApCard(
                     AssistChip(
                         onClick = { copyText(ctx, "BSSID", ap.bssid) },
                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp)) },
-                        label = { Text("Copy BSSID", fontSize = 11.sp) },
+                        label = { Text("Copy BSSID", fontSize = 13.sp) },
                     )
                     if (!ap.hidden && ap.ssid.isNotBlank()) {
                         AssistChip(
                             onClick = { copyText(ctx, "SSID", ap.ssid) },
-                            label = { Text("Copy SSID", fontSize = 11.sp) },
+                            label = { Text("Copy SSID", fontSize = 13.sp) },
                         )
                     }
                 }

@@ -26,13 +26,15 @@ All upstream projects retain their original copyrights and licenses.
 - **EFF Large Wordlist for Passphrases** (`apps/KaeruPrivacyAudit/assets/wordlist.txt`, used by
   the Diceware generator): Electronic Frontier Foundation, CC BY 3.0 US —
   https://www.eff.org/dice
+- **Aegis test exports** (`apps/KaeruPass/core/test/data/aegis_*.json`, tests only): GPL-3.0 —
+  https://github.com/beemdevelopment/Aegis
 - **GrapheneOS Vanadium WebView & Config** (`prebuilts/vanadium/`): BSD / Chromium licenses —
   pinned to official GrapheneOS signing certificate (`c6adb8b83c6d4c17d292afde56fd488a51d316ff8f2c11c5410223bff8a7dbb3`).
 - **Prebuilt Privacy, Comms & Diagnostics APKs** (`prebuilts/privacy/`): See
   [prebuilts/privacy/SOURCE.md](prebuilts/privacy/SOURCE.md) for exact upstream release URLs,
-  SHA-256 hashes, and upstream signer certificates (Molly-FOSS, NetHunter, Orbot, Firefox Focus,
-  Tor Browser, ProtonVPN, SimpleX Chat, Fossify, GrapheneOS Camera, PCAPdroid, WiFiAnalyzer,
-  AirGuard, KeePassDX, Aegis, AppManager, URLCheck, GPSTest, Obtainium).
+  SHA-256 hashes, and upstream signer certificates (Molly-FOSS, NetHunter,
+  Tor Browser, ProtonVPN, SimpleX Chat, GrapheneOS Camera, PCAPdroid, WiFiAnalyzer,
+  AirGuard, AppManager, URLCheck, GPSTest, Obtainium).
 
 ## Proprietary Hardware Firmware & Vendor Blobs
 

@@ -79,8 +79,7 @@ fun GuiDisplaySettingsCard(model: AppModel) {
                 Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))
@@ -200,14 +199,13 @@ fun GuiLogDialog(model: AppModel, chroot: Chroot, logText: String) {
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         icon = {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f))
-                    .border(1.dp, KaeruTokens.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(KaeruTokens.Cyan.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Terminal, contentDescription = null, tint = KaeruTokens.Cyan, modifier = Modifier.size(20.dp))

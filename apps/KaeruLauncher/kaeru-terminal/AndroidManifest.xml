@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Edge-swipe handle over other apps for the drop-down terminal; granted by the user. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- "timer 5m" hands a timer to the clock app. Granted at install, asks nothing. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <queries>
         <package android:name="com.termux" />
     </queries>

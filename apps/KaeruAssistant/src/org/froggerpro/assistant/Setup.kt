@@ -93,7 +93,7 @@ private fun SwitchSettingRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
+            Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
         }
         Spacer(Modifier.width(10.dp))
         Switch(checked = checked, onCheckedChange = { onToggle() })
@@ -127,7 +127,7 @@ private fun ModelSlotRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (active) StatusPill("ACTIVE", KaeruTokens.Emerald)
     }
@@ -138,6 +138,7 @@ internal fun Setup(
     state: SetupState, page: String, selectPage: (String) -> Unit, backup: () -> Unit, restore: () -> Unit,
     activity: MainActivity, available: Boolean, activeSlot: ModelSlot,
     chooseSlot: (ModelSlot) -> Unit, importModel: () -> Unit, remove: () -> Unit,
+    smallReady: Boolean, download: (PinnedModel) -> Unit,
     customInfo: CustomModelInfo?, importCustom: () -> Unit, removeCustom: () -> Unit,
     customTemplate: ChatTemplate, selectCustomTemplate: (ChatTemplate) -> Unit,
     cloudConfig: CloudConfig, updateCloudConfig: (CloudConfig) -> Unit,
@@ -151,9 +152,9 @@ internal fun Setup(
     var removeCustomConfirm by remember { mutableStateOf(false) }
     var eraseHistory by remember { mutableStateOf(false) }
     var apiKeyDraft by remember { mutableStateOf("") }
-    if (removeModel) ConfirmRemoval("Remove the 1.5B model?", "The original document and the built-in 0.5B model will stay available.",
+    if (removeModel) ConfirmRemoval("Remove the 1.5B model?", "You can download or import it again.",
         { removeModel = false; remove() }, { removeModel = false })
-    if (removeCustomConfirm) ConfirmRemoval("Remove the custom GGUF?", "Deletes the imported copy from Assistant storage. Built-in 0.5B stays available.",
+    if (removeCustomConfirm) ConfirmRemoval("Remove the custom GGUF?", "Deletes the imported copy from Crybaby storage. The original file is not touched.",
         { removeCustomConfirm = false; removeCustom() }, { removeCustomConfirm = false })
     if (eraseHistory) ConfirmRemoval("Erase saved history?", "Removes all saved chats from this device. Open chats remain in memory until closed.",
         { eraseHistory = false; changeHistory() }, { eraseHistory = false })
@@ -181,7 +182,7 @@ internal fun Setup(
                         SwitchSettingRow(
                             icon = Icons.Filled.Lock,
                             title = "Conversation lock",
-                            subtitle = "Require strong biometrics or screen lock when returning to Assistant",
+                            subtitle = "Require strong biometrics or screen lock when returning to Crybaby",
                             checked = locked,
                             accent = KaeruTokens.Emerald,
                             onToggle = changeLock,
@@ -224,12 +225,26 @@ internal fun Setup(
                     KaeruCard {
                         SectionHeader("On-device models", accent = KaeruTokens.Emerald)
                         Spacer(Modifier.height(8.dp))
-                        ModelSlotRow(
-                            title = "Qwen2.5 0.5B",
-                            subtitle = "Fast · Built into ROM · Zero network",
-                            active = activeSlot == ModelSlot.BUNDLED_05B,
-                            onSelect = { chooseSlot(ModelSlot.BUNDLED_05B) },
-                        )
+                        if (smallReady) {
+                            ModelSlotRow(
+                                title = "Qwen2.5 0.5B",
+                                subtitle = if (activity.standalone) "Fast · Verified Q4_K_M" else "Fast · Built into ROM · Zero network",
+                                active = activeSlot == ModelSlot.BUNDLED_05B,
+                                onSelect = { chooseSlot(ModelSlot.BUNDLED_05B) },
+                            )
+                        } else {
+                            Text(
+                                "A model is downloaded once from Qwen's page on huggingface.co and checked. After that, chat needs no network. The 0.5B answers fast; the 1.5B answers better.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            FilledTonalButton(onClick = { download(PinnedModel.SMALL) }) {
+                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Download 0.5B · 491 MB")
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                         if (available) {
                             ModelSlotRow(
@@ -246,11 +261,12 @@ internal fun Setup(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(6.dp))
-                            FilledTonalButton(onClick = importModel) {
+                            FilledTonalButton(onClick = { download(PinnedModel.LARGE) }) {
                                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Import 1.5B GGUF")
+                                Text("Download 1.5B · 1.12 GB")
                             }
+                            TextButton(onClick = importModel) { Text("Import a 1.5B file instead") }
                         }
                     }
                     KaeruCard {
@@ -306,21 +322,22 @@ internal fun Setup(
                         SectionHeader("Runtime verification", accent = KaeruTokens.Cyan)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "All local models run on-device via llama.cpp with zero network, root, or sign-in required.",
+                            "All local models run on-device via llama.cpp. Chatting with them needs no network, root, or sign-in.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
                             enabled = job == null,
-                            onClick = { state.runSetup { OfflineModel.check() } },
+                            onClick = { state.runSetup { OfflineModel.check(activity) } },
                         ) {
                             Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Check bundled model")
+                            Text("Check the model")
                         }
                     }
                     GgufInspectorCard(availableLarge = available, availableCustom = customInfo != null)
+                    SuiteReportBridgeCard()
                 }
                 "Cloud" -> {
                     KaeruCard {
@@ -448,7 +465,7 @@ internal fun Setup(
                         SectionHeader("Encrypted backups", accent = KaeruTokens.Emerald)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Export or restore password-encrypted Assistant chats, model preferences, and allowlisted ROM settings.",
+                            "Export or restore password-encrypted Crybaby chats, model preferences, and allowlisted ROM settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -476,7 +493,7 @@ internal fun Setup(
                     ActionTileRow(
                         icon = Icons.Filled.OpenInNew,
                         title = "Open compact floating window",
-                        subtitle = "Launch Assistant in a quick overlay card",
+                        subtitle = "Launch Crybaby in a quick overlay card",
                         accent = KaeruTokens.Violet,
                         onClick = { activity.startActivity(Intent(activity, FloatingAssistant::class.java)) },
                     )

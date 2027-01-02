@@ -100,9 +100,9 @@ object Root {
      * for the standalone RyuHeart APK and dev pushes; release-hardened ROM builds
      * (ro.kaeru.release_hardened=1) never run anything from /data.
      */
-    fun findTool(varName: String, name: String): String =
+    fun findTool(varName: String, name: String, localDirs: String = "/data/local/kaeru"): String =
         "$varName=''; _d='/system_ext/bin'; " +
-            "[ \"$(getprop ro.kaeru.release_hardened)\" = 1 ] || _d=\"\$_d /data/local/kaeru\"; " +
+            "[ \"$(getprop ro.kaeru.release_hardened)\" = 1 ] || _d=\"\$_d $localDirs\"; " +
             "for _p in \$_d; do [ -f \"\$_p/$name\" ] && { $varName=\"\$_p/$name\"; break; }; done; " +
             "[ -n \"\$$varName\" ] || { echo '$name not installed in /system_ext/bin'; exit 127; }; "
 
@@ -123,7 +123,7 @@ object Root {
         if (cachedAvailable == true) return run(cmd, timeoutSec)
         if (ShizukuBridge.currentBinder() != null) return ShizukuBridge.run(cmd, timeoutSec)
         if (cachedAvailable == null && available()) return run(cmd, timeoutSec)
-        return Result(126, "", "Requires Shizuku (authorize under Linux > Environments) or root.")
+        return Result(126, "", "Needs root, or App access under Home.")
     }
 
     /**

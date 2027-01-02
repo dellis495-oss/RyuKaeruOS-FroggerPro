@@ -1,0 +1,3 @@
+# Keep pure-Kotlin KDRP1 crypto & framing classes intact.
+-keep class org.froggerpro.drop.core.** { *; }
+-keep class com.google.zxing.** { *; }

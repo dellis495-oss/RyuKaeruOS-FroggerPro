@@ -89,6 +89,8 @@ import org.froggerpro.common.KaeruWindow
 import org.froggerpro.common.SuiteMenu
 
 class MainActivity : ComponentActivity() {
+    companion object { const val EXTRA_PAGE = "page" }
+
     /** Shortcut / tile / share intent waiting for the model. */
     private val pending = mutableStateOf<Intent?>(null)
     /** Default FLAG_SECURE on (blocks screenshots and recents thumbnails); user can toggle in header. */
@@ -103,6 +105,7 @@ class MainActivity : ComponentActivity() {
         KaeruWindow.harden(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         Sessions.init(this)
+        Thread({ runCatching { applicationContext.captureBootReport() } }, "KaeruHealth").start()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
@@ -160,6 +163,8 @@ private val Tab.icon: ImageVector
 private val Page.label: Int
     get() = when (this) {
         Page.HOME -> R.string.nav_home
+        Page.TAKEOVER -> R.string.page_takeover
+        Page.ACCESS -> R.string.page_access
         Page.ENVIRONMENTS -> R.string.page_environments
         Page.PACKAGES -> R.string.page_packages
         Page.DESKTOP -> R.string.page_desktop
@@ -206,7 +211,7 @@ private fun Header(model: AppModel, secureScreen: Boolean, onToggleSecure: ((Boo
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(Icons.Default.Shield, contentDescription = null, tint = mode.accentColor, modifier = Modifier.size(13.dp))
-                    Text(mode.short.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = mode.accentColor)
+                    Text(mode.short.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = mode.accentColor)
                 }
                 false -> TextButton(onClick = { model.go(Page.ENVIRONMENTS) }) { Text("No root") }
                 null -> Unit
@@ -254,7 +259,7 @@ private fun Header(model: AppModel, secureScreen: Boolean, onToggleSecure: ((Boo
                     ) {
                         Text(
                             stringResource(p.label),
-                            fontSize = 12.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = fg,
                             maxLines = 1,
@@ -309,6 +314,8 @@ fun App(
             pages.SaveableStateProvider(page.name) {
                 when (page) {
                     Page.HOME -> HomeScreen(model)
+                    Page.TAKEOVER -> TakeoverScreen(model)
+                    Page.ACCESS -> AccessScreen(model)
                     Page.ENVIRONMENTS -> EnvironmentsScreen(model)
                     Page.PACKAGES -> PackagesScreen(model)
                     Page.DESKTOP -> DesktopScreen(model)

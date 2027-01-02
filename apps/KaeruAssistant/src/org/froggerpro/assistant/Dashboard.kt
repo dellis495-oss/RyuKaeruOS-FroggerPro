@@ -153,7 +153,7 @@ internal fun Dashboard(
         AlertDialog(
             onDismissRequest = { confirmLkgRestore = false },
             title = { Text("Restore last-known-good config?") },
-            text = { Text("Reverts Assistant model, profile, per-app refresh hints and saved allowlisted ROM settings to your last-known-good snapshot.") },
+            text = { Text("Reverts Crybaby model, profile, per-app refresh hints and saved allowlisted ROM settings to your last-known-good snapshot.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLkgRestore = false
@@ -177,7 +177,7 @@ internal fun Dashboard(
                     "Package: ${update.packageName}\n" +
                         "Version: ${update.installedVersionName} (${update.installedVersionCode}) -> " +
                         "${update.candidateVersionName} (${update.candidateVersionCode})\n" +
-                        "Signer SHA-256: ${update.signerFingerprint}… (matched installed ROM signer)\n" +
+                        "Signer SHA-256: ${update.signerFingerprint}… (matched installed signer)\n" +
                         "APK SHA-256: ${update.apkSha256.take(24)}…\n\n" +
                         "Android Package Installer will ask for final confirmation.",
                 )
@@ -286,7 +286,7 @@ internal fun Dashboard(
                         SectionHeader("App counters", accent = KaeruTokens.Cyan)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Reads aggregate frame, launch, memory and exit counters using root. Stays on this phone.",
+                            "Reads aggregate frame, launch, memory and exit counters with App access or root. Stays on this phone.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -301,7 +301,7 @@ internal fun Dashboard(
                                     enabled = !checking,
                                     onClick = { expanded = true },
                                     modifier = Modifier.fillMaxWidth(),
-                                ) { Text("org.froggerpro.$selected ▾", maxLines = 1) }
+                                ) { Text("${ctx.suitePackage(selected)} ▾", maxLines = 1) }
                                 DropdownMenu(expanded, { expanded = false }) {
                                     packages.forEach { name ->
                                         DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; expanded = false; sample = "" })
@@ -313,7 +313,7 @@ internal fun Dashboard(
                                 onClick = {
                                     checking = true
                                     scope.launch {
-                                        try { sample = counters(selected) } finally { checking = false }
+                                        try { sample = counters(ctx, selected) } finally { checking = false }
                                     }
                                 },
                             ) { Text(if (checking) "Reading…" else "Inspect") }
@@ -325,7 +325,7 @@ internal fun Dashboard(
                             FilledTonalButton(
                                 onClick = {
                                     val redacted = org.froggerpro.assistant.core.ReportRedactor.redact(sample).take(2200)
-                                    onAskLocal("Interpret these diagnostics counters for org.froggerpro.$selected:\n\n$redacted")
+                                    onAskLocal("Interpret these diagnostics counters for ${ctx.suitePackage(selected)}:\n\n$redacted")
                                 },
                             ) {
                                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -412,7 +412,7 @@ internal fun Dashboard(
                             title = "Privacy Audit",
                             subtitle = "Run offline device posture and app checks",
                             accent = KaeruTokens.Emerald,
-                            onClick = { app("org.froggerpro.privacyaudit") },
+                            onClick = { app(ctx.suitePackage("privacyaudit")) },
                         )
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         ActionTileRow(
@@ -434,7 +434,7 @@ internal fun Dashboard(
                         ActionTileRow(
                             icon = Icons.Filled.SystemUpdate,
                             title = "System updates",
-                            subtitle = "Check Ryū KaeruOS ROM updates",
+                            subtitle = if (ctx.standalone) "Open this phone's system updates" else "Check Ryū KaeruOS ROM updates",
                             accent = KaeruTokens.Emerald,
                             onClick = { openSettings("android.settings.SYSTEM_UPDATE_SETTINGS") },
                         )
@@ -450,7 +450,7 @@ internal fun Dashboard(
                         ActionTileRow(
                             icon = Icons.Filled.UploadFile,
                             title = "Install verified Kaeru APK update",
-                            subtitle = apkStatus.ifBlank { "Checks ROM signing key and version before installing" },
+                            subtitle = apkStatus.ifBlank { "Checks signing key and version before installing" },
                             accent = KaeruTokens.Amber,
                             onClick = { pickKaeruApk.launch(arrayOf("application/vnd.android.package-archive", "*/*")) },
                         )

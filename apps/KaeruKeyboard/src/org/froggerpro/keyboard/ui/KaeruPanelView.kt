@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.froggerpro.keyboard.ui
 
+import com.android.inputmethod.latin.R
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -23,6 +24,9 @@ import org.froggerpro.keyboard.core.ClipHistory
 import org.froggerpro.keyboard.core.ClipTtl
 import org.froggerpro.keyboard.core.GeneratorKind
 import org.froggerpro.keyboard.core.KeyEncoder
+import org.froggerpro.keyboard.core.OpSecPasteHygiene
+import org.froggerpro.keyboard.core.SecretGen
+import org.froggerpro.keyboard.core.SecretKind
 import org.froggerpro.keyboard.core.Snippet
 import org.froggerpro.keyboard.core.SnippetBank
 import org.froggerpro.keyboard.core.SnippetCategory
@@ -57,24 +61,30 @@ class KaeruPanelView @JvmOverloads constructor(
     }
 
     private companion object {
-        const val BG_OBSIDIAN = "#070B0F"
-        const val SURFACE_LOW = "#0C1219"
-        const val SURFACE_CARD = "#0F151D"
-        const val SURFACE_ALT = "#131C26"
-        const val BORDER = "#243242"
-        const val EMERALD = "#3DDC84"
-        const val EMERALD_DIM = "#143524"
-        const val CYAN = "#38BDF8"
-        const val CYAN_DIM = "#0E2A3A"
-        const val STEEL = "#8AB4F8"
+        const val BG_OBSIDIAN = "#050507"
+        const val SURFACE_LOW = "#0D0D11"
+        const val SURFACE_CARD = "#14141A"
+        const val SURFACE_SHEEN_TOP = "#191922"
+        const val SURFACE_SHEEN_BOT = "#121218"
+        const val SURFACE_ALT = "#1C1C24"
+        const val SURFACE_HIGHEST = "#252630"
+        const val BORDER = "#2A2B36"
+        const val BORDER_SPECULAR = "#3A3D4D"
+        const val EMERALD = "#16B870"
+        const val EMERALD_GLOW = "#2CE896"
+        const val EMERALD_DIM = "#0F3524"
+        const val CYAN = "#9FD8BE"
+        const val CYAN_DIM = "#1B2A24"
+        const val STEEL = "#9FD8BE"
         const val AMBER = "#F59E0B"
         const val AMBER_DIM = "#2E210A"
-        const val VIOLET = "#A78BFA"
-        const val VIOLET_DIM = "#211938"
-        const val CRIMSON = "#E83B30"
-        const val CRIMSON_DIM = "#331214"
-        const val TEXT_PRIMARY = "#EAEFF4"
-        const val TEXT_MUTED = "#8C9BAE"
+        const val VIOLET = "#C6CDCA"
+        const val VIOLET_DIM = "#252630"
+        const val CRIMSON = "#F0524F"
+        const val CRIMSON_DIM = "#3A1416"
+        const val TEXT_PRIMARY = "#F0F3F1"
+        const val TEXT_MUTED = "#A0A9A6"
+        const val TEXT_DIM = "#6E7774"
     }
 
     private data class PanelChip(
@@ -119,8 +129,11 @@ class KaeruPanelView @JvmOverloads constructor(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.parseColor(BG_OBSIDIAN))
-        setPadding(dp(10), dp(6), dp(10), dp(8))
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#0B0B10"), Color.parseColor(BG_OBSIDIAN)),
+        )
+        setPadding(dp(10), dp(7), dp(10), dp(9))
 
         val titleRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -130,7 +143,7 @@ class KaeruPanelView @JvmOverloads constructor(
             text = "RYŪ KAERU"
             setTextColor(Color.parseColor(EMERALD))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = resources.getFont(R.font.barlow_bold)
             letterSpacing = 0.08f
         }
         val closeBtn = TextView(context).apply {
@@ -169,7 +182,7 @@ class KaeruPanelView @JvmOverloads constructor(
         val hairline = View(context).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#733DDC84"), Color.parseColor(BORDER), Color.TRANSPARENT),
+                intArrayOf(Color.parseColor("#992CE896"), Color.parseColor(BORDER), Color.TRANSPARENT),
             )
         }
         addView(hairline, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply {
@@ -247,6 +260,16 @@ class KaeruPanelView @JvmOverloads constructor(
             addChipRow(apps.map { PanelChip(it.label, EMERALD) { KaeruLauncher.launchApp(context, it.pkg); listener?.onClosePanel() } })
         }
 
+        addSectionLabel("EPHEMERAL SECRETS (CSPRNG)", EMERALD_GLOW)
+        addChipRow(SecretKind.values().map { kind ->
+            PanelChip(kind.label, EMERALD_GLOW, EMERALD_DIM) {
+                haptic()
+                val secret = SecretGen.generate(kind)
+                listener?.onCommitText(secret.value)
+                listener?.onClosePanel()
+            }
+        })
+
         addSectionLabel("OFFLINE WORKBENCH", CYAN)
         addChipRow(listOf(
             PanelChip("Tools · Codec/Hash", CYAN) { showMode(Mode.TOOLS, listener?.onRequestClips().orEmpty()) },
@@ -290,7 +313,49 @@ class KaeruPanelView @JvmOverloads constructor(
             ClipFilter.CODE -> allEntries.filter { ClipHistory.isCode(it.text) }
             ClipFilter.PINNED -> allEntries.filter { it.pinned }
         }
-        headerTitle.text = "CLIPBOARD (${allEntries.size}) · TTL ${ttl.label.uppercase()}"
+        val nextBurnMs = allEntries
+            .filter { !it.pinned }
+            .takeIf { ttl != ClipTtl.UNTIL_LOCK && it.isNotEmpty() }
+            ?.minOfOrNull { entry ->
+                val elapsedMs = ((System.nanoTime() - entry.createdNanos).coerceAtLeast(0L)) / 1_000_000L
+                (ttl.durationMs - elapsedMs).coerceAtLeast(0L)
+            }
+        val burnSuffix = if (nextBurnMs != null) " · BURN ${ClipHistory.formatCountdown(nextBurnMs)}" else ""
+        headerTitle.text = "CLIPBOARD (${allEntries.size}) · TTL ${ttl.label.uppercase()}$burnSuffix"
+
+        if (nextBurnMs != null && ttl != ClipTtl.UNTIL_LOCK) {
+            val frac = (nextBurnMs.toFloat() / ttl.durationMs.toFloat()).coerceIn(0f, 1f)
+            val barColor = when {
+                frac < 0.20f -> CRIMSON
+                frac < 0.50f -> AMBER
+                else -> EMERALD_GLOW
+            }
+            val barWrap = android.widget.FrameLayout(context).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.parseColor(SURFACE_LOW))
+                    setStroke(dp(1), Color.parseColor(BORDER))
+                }
+            }
+            val barFill = View(context).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.parseColor(barColor))
+                }
+            }
+            barWrap.addView(barFill, android.widget.FrameLayout.LayoutParams(0, dp(4)))
+            body.addView(barWrap, LayoutParams(LayoutParams.MATCH_PARENT, dp(4)).apply {
+                bottomMargin = dp(6)
+            })
+            barWrap.post {
+                val w = barWrap.width
+                if (w > 0) {
+                    val lp = barFill.layoutParams
+                    lp.width = (w * frac).toInt().coerceAtLeast(dp(4))
+                    barFill.layoutParams = lp
+                }
+            }
+        }
 
         val controls = mutableListOf(
             PanelChip(
@@ -586,7 +651,7 @@ class KaeruPanelView @JvmOverloads constructor(
                 text = snip.title
                 setTextColor(Color.parseColor(VIOLET))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = resources.getFont(R.font.barlow_bold)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
@@ -704,7 +769,7 @@ class KaeruPanelView @JvmOverloads constructor(
                         text = "${toolsLastTransform?.label ?: "Result"} · ${res.output.length} chars"
                         setTextColor(Color.parseColor(EMERALD))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        typeface = resources.getFont(R.font.barlow_bold)
                     }
                     val preview = TextView(context).apply {
                         text = res.output.take(360)
@@ -793,7 +858,42 @@ class KaeruPanelView @JvmOverloads constructor(
             TextTransform.STRIP_TRACKERS,
             TextTransform.DEFANG,
             TextTransform.REFANG,
-        ).map { t -> PanelChip(t.label, EMERALD) { runTransform(t) } })
+        ).map { t -> PanelChip(t.label, EMERALD) { runTransform(t) } } + listOf(
+            PanelChip("Clean Paste", EMERALD) {
+                haptic()
+                val (_, raw) = resolveToolsInput()
+                if (raw.isNullOrEmpty()) {
+                    toolsResult = TransformResult.Err("No selection or clipboard text available")
+                } else {
+                    val res = OpSecPasteHygiene.inspectAndSanitize(raw)
+                    if (toolsAutoInsert) {
+                        listener?.onCommitText(res.sanitized)
+                        listener?.onClosePanel()
+                    } else {
+                        toolsResult = TransformResult.Ok(res.sanitized)
+                    }
+                }
+                renderToolsRefresh()
+            },
+            PanelChip("Check Hidden", AMBER) {
+                haptic()
+                val (_, raw) = resolveToolsInput()
+                if (raw.isNullOrEmpty()) {
+                    toolsResult = TransformResult.Err("No selection or clipboard text available")
+                } else {
+                    val rep = OpSecPasteHygiene.detectHiddenChars(raw)
+                    toolsResult = TransformResult.Ok(rep.summary())
+                }
+                renderToolsRefresh()
+            },
+            PanelChip("Diceware", CYAN) {
+                haptic()
+                val gen = OpSecPasteHygiene.generateDiceware(words = 6, separator = "-")
+                // Ephemeral: shown in-panel only, never copied to clipboard or history.
+                toolsResult = TransformResult.Ok(gen.value)
+                renderToolsRefresh()
+            },
+        ))
 
         addSectionLabel("FORMAT & CASE", VIOLET)
         addChipRow(listOf(
@@ -822,6 +922,16 @@ class KaeruPanelView @JvmOverloads constructor(
             PanelChip("Cut", AMBER) { haptic(); listener?.onEditAction(EditAction.CUT) },
             PanelChip("Copy", EMERALD) { haptic(); listener?.onEditAction(EditAction.COPY) },
             PanelChip("Paste", EMERALD) { haptic(); listener?.onEditAction(EditAction.PASTE) },
+            PanelChip("Paste Clean", CYAN) {
+                haptic()
+                val latest = listener?.onRequestClips()?.firstOrNull()
+                if (latest.isNullOrEmpty()) {
+                    listener?.onEditAction(EditAction.PASTE)
+                } else {
+                    val clean = OpSecPasteHygiene.inspectAndSanitize(latest).sanitized
+                    listener?.onCommitText(clean)
+                }
+            },
             PanelChip("Paste 1-Line", VIOLET) { haptic(); listener?.onEditAction(EditAction.PASTE_SINGLE_LINE) },
             PanelChip("Undo", STEEL) { haptic(); listener?.onEditAction(EditAction.UNDO) },
             PanelChip("Redo", STEEL) { haptic(); listener?.onEditAction(EditAction.REDO) },
@@ -876,16 +986,30 @@ class KaeruPanelView @JvmOverloads constructor(
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }
         val specs = listOf(left, center, right)
         for ((idx, cell) in specs.withIndex()) {
-            val stroke = if (cell.bgColor == AMBER_DIM) AMBER else BORDER
+            val stroke = if (cell.bgColor == AMBER_DIM) AMBER else if (cell.textColor == EMERALD) BORDER_SPECULAR else BORDER
+            val topColor = when (cell.bgColor) {
+                AMBER_DIM -> "#36270D"
+                SURFACE_ALT -> "#23232D"
+                SURFACE_LOW -> "#13131A"
+                else -> SURFACE_SHEEN_TOP
+            }
+            val botColor = when (cell.bgColor) {
+                AMBER_DIM -> "#241907"
+                SURFACE_ALT -> "#181820"
+                SURFACE_LOW -> "#0B0B0F"
+                else -> SURFACE_SHEEN_BOT
+            }
             val btn = TextView(context).apply {
                 text = cell.label
                 gravity = Gravity.CENTER
                 setTextColor(Color.parseColor(cell.textColor))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                background = GradientDrawable().apply {
+                typeface = resources.getFont(R.font.barlow_bold)
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(Color.parseColor(topColor), Color.parseColor(botColor)),
+                ).apply {
                     cornerRadius = dp(10).toFloat()
-                    setColor(Color.parseColor(cell.bgColor))
                     setStroke(dp(1), Color.parseColor(stroke))
                 }
                 setOnClickListener { cell.onClick() }
@@ -911,7 +1035,7 @@ class KaeruPanelView @JvmOverloads constructor(
             text = title
             setTextColor(Color.parseColor(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = resources.getFont(R.font.barlow_bold)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -946,7 +1070,7 @@ class KaeruPanelView @JvmOverloads constructor(
             text = label
             setTextColor(Color.parseColor(TEXT_MUTED))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = resources.getFont(R.font.barlow_bold)
             letterSpacing = 0.08f
         }
         row.addView(bar, LayoutParams(dp(3), dp(11)).apply { rightMargin = dp(6) })
@@ -972,7 +1096,7 @@ class KaeruPanelView @JvmOverloads constructor(
                 text = item.label
                 setTextColor(Color.parseColor(item.accent))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                typeface = resources.getFont(R.font.barlow_bold)
                 background = pillBg(item.accent, item.fill)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 setOnClickListener { item.onClick() }
@@ -992,7 +1116,7 @@ class KaeruPanelView @JvmOverloads constructor(
             text = label
             setTextColor(Color.parseColor(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = resources.getFont(R.font.barlow_bold)
             background = pillBg(accentHex, fillHex)
             setPadding(dp(10), dp(5), dp(10), dp(5))
             setOnClickListener { onClick() }
@@ -1006,7 +1130,7 @@ class KaeruPanelView @JvmOverloads constructor(
             minimumHeight = dp(34)
             setTextColor(Color.parseColor(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = resources.getFont(R.font.barlow_bold)
             background = GradientDrawable().apply {
                 cornerRadius = dp(7).toFloat()
                 setColor(Color.parseColor(fillHex))
@@ -1024,7 +1148,7 @@ class KaeruPanelView @JvmOverloads constructor(
         text = label
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        typeface = resources.getFont(R.font.barlow_bold)
         setPadding(dp(4), dp(3), dp(4), dp(3))
         setOnClickListener { onClick() }
     }
@@ -1032,34 +1156,50 @@ class KaeruPanelView @JvmOverloads constructor(
     private fun styleTab(tv: TextView, active: Boolean) {
         tv.isSelected = active
         tv.minimumHeight = dp(32)
-        tv.background = GradientDrawable().apply {
-            cornerRadius = dp(999).toFloat()
-            if (active) {
-                setColor(Color.parseColor(EMERALD_DIM))
-                setStroke(dp(1), Color.parseColor(EMERALD))
-            } else {
-                setColor(Color.parseColor(SURFACE_LOW))
+        tv.background = if (active) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#164731"), Color.parseColor(EMERALD_DIM)),
+            ).apply {
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), Color.parseColor(EMERALD_GLOW))
+            }
+        } else {
+            GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#13131A"), Color.parseColor(SURFACE_LOW)),
+            ).apply {
+                cornerRadius = dp(999).toFloat()
                 setStroke(dp(1), Color.parseColor(BORDER))
             }
         }
-        tv.setTextColor(Color.parseColor(if (active) EMERALD else TEXT_MUTED))
+        tv.setTextColor(Color.parseColor(if (active) EMERALD_GLOW else TEXT_MUTED))
     }
 
     private fun tabLp(): LayoutParams = LayoutParams(0, dp(32), 1f).apply {
         rightMargin = dp(4)
     }
 
-    private fun pillBg(strokeHex: String, fillHex: String = SURFACE_CARD): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(10).toFloat()
-        setColor(Color.parseColor(fillHex))
-        setStroke(dp(1), Color.parseColor(strokeHex))
-    }
+    private fun pillBg(strokeHex: String, fillHex: String = SURFACE_CARD): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                if (fillHex == SURFACE_CARD) Color.parseColor(SURFACE_SHEEN_TOP) else Color.parseColor(fillHex),
+                if (fillHex == SURFACE_CARD) Color.parseColor(SURFACE_SHEEN_BOT) else Color.parseColor(fillHex),
+            ),
+        ).apply {
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), Color.parseColor(strokeHex))
+        }
 
-    private fun cardBg(strokeHex: String): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(10).toFloat()
-        setColor(Color.parseColor(SURFACE_CARD))
-        setStroke(dp(1), Color.parseColor(strokeHex))
-    }
+    private fun cardBg(strokeHex: String): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor(SURFACE_SHEEN_TOP), Color.parseColor(SURFACE_SHEEN_BOT)),
+        ).apply {
+            cornerRadius = dp(11).toFloat()
+            setStroke(dp(1), Color.parseColor(if (strokeHex == BORDER) BORDER_SPECULAR else strokeHex))
+        }
 
     private fun haptic() {
         if (TerminalPrefs.isTerminalHapticsEnabled(context)) {

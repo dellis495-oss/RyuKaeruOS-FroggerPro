@@ -50,4 +50,20 @@ fun main() {
 
     val ean = QrPayloadParser.parse("4006381333931", "EAN_13")
     check(ean.kind == QrPayloadKind.PRODUCT)
+
+    // 6. Backslash authority trick and IPv6 literal URLs are flagged HIGH risk
+    val backslash = QrPayloadParser.parse("https://google.com\\@evil.example/login")
+    check(backslash.kind == QrPayloadKind.URL && backslash.risk == QrRiskLevel.HIGH) { "got ${backslash.risk}" }
+    check(backslash.warnings.any { it.contains("backslash", ignoreCase = true) })
+
+    val ipv6 = QrPayloadParser.parse("http://[::1]:8080/admin")
+    check(ipv6.kind == QrPayloadKind.URL && ipv6.risk == QrRiskLevel.HIGH) { "got ${ipv6.risk}" }
+
+    // 7. KQR1 air-gap frames parse as AIRGAP with sensitive chunk metadata
+    val kqrFrame = "KQR1|0123456789abcdef|1/4|049a7b8a|8bf6f203c112fe84|S1FFMAALcnl1X3ZlYy5iaW4AAABo6B4OFwNrut_3okXpNrBz-CZNWj-zKlzIL_Uz"
+    val parsedStream = QrPayloadParser.parse(kqrFrame)
+    check(parsedStream.kind == QrPayloadKind.AIRGAP && parsedStream.risk == QrRiskLevel.SAFE)
+    check(parsedStream.fields.any { it.label == "Chunk Data" && it.sensitive })
+    val badStream = QrPayloadParser.parse("KQR1|0123456789abcdef|1/4|00000000|8bf6f203c112fe84|S1FF")
+    check(badStream.kind == QrPayloadKind.AIRGAP && badStream.risk == QrRiskLevel.HIGH)
 }

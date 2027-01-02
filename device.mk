@@ -40,7 +40,10 @@ endif
 # Default runtime permission grants for RyuHeart (must not depend on KAERU_INCLUDE_EUICC).
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.ryuheart.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.ryuheart.xml \
-    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.glyph.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.glyph.xml
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.glyph.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.glyph.xml \
+    $(LOCAL_PATH)/configs/permissions/default-permissions_org.froggerpro.clock.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_org.froggerpro.clock.xml \
+    $(LOCAL_PATH)/configs/permissions/default-permissions_com.android.dialer.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/default-permissions/default-permissions_com.android.dialer.xml \
+    $(LOCAL_PATH)/configs/sysconfig/org.froggerpro.clock.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/sysconfig/org.froggerpro.clock.xml
 
 # Privileged permission allowlists must share the APKs' system_ext partition.
 PRODUCT_COPY_FILES += \
@@ -99,9 +102,9 @@ PRODUCT_PACKAGES += \
 
 # Ryū KaeruOS high-res SetupWizard animated hero & still artwork.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/branding/ryu-kaeruos-reference.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
-    $(LOCAL_PATH)/branding/art/ryu-kaeruos-art-2000.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
-    $(LOCAL_PATH)/branding/kaeru-wallpaper-1260x2800.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/wallpaper-preview.jpg \
+    $(LOCAL_PATH)/branding/art/ronin-five-beat.gif:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.gif \
+    $(LOCAL_PATH)/wallpapers/res/drawable-nodpi/kaeru_ronin_rain.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/welcome-hero.jpg \
+    $(LOCAL_PATH)/wallpapers/res/drawable-nodpi/kaeru_dragon_obsidian.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/wallpaper-preview.jpg \
     $(LOCAL_PATH)/branding/contributors-sri.jpg:$(TARGET_COPY_OUT_PRODUCT)/etc/kaeru-branding/contributors-sri.jpg
 
 # Password-gated SELinux enforcing/permissive switch (selinux-switch/).
@@ -115,11 +118,6 @@ PRODUCT_PACKAGES += kaeru_ota_guard
 
 # Debloat: drops unneeded stock/LineageOS apps via overrides (see debloat/)
 PRODUCT_PACKAGES += kaeru_debloat
-
-# Ryū KaeruOS AERA recovery plugins (aera-plugins/): shipped in /system_ext/etc/aera-plugins and
-# copied into /sdcard/AERA/plugins at boot, so they survive a clean flash. Rebuild and stage them
-# with `frogger-build/aera-plugins.sh build`.
-PRODUCT_PACKAGES += kaeru_aera_plugins_sync
 
 # Image-based BlackArch chroot tooling + first-boot setup (chroots/). Pulls in the
 # ba-*.sh tools via `required`; SELinux type in sepolicy/system_ext/private/frogger_chroot.te.
@@ -149,13 +147,36 @@ PRODUCT_PACKAGES += KaeruAssistant kaeru_llama_completion
 # frogger-build/pending/retired-apps. See HANDOFF_mode-apps-fold.md.
 
 # Native Ryū KaeruOS OSINT, Wireless/RF/LAN Recon, Hardware Toolkit (KaeruDolphy), Offline
-# Privacy Audit, Multi-Lens Privacy Camera (KaeruCamera), and Dedicated QR Scanner (KaeruQR).
+# Privacy Audit, Multi-Lens Privacy Camera (KaeruCamera), Dedicated QR Scanner (KaeruQR),
+# Password/TOTP Vault (KaeruPass), Field Notes (KaeruNotes), Visual Firewall (KaeruNet),
+# Offline P2P Share (KaeruDrop), Private Voice Memos (KaeruVoice), RF Spectrum (KaeruSDR),
+# Private Browser (KaeruBrowser), Calculator/Vault (KaeruCalculator), Private Gallery (KaeruGallery),
+# Fail-Closed VPN/Tor (KaeruVeil), Text/Picture Messages (KaeruMessages), Contacts (KaeruContacts),
+# Phone (KaeruPhone; LineageOS's Dialer stays for emergency calls), Clock (KaeruClock),
+# Tor-only Browser (KaeruOnion) and Phone-to-Phone Tor Messages (KaeruEcho).
 PRODUCT_PACKAGES += \
     KaeruOSINT \
     KaeruDolphy \
     KaeruPrivacyAudit \
     KaeruCamera \
-    KaeruQR
+    KaeruQR \
+    KaeruPass \
+    KaeruNotes \
+    KaeruNet \
+    KaeruDrop \
+    KaeruVoice \
+    KaeruSDR \
+    KaeruSDRDriver \
+    KaeruBrowser \
+    KaeruCalculator \
+    KaeruGallery \
+    KaeruVeil \
+    KaeruMessages \
+    KaeruContacts \
+    KaeruPhone \
+    KaeruClock \
+    KaeruOnion \
+    KaeruEcho
 
 # F-Droid is the bundled store (Obtainium also ships). Default builds use Android's package
 # installer for confirmation. The outdated 2019 NetHunter Store and its privileged extension
@@ -279,6 +300,9 @@ PRODUCT_PACKAGES += \
     android.hardware.fastboot-service.example_recovery \
     frogger.boot-control.recovery
 
+# Ryu Recovery's own programs. Its screens come in through TARGET_RECOVERY_UI_LIB (BoardConfig.mk).
+PRODUCT_PACKAGES += ryu-slot
+
 # QSEE's vendor HAL cannot load the system_ext copy across linker namespaces.
 PRODUCT_PACKAGES += vendor.qti.hardware.qseecom-V1-ndk.vendor
 
@@ -356,6 +380,11 @@ PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/
 PRODUCT_VENDOR_PROPERTIES += vendor.gralloc.enable_snapalloc=1
 include device/nothing/FroggerPro/configs/props/display-stock.mk
 PRODUCT_VENDOR_PROPERTIES += vendor.usb.use_ffs_mtp=1
+
+# Translator between Android's audio parameters and the QTI audio HAL. Without it the HAL never
+# hears "call started" (vsid, call_state) and every phone call is silent in both directions.
+PRODUCT_PACKAGES += qtiaudiohalvendorextn
+PRODUCT_SYSTEM_EXT_PROPERTIES += ro.audio.ihaladaptervendorextension_enabled=true
 
 # Required default audio HAL loaded by audiohalservice.qti.
 PRODUCT_PACKAGES += libaudiocorehal.default
@@ -625,6 +654,8 @@ PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/displayconfig,$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig)
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/lvacfs_params,$(TARGET_COPY_OUT_VENDOR)/etc/lvacfs_params)
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/camera_filter,$(TARGET_COPY_OUT_VENDOR)/etc/camera/filter)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/permissions/androidx.camera.extensions.impl.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/androidx.camera.extensions.impl.xml
 
 # Stock RFS, Adreno, and WLAN OTA symlinks.
 $(call inherit-product, hardware/qcom-caf/common/common.mk)

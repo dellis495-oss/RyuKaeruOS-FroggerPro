@@ -9,3 +9,5 @@
 -keep class org.froggerpro.files.FileOps$* { public *; }
 -keep class org.froggerpro.files.RootFs { public *; public static *** *$default(...); }
 -keep class org.froggerpro.files.RootFs$* { public *; }
+# App access hands itself over in this class, found by its exact name.
+-keep class moe.shizuku.api.BinderContainer** { *; }

@@ -5,6 +5,7 @@
 // discovery (crt.sh, HackerTarget, Wayback CDX, URLScan), HTTP/TLS & web surface audit, and Wayback.
 package org.froggerpro.osint
 
+import org.froggerpro.common.HeroArt
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -297,11 +298,11 @@ internal fun DomainTab(
             if (suggestion != null) {
                 Text(
                     stringResource(suggestion.first),
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                AssistChip(onClick = { onSwitchTab(suggestion.second) }, label = { Text(stringResource(R.string.go), fontSize = 11.sp) })
+                AssistChip(onClick = { onSwitchTab(suggestion.second) }, label = { Text(stringResource(R.string.go), fontSize = 13.sp) })
             }
         }
     }
@@ -345,7 +346,7 @@ internal fun DomainTab(
                     val md = buildMarkdownDossier(target.ifBlank { "target" }, dns, rdap, http, crt, ipIntel, footprint, wayback)
                     copyText(ctx, "OSINT Markdown Dossier", md)
                 },
-                label = { Text("Export MD", fontSize = 11.sp) },
+                label = { Text("Export MD", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
             )
             AssistChip(
@@ -357,7 +358,7 @@ internal fun DomainTab(
                         Toast.makeText(ctx, if (saved) "Saved to Casebook" else "Unable to save to Casebook", Toast.LENGTH_SHORT).show()
                     }
                 },
-                label = { Text("Save Case", fontSize = 11.sp) },
+                label = { Text("Save Case", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.Bookmark, null) },
             )
             SuiteSendChip(text = { target.trim() }, subject = "OSINT target", enabled = target.isNotBlank())
@@ -368,13 +369,13 @@ internal fun DomainTab(
                         Toast.makeText(ctx, "KaeruFiles not installed", Toast.LENGTH_SHORT).show()
                     }
                 },
-                label = { Text("Encrypt (.kaeru)", fontSize = 11.sp) },
+                label = { Text("Encrypt (.kaeru)", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.Lock, null) },
             )
             AssistChip(
                 enabled = !busy,
                 onClick = { clearResults() },
-                label = { Text(stringResource(R.string.clear_results), fontSize = 11.sp) },
+                label = { Text(stringResource(R.string.clear_results), fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Filled.Delete, null) },
             )
         }
@@ -411,10 +412,10 @@ internal fun DomainTab(
             if (!hasResults && !busy) {
                 item(key = "hero") {
                     HeroPanel(
-                        eyebrow = stringResource(R.string.hero_eyebrow),
-                        title = stringResource(R.string.hero_title),
-                        body = "Multi-provider DoH DNS, RDAP/ASN, Shodan InternetDB ports & CVEs, RIPEstat BGP/RPKI/Geo/Abuse, PeeringDB, multi-source subdomain discovery, web surface & Wayback archives.",
-                        accent = if (useTor && torUp != false) KaeruTokens.Emerald else KaeruTokens.Cyan,
+                        eyebrow = "",
+                        title = "Who is behind it?",
+                        body = "Enter a domain, IP address or network above. DNS, registration, open ports, subdomains, web headers and archived pages come from public sources.",
+                        art = HeroArt.STANCE,
                     ) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             when {
@@ -440,6 +441,7 @@ internal fun DomainTab(
                         }
                     }
                 }
+                item(key = "lookalikes_idle") { LookalikeCard(target, useTor, torUp, dohProvider) }
                 item(key = "modules_h") { SectionHeader(stringResource(R.string.modules)) }
                 item(key = "modules") {
                     val tiles = listOf(
@@ -537,7 +539,7 @@ internal fun DomainTab(
                             StatusPill(ip.target, KaeruTokens.Cyan)
                         }
                         Spacer(Modifier.height(6.dp))
-                        if (ip.error != null) Text(ip.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (ip.error != null) Text(ip.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             ip.asn?.let { StatusPill(it, KaeruTokens.Cyan) }
                             ip.rpkiStatus?.let { st ->
@@ -552,7 +554,7 @@ internal fun DomainTab(
                         }
                         if (ip.ports.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text("Open Ports (Shodan InternetDB)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Amber)
+                            Text("Open Ports (Shodan InternetDB)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Amber)
                             Spacer(Modifier.height(4.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ip.ports.forEach { p -> StatusPill(":$p", KaeruTokens.Amber) }
@@ -560,7 +562,7 @@ internal fun DomainTab(
                         }
                         if (ip.vulns.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text("Known CVEs (tap to look up in Identity)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Crimson)
+                            Text("Known CVEs (tap to look up in Identity)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Crimson)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 ip.vulns.take(20).forEach { cve ->
                                     AssistChip(
@@ -575,7 +577,7 @@ internal fun DomainTab(
                         if (ip.cpes.isNotEmpty()) KvRow("CPEs", ip.cpes.joinToString("\n"), onCopy = { copyText(ctx, "CPEs", ip.cpes.joinToString("\n")) })
                         if (ip.warnings.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text(ip.warnings.joinToString(" · "), fontSize = 11.sp, color = KaeruTokens.Amber)
+                            Text(ip.warnings.joinToString(" · "), fontSize = 13.sp, color = KaeruTokens.Amber)
                         }
                     }
                 }
@@ -587,7 +589,7 @@ internal fun DomainTab(
                             StatusPill("${d.provider} · ${d.profile}", KaeruTokens.Emerald)
                         }
                         Spacer(Modifier.height(6.dp))
-                        if (d.error != null) Text(d.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (d.error != null) Text(d.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         if (d.services.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 d.services.forEach { svc -> StatusPill(svc, KaeruTokens.Violet) }
@@ -595,7 +597,7 @@ internal fun DomainTab(
                             Spacer(Modifier.height(6.dp))
                         }
                         if (d.localIps.isNotEmpty()) KvRow("System Resolver", d.localIps.joinToString(", "))
-                        if (d.records.isEmpty() && d.error == null) Text(stringResource(R.string.no_records_returned), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (d.records.isEmpty() && d.error == null) Text(stringResource(R.string.no_records_returned), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         d.records.forEach { (type, recs) ->
                             KvRow(
                                 key = "$type · ${recs.size}",
@@ -606,6 +608,7 @@ internal fun DomainTab(
                     }
                 }
             }
+            if (hasResults) item(key = "lookalikes") { LookalikeCard(target, useTor, torUp, dohProvider) }
             rdap?.let { r ->
                 item(key = "rdap") {
                     KaeruCard(accent = if (r.error != null) KaeruTokens.Crimson else KaeruTokens.Violet) {
@@ -613,7 +616,7 @@ internal fun DomainTab(
                             StatusPill(r.server, KaeruTokens.Violet)
                         }
                         Spacer(Modifier.height(6.dp))
-                        if (r.error != null) Text(r.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (r.error != null) Text(r.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         r.fields.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                     }
                 }
@@ -630,7 +633,7 @@ internal fun DomainTab(
                             StatusPill("${h.statusCode} ${h.statusMsg}".trim(), httpAccent)
                         }
                         Spacer(Modifier.height(6.dp))
-                        if (h.error != null) Text(h.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (h.error != null) Text(h.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         KvRow("Final URL", h.finalUrl, onCopy = { copyText(ctx, "final URL", h.finalUrl) })
                         if (h.techHints.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
@@ -640,7 +643,7 @@ internal fun DomainTab(
                         }
                         if (h.securityAudit.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.security_headers), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            Text(stringResource(R.string.security_headers), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
                             Spacer(Modifier.height(4.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 h.securityAudit.forEach { (name, ok) ->
@@ -650,12 +653,12 @@ internal fun DomainTab(
                         }
                         if (h.interestingHeaders.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text("Server & Exposure Headers", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            Text("Server & Exposure Headers", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
                             h.interestingHeaders.forEach { (k, v) -> KvRow(k, v) }
                         }
                         if (h.tls.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.tls_certificate_chain), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                            Text(stringResource(R.string.tls_certificate_chain), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
                             h.tls.forEach { (k, v) -> KvRow(k, v) }
                         }
                     }
@@ -668,7 +671,7 @@ internal fun DomainTab(
                             StatusPill(f.origin.removePrefix("https://").removePrefix("http://"), KaeruTokens.Cyan)
                         }
                         Spacer(Modifier.height(6.dp))
-                        if (f.error != null) Text(f.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (f.error != null) Text(f.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         if (f.probeStatuses.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 f.probeStatuses.forEach { (lbl, st) ->
@@ -687,7 +690,7 @@ internal fun DomainTab(
                         f.pageMeta.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                         if (f.securityTxt.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("security.txt", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = KaeruTokens.Emerald)
+                            Text("security.txt", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Emerald)
                             f.securityTxt.forEach { (k, v) -> KvRow(k, v, onCopy = { copyText(ctx, k, v) }) }
                         }
                         if (f.mtaSts.isNotEmpty()) {
@@ -707,7 +710,7 @@ internal fun DomainTab(
                     KaeruCard(accent = if (c.error != null) KaeruTokens.Crimson else KaeruTokens.Violet) {
                         SectionHeader("Subdomain Discovery", count = c.subdomains.size, accent = KaeruTokens.Violet)
                         Spacer(Modifier.height(6.dp))
-                        if (c.error != null) Text(c.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (c.error != null) Text(c.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         if (c.bySource.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 c.bySource.forEach { (src, cnt) -> StatusPill("$src: $cnt", KaeruTokens.Violet) }
@@ -715,7 +718,7 @@ internal fun DomainTab(
                             Spacer(Modifier.height(6.dp))
                         }
                         if (c.warnings.isNotEmpty()) {
-                            Text(c.warnings.joinToString(" · "), fontSize = 11.sp, color = KaeruTokens.Amber)
+                            Text(c.warnings.joinToString(" · "), fontSize = 13.sp, color = KaeruTokens.Amber)
                             Spacer(Modifier.height(4.dp))
                         }
                         if (c.subdomains.isNotEmpty()) {
@@ -739,7 +742,7 @@ internal fun DomainTab(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF161F2A))
+                                    .background(Color(0xFF1C1C23))
                                     .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp))
                                     .padding(10.dp),
                             ) {
@@ -761,9 +764,9 @@ internal fun DomainTab(
                     KaeruCard(accent = if (w.error != null) KaeruTokens.Crimson else KaeruTokens.Emerald) {
                         SectionHeader("Wayback Archive Timeline", count = w.snapshots.size, accent = KaeruTokens.Emerald)
                         Spacer(Modifier.height(6.dp))
-                        if (w.error != null) Text(w.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        if (w.error != null) Text(w.error, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                         if (w.snapshots.isEmpty() && w.error == null) {
-                            Text("No archived snapshots returned by Wayback CDX.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("No archived snapshots returned by Wayback CDX.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (w.snapshots.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -774,7 +777,7 @@ internal fun DomainTab(
                             w.snapshots.reversed().take(20).forEach { snap ->
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("${snap.dateLabel} · HTTP ${snap.statusCode} · ${snap.mimeType}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("${snap.dateLabel} · HTTP ${snap.statusCode} · ${snap.mimeType}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         Text(snap.originalUrl, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
                                     IconButton(onClick = { copyText(ctx, "Wayback URL", snap.archiveUrl) }) {

@@ -12,6 +12,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.froggerpro.assistant.core.PerformancePolicy
 import org.froggerpro.assistant.core.ReportRedactor
+import org.froggerpro.common.KaeruAccess
 import org.froggerpro.common.KaeruRoot
 import org.json.JSONObject
 import java.io.File
@@ -208,14 +209,14 @@ internal object Recovery {
             .putBoolean("cue", snap.cue)
             .apply()
         if (snap.romGlobal.isEmpty() && snap.romSystem.isEmpty()) {
-            return@runInterruptible "Restored Assistant settings. No ROM settings were saved."
+            return@runInterruptible "Restored Crybaby settings. No ROM settings were saved."
         }
         val romOkGlobal = writeRomSettings("global", snap.romGlobal, SAFE_GLOBAL_KEYS)
         val romOkSystem = writeRomSettings("system", snap.romSystem, SAFE_SYSTEM_KEYS)
         if (romOkGlobal && romOkSystem) {
-            "Restored last-known-good Assistant and ROM settings."
+            "Restored last-known-good Crybaby and ROM settings."
         } else {
-            "Restored last-known-good Assistant settings (root unavailable for ROM settings)."
+            "Restored last-known-good Crybaby settings (root unavailable for ROM settings)."
         }
     }
 
@@ -260,14 +261,14 @@ internal object Recovery {
             appendLine("## Device Health")
             appendLine(health(appCtx))
             appendLine()
-            appendLine("## Assistant Recent Exits")
+            appendLine("## Crybaby Recent Exits")
             appendLine(exits(appCtx))
             appendLine()
-            appendLine("## Kaeru Suite Crash & Exit Summary (optional root)")
-            val rootDiag = KaeruRoot.exec(
+            appendLine("## Kaeru Suite Crash & Exit Summary (App access or root)")
+            val rootDiag = KaeruAccess.exec(
                 """
                 echo "--- kaeru exit-info ---"
-                for p in ${packages.joinToString(" ") { "org.froggerpro.$it" }}; do
+                for p in ${packages.joinToString(" ") { appCtx.suitePackage(it) }}; do
                     out=${'$'}(dumpsys activity exit-info "${'$'}p" 2>/dev/null | grep -E 'reason=[0-9]+[(](CRASH|CRASH_NATIVE|ANR|LOW_MEMORY)[)]' | head -5)
                     [ -n "${'$'}out" ] && { echo "[${'$'}p]"; printf '%s\n' "${'$'}out"; }
                 done
@@ -280,7 +281,7 @@ internal object Recovery {
             if (rootDiag.ok && rootDiag.text.isNotBlank()) {
                 appendLine(rootDiag.text.trim())
             } else {
-                appendLine("(Root unavailable or no crash buffer entries for org.froggerpro.*)")
+                appendLine("(No App access or root, or no crash buffer entries for org.froggerpro.*)")
             }
         }
         val redacted = ReportRedactor.redact(raw)

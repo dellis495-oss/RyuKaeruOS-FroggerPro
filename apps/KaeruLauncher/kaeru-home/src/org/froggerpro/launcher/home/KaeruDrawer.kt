@@ -59,11 +59,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,10 +85,24 @@ import org.froggerpro.common.KaeruTokens
 import org.froggerpro.launcher.api.KaeruLauncherHost
 import org.froggerpro.launcher.core.AppEntry
 import org.froggerpro.launcher.core.FuzzyMatcher
+import org.froggerpro.launcher.core.TacticalProfile
+import org.froggerpro.launcher.core.TacticalProfileRules
+import java.io.File
 import org.froggerpro.launcher.settings.IconPacks
 import org.froggerpro.launcher.settings.Prefs
 
 private val drawerIconCache = LruCache<String, ImageBitmap>(256)
+private val ObsidianSheenTop = Color(0xFF191922)
+private val ObsidianSheenBottom = Color(0xFF121218)
+private val ObsidianCard = Color(0xFF14141A)
+private val ObsidianElevated = Color(0xFF1C1C24)
+private val ObsidianBorder = Color(0xFF2A2B36)
+private val ObsidianBorderSpecular = Color(0xFF3A3D4D)
+private val EmeraldGlow = Color(0xFF2CE896)
+private val DrawerMuted = Color(0xFFA0A9A6)
+private val DrawerCardSheenBrush = Brush.verticalGradient(listOf(ObsidianSheenTop, ObsidianSheenBottom))
+private val DrawerFolderSheenBrush = Brush.verticalGradient(listOf(Color(0xFF21222C), ObsidianCard))
+private val DrawerBorderBrush = Brush.verticalGradient(listOf(ObsidianBorderSpecular, ObsidianBorder))
 
 private enum class DrawerFilter(val label: String) {
     ALL("All"),
@@ -111,6 +131,8 @@ fun KaeruDrawer(close: () -> Unit) {
     val gridState = rememberLazyGridState()
 
     var settings by remember { mutableStateOf(Prefs.get(ctx)) }
+    val profileFile = remember(ctx) { File(ctx.filesDir, "tactical_profile.txt") }
+    var profileState by remember { mutableStateOf(TacticalProfileRules.loadSafe(profileFile)) }
     var apps by remember { mutableStateOf<List<DrawerApp>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
     var filter by remember { mutableStateOf(DrawerFilter.ALL) }
@@ -130,13 +152,31 @@ fun KaeruDrawer(close: () -> Unit) {
     }
 
     val open = folder
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(open) {
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            reveal.snapTo(0f)
+            reveal.animateTo(1f, tween(155))
+        } else reveal.snapTo(1f)
+    }
+    val iconMask = remember(settings.iconShape) {
+        when (settings.iconShape) {
+            "circle" -> RoundedCornerShape(50)
+            "square" -> RoundedCornerShape(0)
+            "teardrop" -> RoundedCornerShape(50, 50, 0, 50)
+            else -> RoundedCornerShape(27)
+        }
+    }
     val inFolders = remember(settings.drawerFolders) { settings.drawerFolders.values.flatten().toSet() }
-    val byFilter = remember(apps, filter) {
+    val visibleApps = remember(apps, profileState) {
+        TacticalProfileRules.filterVisible(apps, profileState) { it.pkg }
+    }
+    val byFilter = remember(visibleApps, filter) {
         when (filter) {
-            DrawerFilter.ALL -> apps
-            DrawerFilter.KAERU -> apps.filter { it.isKaeru }
-            DrawerFilter.USER -> apps.filter { !it.isSystem }
-            DrawerFilter.SYSTEM -> apps.filter { it.isSystem }
+            DrawerFilter.ALL -> visibleApps
+            DrawerFilter.KAERU -> visibleApps.filter { it.isKaeru }
+            DrawerFilter.USER -> visibleApps.filter { !it.isSystem }
+            DrawerFilter.SYSTEM -> visibleApps.filter { it.isSystem }
         }
     }
     val byKey = remember(apps) { apps.associateBy { it.entry.key } }
@@ -176,7 +216,7 @@ fun KaeruDrawer(close: () -> Unit) {
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             placeholder = {
                 Text(
                     "Search ${apps.size} apps…",
@@ -201,11 +241,11 @@ fun KaeruDrawer(close: () -> Unit) {
                 }
             } else null,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.72f),
-                unfocusedBorderColor = KaeruTokens.BorderSubtle,
-                cursorColor = KaeruTokens.Emerald,
+                focusedContainerColor = ObsidianSheenTop,
+                unfocusedContainerColor = ObsidianCard,
+                focusedBorderColor = EmeraldGlow.copy(alpha = 0.78f),
+                unfocusedBorderColor = ObsidianBorderSpecular,
+                cursorColor = EmeraldGlow,
             ),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -215,10 +255,10 @@ fun KaeruDrawer(close: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val chipColors = FilterChipDefaults.filterChipColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                containerColor = ObsidianCard,
+                labelColor = DrawerMuted,
                 selectedContainerColor = KaeruTokens.ActivePill,
-                selectedLabelColor = KaeruTokens.Emerald,
+                selectedLabelColor = EmeraldGlow,
             )
             for (f in DrawerFilter.entries) {
                 FilterChip(
@@ -229,10 +269,32 @@ fun KaeruDrawer(close: () -> Unit) {
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = filter == f,
-                        borderColor = KaeruTokens.BorderSubtle,
-                        selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.50f),
+                        borderColor = ObsidianBorder,
+                        selectedBorderColor = EmeraldGlow.copy(alpha = 0.58f),
                     ),
-                    label = { Text(f.label, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                    label = { Text(f.label, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
+                )
+            }
+            for (p in TacticalProfile.entries) {
+                val sel = profileState.active == p
+                FilterChip(
+                    selected = sel,
+                    onClick = {
+                        val next = profileState.copy(active = p)
+                        profileState = next
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { TacticalProfileRules.saveAtomic(profileFile, next) }
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = chipColors,
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = sel,
+                        borderColor = ObsidianBorder,
+                        selectedBorderColor = EmeraldGlow.copy(alpha = 0.58f),
+                    ),
+                    label = { Text(p.label, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 )
             }
             val nextSort = if (settings.drawerSort == "az") "usage" else "az"
@@ -248,8 +310,8 @@ fun KaeruDrawer(close: () -> Unit) {
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = settings.drawerSort == "usage",
-                    borderColor = KaeruTokens.BorderSubtle,
-                    selectedBorderColor = KaeruTokens.Emerald.copy(alpha = 0.50f),
+                    borderColor = ObsidianBorder,
+                    selectedBorderColor = EmeraldGlow.copy(alpha = 0.58f),
                 ),
                 label = { Text(sortLabel, fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
             )
@@ -260,16 +322,16 @@ fun KaeruDrawer(close: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 18.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DrawerCardSheenBrush)
+                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp))
                     .padding(18.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     stringResource(R.string.kaeru_drawer_empty_search),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
+                    color = DrawerMuted,
+                    fontSize = 15.sp,
                 )
             }
         } else if (shown.isEmpty() && folderNames.isEmpty() && open == null) {
@@ -277,16 +339,16 @@ fun KaeruDrawer(close: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 18.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(DrawerCardSheenBrush)
+                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp))
                     .padding(18.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     "No apps in ${filter.label}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
+                    color = DrawerMuted,
+                    fontSize = 15.sp,
                 )
             }
         }
@@ -295,7 +357,10 @@ fun KaeruDrawer(close: () -> Unit) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(4),
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f).fillMaxHeight().graphicsLayer {
+                    alpha = 0.65f + 0.35f * reveal.value
+                    translationY = (1f - reveal.value) * 8.dp.toPx()
+                },
                 contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -312,6 +377,7 @@ fun KaeruDrawer(close: () -> Unit) {
                 items(shown, key = { it.entry.key }) { app ->
                     AppCell(
                         app = app.entry,
+                        mask = iconMask,
                         iconPack = settings.iconPack,
                         onClick = {
                             if (catalog.launch(app.entry.key)) {
@@ -448,7 +514,7 @@ private fun AzIndexRail(letters: List<Char>, onJump: (Char) -> Unit) {
         for (ch in letters) {
             Text(
                 ch.toString(),
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
@@ -474,17 +540,18 @@ private fun FolderBackCell(name: String, onClick: () -> Unit) {
             Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
         }
         Spacer(Modifier.height(6.dp))
-        Text(name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+        Text(name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
     }
 }
 
 @Composable
 private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, onClick: () -> Unit) {
     val ctx = LocalContext.current
+    val previewPx = with(LocalDensity.current) { 20.dp.roundToPx() }
     val previewKeys = remember(appKeys) { appKeys.take(4) }
-    val previewIcons by produceState<List<ImageBitmap?>>(emptyList(), previewKeys, iconPack) {
+    val previewIcons by produceState<List<ImageBitmap?>>(emptyList(), previewKeys, iconPack, previewPx) {
         value = withContext(Dispatchers.IO) {
-            previewKeys.map { key -> loadCachedIcon(ctx, key, iconPack, 72) }
+            previewKeys.map { key -> loadCachedIcon(ctx, key, iconPack, previewPx) }
         }
     }
     Column(
@@ -498,8 +565,8 @@ private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, o
             Column(
                 Modifier
                     .size(52.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                    .background(DrawerFolderSheenBrush, RoundedCornerShape(14.dp))
+                    .border(1.dp, DrawerBorderBrush, RoundedCornerShape(14.dp))
                     .padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
@@ -522,7 +589,7 @@ private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, o
                 ) {
                     Text(
                         "${appKeys.size}",
-                        fontSize = 9.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
@@ -530,7 +597,7 @@ private fun FolderCell(name: String, appKeys: List<String>, iconPack: String?, o
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+        Text(name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
     }
 }
 
@@ -556,37 +623,39 @@ private fun loadCachedIcon(ctx: Context, key: String, iconPack: String?, sizePx:
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppCell(app: AppEntry, iconPack: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun AppCell(app: AppEntry, mask: androidx.compose.ui.graphics.Shape, iconPack: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val ctx = LocalContext.current
-    val cacheKey = remember(app.key, iconPack) { "${app.key}|${iconPack.orEmpty()}|144" }
+    val sizePx = with(LocalDensity.current) { 52.dp.roundToPx() }
+    val cacheKey = "${app.key}|${iconPack.orEmpty()}|$sizePx"
     val initial = remember(cacheKey) { drawerIconCache.get(cacheKey) }
-    val icon by produceState(initial, app.key, iconPack) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) { loadCachedIcon(ctx, app.key, iconPack, 144) }
+    val icon by produceState(initial, cacheKey) {
+        value = initial
+        if (initial == null) {
+            value = withContext(Dispatchers.IO) { loadCachedIcon(ctx, app.key, iconPack, sizePx) }
         }
     }
     Column(
         Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(mask)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val bmp = icon
         if (bmp != null) {
-            Image(bmp, contentDescription = null, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)))
+            Image(bmp, contentDescription = null, modifier = Modifier.size(52.dp).clip(mask))
         } else {
             Box(
                 Modifier
                     .size(52.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
-                    .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(14.dp)),
+                    .background(DrawerCardSheenBrush, mask)
+                    .border(1.dp, DrawerBorderBrush, mask),
             )
         }
         Spacer(Modifier.height(6.dp))
         Text(
             app.label,
-            fontSize = 11.5.sp,
+            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
@@ -620,7 +689,7 @@ private fun AppActionMenuDialog(
             }
         },
         text = {
-            Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ActionMenuItem("Pin to Home", onPin)
                 ActionMenuItem("App Info", onAppInfo)
                 ActionMenuItem("Add to Folder", onAddToFolder)
@@ -636,13 +705,22 @@ private fun AppActionMenuDialog(
 
 @Composable
 private fun ActionMenuItem(label: String, onClick: () -> Unit, destructive: Boolean = false) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            label,
-            modifier = Modifier.fillMaxWidth(),
-            color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        )
-    }
+    val shape = RoundedCornerShape(12.dp)
+    val accent = if (destructive) KaeruTokens.Crimson else ObsidianBorder
+    val bg = if (destructive) Color(0xFF281214) else ObsidianElevated
+    Text(
+        label,
+        color = if (destructive) Color(0xFFFF8E8A) else MaterialTheme.colorScheme.onSurface,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.dp, accent, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    )
 }
 
 @Composable

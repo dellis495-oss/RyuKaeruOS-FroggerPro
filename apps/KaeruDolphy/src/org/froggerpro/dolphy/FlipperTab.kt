@@ -399,19 +399,19 @@ internal fun FlipperTabScreen(
     if (previewTitle != null) {
         AlertDialog(
             onDismissRequest = { previewTitle = null },
-            containerColor = Color(0xFF121A24),
+            containerColor = Color(0xFF16161C),
             title = { Text(previewTitle!!, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
             text = {
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF070B0F))
+                        .background(Color(0xFF050507))
                         .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(10.dp))
                         .padding(10.dp),
                 ) {
                     SelectionContainer {
-                        Text(previewContent.take(6000), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFE2E8F0))
+                        Text(previewContent.take(6000), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFFF0F3F1))
                     }
                 }
             },
@@ -485,7 +485,7 @@ internal fun FlipperTabScreen(
             Text(status, style = MaterialTheme.typography.bodySmall)
         } else item(key = "flipper_hero") {
             HeroPanel(
-                eyebrow = "QFLIPPER HARDWARE BRIDGE",
+                eyebrow = "",
                 title = overview?.name ?: if (usbConnected) "Flipper Zero Linked" else "Flipper Zero Companion",
                 body = status,
                 accent = if (usbConnected) KaeruTokens.Emerald else KaeruTokens.Cyan,
@@ -533,6 +533,7 @@ internal fun FlipperTabScreen(
                     "CLI" to "CLI Console",
                     "SUBGHZ" to "Sub-GHz",
                     "UART" to "UART Serial",
+                    "AUDIT" to "Audit",
                     "ADB" to "ADB",
                     "BLE" to "BLE",
                 ).forEach { (id, label) ->
@@ -545,7 +546,7 @@ internal fun FlipperTabScreen(
                             if (id == "FILES" && usbConnected && entries.isEmpty()) loadDir(currentPath)
                             if (id == "UART") uartAdapters = UartEngine.detectAdapters(ctx)
                         },
-                        label = { Text(label, fontSize = 11.sp) },
+                        label = { Text(label, fontSize = 13.sp) },
                     )
                 }
             }
@@ -585,7 +586,7 @@ internal fun FlipperTabScreen(
                                 val totalMb = ov.sdTotalKb / 1024f
                                 val usedMb = (totalMb - freeMb).coerceAtLeast(0f)
                                 Spacer(Modifier.height(8.dp))
-                                Text("SD Card (/ext)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary)
+                                Text("SD Card (/ext)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.secondary)
                                 Spacer(Modifier.height(4.dp))
                                 SegmentedBar(
                                     listOf(
@@ -653,14 +654,14 @@ internal fun FlipperTabScreen(
                                 FilterChip(
                                     selected = currentPath == p,
                                     onClick = { loadDir(p) },
-                                    label = { Text(p.removePrefix("/ext").ifEmpty { "/ext" }, fontSize = 11.sp) },
+                                    label = { Text(p.removePrefix("/ext").ifEmpty { "/ext" }, fontSize = 13.sp) },
                                 )
                             }
                             if (currentPath != "/ext") {
                                 OutlinedButton(onClick = {
                                     val parent = currentPath.substringBeforeLast('/', "/ext").ifEmpty { "/ext" }
                                     loadDir(parent)
-                                }) { Text("Up", fontSize = 11.sp) }
+                                }) { Text("Up", fontSize = 13.sp) }
                             }
                         }
                     }
@@ -702,8 +703,7 @@ internal fun FlipperTabScreen(
                                 Modifier
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(fileAccent.copy(alpha = 0.14f))
-                                    .border(1.dp, fileAccent.copy(alpha = 0.30f), RoundedCornerShape(10.dp)),
+                                    .background(fileAccent.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -715,7 +715,7 @@ internal fun FlipperTabScreen(
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(entry.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(entry.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     if (entry.isDir) "Directory" else "${entry.sizeBytes} bytes",
                                     fontSize = 11.sp,
@@ -804,7 +804,7 @@ internal fun FlipperTabScreen(
                         StatusPill(if (bleTelemetry.connected) "PAIRED" else if (bleScanning) "SCANNING" else "IDLE", if (bleTelemetry.connected) KaeruTokens.Emerald else KaeruTokens.Cyan)
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text(bleTelemetry.status, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                    Text(bleTelemetry.status, fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary)
                     if (bleTelemetry.connected) {
                         Spacer(Modifier.height(6.dp))
                         KvRow("Device", "${bleTelemetry.deviceName} (${bleTelemetry.address})")
@@ -847,7 +847,7 @@ internal fun FlipperTabScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(dev.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(dev.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 SignalBars(dev.rssi)
                                 Text("${dev.address} · ${dev.rssi} dBm", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -872,11 +872,11 @@ internal fun FlipperTabScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Tune ISM band, modulation preset, and capture window via Flipper Zero USB-C CLI, or inspect saved .sub captures offline.",
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text("Frequency Band", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Violet)
+                    Text("Frequency Band", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Violet)
                     Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(
@@ -895,7 +895,7 @@ internal fun FlipperTabScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Modulation Preset & RX Window", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                    Text("Modulation Preset & RX Window", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
                     Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("AM270", "AM650", "FM238", "FM476").forEach { preset ->
@@ -948,8 +948,8 @@ internal fun FlipperTabScreen(
                 item(key = "subghz_inspector") {
                     KaeruCard(accent = KaeruTokens.Cyan) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Offline .sub Signal Inspector · ${summary.name}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { subInspecting = null }) { Text("Close", fontSize = 11.sp) }
+                            Text("Offline .sub Signal Inspector · ${summary.name}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = KaeruTokens.Cyan, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { subInspecting = null }) { Text("Close", fontSize = 13.sp) }
                         }
                         KvRow("Filetype", summary.fileType)
                         KvRow("Frequency", "${summary.frequencyMhzLabel()} (${summary.frequencyHz} Hz)")
@@ -970,8 +970,8 @@ internal fun FlipperTabScreen(
                             OutlinedButton(onClick = {
                                 previewTitle = summary.name
                                 previewContent = rawText
-                            }) { Text("Raw File", fontSize = 11.sp) }
-                            OutlinedButton(onClick = { copyText(ctx, "Sub-GHz File", rawText) }) { Text("Copy .sub", fontSize = 11.sp) }
+                            }) { Text("Raw File", fontSize = 13.sp) }
+                            OutlinedButton(onClick = { copyText(ctx, "Sub-GHz File", rawText) }) { Text("Copy .sub", fontSize = 13.sp) }
                         }
                     }
                 }
@@ -990,7 +990,7 @@ internal fun FlipperTabScreen(
                 KaeruCard(accent = KaeruTokens.Violet) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(summary.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(summary.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Spacer(Modifier.height(3.dp))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 StatusPill(summary.frequencyMhzLabel(), KaeruTokens.Violet)
@@ -1001,7 +1001,7 @@ internal fun FlipperTabScreen(
                         }
                         OutlinedButton(onClick = {
                             subInspecting = summary to raw
-                        }) { Text("Analyze", fontSize = 11.sp) }
+                        }) { Text("Analyze", fontSize = 13.sp) }
                     }
                     if (summary.keyHex.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
@@ -1017,20 +1017,22 @@ internal fun FlipperTabScreen(
             }
         }
 
+        if (subMode == "AUDIT") {
+            item(key = "audit_panel") { DolphyAuditPanel() }
+        }
+
         if (subMode == "ADB") {
             item(key = "adb_panel") {
                 KaeruCard(accent = KaeruTokens.Cyan) {
                     OutlinedButton(onClick = {
-                        val launch = Intent(Intent.ACTION_MAIN)
-                            .setClassName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.MobileLauncher")
+                        val launch = ryuheartMobile(ctx)
                             .putExtra(org.froggerpro.common.ConsoleChoices.PACKAGE_SCREEN, true)
                         runCatching { ctx.startActivity(launch) }
                             .onFailure { status = "RyuHeart Mobile is unavailable on this build." }
                     }) { Text("Open ZIP sideload or APK installer") }
                     Text("Choose a check, then review the target in RyuHeart. Nothing runs automatically.")
                     org.froggerpro.common.AdbPicker("Battery", 0, "Review in RyuHeart") { name, seconds ->
-                        val intent = Intent(Intent.ACTION_MAIN)
-                            .setClassName("org.froggerpro.ryuheart", "org.froggerpro.ryuheart.MobileLauncher")
+                        val intent = ryuheartMobile(ctx)
                             .putExtra(org.froggerpro.common.ConsoleChoices.PRESET, name)
                             .putExtra(org.froggerpro.common.ConsoleChoices.PERIOD, seconds)
                         runCatching { ctx.startActivity(intent) }
@@ -1056,7 +1058,7 @@ internal fun FlipperTabScreen(
                     val canConnect = !uartBusy && !uartConnected && pendingUartDev == null
                     org.froggerpro.common.BaudPicker(uartBaud, canConnect) { uartBaud = it }
                     Spacer(Modifier.height(6.dp))
-                    Text("Line Framing (Data / Parity / Stop)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
+                    Text("Line Framing (Data / Parity / Stop)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Cyan)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         UartFraming.entries.forEach { f ->
                             FilterChip(
@@ -1067,7 +1069,7 @@ internal fun FlipperTabScreen(
                             )
                         }
                     }
-                    if (uartConnected) Text("Disconnect to change adapter, speed, or framing.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (uartConnected) Text("Disconnect to change adapter, speed, or framing.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = canConnect, onClick = {
@@ -1098,7 +1100,7 @@ internal fun FlipperTabScreen(
                                 OutlinedButton(enabled = canConnect, onClick = { connectUartAdapter(a.device, uartBaud, uartFraming) }) {
                                     Icon(Icons.Filled.Memory, null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("${a.chip}: ${a.label}", fontSize = 11.sp)
+                                    Text("${a.chip}: ${a.label}", fontSize = 13.sp)
                                 }
                             }
                         }
@@ -1110,22 +1112,22 @@ internal fun FlipperTabScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Text("Hex View (RX)", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text("Hex View (RX)", fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Switch(checked = uartHexView, onCheckedChange = { uartHexView = it })
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Text("Hex TX", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text("Hex TX", fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Switch(checked = uartHexTx, onCheckedChange = { uartHexTx = it })
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Protocol Quick-Command Profile", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Emerald)
+                    Text("Protocol Quick-Command Profile", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KaeruTokens.Emerald)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         UartCommandProfile.entries.forEach { prof ->
                             FilterChip(
                                 selected = uartProfile == prof,
                                 onClick = { uartProfile = prof },
-                                label = { Text(prof.label, fontSize = 11.sp) },
+                                label = { Text(prof.label, fontSize = 13.sp) },
                             )
                         }
                     }
@@ -1155,6 +1157,37 @@ internal fun FlipperTabScreen(
                                 },
                             ) {
                                 Text(cmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                    SerialButtonsRow(
+                        input = uartInput,
+                        inputIsHex = uartHexTx,
+                        enabled = !uartBusy,
+                        connected = uartConnected,
+                    ) { button ->
+                        if (!uartConnected) {
+                            uartHexTx = button.hex
+                            uartInput = button.command
+                            status = "Loaded '${button.label}'. Connect an adapter to send it."
+                        } else {
+                            val suffix = uartEnding
+                            uartBusy = true
+                            scope.launch {
+                                try {
+                                    val bytes = if (button.hex) UartEngine.parseHexTx(button.command) else null
+                                    val ok = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            if (bytes != null) UartEngine.writeBytes(bytes) else UartEngine.writeLine(button.command, suffix)
+                                        }.getOrDefault(false)
+                                    }
+                                    if (ok) {
+                                        val line = if (bytes != null) UartEngine.formatHexDump(bytes, "TX") else "> ${button.command}\n"
+                                        uartLog = (uartLog + line).takeLast(12000)
+                                    } else {
+                                        status = "Write incomplete. Check the adapter."
+                                    }
+                                } finally { uartBusy = false }
                             }
                         }
                     }
@@ -1238,13 +1271,13 @@ private fun ConsoleFrame(text: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF070B0F))
+            .background(Color(0xFF050507))
             .border(1.dp, KaeruTokens.BorderSubtle, RoundedCornerShape(12.dp)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0E141C))
+                .background(Color(0xFF0D0D11))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1256,7 +1289,7 @@ private fun ConsoleFrame(text: String) {
             Text(
                 "TERMINAL",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp,
                 color = KaeruTokens.SlateMuted,
@@ -1277,4 +1310,11 @@ private fun ConsoleFrame(text: String) {
             }
         }
     }
+}
+
+/** RyuHeart's phone page. The standalone RyuHeart has one launcher entry, so its main screen takes the request. */
+private fun ryuheartMobile(ctx: Context): Intent {
+    val base = org.froggerpro.common.KaeruSuite.PKG_RYUHEART
+    val pkg = org.froggerpro.common.KaeruSuite.resolvePackage(ctx, base) ?: base
+    return Intent(Intent.ACTION_MAIN).setClassName(pkg, if (pkg == base) "$base.MobileLauncher" else "$base.MainActivity")
 }

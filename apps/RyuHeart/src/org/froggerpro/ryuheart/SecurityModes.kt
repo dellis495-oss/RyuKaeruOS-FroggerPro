@@ -354,10 +354,8 @@ fun OsPostureCard(model: AppModel) {
                 StatusPill(if (prootReady) "PRoot Ready" else "PRoot Missing", ok = prootReady, warn = !prootReady)
                 StatusPill(
                     when (shiz.state) {
-                        ShizukuState.READY -> "Shizuku UID ${shiz.uid}"
-                        ShizukuState.NEED_PERMISSION -> "Shizuku: Authorize"
-                        ShizukuState.STOPPED -> "Shizuku: Stopped"
-                        ShizukuState.NOT_INSTALLED -> "Shizuku: Optional"
+                        ShizukuState.READY -> "App access on"
+                        ShizukuState.NEED_PERMISSION, ShizukuState.STOPPED -> "App access off"
                     },
                     ok = shiz.state == ShizukuState.READY,
                 )
@@ -365,17 +363,7 @@ fun OsPostureCard(model: AppModel) {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = { model.go(Page.ENVIRONMENTS) }, label = { Text("Linux environments") })
-                if (shiz.state == ShizukuState.NEED_PERMISSION) {
-                    AssistChip(
-                        onClick = { scope.launch(Dispatchers.IO) { ShizukuBridge.requestPermission() } },
-                        label = { Text("Authorize Shizuku") },
-                    )
-                } else if (shiz.state != ShizukuState.READY) {
-                    AssistChip(
-                        onClick = { ShizukuBridge.openManager(ctx) },
-                        label = { Text(if (shiz.state == ShizukuState.STOPPED) "Open Shizuku" else "Get Shizuku") },
-                    )
-                }
+                AssistChip(onClick = { model.go(Page.ACCESS) }, label = { Text("App access") })
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -480,7 +468,7 @@ fun OsPostureCard(model: AppModel) {
                     }
                     Text(
                         m.short,
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) m.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

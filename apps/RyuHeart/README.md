@@ -78,6 +78,32 @@ scripts. It drives the scripts in `device/nothing/FroggerPro/chroots/` (`ba-*.sh
 `CHROOT=blackarch|kali`), preferring `/system_ext/bin` and falling back to
 `/data/local/chroots`.
 
+## App access
+
+Home > *App access* does Shizuku's job without another app: commands with ADB rights (uid 2000), for
+RyuHeart itself and for the apps the user allows. Apps made for Shizuku work with it unchanged,
+unless they insist on finding the package `moe.shizuku.privileged.api`.
+
+- `AccessMain` is the service: a process of the shell user started through `app_process`, never part
+  of the app process. It hands its Binder to RyuHeart and to every running app that requests
+  `moe.shizuku.manager.permission.API_V23`, through their `<package>.shizuku` providers.
+- `AccessShell` is the live shell: "ADB shell" in RyuHeart's terminal and, as `rish`, any other
+  terminal app (Home > App access > Other terminals copies the setup). It runs as the terminal app,
+  asks `AccessShellReceiver` for the service and then the user for permission like every other app.
+  `native-pty/ryupty.c` is the real terminal at both ends; without one, `rish -c` uses plain pipes.
+- Kaeru apps use `KaeruAccess` in `KaeruCommon`: Privacy Audit (freeze, force stop, app ops, wipe),
+  Net (connections), Recon (neighbours) and Files (Android/data). It asks for App access first and
+  falls back to root. Blocking single components, other apps' caches and firewall rules stay root only.
+- Starting it: with root (it still runs as uid 2000, so allowed apps never get root), through this
+  phone's own Wireless debugging with a one-time pairing code (`AccessSetupService`,
+  `native-adb/`), or with a command typed on a computer. "Turn on by itself" repeats that after a
+  restart; without root it grants RyuHeart `WRITE_SECURE_SETTINGS` for it.
+- Every app starts without access. `AccessRequestActivity` asks; only the shell user and the system
+  can open it, and it shows nothing unless the service confirms the question. Answers are kept in
+  `/data/local/tmp/ryuheart-access/` by uid, package and signing certificate (`AccessGrants`).
+  An allowed app is as powerful as ADB, so it could also change those answers.
+- After an update of RyuHeart the service restarts itself from the new APK; after removal it ends.
+
 ## Standalone build (other phones)
 
 `frogger-build/build-standalone-ryuheart.sh` builds **RyuHeartStandalone**: the same sources with

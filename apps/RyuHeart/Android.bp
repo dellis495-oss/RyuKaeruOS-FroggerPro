@@ -128,6 +128,40 @@ cc_prebuilt_library_shared {
     system_ext_specific: true,
 }
 
+// RyuHeart's own ADB client for App access. Built and tested by native-adb/build.sh.
+cc_prebuilt_library_shared {
+    name: "libryuadb",
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-adb/arm64-v8a/libryuadb.so"],
+        },
+    },
+    compile_multilib: "64",
+    strip: {
+        none: true,
+    },
+    check_elf_files: false,
+    sdk_version: "current",
+    system_ext_specific: true,
+}
+
+// Not a library: the terminal helper of App access, a program. Built by native-pty/build.sh.
+cc_prebuilt_library_shared {
+    name: "libryupty",
+    arch: {
+        arm64: {
+            srcs: ["prebuilt-adb/arm64-v8a/libryupty.so"],
+        },
+    },
+    compile_multilib: "64",
+    strip: {
+        none: true,
+    },
+    check_elf_files: false,
+    sdk_version: "current",
+    system_ext_specific: true,
+}
+
 java_defaults {
     name: "ryuheart_defaults",
     srcs: ["src/**/*.kt"],
@@ -158,6 +192,8 @@ java_defaults {
         "libkshmem",
         "libkaeru_xz",
         "libklzma",
+        "libryuadb",
+        "libryupty",
     ],
     use_embedded_native_libs: false,
     compile_multilib: "64",
@@ -201,6 +237,8 @@ genrule {
         "-e 's|org\\.froggerpro\\.ryuheart\\.files|org.froggerpro.ryuheart.standalone.files|' " +
         "-e 's|org\\.froggerpro\\.ryuheart\\.favorites|org.froggerpro.ryuheart.standalone.favorites|' " +
         "-e 's|org\\.froggerpro\\.ryuheart\\.status|org.froggerpro.ryuheart.standalone.status|' " +
+        "-e 's|org\\.froggerpro\\.ryuheart\\.appearance|org.froggerpro.ryuheart.standalone.appearance|' " +
+        "-e 's|org\\.froggerpro\\.ryuheart\\.READ_STYLE|org.froggerpro.ryuheart.standalone.READ_STYLE|' " +
         "-e 's|org\\.froggerpro\\.permission\\.KAERU_BRIDGE|org.froggerpro.ryuheart.standalone.KAERU_BRIDGE|' " +
         "-e '/red-team-alias:begin/,/red-team-alias:end/d' " +
         "-e '/blue-team-alias:begin/,/blue-team-alias:end/d' " +

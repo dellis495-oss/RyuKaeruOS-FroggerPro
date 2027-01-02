@@ -800,6 +800,29 @@ object PrivacyAuditEngine {
         File(ctx.filesDir, SNAPSHOT_FILE).delete()
     }
 
+    /** Captures a canonical KPA1 posture snapshot of installed user apps and user CA certificates. */
+    suspend fun capturePostureSnapshot(ctx: Context): PostureSnapshot = withContext(Dispatchers.IO) {
+        val apps = scanInstalledApps(ctx, includeSystem = false, deepScan = false)
+        val permsMap = LinkedHashMap<String, List<String>>()
+        val trackersMap = LinkedHashMap<String, Int>()
+        val flagsList = ArrayList<AppPostureFlags>()
+        for (a in apps) {
+            if (a.grantedSensitivePerms.isNotEmpty()) permsMap[a.pkg] = a.grantedSensitivePerms
+            val tCount = (a.trackers + a.nativeTrackers).distinct().size
+            if (tCount > 0) trackersMap[a.pkg] = tCount
+            val clear = "cleartext" in a.flags
+            val dbg = "debuggable" in a.flags
+            if (clear || dbg || a.isSideloaded) {
+                flagsList += AppPostureFlags(a.pkg, cleartext = clear, debuggable = dbg, sideloaded = a.isSideloaded)
+            }
+        }
+        // An unreadable store must not be saved or scored as "no added certificates".
+        val certs = CertAudit.review(CertAudit.read(), System.currentTimeMillis())
+        check(!certs.unreadable) { "Could not read the certificate store" }
+        val userCerts = certs.added.map { it.sha256 }
+        PostureBaseline.buildSnapshot(permsMap, trackersMap, flagsList, userCerts)
+    }
+
     // ----------------------------- Device Privacy & Security Posture -----------------------------
 
     enum class PostureCategory(val title: String) {
@@ -1053,6 +1076,19 @@ object PrivacyAuditEngine {
             "Cleartext: $cleartextCount · Debuggable: $debuggableCount · Backup: $backupCount",
             debuggableCount > 0 || cleartextCount > 0,
             PostureCategory.APP_HYGIENE,
+        )
+
+        // Certificates added on top of the built-in ones (Network & Radio)
+        val now = System.currentTimeMillis()
+        val certs = CertAudit.review(CertAudit.read(), now)
+        val day = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+        items += PostureItem(
+            "Added Certificates",
+            (listOf(certs.summary) + certs.added.map { c ->
+                "${c.name} (${if (c.expired(now)) "expired" else "until"} ${day.format(java.util.Date(c.notAfterMs))}, SHA-256 ${c.sha256.take(16)})"
+            }).joinToString("\n"),
+            certs.warn,
+            PostureCategory.NETWORK_RADIO,
         )
 
         return items

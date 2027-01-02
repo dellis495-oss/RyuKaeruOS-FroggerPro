@@ -3,9 +3,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.froggerpro.ryuheart">
 
+    <permission android:name="org.froggerpro.ryuheart.READ_STYLE" android:protectionLevel="signature" />
     <permission
         android:name="org.froggerpro.permission.KAERU_BRIDGE"
         android:protectionLevel="signature" />
+    <!-- Defining a permission does not grant it. Needed to open the calculator's vault setup. -->
+    <uses-permission android:name="org.froggerpro.permission.KAERU_BRIDGE" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -17,7 +20,14 @@
     <!-- Android 17: LAN scans, wireless ADB and rootless Linux tools cannot reach the local
          network without this runtime permission. Older versions ignore it. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <!-- Non-root Shizuku API (ADB-level shell & userspace rootfs on unrooted phones). -->
+    <!-- Android 17: RyuHeart's ADB client talks to this phone's own Wireless debugging. -->
+    <uses-permission android:name="android.permission.USE_LOOPBACK_INTERFACE" />
+    <!-- App access after a restart, only when the user turned that on. The second is not granted
+         at install; the user's switch grants it through the access service. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Also works through the separate Shizuku app when that is what runs. -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- Non-root Mobile Analyst & Blue Team audit: list user apps, inspect exports, pull base APKs. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -27,12 +37,15 @@
     <!-- Optional USB OTG Host hardware inspection & non-root USB-Serial console. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
-    <!-- Package visibility: detect Termux:X11 and Shizuku Manager. -->
+    <!-- Package visibility: detect Termux:X11. -->
     <queries>
         <package android:name="com.termux.x11" />
-        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
@@ -43,6 +56,11 @@
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
 
+        <activity android:name=".ToolboxActivity" android:exported="false" />
+        <provider android:name=".AppearanceProvider" android:permission="org.froggerpro.ryuheart.READ_STYLE" android:authorities="org.froggerpro.ryuheart.appearance" android:exported="true" />
+        <service android:name=".RoutineService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local device routines, battery history and game frame overlay" />
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -210,6 +228,53 @@
             </intent-filter>
         </service>
 
+        <!-- Dual boot: restart into Linux in the other slot. The tile asks first. -->
+        <service
+            android:name=".LinuxTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_linux"
+            android:label="@string/tile_linux"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".LinuxSwitchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RyuHeart.Question" />
+        <!-- Share sheet: puts files into the shared encrypted vault for Linux. Asks first. -->
+        <activity
+            android:name=".SendToLinuxActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_linux"
+            android:label="@string/send_linux"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RyuHeart.Question">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".StatusWidget"
+            android:exported="false"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/status_widget" />
+        </receiver>
+
         <service
             android:name=".SessionService"
             android:exported="false"
@@ -314,7 +379,41 @@
                 android:resource="@xml/red_files" />
         </provider>
 
-        <!-- Shizuku binder receiver for non-root standalone mode. -->
+        <!-- App access: pairing and starting, the start after a restart, and the question when an
+             app asks. The question can only be opened by the shell user and the system. -->
+        <service
+            android:name=".AccessSetupService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits for the pairing code of this phone's Wireless debugging, then starts App access" />
+        </service>
+        <receiver
+            android:name=".AccessBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <activity
+            android:name=".AccessRequestActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RyuHeart.Question" />
+
+        <!-- Gives `rish` in a terminal app the access service, which answers only to allowed apps. -->
+        <receiver android:name=".AccessShellReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="org.froggerpro.ryuheart.action.SHELL" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Receives the access service from AccessMain (or from the Shizuku app). -->
         <provider
             android:name=".ShizukuReceiverProvider"
             android:authorities="org.froggerpro.ryuheart.shizuku"

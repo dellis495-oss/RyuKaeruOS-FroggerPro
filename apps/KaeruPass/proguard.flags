@@ -1,0 +1,2 @@
+# Keep KaeruPass pure-Kotlin core public APIs intact under R8.
+-keep class org.froggerpro.pass.core.** { public *; public static *** *$default(...); }

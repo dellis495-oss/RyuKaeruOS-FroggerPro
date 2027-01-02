@@ -36,7 +36,7 @@ class ParrotPrivacyTest {
     @Test fun darkReasonIsTheSpecText() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals(
-            "Dark mode's kill-switch only lets Tor apps (Orbot, Tor Browser) and VPNs out, so AnonSurf can't run. Leave Dark mode first.",
+            "Dark mode's kill-switch only lets Tor apps (Veil, Orbot, Tor Browser) and VPNs out, so AnonSurf can't run. Leave Dark mode first.",
             ctx.getString(R.string.parrot_dark_blocked),
         )
     }

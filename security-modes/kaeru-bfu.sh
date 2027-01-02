@@ -25,22 +25,52 @@ PROC_DIR=/proc
 
 BFU_HOURS=0
 USB_LOCKDOWN=0
+USB_ALLOW_YUBIKEY=0
 
 log() { echo "[kaeru-bfu] $*"; }
 die() { echo "[kaeru-bfu] ERROR: $*" >&2; exit 1; }
 
 load_conf() {
-    [ -f "$CONF" ] && . "$CONF"
+    BFU_HOURS=0
+    USB_LOCKDOWN=0
+    USB_ALLOW_YUBIKEY=0
+    [ -f "$CONF" ] || return 0
+    while IFS='=' read -r k v || [ -n "$k" ]; do
+        case "$k" in
+            BFU_HOURS)
+                case "$v" in
+                    ""|*[!0-9]*) ;;
+                    *)
+                        v=$(printf '%s' "$v" | sed 's/^0*//')
+                        [ -n "$v" ] || v=0
+                        [ "$v" -le 168 ] 2>/dev/null && BFU_HOURS="$v"
+                        ;;
+                esac
+                ;;
+            USB_LOCKDOWN)
+                case "$v" in
+                    0|1) USB_LOCKDOWN="$v" ;;
+                esac
+                ;;
+            USB_ALLOW_YUBIKEY)
+                case "$v" in
+                    0|1) USB_ALLOW_YUBIKEY="$v" ;;
+                esac
+                ;;
+        esac
+    done < "$CONF"
 }
 
 save_conf() {
     mkdir -p "$STATE_DIR"
     chmod 700 "$STATE_DIR"
-    cat > "$CONF" <<EOF
-BFU_HOURS=$BFU_HOURS
-USB_LOCKDOWN=$USB_LOCKDOWN
-EOF
-    chmod 600 "$CONF"
+    tmp=$(mktemp "$STATE_DIR/.bfu.conf.XXXXXX") || die "cannot create temp config"
+    chmod 600 "$tmp"
+    if ! printf 'BFU_HOURS=%s\nUSB_LOCKDOWN=%s\nUSB_ALLOW_YUBIKEY=%s\n' "$BFU_HOURS" "$USB_LOCKDOWN" "$USB_ALLOW_YUBIKEY" > "$tmp" ||
+        ! mv -f "$tmp" "$CONF"; then
+        rm -f "$tmp"
+        die "cannot write $CONF"
+    fi
 }
 
 # Print locked, unlocked or unknown for the user on screen.
@@ -93,6 +123,14 @@ enforce_selinux_guard() {
     esac
 }
 
+usb_yubikey_present() {
+    for _v in "${SYS_USB:-/sys/bus/usb/devices}"/*/idVendor; do
+        [ -r "$_v" ] || continue
+        [ "$(tr -d ' \t\r\n' < "$_v" 2>/dev/null || true)" = "1050" ] && return 0
+    done
+    return 1
+}
+
 usb_enforce_locked() {
     cur=$(getprop sys.usb.config 2>/dev/null)
     if [ -n "$cur" ] && [ "$cur" != "none" ]; then
@@ -100,6 +138,10 @@ usb_enforce_locked() {
         chmod 600 "$SAVED_USB" 2>/dev/null || true
         setprop sys.usb.config none 2>/dev/null || true
         svc usb setFunctions none 2>/dev/null || true
+    fi
+    # Optional YubiKey (VID 1050) allowlist: skip host port kill while a YubiKey is plugged in.
+    if [ "$USB_ALLOW_YUBIKEY" = "1" ] && usb_yubikey_present; then
+        return 0
     fi
     # Also disable USB data signaling at the HAL/port level when supported (blocks USB host/OTG too).
     cmd usb enable-usb-data false 2>/dev/null || true
@@ -232,6 +274,7 @@ case "$cmd" in
         daemon_alive && running=1
         echo "bfu_hours=$BFU_HOURS"
         echo "usb_lockdown=$USB_LOCKDOWN"
+        echo "usb_allow_yubikey=$USB_ALLOW_YUBIKEY"
         echo "daemon_running=$running"
         ;;
     set-hours)
@@ -239,6 +282,8 @@ case "$cmd" in
         case "$h" in
             ""|*[!0-9]*) die "usage: kaeru-bfu set-hours <0|1..168>" ;;
         esac
+        h=$(printf '%s' "$h" | sed 's/^0*//')
+        [ -n "$h" ] || h=0
         [ "$h" -le 168 ] || die "max BFU timeout is 168 hours (7 days)"
         BFU_HOURS="$h"
         save_conf
@@ -254,6 +299,13 @@ case "$cmd" in
             on|1)  USB_LOCKDOWN=1; save_conf; start_daemon_bg; log "Lock-screen USB data lockdown ON." ;;
             off|0) USB_LOCKDOWN=0; save_conf; usb_restore_unlocked; [ "$BFU_HOURS" -le 0 ] && stop_daemon; log "Lock-screen USB data lockdown OFF." ;;
             *)     die "usage: kaeru-bfu usb-lockdown <on|off>" ;;
+        esac
+        ;;
+    yubikey-allow)
+        case "${1:-}" in
+            on|1)  USB_ALLOW_YUBIKEY=1; save_conf; log "USB lockdown YubiKey VID 1050 allowlist ON." ;;
+            off|0) USB_ALLOW_YUBIKEY=0; save_conf; log "USB lockdown YubiKey VID 1050 allowlist OFF." ;;
+            *)     die "usage: kaeru-bfu yubikey-allow <on|off>" ;;
         esac
         ;;
     daemon)

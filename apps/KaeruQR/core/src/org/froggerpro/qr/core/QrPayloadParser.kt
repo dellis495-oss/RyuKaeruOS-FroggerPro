@@ -12,6 +12,8 @@ enum class QrPayloadKind(val label: String) {
     OTP("2FA Authenticator"),
     CONTACT("Contact Card"),
     CRYPTO("Crypto Address"),
+    RECOVERY("LUKS2 Recovery"),
+    AIRGAP("Air-Gap Stream"),
     EMAIL("Email"),
     PHONE("Phone Number"),
     SMS("SMS Message"),
@@ -91,6 +93,8 @@ object QrPayloadParser {
         return when {
             upper.startsWith("WIFI:") -> parseWifi(text, formatLabel)
             upper.startsWith("OTPAUTH://") -> parseOtp(text, formatLabel)
+            upper.startsWith("RYU-LUKS-RECOVERY://") -> parseRecovery(text, formatLabel)
+            QrStreamCodec.isQrStreamFrame(text) -> parseAirGapFrame(text, formatLabel)
             upper.startsWith("BEGIN:VCARD") -> parseVCard(text, formatLabel)
             upper.startsWith("MECARD:") -> parseMeCard(text, formatLabel)
             upper.startsWith("BEGIN:VEVENT") -> parseEvent(text, formatLabel)
@@ -129,13 +133,19 @@ object QrPayloadParser {
         val port = uri?.port ?: -1
         val userInfo = uri?.rawUserInfo
 
+        val rawAuthority = raw.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#')
+        val hasBackslashInAuthority = '\\' in rawAuthority
+        if (hasBackslashInAuthority) {
+            warnings += "URL authority contains backslash (\\) — common browser-normalization phishing trick."
+        }
         if (scheme == "http") warnings += "Unencrypted HTTP link (cleartext traffic)."
         if (!userInfo.isNullOrBlank()) warnings += "URL contains embedded credentials/user-info (@) — common phishing trick."
+        val isLiteralIp = host.isNotEmpty() && (IPV4_RE.matches(host) || host.startsWith("["))
         if (host.isNotEmpty()) {
             if (host.startsWith("xn--") || host.contains(".xn--")) {
                 warnings += "Punycode / internationalized domain (IDN) — inspect carefully for lookalike characters."
             }
-            if (IPV4_RE.matches(host) || host.startsWith("[")) {
+            if (isLiteralIp) {
                 warnings += "Direct IP-address URL instead of a domain name."
             }
             if (host in URL_SHORTENERS || URL_SHORTENERS.any { host.endsWith(".$it") }) {
@@ -154,7 +164,8 @@ object QrPayloadParser {
 
         val (cleanUrl, stripped) = stripTrackingParams(raw)
         val risk = when {
-            !userInfo.isNullOrBlank() || host.contains("xn--") || IPV4_RE.matches(host) -> QrRiskLevel.HIGH
+            hasBackslashInAuthority || uri == null || host.isEmpty() ||
+                !userInfo.isNullOrBlank() || host.contains("xn--") || isLiteralIp -> QrRiskLevel.HIGH
             warnings.isNotEmpty() -> QrRiskLevel.CAUTION
             else -> QrRiskLevel.SAFE
         }
@@ -249,6 +260,75 @@ object QrPayloadParser {
             wifiPassword = pass,
             wifiSecurity = sec,
             wifiHidden = hidden,
+        )
+    }
+
+    private fun parseAirGapFrame(raw: String, formatLabel: String): ParsedQrPayload {
+        val frame = runCatching { QrStreamCodec.parseFrame(raw) }.getOrElse { err ->
+            return ParsedQrPayload(
+                raw = raw,
+                formatLabel = formatLabel,
+                kind = QrPayloadKind.AIRGAP,
+                title = "Invalid Air-Gap Frame",
+                summary = err.message ?: "CRC or KQR1 format error",
+                fields = listOf(QrField("Frame", raw, sensitive = true)),
+                warnings = listOf(
+                    "KQR1 air-gap frame failed validation (${err.message ?: "invalid"}).",
+                    "Excluded from persistent history.",
+                ),
+                risk = QrRiskLevel.HIGH,
+            )
+        }
+        return ParsedQrPayload(
+            raw = raw,
+            formatLabel = formatLabel,
+            kind = QrPayloadKind.AIRGAP,
+            title = "Air-Gap Chunk ${frame.index}/${frame.total}",
+            summary = "Transfer ${frame.transferId.take(8)}… · CRC ${frame.crc32Hex} (no history)",
+            fields = listOf(
+                QrField("Transfer ID", frame.transferId),
+                QrField("Chunk", "${frame.index} / ${frame.total}"),
+                QrField("CRC-32", frame.crc32Hex),
+                QrField("SHA-256 Prefix", frame.sha256Prefix),
+                QrField("Chunk Data", "${frame.data.size} bytes", sensitive = true),
+            ),
+            warnings = listOf("Air-gapped KQR1 stream frame — excluded from persistent history."),
+            risk = QrRiskLevel.SAFE,
+        )
+    }
+
+    private fun parseRecovery(raw: String, formatLabel: String): ParsedQrPayload {
+        val parsed = runCatching { RecoveryQrCard.parse(raw) }.getOrElse { err ->
+            return ParsedQrPayload(
+                raw = raw,
+                formatLabel = formatLabel,
+                kind = QrPayloadKind.RECOVERY,
+                title = "Invalid Recovery QR",
+                summary = err.message ?: "CRC or format error",
+                fields = listOf(QrField("Payload", raw, sensitive = true)),
+                warnings = listOf(
+                    "LUKS2 recovery QR failed validation (${err.message ?: "invalid"}).",
+                    "Never save recovery keys to plaintext history or screenshots.",
+                ),
+                risk = QrRiskLevel.HIGH,
+            )
+        }
+        val b32 = RecoveryQrCard.base32EncodeNoPad(parsed.keyBytes)
+        parsed.zeroize()
+        return ParsedQrPayload(
+            raw = raw,
+            formatLabel = formatLabel,
+            kind = QrPayloadKind.RECOVERY,
+            title = "Recovery Key · ${parsed.target} (slot ${parsed.slot})",
+            summary = "Offline LUKS2 recovery key · CRC ${parsed.crcHex} (excluded from history)",
+            fields = listOf(
+                QrField("Target", parsed.target),
+                QrField("Slot", parsed.slot.toString()),
+                QrField("CRC-32 (SHA-256)", parsed.crcHex),
+                QrField("Recovery Key", b32, sensitive = true),
+            ),
+            warnings = listOf("Contains an offline LUKS2 recovery key — keep offline and never save to history."),
+            risk = QrRiskLevel.CAUTION,
         )
     }
 

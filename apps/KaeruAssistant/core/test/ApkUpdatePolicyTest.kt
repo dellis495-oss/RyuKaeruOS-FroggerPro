@@ -58,6 +58,20 @@ object ApkUpdatePolicyTest {
             "uninstalled rejected",
         )
     }
+
+    fun standaloneTakesOnlyItsOwnFlavour() {
+        val own = installed.copy(packageName = "org.froggerpro.files.standalone")
+        assertUpdate(
+            ApkUpdatePolicy.verify(own, candidate(pkg = own.packageName), standalone = true) is ApkUpdatePolicy.Verdict.Approved,
+            "own flavour approved",
+        )
+        assertUpdate(ApkUpdatePolicy.verify(installed, candidate(), standalone = true) is ApkUpdatePolicy.Verdict.Rejected, "ROM app rejected")
+        assertUpdate(
+            ApkUpdatePolicy.verify(own, candidate(pkg = own.packageName, signers = setOf("112233")), standalone = true)
+                is ApkUpdatePolicy.Verdict.Rejected,
+            "wrong signer rejected",
+        )
+    }
 }
 
 fun main() {
@@ -65,4 +79,5 @@ fun main() {
     ApkUpdatePolicyTest.rejectsMismatchedSigner()
     ApkUpdatePolicyTest.rejectsDowngradeOrEqualVersion()
     ApkUpdatePolicyTest.rejectsDebuggableAndNonRomPackages()
+    ApkUpdatePolicyTest.standaloneTakesOnlyItsOwnFlavour()
 }

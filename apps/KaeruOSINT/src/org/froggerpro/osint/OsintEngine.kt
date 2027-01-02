@@ -41,7 +41,7 @@ object OsintEngine {
     const val TOR_HOST = "127.0.0.1"
     const val TOR_SOCKS_PORT = 9050
 
-    /** True if a Tor SOCKS listener (Orbot / Kaeru Dark) accepts connections on 127.0.0.1:9050. */
+    /** True if a Tor SOCKS listener (Veil / Orbot / Kaeru Dark) accepts connections on 127.0.0.1:9050. */
     suspend fun torReachable(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             java.net.Socket().use { it.connect(InetSocketAddress(TOR_HOST, TOR_SOCKS_PORT), 800) }
@@ -70,32 +70,61 @@ object OsintEngine {
                 followRedirects = followRedirects,
             )
         }
-        var conn: HttpURLConnection? = null
-        try {
-            val url = URL(urlStr)
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                requestMethod = method
-                instanceFollowRedirects = followRedirects
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Accept-Language", "en-US,en;q=0.5")
-                for ((k, v) in extraHeaders) setRequestProperty(k, v)
+        var current = urlStr
+        var headersToSend = extraHeaders
+        val maxRedirects = if (followRedirects) 6 else 0
+        var hops = 0
+        while (true) {
+            val url = URL(current)
+            checkRedirectTargetSafe(url, useTor = false)
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                    requestMethod = method
+                    // Follow redirects manually so every hop passes checkRedirectTargetSafe().
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", UA)
+                    setRequestProperty("Accept-Language", "en-US,en;q=0.5")
+                    for ((k, v) in headersToSend) setRequestProperty(k, v)
+                }
+                val code = conn.responseCode
+                val msg = conn.responseMessage ?: ""
+                val headers = conn.headerFields
+                    .filterKeys { it != null }
+                    .flatMap { (k, vals) -> vals.map { k!! to it } }
+                    .sortedBy { it.first.lowercase(Locale.US) }
+                if (followRedirects && code in 300..399) {
+                    val loc = headers.firstOrNull { it.first.equals("Location", ignoreCase = true) }?.second
+                    if (!loc.isNullOrBlank()) {
+                        if (hops >= maxRedirects) throw IllegalStateException("Too many redirects")
+                        val nextUrl = URL(url, loc)
+                        checkRedirectTargetSafe(nextUrl, useTor = false)
+                        val sameOrigin = url.protocol.equals(nextUrl.protocol, ignoreCase = true) &&
+                            url.host.equals(nextUrl.host, ignoreCase = true) &&
+                            (if (url.port != -1) url.port else url.defaultPort) ==
+                            (if (nextUrl.port != -1) nextUrl.port else nextUrl.defaultPort)
+                        if (!sameOrigin && headersToSend.isNotEmpty()) {
+                            headersToSend = headersToSend.filterKeys {
+                                !it.equals("Authorization", ignoreCase = true) &&
+                                    !it.equals("Cookie", ignoreCase = true)
+                            }
+                        }
+                        current = nextUrl.toString()
+                        hops++
+                        continue
+                    }
+                }
+                val body = if (method.equals("HEAD", ignoreCase = true) || maxBodyBytes <= 0) "" else readBody(conn, maxBodyBytes)
+                val cipher = if (conn is HttpsURLConnection) conn.cipherSuite else null
+                val certs = if (conn is HttpsURLConnection) {
+                    runCatching { conn.serverCertificates.filterIsInstance<X509Certificate>() }.getOrDefault(emptyList())
+                } else emptyList()
+                return SimpleHttpResponse(code, msg, headers, body, cipher, certs)
+            } finally {
+                conn?.disconnect()
             }
-            val code = conn.responseCode
-            val msg = conn.responseMessage ?: ""
-            val headers = conn.headerFields
-                .filterKeys { it != null }
-                .flatMap { (k, vals) -> vals.map { k!! to it } }
-                .sortedBy { it.first.lowercase(Locale.US) }
-            val body = if (method.equals("HEAD", ignoreCase = true) || maxBodyBytes <= 0) "" else readBody(conn, maxBodyBytes)
-            val cipher = if (conn is HttpsURLConnection) conn.cipherSuite else null
-            val certs = if (conn is HttpsURLConnection) {
-                runCatching { conn.serverCertificates.filterIsInstance<X509Certificate>() }.getOrDefault(emptyList())
-            } else emptyList()
-            return SimpleHttpResponse(code, msg, headers, body, cipher, certs)
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -113,6 +142,7 @@ object OsintEngine {
             val b0 = b[0].toInt() and 0xFF
             val b1 = b[1].toInt() and 0xFF
             if (b0 == 127 || b0 == 0 || b0 == 10) return true
+            if (b0 == 100 && (b1 and 0xC0) == 0x40) return true
             if (b0 == 169 && b1 == 254) return true
             if (b0 == 172 && b1 in 16..31) return true
             if (b0 == 192 && b1 == 168) return true
@@ -238,6 +268,23 @@ object OsintEngine {
             }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    /** DNS reply code for a name (0 exists, 3 does not), or null when there was no usable answer. */
+    suspend fun dnsStatus(domain: String, useTor: Boolean, provider: DohProvider): Int? = withContext(Dispatchers.IO) {
+        try {
+            val resp = fetchHttp(
+                urlStr = provider.queryUrl(domain, "NS"),
+                useTor = useTor,
+                method = "GET",
+                extraHeaders = mapOf("Accept" to "application/dns-json"),
+                timeoutMs = 8000,
+                maxBodyBytes = 64 * 1024,
+            )
+            if (resp.code != 200) null else JSONObject(resp.body).let { if (it.has("Status")) it.getInt("Status") else null }
+        } catch (_: Exception) {
+            null
         }
     }
 
