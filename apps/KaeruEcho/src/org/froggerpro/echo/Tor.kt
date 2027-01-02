@@ -101,8 +101,9 @@ internal class Tor(private val ctx: Context, private val onState: () -> Unit, pr
             p.inputStream.bufferedReader().forEachLine { line ->
                 if ("[err]" in line) last = line.substringAfter("[err] ")
                 Regex("Bootstrapped (\\d{1,3})%").find(line)?.groupValues?.get(1)?.toInt()?.let { done ->
-                    if (done == 100) { prepare(); opened().forEach { (h, k) -> open(h, k) } }
-                    show(mine, done, null)
+                    // Trouble with our own storage is no reason to stop Tor.
+                    val trouble = if (done < 100) null else runCatching { prepare(); opened().forEach { (h, k) -> open(h, k) } }.exceptionOrNull()
+                    show(mine, done, trouble?.let { "Your contacts can't be opened: ${it.message}" })
                 }
             }
         } finally {

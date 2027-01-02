@@ -239,7 +239,7 @@ private fun Welcome(a: MainActivity, done: () -> Unit) {
 private fun TorLine(a: MainActivity) {
     a.echo.changes.collectAsState().value
     val t = a.echo.tor
-    if (t.percent < 100) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    if (t.percent < 100 || t.problem != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text(t.problem ?: "Connecting to Tor: ${t.percent}%", color = if (t.problem != null) MaterialTheme.colorScheme.error else quiet, style = MaterialTheme.typography.bodySmall)
         LinearProgressIndicator({ t.percent / 100f }, Modifier.fillMaxWidth().padding(top = 4.dp))
     }

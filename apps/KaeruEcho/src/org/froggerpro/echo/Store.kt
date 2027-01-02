@@ -43,7 +43,8 @@ internal class Store(private val ctx: Context) {
     private val sealed by lazy { Sealed(dataKey()) }
     private val files = File(ctx.filesDir, "f").apply { mkdirs() }
     private val helper = object : SQLiteOpenHelper(ctx, "echo", null, 1) {
-        override fun onConfigure(db: SQLiteDatabase) { db.execSQL("PRAGMA secure_delete=ON"); db.enableWriteAheadLogging(); db.execSQL("PRAGMA synchronous=FULL") }
+        // Each connection needs both. execSQL can't do it, because the first one answers with a value.
+        override fun onConfigure(db: SQLiteDatabase) { db.enableWriteAheadLogging(); db.execPerConnectionSQL("PRAGMA secure_delete=ON", null); db.execPerConnectionSQL("PRAGMA synchronous=FULL", null) }
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE people(id TEXT PRIMARY KEY, bond INTEGER NOT NULL, about BLOB NOT NULL, seconds INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL, yes INTEGER NOT NULL DEFAULT 0)")
             db.execSQL("CREATE TABLE notes(n INTEGER PRIMARY KEY, who TEXT NOT NULL, id TEXT NOT NULL, mine INTEGER NOT NULL, at INTEGER NOT NULL, mark INTEGER NOT NULL, seconds INTEGER NOT NULL, ends INTEGER NOT NULL DEFAULT 0, kind INTEGER NOT NULL, text BLOB NOT NULL, UNIQUE(who, id))")
