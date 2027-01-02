@@ -581,15 +581,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The engine puts the app's name into every request unless it is told not to. */
-    private fun hideAppName(web: WebView) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            android.util.Log.w("KaeruOnion", "the engine can't leave out the app name")
-            return
-        }
-        androidx.webkit.internal.WebViewGlueCommunicator.getCompatConverter().convertSettings(web.settings).requestedWithHeaderOriginAllowList = emptySet()
-    }
-
     private fun check(url: Uri, tab: Tab?): WebResourceResponse? {
         val host = url.host?.lowercase() ?: return null
         val plain = url.scheme == "http" && !Address.isLocal(host) && !Address.isOnion(host) && host !in plainAllowed
@@ -631,7 +622,6 @@ class MainActivity : ComponentActivity() {
             // Leaves out the phone model and Android build.
             userAgentString = userAgentString.replace(Regex("\\(Linux; Android [^)]*\\)"), "(Linux; Android 10; K)").replace(" Version/4.0", "")
         }
-        hideAppName(web)
         web.importantForAutofill = autofill
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
