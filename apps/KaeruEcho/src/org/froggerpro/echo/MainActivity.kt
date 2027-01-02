@@ -146,9 +146,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
     override fun onStart() { super.onStart(); if (echo.name.isNotEmpty()) begin() }
-    override fun onStop() { echo.open = null; Pictures.forget(); lifecycleScope.launch(Dispatchers.IO) { echo.stop("app") }; super.onStop() }
+    override fun onStop() { echo.open = null; Pictures.forget(); echo.shown(false); super.onStop() }
 
-    internal fun begin() { lifecycleScope.launch(Dispatchers.IO) { echo.start("app") }; EchoService.update(this) }
+    internal fun begin() { echo.shown(true); EchoService.update(this) }
 
     private fun take(intent: Intent) {
         setIntent(Intent(Intent.ACTION_MAIN))

@@ -79,6 +79,14 @@ internal class Echo private constructor(private val ctx: Context) : Desk {
         tor.stop()
     }
 
+    private val line = Executors.newSingleThreadScheduledExecutor()
+    private var leaving: ScheduledFuture<*>? = null
+    /** The app is on the screen, or not any more. A short look elsewhere does not take the connection down. */
+    @Synchronized fun shown(on: Boolean) {
+        leaving?.cancel(false)
+        leaving = if (on) { line.execute { start("app") }; null } else line.schedule({ stop("app") }, 60, TimeUnit.SECONDS)
+    }
+
     @Synchronized fun running(user: String) = user in users
     /** The phone woke up for a moment. */
     fun nudge() = work.execute { awake { runCatching { if (store.sweep()) changed() }; goAll(fresh = true); Thread.sleep(3_000) } }

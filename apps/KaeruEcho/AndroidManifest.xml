@@ -48,7 +48,7 @@
         </activity>
 
         <service android:name=".EchoService" android:exported="false" android:foregroundServiceType="remoteMessaging" />
-        <receiver android:name=".Wake" android:exported="true">
+        <receiver android:name=".Wake" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
