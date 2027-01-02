@@ -279,8 +279,8 @@ class MainActivity : ComponentActivity() {
         // Opened again from recent apps: the old link must not come back after it was erased.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             // Android may have closed the app while Tor was on. Never open the next page without it unasked.
-            if (torBefore) useTor(true) { take(intent) } else take(intent)
-        } else if (torBefore) useTor(true)
+            if (torBefore) useTor(true) { take(intent) } else { take(intent); goHome() }
+        } else if (torBefore) useTor(true) else goHome()
         if (onlyTor) startOwnTor()
     }
 
@@ -336,7 +336,7 @@ class MainActivity : ComponentActivity() {
 
     internal fun newIdentity() {
         erase()
-        if (onlyTor) ownTor.newIdentity()
+        if (onlyTor) ownTor.newIdentity() else goHome()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -439,6 +439,9 @@ class MainActivity : ComponentActivity() {
         tab.plainOffer = null
         tab.web.loadUrl(url, HEADERS)
     }
+
+    /** The start page. Through Tor it never opens by itself, because a visit at every start would make the owner easy to recognise. */
+    private fun goHome() { if (!onlyTor && !tor && !torPending && tabs.isEmpty() && lanWaiting == null && draft == null) open(HOME_PAGE) }
 
     internal fun closeTab(index: Int) {
         val tab = tabs.removeAt(index)
@@ -977,7 +980,7 @@ private fun BrowserApp(activity: MainActivity) {
                 if (activity.tabs.isEmpty()) Text("No open tabs")
             }
         },
-        confirmButton = { TextButton({ activity.current = -1; showTabs = false }) { Text("New tab") } },
+        confirmButton = { TextButton({ activity.current = -1; showTabs = false; if (!activity.onlyTor && !activity.tor) activity.open(HOME_PAGE, newTab = true) }) { Text("New tab") } },
         dismissButton = { TextButton({ showTabs = false }) { Text("Done") } },
     )
     activity.download?.let { (url, name) ->
@@ -999,7 +1002,13 @@ private fun Home(activity: MainActivity) = Column(Modifier.fillMaxSize().padding
         else "Nothing is kept. Sites and your network still see your address.",
         Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    HomeLink(activity)
 }
+
+/** Our own site. */
+@Composable
+internal fun HomeLink(activity: MainActivity) = TextButton({ activity.open(HOME_PAGE) }) { Text("reapingonline.org") }
+internal const val HOME_PAGE = "https://reapingonline.org/"
 
 @Composable
 private fun Problem(activity: MainActivity, tab: Tab, text: String) = Surface(Modifier.fillMaxSize()) {

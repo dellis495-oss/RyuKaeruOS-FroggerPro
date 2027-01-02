@@ -41,6 +41,7 @@ internal fun OnionHome(activity: MainActivity) =
                 Text("If this takes minutes, your network may block Tor. Try a bridge in the menu.", color = quiet)
             }
         }
+        if (activity.tor) HomeLink(activity)
         Text("Safety: ${activity.safety.label}", color = quiet)
         if (activity.clockShows) Text("On this phone, sites can see your time zone.", color = MaterialTheme.colorScheme.error)
         Text("Sites don't see your address. They can still notice that this is not the official Tor Browser, and may recognise this phone " +
