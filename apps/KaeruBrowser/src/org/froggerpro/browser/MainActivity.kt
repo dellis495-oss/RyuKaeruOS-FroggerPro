@@ -292,7 +292,7 @@ class MainActivity : ComponentActivity() {
         ownTor.onPort = { port -> lastPort = port; connect() }
         if (ownTor.percent == 0) ownTor.start(bridges())
         lifecycleScope.launch {
-            engineSafe = !leaksAddress()
+            engineSafe = !leaksAddress() && hidesClock()
             android.util.Log.i("KaeruOnion", "web engine keeps the address: $engineSafe")
             connect()
         }
@@ -552,6 +552,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun tellClock() { if (onlyTor) (application as? OnionApp)?.tellClock() }
+
+    /** Whether pages really get UTC instead of the phone's time zone. */
+    private suspend fun hidesClock(): Boolean {
+        val web = WebView(this)
+        try {
+            @SuppressLint("SetJavaScriptEnabled")
+            web.settings.javaScriptEnabled = true
+            web.loadDataWithBaseURL("https://check.invalid/", "<p>", "text/html", "utf-8", null)
+            var seen = ""
+            for (i in 1..25) {
+                delay(200)
+                tellClock()
+                delay(50)
+                seen = js(web, "new Date(2027,0,1).getTimezoneOffset()+' '+new Date(2027,6,1).getTimezoneOffset()+' '+Intl.DateTimeFormat().resolvedOptions().timeZone")
+                if (seen == "\"0 0 UTC\"") return true
+            }
+            android.util.Log.i("KaeruOnion", "pages see the time zone $seen")
+            return false
+        } finally {
+            web.destroy()
+        }
+    }
+
+    /** The engine puts the app's name into every request unless it is told not to. */
+    private fun hideAppName(web: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            android.util.Log.w("KaeruOnion", "the engine can't leave out the app name")
+            return
+        }
+        androidx.webkit.internal.WebViewGlueCommunicator.getCompatConverter().convertSettings(web.settings).requestedWithHeaderOriginAllowList = emptySet()
+    }
+
     private fun check(url: Uri, tab: Tab?): WebResourceResponse? {
         val host = url.host?.lowercase() ?: return null
         val plain = url.scheme == "http" && !Address.isLocal(host) && !Address.isOnion(host) && host !in plainAllowed
@@ -593,6 +626,7 @@ class MainActivity : ComponentActivity() {
             // Leaves out the phone model and Android build.
             userAgentString = userAgentString.replace(Regex("\\(Linux; Android [^)]*\\)"), "(Linux; Android 10; K)").replace(" Version/4.0", "")
         }
+        hideAppName(web)
         web.importantForAutofill = autofill
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -627,6 +661,8 @@ class MainActivity : ComponentActivity() {
                     return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 tab.page = host
+                // The page may get a new process, which has to know before its scripts run.
+                if (onlyTor) view.post { tellClock() }
                 return null
             }
             return check(request.url, tab)
@@ -659,6 +695,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            tellClock()
             tab.blocked.set(0)
             tab.blockedShown = 0
             tab.url = url

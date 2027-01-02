@@ -10,7 +10,7 @@ fun main() {
         "http://example.com/x" to "https://example.com/x", "http://example.com:80/x" to "https://example.com/x",
         "http://example.com:8080/x" to "http://example.com:8080/x", "HTTPS://Example.com" to "HTTPS://Example.com",
         "192.168.0.1" to "http://192.168.0.1", "192.168.0.1:8443/a" to "http://192.168.0.1:8443/a", "localhost:8080" to "http://localhost:8080",
-        "8.8.8.8" to "https://8.8.8.8", "router.lan" to "http://router.lan", "abc.onion" to "https://abc.onion", "http://abc.onion" to "http://abc.onion",
+        "8.8.8.8" to "https://8.8.8.8", "router.lan" to "http://router.lan", "abc.onion" to "http://abc.onion", "https://abc.onion" to "https://abc.onion", "abc.onion.evil.com" to "https://abc.onion.evil.com", "http://abc.onion" to "http://abc.onion",
         "two words" to s + "two+words", "word" to s + "word", "1.5" to s + "1.5", "what is 3.14?" to s + "what+is+3.14%3F",
         "javascript:alert(1)" to s + "javascript%3Aalert%281%29", "file:///data/x" to s + "file%3A%2F%2F%2Fdata%2Fx", "c++" to s + "c%2B%2B", "" to null,
     )

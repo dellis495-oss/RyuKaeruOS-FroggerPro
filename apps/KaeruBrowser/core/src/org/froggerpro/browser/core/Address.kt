@@ -22,7 +22,10 @@ object Address {
         // "localhost:8080" and "192.168.0.1:80" look like a scheme or have none; other schemes are searched for.
         if (text.none { it.isWhitespace() }) {
             val h = host("https://$text")
-            if (h != null && (isLocal(h) || looksLikeName(h))) return (if (isLocal(h)) "http://" else "https://") + text
+            if (h != null && (isLocal(h) || looksLikeName(h))) {
+                // Tor encrypts .onion pages itself, and many of them don't answer to https.
+                return (if (isLocal(h) || isOnion(h)) "http://" else "https://") + text
+            }
         }
         return find(text, search)
     }
