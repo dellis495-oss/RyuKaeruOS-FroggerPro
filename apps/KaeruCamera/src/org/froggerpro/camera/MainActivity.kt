@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -42,6 +43,9 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileDescriptorOutputOptions
@@ -359,6 +363,7 @@ private fun KaeruCameraApp(
     var forensicMode by remember { mutableStateOf(prefs.getBoolean("forensic_mode", false)) }
     var glyphCue by remember { mutableStateOf(prefs.getBoolean("glyph_cue", true)) }
     var showLevel by remember { mutableStateOf(prefs.getBoolean("show_level", true)) }
+    var highResPhoto by remember { mutableStateOf(prefs.getBoolean("high_res_photo", false)) }
     var recordAudio by remember { mutableStateOf(prefs.getBoolean("record_audio", true)) }
     var gridOverlay by remember {
         mutableStateOf(GridOverlay.entries.firstOrNull { it.name == prefs.getString("grid", null) } ?: GridOverlay.THIRDS)
@@ -519,13 +524,13 @@ private fun KaeruCameraApp(
 
     val previewView = remember {
         PreviewView(ctx).apply {
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+            scaleType = PreviewView.ScaleType.FIT_CENTER
         }
     }
 
-    // Bind CameraX use-cases whenever lens, mode, extension, or video quality changes
-    DisposableEffect(lifecycleOwner, cameraProvider, activeLens, mode, extMode, videoQuality, hasCameraPerm) {
+    // Bind CameraX use-cases whenever lens, mode, extension, high-res toggle, or video quality changes
+    DisposableEffect(lifecycleOwner, cameraProvider, activeLens, mode, extMode, highResPhoto, videoQuality, hasCameraPerm) {
         val provider = cameraProvider
         val lens = activeLens
         if (!hasCameraPerm || provider == null || lens == null) return@DisposableEffect onDispose {}
@@ -535,15 +540,30 @@ private fun KaeruCameraApp(
             activeRecording = null
             provider.unbindAll()
 
-            val preview = Preview.Builder().build().also {
-                it.surfaceProvider = previewView.surfaceProvider
-            }
+            val previewResSelector = ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                .build()
+            val preview = Preview.Builder()
+                .setResolutionSelector(previewResSelector)
+                .build()
+                .also {
+                    it.surfaceProvider = previewView.surfaceProvider
+                }
             val effectiveExt = if (mode == CaptureMode.PHOTO) extMode else CameraExtMode.OFF
             val selector = CameraHardware.selectorWithExtension(lens, effectiveExt, extensionsManager)
 
             val cam = if (mode == CaptureMode.PHOTO) {
+                val photoResSelector = ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                    .setAllowedResolutionMode(
+                        if (highResPhoto) ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE
+                        else ResolutionSelector.PREFER_CAPTURE_RATE_OVER_HIGHER_RESOLUTION,
+                    )
+                    .build()
                 val ic = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setResolutionSelector(photoResSelector)
                     .setFlashMode(
                         when (flash) {
                             FlashOption.AUTO -> ImageCapture.FLASH_MODE_AUTO
@@ -565,6 +585,11 @@ private fun KaeruCameraApp(
                 provider.bindToLifecycle(lifecycleOwner, selector, preview, vc)
             }
             boundCamera = cam
+            CameraHardware.applyQualityCaptureOptions(
+                camera = cam,
+                isPhotoMode = mode == CaptureMode.PHOTO,
+                extensionActive = effectiveExt != CameraExtMode.OFF,
+            )
             zoomRatio = 1.0f
             val expState = cam.cameraInfo.exposureState
             if (expState.isExposureCompensationSupported) {
@@ -623,7 +648,6 @@ private fun KaeruCameraApp(
         if (capturing) return
         capturing = true
         shutterFlashAlpha = 0.72f
-        pulseShutterHaptic(ctx)
         if (glyphCue) KaeruSuite.sendGlyphCue(ctx, "frog")
 
         ic.takePicture(
@@ -637,6 +661,8 @@ private fun KaeruCameraApp(
                     image.close()
 
                     scope.launch {
+                        // Vibrate only after exposure finishes so the motor cannot shake the lens.
+                        pulseShutterHaptic(ctx)
                         // Without EXTRA_OUTPUT the caller expects a small bitmap in "data" and no saved file.
                         if (isExternalImageCapture && externalOutputUri == null) {
                             val small = withContext(Dispatchers.Default) { decodeUpright(bytes, rot, RESULT_MAX_EDGE) }
@@ -845,9 +871,15 @@ private fun KaeruCameraApp(
         // Live viewfinder with pinch-to-zoom & tap-to-focus
         AndroidView(
             factory = {
+                var wasScaling = false
                 val scaleDetector = ScaleGestureDetector(
                     ctx,
                     object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                            wasScaling = true
+                            return true
+                        }
+
                         override fun onScale(detector: ScaleGestureDetector): Boolean {
                             val cam = boundCamera ?: return false
                             val zs = cam.cameraInfo.zoomState.value ?: return false
@@ -860,17 +892,31 @@ private fun KaeruCameraApp(
                 )
                 previewView.setOnTouchListener { v, ev ->
                     scaleDetector.onTouchEvent(ev)
-                    if (ev.action == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
-                        val cam = boundCamera
-                        if (cam != null) {
-                            val pt = previewView.meteringPointFactory.createPoint(ev.x, ev.y)
-                            val act = FocusMeteringAction.Builder(pt)
-                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                                .build()
-                            runCatching { cam.cameraControl.startFocusAndMetering(act) }
-                            focusRing = ev.x to ev.y
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            if (ev.pointerCount == 1) wasScaling = false
                         }
-                        v.performClick()
+                        MotionEvent.ACTION_POINTER_DOWN -> {
+                            wasScaling = true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (!wasScaling && !scaleDetector.isInProgress) {
+                                val cam = boundCamera
+                                if (cam != null) {
+                                    val pt = previewView.meteringPointFactory.createPoint(ev.x, ev.y)
+                                    val act = FocusMeteringAction.Builder(pt)
+                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                        .build()
+                                    runCatching { cam.cameraControl.startFocusAndMetering(act) }
+                                    focusRing = ev.x to ev.y
+                                }
+                                v.performClick()
+                            }
+                            wasScaling = false
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            wasScaling = false
+                        }
                     }
                     true
                 }
@@ -1498,6 +1544,17 @@ private fun KaeruCameraApp(
                         })
                     }
                     HorizontalDivider(color = KaeruTokens.BorderSubtle)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("High-resolution sensor (50 MP)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("Capture full sensor resolution when available (slower, larger files).", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = highResPhoto, onCheckedChange = {
+                            highResPhoto = it
+                            prefs.edit().putBoolean("high_res_photo", it).apply()
+                        })
+                    }
+                    HorizontalDivider(color = KaeruTokens.BorderSubtle)
                     Text("Composition grid", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = KaeruTokens.Emerald)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         GridOverlay.entries.forEach { g ->
@@ -1552,6 +1609,30 @@ private fun KaeruCameraApp(
 
     // Quick capture review dialog (Obsidian styled)
     reviewCapture?.let { cap ->
+        var fullReviewBmp by remember(cap.uri) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(cap.uri, cap.isVideo) {
+            if (cap.isVideo) return@LaunchedEffect
+            fullReviewBmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, cap.uri)) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            val maxDim = maxOf(info.size.width, info.size.height)
+                            if (maxDim > 4096) {
+                                val scale = 4096f / maxDim
+                                decoder.setTargetSize(
+                                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                                    (info.size.height * scale).toInt().coerceAtLeast(1),
+                                )
+                            }
+                        }
+                    } else {
+                        ctx.contentResolver.openInputStream(cap.uri)?.use { it.readBytes() }
+                            ?.let { decodeUpright(it, 0, 4096) }
+                    }
+                }.getOrNull()
+            }
+        }
         Dialog(
             onDismissRequest = { reviewCapture = null },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1602,7 +1683,7 @@ private fun KaeruCameraApp(
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(KaeruTokens.BorderSubtle))
                     Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                        val bmp = lastThumb
+                        val bmp = fullReviewBmp ?: lastThumb
                         if (!cap.isVideo && bmp != null) {
                             Image(bmp.asImageBitmap(), "Captured photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                         } else {

@@ -654,6 +654,8 @@ PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/displayconfig,$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig)
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/lvacfs_params,$(TARGET_COPY_OUT_VENDOR)/etc/lvacfs_params)
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,device/nothing/FroggerPro/configs/camera_filter,$(TARGET_COPY_OUT_VENDOR)/etc/camera/filter)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/permissions/androidx.camera.extensions.impl.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/androidx.camera.extensions.impl.xml
 
 # Stock RFS, Adreno, and WLAN OTA symlinks.
 $(call inherit-product, hardware/qcom-caf/common/common.mk)

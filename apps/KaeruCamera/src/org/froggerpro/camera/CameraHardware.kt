@@ -5,13 +5,17 @@ package org.froggerpro.camera
 import android.content.ContentValues
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
@@ -137,6 +141,90 @@ object CameraHardware {
                 lens.selector
             }
         }.getOrDefault(lens.selector)
+    }
+
+    /**
+     * Requests hardware OIS and high-quality Camera2 ISP modes (edge enhancement,
+     * MFNR/HQ noise reduction, shading, chromatic aberration, hot pixel, distortion)
+     * when supported by the bound camera. Failures are ignored so vendor extension
+     * sessions or lenses that reject specific keys never break binding.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun applyQualityCaptureOptions(
+        camera: Camera,
+        isPhotoMode: Boolean,
+        extensionActive: Boolean,
+    ) {
+        runCatching {
+            val c2Info = Camera2CameraInfo.from(camera.cameraInfo)
+            val builder = CaptureRequestOptions.Builder()
+            var hasAny = false
+
+            val oisModes = c2Info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+            if (oisModes?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) {
+                builder.setCaptureRequestOption(
+                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON,
+                )
+                hasAny = true
+            }
+
+            if (isPhotoMode) {
+                // Disable EIS cropping/softness for still captures.
+                builder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+                )
+                hasAny = true
+
+                // Let OEM extensions manage their own multi-frame ISP pipeline when active;
+                // on standard Camera2 sessions, request full HQ / MFNR modes explicitly.
+                if (!extensionActive) {
+                    val edgeModes = c2Info.getCameraCharacteristic(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)
+                    if (edgeModes?.contains(CaptureRequest.EDGE_MODE_HIGH_QUALITY) == true) {
+                        builder.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY)
+                    }
+                    val nrModes = c2Info.getCameraCharacteristic(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
+                    if (nrModes?.contains(CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY) == true) {
+                        builder.setCaptureRequestOption(
+                            CaptureRequest.NOISE_REDUCTION_MODE,
+                            CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+                        )
+                    }
+                    val shadingModes = c2Info.getCameraCharacteristic(CameraCharacteristics.SHADING_AVAILABLE_MODES)
+                    if (shadingModes?.contains(CaptureRequest.SHADING_MODE_HIGH_QUALITY) == true) {
+                        builder.setCaptureRequestOption(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_HIGH_QUALITY)
+                    }
+                    val aberrationModes = c2Info.getCameraCharacteristic(CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES)
+                    if (aberrationModes?.contains(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY) == true) {
+                        builder.setCaptureRequestOption(
+                            CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE,
+                            CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY,
+                        )
+                    }
+                    val hotPixelModes = c2Info.getCameraCharacteristic(CameraCharacteristics.HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES)
+                    if (hotPixelModes?.contains(CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY) == true) {
+                        builder.setCaptureRequestOption(
+                            CaptureRequest.HOT_PIXEL_MODE,
+                            CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY,
+                        )
+                    }
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        val distortionModes = c2Info.getCameraCharacteristic(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES)
+                        if (distortionModes?.contains(CaptureRequest.DISTORTION_CORRECTION_MODE_HIGH_QUALITY) == true) {
+                            builder.setCaptureRequestOption(
+                                CaptureRequest.DISTORTION_CORRECTION_MODE,
+                                CaptureRequest.DISTORTION_CORRECTION_MODE_HIGH_QUALITY,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (hasAny) {
+                Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(builder.build())
+            }
+        }
     }
 
     /** The photo as it is stored, in memory only. Fails instead of keeping metadata that should be gone. */

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: 2026 ReapinOnline <reaper@reapingonline.org>
+     SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Register Nothing's vendor CameraX advanced extensions implementation JAR
+     so ExtensionsManager resolves Auto / HDR / Night / Bokeh instead of
+     returning LIBRARY_UNAVAILABLE. -->
+<permissions>
+    <library name="androidx.camera.extensions.impl"
+             file="/vendor/framework/androidx.camera.extensions.impl.advanced.jar"/>
+</permissions>
