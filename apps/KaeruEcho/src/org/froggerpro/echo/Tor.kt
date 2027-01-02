@@ -34,6 +34,7 @@ internal class Tor(private val ctx: Context, private val onState: () -> Unit, pr
     private var process: Process? = null
     private var server: LocalSocket? = null
     private var round = 0
+    @Volatile private var doorsOfOthers: () -> Map<String, ByteArray> = { emptyMap() }
 
     private fun place(name: String) = LocalSocketAddress(File(dir, name).path, LocalSocketAddress.Namespace.FILESYSTEM)
     private fun current(mine: Int) = synchronized(lock) { round == mine }
@@ -47,6 +48,7 @@ internal class Tor(private val ctx: Context, private val onState: () -> Unit, pr
 
     /** [opened] gives the doors of the others: address to key. */
     fun start(opened: () -> Map<String, ByteArray>) {
+        doorsOfOthers = opened
         val mine = synchronized(lock) { stopLocked(); round }
         show(mine, 0, null)
         thread(name = "tor") {
@@ -136,7 +138,11 @@ internal class Tor(private val ctx: Context, private val onState: () -> Unit, pr
     private fun reload() { if (percent > 0) runCatching { ask("SIGNAL RELOAD") } }
     fun open(host: String, door: ByteArray) { runCatching { ask("ONION_CLIENT_AUTH_ADD $host x25519:${Base64.getEncoder().encodeToString(door)}") } }
     /** Forgets where the others were. After a restart of theirs Tor would stay with the old places for up to 15 minutes. */
-    fun lookAgain() { runCatching { ask("SIGNAL NEWNYM") } }
+    fun lookAgain() {
+        runCatching { ask("SIGNAL NEWNYM") }
+        // Tor forgets their keys with it.
+        runCatching { doorsOfOthers().forEach { (h, k) -> open(h, k) } }
+    }
     fun forget(host: String) { runCatching { ask("ONION_CLIENT_AUTH_REMOVE $host") } }
 
     /** A new key for one person: theirs to keep, and the part that Tor needs here. */
