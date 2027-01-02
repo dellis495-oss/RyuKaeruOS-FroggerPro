@@ -203,6 +203,9 @@ class MainActivity : ComponentActivity() {
     private var engineSafe by mutableStateOf<Boolean?>(null)
     /** What the owner wanted to open while Tor was still starting. */
     private var waiting: Pair<String, Boolean>? = null
+    /** Sites learn the phone's time zone, because this web engine could not be told otherwise. */
+    internal var clockShows by mutableStateOf(false)
+        private set
     internal val engineLeaks get() = engineSafe == false
     internal var search by mutableStateOf(Search.DUCKDUCKGO)
     internal var scripts by mutableStateOf(true)
@@ -292,7 +295,8 @@ class MainActivity : ComponentActivity() {
         ownTor.onPort = { port -> lastPort = port; connect() }
         if (ownTor.percent == 0) ownTor.start(bridges())
         lifecycleScope.launch {
-            engineSafe = !leaksAddress() && hidesClock()
+            engineSafe = !leaksAddress()
+            clockShows = !hidesClock()
             android.util.Log.i("KaeruOnion", "web engine keeps the address: $engineSafe")
             connect()
         }
@@ -561,6 +565,7 @@ class MainActivity : ComponentActivity() {
             @SuppressLint("SetJavaScriptEnabled")
             web.settings.javaScriptEnabled = true
             web.loadDataWithBaseURL("https://check.invalid/", "<p>", "text/html", "utf-8", null)
+            OnlyTcp.setClock()
             var seen = ""
             for (i in 1..25) {
                 delay(200)

@@ -16,5 +16,9 @@ internal object OnlyTcp {
         }.getOrDefault(false)
     }
 
+    /** Makes the web engine take UTC for the phone's time zone, see jni/clock.c. Only after the engine was started. */
+    fun setClock() { if (locked) android.util.Log.i("KaeruOnion", "clock: ${utc()}") }
+
     @JvmStatic private external fun lock(): Boolean
+    @JvmStatic private external fun utc(): Int
 }

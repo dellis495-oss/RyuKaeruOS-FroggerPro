@@ -42,6 +42,7 @@ internal fun OnionHome(activity: MainActivity) =
             }
         }
         Text("Safety: ${activity.safety.label}", color = quiet)
+        if (activity.clockShows) Text("On this phone, sites can see your time zone.", color = MaterialTheme.colorScheme.error)
         Text("Sites don't see your address. They can still notice that this is not the official Tor Browser, and may recognise this phone " +
             "on a later visit. If your safety depends on not being recognised, use Tor Browser.", color = quiet, style = MaterialTheme.typography.bodySmall)
     }

@@ -85,7 +85,10 @@ java_defaults {
 
 cc_library_shared {
     name: "libkaeru_onlytcp",
-    srcs: ["jni/onlytcp.c"],
+    srcs: [
+        "jni/clock.c",
+        "jni/onlytcp.c",
+    ],
     header_libs: ["jni_headers"],
     cflags: [
         "-Wall",
